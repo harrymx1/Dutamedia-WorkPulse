@@ -94,14 +94,33 @@ export class OrganizationService {
       );
 
       if (cycleResult.hasCycle) {
+        const uniqueCycleIds = Array.from(new Set(cycleResult.cyclePath));
+        const nameMap = new Map<string, string>();
+        if (user?.fullName) nameMap.set(user.id, user.fullName);
+        if (manager?.fullName) nameMap.set(manager.id, manager.fullName);
+
+        if (this.prisma.user?.findMany) {
+          const cycleUsers = await this.prisma.user.findMany({
+            where: { id: { in: uniqueCycleIds } },
+            select: { id: true, fullName: true },
+          });
+          for (const u of cycleUsers || []) {
+            if (u.fullName) nameMap.set(u.id, u.fullName);
+          }
+        }
+
+        const readablePath = cycleResult.cyclePath
+          .map((id) => nameMap.get(id) || id)
+          .join(' → ');
+
         throw new AppException({
           code: ErrorCode.BUSINESS_RULE_REPORTING_CYCLE,
-          message: `Penugasan ditolak: terdeteksi siklus pelaporan hierarki melingkar (${cycleResult.cyclePath.join(' -> ')}).`,
+          message: `Penugasan ditolak: Atasan langsung yang dipilih berada di bawah garis pelaporan karyawan ini sehingga membentuk siklus melingkar (${readablePath}).`,
           statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
           details: [
             {
               field: 'directManagerId',
-              issue: `Reporting loop detected: ${cycleResult.cyclePath.join(' -> ')}`,
+              issue: `Siklus pelaporan hierarki melingkar: ${readablePath}`,
             },
           ],
         });

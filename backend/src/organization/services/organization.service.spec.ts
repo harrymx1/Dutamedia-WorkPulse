@@ -12,6 +12,7 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
     mockPrisma = {
       user: {
         findUnique: vi.fn(),
+        findMany: vi.fn(),
       },
       organizationalAssignment: {
         findMany: vi.fn(),
@@ -104,7 +105,12 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
     });
 
     it('should reject reporting cycle (A -> B -> A) with BUSINESS_RULE_REPORTING_CYCLE', async () => {
-      mockPrisma.user.findUnique.mockResolvedValue({ id: 'usr-a' });
+      mockPrisma.user.findUnique
+        .mockResolvedValue({ id: 'usr-a', fullName: 'Arif Budiman' });
+      mockPrisma.user.findMany.mockResolvedValue([
+        { id: 'usr-a', fullName: 'Arif Budiman' },
+        { id: 'usr-b', fullName: 'Aditya Nugroho' },
+      ]);
 
       // Skenario: USR-B saat ini melapor ke USR-A
       // Jika mencoba menugaskan USR-A melapor ke USR-B -> timbul siklus melingkar!
@@ -147,6 +153,9 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
         );
       } catch (err: any) {
         expect(err.code).toBe(ErrorCode.BUSINESS_RULE_REPORTING_CYCLE);
+        expect(err.message).toContain('Arif Budiman → Aditya Nugroho → Arif Budiman');
+        expect(err.message).not.toContain('usr-a');
+        expect(err.message).not.toContain('usr-b');
       }
     });
   });

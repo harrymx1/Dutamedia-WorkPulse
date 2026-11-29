@@ -1281,12 +1281,18 @@ input, select, textarea {
 
 .alert-banner {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   padding: 10px 14px;
   border-radius: var(--radius-sm);
   font-size: 13px;
+  line-height: 1.45;
   margin-bottom: 14px;
+}
+
+.alert-banner svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .alert-banner.error {
