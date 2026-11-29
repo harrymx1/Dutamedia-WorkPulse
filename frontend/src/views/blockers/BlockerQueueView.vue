@@ -102,9 +102,22 @@ const detailSectionRef = ref<HTMLElement | null>(null);
 const STACKED_QUEUE_MEDIA_QUERY = '(max-width: 1024px)';
 
 // Filters
+function readProjectFilterFromRoute(): string {
+  const raw = typeof route?.query?.projectCode === 'string' ? route.query.projectCode.trim() : '';
+  return raw ? raw.toUpperCase() : 'ALL';
+}
 const statusFilter = ref<string>('ALL');
 const mineFilter = ref<string>('ALL');
 const typeFilter = ref<string>('ALL');
+const projectFilter = ref<string>(readProjectFilterFromRoute());
+
+watch(
+  () => route?.query?.projectCode,
+  (nextCode) => {
+    const normalized = typeof nextCode === 'string' ? nextCode.trim().toUpperCase() : '';
+    projectFilter.value = normalized || 'ALL';
+  },
+);
 
 // Modals
 const isSupportModalOpen = ref(false);
@@ -353,10 +366,29 @@ const totalActiveCount = computed(
   () => blockers.value.filter((b) => isActiveTicket(b.status)).length,
 );
 
+const projectFilterOptions = computed<string[]>(() => {
+  const codes = new Set<string>();
+  for (const b of blockers.value) {
+    const code = (b.projectCodeReference || '').trim().toUpperCase();
+    if (code) codes.add(code);
+  }
+  if (projectFilter.value !== 'ALL' && projectFilter.value !== 'NONE') {
+    codes.add(projectFilter.value);
+  }
+  return Array.from(codes).sort((a, b) => a.localeCompare(b));
+});
+
 const filteredBlockers = computed(() => {
   return sortBlockersByNewest(
     blockers.value.filter((b) => {
       if (typeFilter.value !== 'ALL' && b.type !== typeFilter.value) return false;
+      if (projectFilter.value === 'NONE') {
+        if (b.projectCodeReference && b.projectCodeReference.trim().length > 0) return false;
+      } else if (projectFilter.value !== 'ALL') {
+        if ((b.projectCodeReference || '').trim().toUpperCase() !== projectFilter.value) {
+          return false;
+        }
+      }
       return true;
     }),
   );
@@ -863,6 +895,17 @@ onMounted(() => {
           </select>
         </div>
 
+        <div class="filter-group">
+          <label for="project-filter">Proyek:</label>
+          <select id="project-filter" v-model="projectFilter" data-testid="project-filter-select">
+            <option value="ALL">Semua Proyek</option>
+            <option v-for="code in projectFilterOptions" :key="code" :value="code">
+              {{ code }}
+            </option>
+            <option value="NONE">Non-Proyek / Operasional</option>
+          </select>
+        </div>
+
         <div class="toolbar-spacer"></div>
 
         <AccessLink to="/raise-blockers" class="btn-create">
@@ -881,6 +924,15 @@ onMounted(() => {
           <div v-else-if="filteredBlockers.length === 0" class="empty-state">
             <CheckCircle2 :size="32" class="empty-icon" />
             <p>Tidak ada tiket kendala yang cocok dengan filter saat ini.</p>
+            <button
+              v-if="projectFilter !== 'ALL' || typeFilter !== 'ALL'"
+              type="button"
+              class="btn-reset-queue-filter"
+              data-testid="reset-queue-filter-btn"
+              @click="projectFilter = 'ALL'; typeFilter = 'ALL'"
+            >
+              Tampilkan Semua Tiket
+            </button>
           </div>
 
           <div
@@ -2063,6 +2115,22 @@ h1 {
 
 .toolbar-spacer {
   flex: 1;
+}
+
+.btn-reset-queue-filter {
+  margin-top: 8px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid #A9C7BC;
+  background: #FFFFFF;
+  color: #00674D;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-reset-queue-filter:hover {
+  background: #E6F4EE;
 }
 
 .btn-create {

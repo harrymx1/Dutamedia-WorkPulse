@@ -135,5 +135,32 @@ describe('ProjectRiskView.vue (Prototipe 13 / EP12 - Project Risk Radar)', () =>
     await resetBtn.trigger('click');
     expect(wrapper.findAll('tbody tr')).toHaveLength(2);
   });
+
+  it('links Buka Antrean Blocker Terkait modal button to project-filtered blockers queue', async () => {
+    const authStore = (await import('../../stores/auth')).useAuthStore();
+    authStore.user = {
+      id: 'head-eng',
+      fullName: 'Arif Budiman',
+      role: 'HEAD',
+      hasSubordinates: true,
+    } as any;
+
+    const wrapper = mount(ProjectRiskView, {
+      global: {
+        plugins: [router],
+      },
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const rincianBtn = wrapper.findAll('button').find((b) => b.text().includes('Rincian'));
+    expect(rincianBtn).toBeDefined();
+    await rincianBtn!.trigger('click');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const blockerLink = wrapper.find('[data-testid="open-project-blockers-link"]');
+    expect(blockerLink.exists()).toBe(true);
+    expect(blockerLink.attributes('href')).toBe('/blockers?projectCode=CPE-01');
+  });
 });
 

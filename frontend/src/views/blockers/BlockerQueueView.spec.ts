@@ -959,4 +959,100 @@ describe('BlockerQueueView.vue (WP-EP06 / Prototipe 09 - Antrean Eskalasi Blocke
 
     vi.unstubAllGlobals();
   });
+
+  it('pre-selects project filter from ?projectCode= query param, filters queue by project/non-project, and supports resetting empty project filter', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({
+          success: true,
+          data: [
+            {
+              id: 'blk-wp',
+              description: '[WP-CORE CI] Runner OOM saat minify',
+              type: 'INFRA',
+              severity: 'CRITICAL',
+              impact: 'MILESTONE',
+              impacts: ['MILESTONE'],
+              status: 'OPEN',
+              raisedAt: '2026-11-29T01:00:00.000Z',
+              ownerNeededType: 'ORGANIZATIONAL_AUTHORITY',
+              projectCodeReference: 'WP-CORE',
+              raisedBy: { id: 'u1', fullName: 'Aditya Nugroho', email: 'dev.frontend@dutamedia.com' },
+              assignedOwner: { id: 'u-ops', fullName: 'Reza Mahendra', email: 'network.infra@dutamedia.com' },
+              supportContributions: [],
+            },
+            {
+              id: 'blk-portal',
+              description: '[Portal Auth] Callback SSO lambat',
+              type: 'TECHNICAL',
+              severity: 'HIGH',
+              impact: 'CLIENT',
+              impacts: ['CLIENT'],
+              status: 'OPEN',
+              raisedAt: '2026-11-29T00:50:00.000Z',
+              ownerNeededType: 'PROJECT_AUTHORITY',
+              projectCodeReference: 'PRJ-PORTAL',
+              raisedBy: { id: 'u2', fullName: 'Siti Rahma', email: 'dev.backend@dutamedia.com' },
+              assignedOwner: { id: 'u-pm', fullName: 'Dimas Prakoso', email: 'pm@dutamedia.com' },
+              supportContributions: [],
+            },
+            {
+              id: 'blk-ops',
+              description: '[AC Ruang Rapat] Suhu panas',
+              type: 'OFFICE_FACILITY',
+              severity: 'MEDIUM',
+              impact: 'COMPANY_OPS',
+              impacts: ['COMPANY_OPS'],
+              status: 'OPEN',
+              raisedAt: '2026-11-29T00:40:00.000Z',
+              ownerNeededType: 'ORGANIZATIONAL_AUTHORITY',
+              raisedBy: { id: 'u3', fullName: 'Nadia Kusuma', email: 'qa@dutamedia.com' },
+              assignedOwner: { id: 'u-ga', fullName: 'Tim GA', email: 'ga@dutamedia.com' },
+              supportContributions: [],
+            },
+          ],
+        }),
+      }),
+    );
+
+    await router.push('/blockers?projectCode=WP-CORE');
+    const wrapper = mount(BlockerQueueView, {
+      global: { plugins: [router] },
+    });
+    await flushPromises();
+
+    const projectSelect = wrapper.find('[data-testid="project-filter-select"]');
+    expect((projectSelect.element as HTMLSelectElement).value).toBe('WP-CORE');
+    expect(wrapper.findAll('.ticket-card')).toHaveLength(1);
+    expect(wrapper.find('[data-testid="ticket-list-panel"]').text()).toContain('WP-CORE CI');
+    expect(wrapper.find('[data-testid="ticket-detail-panel"]').text()).toContain('WP-CORE CI');
+
+    await projectSelect.setValue('PRJ-PORTAL');
+    expect(wrapper.findAll('.ticket-card')).toHaveLength(1);
+    expect(wrapper.find('[data-testid="ticket-list-panel"]').text()).toContain('Portal Auth');
+
+    await projectSelect.setValue('NONE');
+    expect(wrapper.findAll('.ticket-card')).toHaveLength(1);
+    expect(wrapper.find('[data-testid="ticket-list-panel"]').text()).toContain('AC Ruang Rapat');
+
+    await projectSelect.setValue('ALL');
+    expect(wrapper.findAll('.ticket-card')).toHaveLength(3);
+
+    // Navigating with unknown/empty project code keeps option selected and shows reset button
+    await router.push('/blockers?projectCode=PRJ-EMPTY');
+    await flushPromises();
+    expect((projectSelect.element as HTMLSelectElement).value).toBe('PRJ-EMPTY');
+    expect(wrapper.findAll('.ticket-card')).toHaveLength(0);
+    const resetBtn = wrapper.find('[data-testid="reset-queue-filter-btn"]');
+    expect(resetBtn.exists()).toBe(true);
+
+    await resetBtn.trigger('click');
+    expect((projectSelect.element as HTMLSelectElement).value).toBe('ALL');
+    expect(wrapper.findAll('.ticket-card')).toHaveLength(3);
+
+    vi.unstubAllGlobals();
+  });
 });

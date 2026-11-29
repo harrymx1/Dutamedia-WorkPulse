@@ -355,7 +355,11 @@ onMounted(() => {
             </div>
 
             <div class="modal-actions">
-              <AccessLink to="/blockers" class="btn btn-primary">
+              <AccessLink
+                :to="`/blockers?projectCode=${encodeURIComponent(selectedProject.code)}`"
+                class="btn btn-primary"
+                data-testid="open-project-blockers-link"
+              >
                 <span>Buka Antrean Blocker Terkait</span>
                 <ArrowRight :size="14" />
               </AccessLink>
