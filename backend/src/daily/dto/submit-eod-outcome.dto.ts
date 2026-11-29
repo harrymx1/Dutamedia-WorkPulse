@@ -40,6 +40,19 @@ export class CommitmentOutcomeItemDto {
   @IsOptional()
   @IsString()
   continuationReason?: string;
+
+  @IsOptional()
+  @IsArray({ message: 'Daftar berkas bukti Sesudah harus berupa array' })
+  @ArrayMaxSize(3, { message: 'Maksimal 3 berkas bukti pada tahap Sesudah' })
+  @ArrayUnique({ message: 'ID berkas bukti tidak boleh duplikat' })
+  @IsUUID('4', { each: true, message: 'ID berkas bukti Sesudah tidak valid' })
+  afterEvidenceIds?: string[];
+
+  @IsOptional()
+  @IsArray({ message: 'Daftar tautan bukti Sesudah harus berupa array' })
+  @ArrayMaxSize(3, { message: 'Maksimal 3 tautan bukti pada tahap Sesudah' })
+  @IsString({ each: true, message: 'Setiap tautan bukti harus berupa teks' })
+  afterEvidenceLinks?: string[];
 }
 
 export class AdditionalWorkOutcomeItemDto {
@@ -60,26 +73,39 @@ export class AdditionalWorkOutcomeItemDto {
   @IsOptional()
   @IsString()
   continuationReason?: string;
+
+  @IsOptional()
+  @IsArray({ message: 'Daftar berkas bukti Sesudah harus berupa array' })
+  @ArrayMaxSize(3, { message: 'Maksimal 3 berkas bukti pada tahap Sesudah' })
+  @ArrayUnique({ message: 'ID berkas bukti tidak boleh duplikat' })
+  @IsUUID('4', { each: true, message: 'ID berkas bukti Sesudah tidak valid' })
+  afterEvidenceIds?: string[];
+
+  @IsOptional()
+  @IsArray({ message: 'Daftar tautan bukti Sesudah harus berupa array' })
+  @ArrayMaxSize(3, { message: 'Maksimal 3 tautan bukti pada tahap Sesudah' })
+  @IsString({ each: true, message: 'Setiap tautan bukti harus berupa teks' })
+  afterEvidenceLinks?: string[];
 }
 
 export class InstantBlockerDto {
-  @IsEnum(BlockerType)
-  type!: BlockerType;
+  @IsString()
+  type!: string;
 
   @IsEnum(BlockerSeverity)
   severity!: BlockerSeverity;
 
   @IsOptional()
-  @IsEnum(BlockerImpact)
-  impact?: BlockerImpact;
+  @IsString()
+  impact?: string;
 
   @IsOptional()
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(3)
   @ArrayUnique()
-  @IsEnum(BlockerImpact, { each: true })
-  impacts?: BlockerImpact[];
+  @IsString({ each: true })
+  impacts?: string[];
 
   @IsOptional()
   @IsEnum(CanonicalFunction)

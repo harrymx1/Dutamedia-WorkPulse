@@ -1,5 +1,8 @@
 import {
+  ArrayMaxSize,
+  ArrayUnique,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsISO8601,
   IsOptional,
@@ -19,6 +22,23 @@ export class CommitmentItemDto {
   @IsOptional()
   @IsString()
   referenceLink?: string;
+
+  @IsOptional()
+  @IsArray({ message: 'Daftar bukti berkas Sebelum harus berupa array' })
+  @ArrayMaxSize(3, { message: 'Maksimal 3 berkas bukti pada tahap Sebelum' })
+  @ArrayUnique({ message: 'ID berkas bukti tidak boleh duplikat' })
+  @IsUUID('4', { each: true, message: 'ID berkas bukti Sebelum tidak valid' })
+  beforeEvidenceIds?: string[];
+
+  @IsOptional()
+  @IsArray({ message: 'Daftar tautan bukti Sebelum harus berupa array' })
+  @ArrayMaxSize(3, { message: 'Maksimal 3 tautan bukti pada tahap Sebelum' })
+  @IsString({ each: true, message: 'Setiap tautan bukti harus berupa teks' })
+  beforeEvidenceLinks?: string[];
+
+  @IsOptional()
+  @IsBoolean({ message: 'Penanda belum ada berkas awal harus berupa boolean' })
+  noBeforeEvidenceDeclared?: boolean;
 
   @IsEnum(CommitmentRisk, { message: 'Tingkat risiko awal komitmen harus GREEN, YELLOW, atau RED' })
   initialRisk!: CommitmentRisk;

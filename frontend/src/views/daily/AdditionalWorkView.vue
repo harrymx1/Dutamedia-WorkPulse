@@ -2,6 +2,9 @@
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
 import AccessLink from '../../components/AccessLink.vue';
+import EvidenceUploader from '../../components/EvidenceUploader.vue';
+import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
+import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
 import { ref, computed, onMounted } from 'vue';
 import { apiClient } from '../../api/client';
 import { getBlockerStatusLabel } from '../../utils/blockerStatus';
@@ -46,6 +49,9 @@ interface AdditionalWorkItem {
   projectCode?: string | null;
   linkedBlockerId?: string | null;
   referenceLink?: string | null;
+  noBeforeEvidenceDeclared?: boolean;
+  beforeEvidences?: WorkEvidenceItem[];
+  afterEvidences?: WorkEvidenceItem[];
   assignedByUser?: { id: string; fullName: string };
   createdAt: string;
 }
@@ -120,6 +126,9 @@ const formOtherReason = ref('');
 const formProjectCode = ref('');
 const formReferenceLink = ref('');
 const formLinkedBlockerId = ref('');
+const formBeforeFiles = ref<WorkEvidenceItem[]>([]);
+const formBeforeLinks = ref<string[]>([]);
+const formNoBeforeEvidenceDeclared = ref(false);
 
 function formatReason(reason: string): string {
   const map: Record<string, string> = {
@@ -254,6 +263,9 @@ function resetForm() {
   formProjectCode.value = '';
   formReferenceLink.value = '';
   formLinkedBlockerId.value = '';
+  formBeforeFiles.value = [];
+  formBeforeLinks.value = [];
+  formNoBeforeEvidenceDeclared.value = false;
   isBlockerPickerOpen.value = false;
 }
 
@@ -282,6 +294,11 @@ function startEdit(item: AdditionalWorkItem) {
   formProjectCode.value = item.projectCode || '';
   formReferenceLink.value = item.referenceLink || '';
   formLinkedBlockerId.value = item.linkedBlockerId || '';
+  formBeforeFiles.value = (item.beforeEvidences || []).filter((e) => e.evidenceType === 'FILE');
+  formBeforeLinks.value = (item.beforeEvidences || [])
+    .filter((e) => e.evidenceType === 'LINK' && e.externalUrl && e.externalUrl !== item.referenceLink)
+    .map((e) => e.externalUrl as string);
+  formNoBeforeEvidenceDeclared.value = Boolean(item.noBeforeEvidenceDeclared);
   isBlockerPickerOpen.value = false;
 
   if (formSectionRef.value && typeof formSectionRef.value.scrollIntoView === 'function') {
@@ -367,6 +384,18 @@ async function addAdditionalWork() {
     return;
   }
 
+  const hasBefore =
+    formBeforeFiles.value.length > 0 ||
+    formBeforeLinks.value.length > 0 ||
+    formReferenceLink.value.trim().length > 0;
+  if (!hasBefore && !formNoBeforeEvidenceDeclared.value) {
+    showToast(
+      'Wajib melampirkan minimal 1 bukti kondisi awal (file, gambar, atau tautan) atau mencentang "Belum ada berkas/tautan awal".',
+      true,
+    );
+    return;
+  }
+
   const finalTaskText = formReason.value === 'OTHER'
     ? `${formTaskText.value.trim()} (Alasan: ${formOtherReason.value.trim()})`
     : formTaskText.value.trim();
@@ -377,6 +406,10 @@ async function addAdditionalWork() {
     assignedByUserId: formReason.value === 'NEWLY_ASSIGNED' ? formAssignedBy.value : undefined,
     projectCode: formProjectCode.value.trim() ? formProjectCode.value.trim() : undefined,
     referenceLink: formReferenceLink.value.trim() ? formReferenceLink.value.trim() : undefined,
+    beforeEvidenceIds:
+      formBeforeFiles.value.length > 0 ? formBeforeFiles.value.map((f) => f.id) : [],
+    beforeEvidenceLinks: formBeforeLinks.value.length > 0 ? formBeforeLinks.value : [],
+    noBeforeEvidenceDeclared: formNoBeforeEvidenceDeclared.value || undefined,
     linkedBlockerId: formLinkedBlockerId.value.trim() ? formLinkedBlockerId.value.trim() : undefined,
   };
 
@@ -714,6 +747,20 @@ onMounted(() => {
               </div>
             </div>
 
+            <!-- Bukti Kondisi Sebelum Pekerjaan Tambahan (Gelombang 2A — Wajib Cerdas) -->
+            <div class="form-group">
+              <EvidenceUploader
+                stage="BEFORE"
+                v-model:files="formBeforeFiles"
+                v-model:links="formBeforeLinks"
+                v-model:no-before-evidence-declared="formNoBeforeEvidenceDeclared"
+                :legacy-reference-link="formReferenceLink"
+                :allow-no-before-declaration="true"
+                :required="true"
+                :disabled="isFormDisabled"
+              />
+            </div>
+
             <div class="form-actions">
               <button
                 v-if="editingWorkId"
@@ -800,6 +847,14 @@ onMounted(() => {
                 <div v-if="item.referenceLink" class="work-ref-line">
                   Referensi: {{ item.referenceLink }}
                 </div>
+
+                <EvidenceBeforeAfterCard
+                  :before-evidences="item.beforeEvidences || []"
+                  :after-evidences="item.afterEvidences || []"
+                  :no-before-evidence-declared="Boolean(item.noBeforeEvidenceDeclared)"
+                  :show-after="(item.afterEvidences || []).length > 0"
+                  compact
+                />
 
                 <!-- Panel Konfirmasi Hapus Terkontrol (Wajib Alasan + Audit Log) -->
                 <div

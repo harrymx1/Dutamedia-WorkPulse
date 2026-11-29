@@ -749,9 +749,10 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     });
     await new Promise((r) => setTimeout(r, 50));
 
-    // Fill in commitment text
+    // Fill in commitment text + declare no before evidence (Wajib Cerdas)
     const textarea = wrapper.find('textarea');
     await textarea.setValue('Task from Tab 2');
+    await wrapper.find('.eu-declare-row input[type="checkbox"]').setValue(true);
 
     // Click submit
     const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('Kirim Morning Commitment'));
@@ -974,6 +975,7 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     expect(wrapper2.find('[data-testid="draft-saved-status"]').exists()).toBe(true);
 
     // 3. Submit resmi -> draf lokal harus otomatis dibersihkan
+    await wrapper2.find('.eu-declare-row input[type="checkbox"]').setValue(true);
     await wrapper2.find('[data-testid="btn-submit-morning"]').trigger('click');
     await new Promise((r) => setTimeout(r, 40));
 

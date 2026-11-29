@@ -293,8 +293,42 @@ export const WAITING_FOR_FUNCTION_OPTIONS: ReadonlyArray<{ value: string; label:
   { value: 'HRGA', label: 'Divisi HRGA & Corporate Legal (SDM, GA & Hukum)' },
 ];
 
+const dynamicBlockerTypeMap: Record<string, BlockerTypeOption> = {};
+const dynamicBlockerImpactMap: Record<string, BlockerImpactOption> = {};
+
+export function syncDynamicBlockerTaxonomy(payload: {
+  allCategoryMeta?: Record<string, { code: string; name: string; examples?: string }>;
+  allImpactMeta?: Record<string, { code: string; name: string; meaning?: string; examples?: string }>;
+}): void {
+  if (payload.allCategoryMeta) {
+    for (const [code, meta] of Object.entries(payload.allCategoryMeta)) {
+      const examples = meta.examples || '';
+      dynamicBlockerTypeMap[code] = {
+        value: code,
+        name: meta.name || code,
+        examples,
+        label: examples ? `${meta.name} — ${examples}` : meta.name || code,
+      };
+    }
+  }
+  if (payload.allImpactMeta) {
+    for (const [code, meta] of Object.entries(payload.allImpactMeta)) {
+      const meaning = meta.meaning || '';
+      dynamicBlockerImpactMap[code] = {
+        value: code,
+        name: meta.name || code,
+        meaning,
+        examples: meta.examples || '',
+        label: meaning ? `${meta.name} — ${meaning}` : meta.name || code,
+      };
+    }
+  }
+}
+
 export function getBlockerTypeInfo(type?: string | null): BlockerTypeOption {
   const code = String(type || '').trim();
+  const dynamicFound = dynamicBlockerTypeMap[code];
+  if (dynamicFound) return dynamicFound;
   const found = BLOCKER_TYPE_OPTIONS.find((opt) => opt.value === code);
   if (found) return found;
   return {
@@ -316,6 +350,8 @@ export function getTicketImpactsList(
         : [];
   const uniqueCodes = Array.from(new Set(rawCodes.filter(Boolean)));
   return uniqueCodes.map((code) => {
+    const dynamicFound = dynamicBlockerImpactMap[code];
+    if (dynamicFound) return dynamicFound;
     const found = BLOCKER_IMPACT_OPTIONS.find((opt) => opt.value === code);
     if (found) return found;
     return {

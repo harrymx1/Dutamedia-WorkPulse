@@ -477,6 +477,7 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
     expect(reasonSelect.text()).toContain('Komitmen Pagi Terlewat');
 
     await wrapper.find('#input-task-text').setValue('Menyelesaikan laporan keuangan yang belum sempat dicatat pagi');
+    await wrapper.find('.eu-declare-row input[type="checkbox"]').setValue(true);
     await wrapper.find('form').trigger('submit.prevent');
     await new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -586,6 +587,7 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
     await editBtn.trigger('click');
     expect(wrapper.find('[data-testid="btn-cancel-edit-aw"]').exists()).toBe(true);
     await wrapper.find('#input-task-text').setValue('Perbaikan bug sesi login + OTP');
+    await wrapper.find('.eu-declare-row input[type="checkbox"]').setValue(true);
     await wrapper.find('form').trigger('submit.prevent');
     await new Promise((resolve) => setTimeout(resolve, 20));
 

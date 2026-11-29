@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClockService } from '../../common/time/clock.service';
 import { PolicyService } from '../../policy/services/policy.service';
@@ -27,63 +27,22 @@ import {
 } from '../dto/raise-blocker.dto';
 import { BlockerSlaConfig, CANONICAL_POLICY_FALLBACKS } from '../../policy/policy.constants';
 import { toJakartaDateOnly } from '../../common/time/date-only.util';
+import {
+  CANONICAL_FUNCTION_LABELS,
+  DYNAMIC_BLOCKER_DIVISION_ROUTING,
+  DYNAMIC_BLOCKER_IMPACT_LABELS,
+  DYNAMIC_BLOCKER_TYPE_LABELS,
+} from '../constants/blocker-taxonomy.defaults';
+import { BlockerTaxonomyService } from './blocker-taxonomy.service';
 
-// Kategori kendala yang membutuhkan keahlian divisi tertentu (cadangan bila Penanggung Jawab Kategori tidak tersedia)
-const BLOCKER_TYPE_DIVISION_ROUTING: Record<string, { function: CanonicalFunction; label: string }> = {
-  INFRA: { function: CanonicalFunction.OperationsInfrastructure, label: 'Operations & Infrastructure' },
-  HOSTING_DOMAIN: { function: CanonicalFunction.OperationsInfrastructure, label: 'Operations & Infrastructure' },
-  ACCESS_SECURITY: { function: CanonicalFunction.OperationsInfrastructure, label: 'Operations & Infrastructure' },
-  NETWORK: { function: CanonicalFunction.OperationsInfrastructure, label: 'Operations & Infrastructure' },
-  WORK_DEVICE: { function: CanonicalFunction.OperationsInfrastructure, label: 'Operations & Infrastructure' },
-  OFFICE_FACILITY: { function: CanonicalFunction.HRGA, label: 'HRGA & General Affairs' },
-  CLIENT: { function: CanonicalFunction.SalesEnablementPresales, label: 'Sales & Commercial' },
-  FINANCE: { function: CanonicalFunction.Finance, label: 'Finance' },
-  LEGAL: { function: CanonicalFunction.HRGA, label: 'HRGA & Legal' },
-};
+// Kategori kendala yang membutuhkan keahlian divisi tertentu (sinkron otomatis dengan Master Kategori Blocker)
+const BLOCKER_TYPE_DIVISION_ROUTING = DYNAMIC_BLOCKER_DIVISION_ROUTING;
 
-export const CANONICAL_FUNCTION_LABELS: Record<string, string> = {
-  Engineering: 'Engineering',
-  Quality: 'Quality Assurance',
-  OperationsInfrastructure: 'Operations & Infrastructure',
-  RnD: 'R&D & Technical Advisory',
-  Delivery: 'Delivery & Project Management',
-  BusinessDevelopment: 'Business Development',
-  SalesEnablementPresales: 'Sales & Commercial',
-  Finance: 'Finance',
-  HRGA: 'HRGA & Legal',
-  Management: 'Executive Management',
-};
+export { CANONICAL_FUNCTION_LABELS };
 
-export const BLOCKER_TYPE_LABELS: Record<string, string> = {
-  TECHNICAL: 'Teknis & Kode Program',
-  INFRA: 'Server & Rilis Sistem',
-  HOSTING_DOMAIN: 'Hosting, Cloud & Domain',
-  ACCESS_SECURITY: 'Akses & Keamanan Digital',
-  NETWORK: 'Jaringan & Koneksi',
-  WORK_DEVICE: 'Perangkat Kerja',
-  OFFICE_FACILITY: 'Fasilitas & Sarana Kantor',
-  REQUIREMENT: 'Kebutuhan & Arahan Kerja',
-  APPROVAL: 'Persetujuan & Tanda Tangan',
-  CROSS_TEAM: 'Menunggu Tim / Rekan Lain',
-  RESOURCE: 'Tenaga & Kapasitas Tim',
-  CLIENT: 'Klien & Calon Klien',
-  VENDOR: 'Vendor & Pihak Ketiga',
-  FINANCE: 'Keuangan & Pembayaran',
-  LEGAL: 'Hukum, Kontrak & Kepatuhan',
-  OTHER: 'Kendala Lainnya',
-};
+export const BLOCKER_TYPE_LABELS = DYNAMIC_BLOCKER_TYPE_LABELS;
 
-export const BLOCKER_IMPACT_LABELS: Record<string, string> = {
-  TASK: 'Tugas Pribadi (Hanya menghambat 1 tugas milik pelapor sendiri)',
-  TEAM: 'Satu Tim / Divisi (Menghambat pekerjaan beberapa rekan kerja dalam satu tim)',
-  MILESTONE: 'Target & Tenggat Waktu (Mengancam jadwal tenggat penting yang sudah disepakati)',
-  PROJECT: 'Jadwal Proyek Lintas Tim (Menghambat jadwal proyek besar lintas tim)',
-  COMPANY_OPS: 'Operasional Kantor (Mengganggu aktivitas kerja banyak orang di kantor)',
-  PRODUCTION: 'Layanan Langsung Pengguna (Aplikasi/sistem klien sedang gangguan atau mati)',
-  CLIENT: 'Kepuasan & Hubungan Klien (Berisiko membuat klien komplain atau membatalkan kerja sama)',
-  FINANCIAL: 'Keuangan & Kerugian Uang (Berpotensi menimbulkan kerugian uang atau denda)',
-  COMPLIANCE: 'Hukum & Keamanan Data (Berisiko melanggar aturan hukum, kontrak, atau keamanan data)',
-};
+export const BLOCKER_IMPACT_LABELS = DYNAMIC_BLOCKER_IMPACT_LABELS;
 
 export function formatBlockerTypeLabel(type?: string | null): string {
   const code = String(type || '').trim();
@@ -94,12 +53,12 @@ export function formatBlockerTypeLabel(type?: string | null): string {
 export function normalizeBlockerImpacts(
   impactsInput?: (BlockerImpact | string)[] | null,
   singleImpactInput?: BlockerImpact | string | null,
-): BlockerImpact[] {
+): string[] {
   if (Array.isArray(impactsInput) && impactsInput.length > 0) {
-    return Array.from(new Set(impactsInput.filter(Boolean))) as BlockerImpact[];
+    return Array.from(new Set(impactsInput.filter(Boolean).map((v) => String(v))));
   }
   if (singleImpactInput) {
-    return [singleImpactInput as BlockerImpact];
+    return [String(singleImpactInput)];
   }
   return [];
 }
@@ -642,13 +601,49 @@ export class BlockerService {
     private readonly prisma: PrismaService,
     private readonly clockService: ClockService,
     private readonly policyService: PolicyService,
+    @Optional() private readonly taxonomyService?: BlockerTaxonomyService,
   ) {}
 
-  private resolveAndValidateImpacts(
-    impactsInput?: BlockerImpact[],
-    singleImpactInput?: BlockerImpact,
-  ): BlockerImpact[] {
-    const validImpacts = new Set<string>(Object.values(BlockerImpact));
+  private async resolveAndValidateCategory(
+    categoryCode: string,
+    allowedLegacyCode?: string,
+  ): Promise<string> {
+    if (this.taxonomyService) {
+      return this.taxonomyService.validateCategoryCode(categoryCode, allowedLegacyCode);
+    }
+    const normalized = String(categoryCode || '').trim().toUpperCase();
+    const validTypes = new Set<string>([
+      ...Object.values(BlockerType),
+      ...Object.keys(BLOCKER_TYPE_LABELS),
+    ]);
+    if (!validTypes.has(normalized) && normalized !== allowedLegacyCode) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Jenis kendala tidak valid.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+    return normalized;
+  }
+
+  private async resolveAndValidateImpacts(
+    impactsInput?: string[],
+    singleImpactInput?: string,
+    allowedLegacyCodes: string[] = [],
+  ): Promise<string[]> {
+    if (this.taxonomyService) {
+      return this.taxonomyService.validateImpactCodes(
+        impactsInput,
+        singleImpactInput,
+        allowedLegacyCodes,
+      );
+    }
+
+    const validImpacts = new Set<string>([
+      ...Object.values(BlockerImpact),
+      ...Object.keys(BLOCKER_IMPACT_LABELS),
+      ...allowedLegacyCodes,
+    ]);
     if (impactsInput !== undefined) {
       if (!Array.isArray(impactsInput) || impactsInput.length < 1 || impactsInput.length > 3) {
         throw new AppException({
@@ -709,8 +704,10 @@ export class BlockerService {
       });
     }
 
-    const normalizedImpacts = this.resolveAndValidateImpacts(dto.impacts, dto.impact);
+    const validatedType = await this.resolveAndValidateCategory(dto.type);
+    const normalizedImpacts = await this.resolveAndValidateImpacts(dto.impacts, dto.impact);
     const primaryImpact = normalizedImpacts[0];
+    dto.type = validatedType;
 
     if (
       dto.type === BlockerType.CROSS_TEAM &&
@@ -1484,7 +1481,10 @@ export class BlockerService {
 
       // 3. Jalur cadangan lintas divisi jika kategori belum memiliki Penanggung Jawab Kategori resmi
       if (!isReporterCategoryOwner) {
-        const target = BLOCKER_TYPE_DIVISION_ROUTING[input.type || ''];
+        const target =
+          (this.taxonomyService
+            ? await this.taxonomyService.resolveDivisionRouting(input.type)
+            : null) || BLOCKER_TYPE_DIVISION_ROUTING[input.type || ''];
         if (target) {
           const divisionOwner = await this.resolveDivisionOwnerCandidate(
             target.function,
@@ -3443,8 +3443,18 @@ export class BlockerService {
       });
     }
 
-    const normalizedImpacts = this.resolveAndValidateImpacts(dto.impacts, dto.impact);
+    const validatedType = await this.resolveAndValidateCategory(dto.type, ticket?.type);
+    const existingImpacts = normalizeBlockerImpacts(
+      (ticket as any)?.impacts,
+      ticket?.impact,
+    );
+    const normalizedImpacts = await this.resolveAndValidateImpacts(
+      dto.impacts,
+      dto.impact,
+      existingImpacts,
+    );
     const primaryImpact = normalizedImpacts[0];
+    dto.type = validatedType;
     const nextWaitingForFunction =
       dto.type === BlockerType.CROSS_TEAM
         ? dto.waitingForFunction !== undefined

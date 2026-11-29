@@ -30,6 +30,7 @@ import {
   Network,
   UserCheck,
   Sliders,
+  Tags,
   Megaphone,
   LogOut,
   X,
@@ -160,6 +161,7 @@ const iconMap: Record<string, any> = {
   Network,
   UserCheck,
   Sliders,
+  Tags,
   Megaphone,
 };
 

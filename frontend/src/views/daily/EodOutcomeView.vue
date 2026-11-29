@@ -2,6 +2,9 @@
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
 import AccessLink from '../../components/AccessLink.vue';
+import EvidenceUploader from '../../components/EvidenceUploader.vue';
+import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
+import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
 import { useAuthStore } from '../../stores/auth';
 import { ref, computed, onMounted, watch } from 'vue';
 import { apiClient } from '../../api/client';
@@ -54,6 +57,11 @@ interface CommitmentOutcomeItem {
   outcomeReason: string;
   continuation: 'CONTINUE' | 'DO_NOT_CONTINUE';
   continuationReason: string;
+  beforeEvidences: WorkEvidenceItem[];
+  afterEvidences: WorkEvidenceItem[];
+  afterFiles: WorkEvidenceItem[];
+  afterLinks: string[];
+  noBeforeEvidenceDeclared: boolean;
 }
 
 interface AdditionalWorkOutcomeItem {
@@ -64,6 +72,11 @@ interface AdditionalWorkOutcomeItem {
   outcomeReason: string;
   continuation: 'CONTINUE' | 'DO_NOT_CONTINUE';
   continuationReason: string;
+  beforeEvidences: WorkEvidenceItem[];
+  afterEvidences: WorkEvidenceItem[];
+  afterFiles: WorkEvidenceItem[];
+  afterLinks: string[];
+  noBeforeEvidenceDeclared: boolean;
 }
 
 // State
@@ -583,6 +596,13 @@ async function loadTodayState() {
           outcomeReason: c.outcomeReason || '',
           continuation: c.continuation || 'DO_NOT_CONTINUE',
           continuationReason: c.continuationReason || '',
+          beforeEvidences: c.beforeEvidences || [],
+          afterEvidences: c.afterEvidences || [],
+          afterFiles: (c.afterEvidences || []).filter((e: any) => e.evidenceType === 'FILE'),
+          afterLinks: (c.afterEvidences || [])
+            .filter((e: any) => e.evidenceType === 'LINK' && e.externalUrl)
+            .map((e: any) => e.externalUrl),
+          noBeforeEvidenceDeclared: Boolean(c.noBeforeEvidenceDeclared),
         }));
       }
 
@@ -595,6 +615,13 @@ async function loadTodayState() {
           outcomeReason: w.outcomeReason || '',
           continuation: w.continuation || 'DO_NOT_CONTINUE',
           continuationReason: w.continuationReason || '',
+          beforeEvidences: w.beforeEvidences || [],
+          afterEvidences: w.afterEvidences || [],
+          afterFiles: (w.afterEvidences || []).filter((e: any) => e.evidenceType === 'FILE'),
+          afterLinks: (w.afterEvidences || [])
+            .filter((e: any) => e.evidenceType === 'LINK' && e.externalUrl)
+            .map((e: any) => e.externalUrl),
+          noBeforeEvidenceDeclared: Boolean(w.noBeforeEvidenceDeclared),
         }));
       }
 
@@ -631,7 +658,7 @@ async function loadTodayState() {
 async function submitEod(bypassMismatchConfirm = false) {
   errorMessage.value = null;
 
-  // Validasi outcome & continuation (hanya wajib alasan kelanjutan jika outcome Sebagian / Belum Selesai)
+  // Validasi outcome, continuation, dan Wajib Cerdas Bukti Sesudah (Gelombang 2A)
   const itemsToValidate = [
     ...commitments.value.map((c) => ({
       label: `Komitmen #${c.sequenceNo}`,
@@ -639,6 +666,7 @@ async function submitEod(bypassMismatchConfirm = false) {
       outcomeReason: c.outcomeReason,
       continuation: c.continuation,
       continuationReason: c.continuationReason,
+      afterCount: c.afterFiles.length + c.afterLinks.length,
     })),
     ...additionalWorks.value.map((w) => ({
       label: `Pekerjaan Tambahan "${w.taskText.slice(0, 20)}..."`,
@@ -646,6 +674,7 @@ async function submitEod(bypassMismatchConfirm = false) {
       outcomeReason: w.outcomeReason,
       continuation: w.continuation,
       continuationReason: w.continuationReason,
+      afterCount: w.afterFiles.length + w.afterLinks.length,
     })),
   ];
 
@@ -660,6 +689,13 @@ async function submitEod(bypassMismatchConfirm = false) {
       item.continuationReason.trim().length === 0
     ) {
       errorMessage.value = `${item.label}: Alasan tidak dilanjutkan wajib diisi bila tugas dipilih Tidak Dilanjutkan.`;
+      return;
+    }
+    if (
+      (item.outcome === 'COMPLETED' || item.outcome === 'PARTIALLY_COMPLETED') &&
+      item.afterCount === 0
+    ) {
+      errorMessage.value = `${item.label}: Wajib melampirkan minimal 1 bukti penyelesaian (file, gambar, atau tautan) pada tahap Sesudah untuk status Selesai / Sebagian.`;
       return;
     }
   }
@@ -689,6 +725,9 @@ async function submitEod(bypassMismatchConfirm = false) {
           needsContinuation(c.outcome) && c.continuationReason.trim()
             ? c.continuationReason.trim()
             : undefined,
+        afterEvidenceIds:
+          c.afterFiles.length > 0 ? c.afterFiles.map((f) => f.id) : undefined,
+        afterEvidenceLinks: c.afterLinks.length > 0 ? c.afterLinks : undefined,
       })),
       additionalWorkOutcomes: additionalWorks.value.map((w) => ({
         additionalWorkId: w.id,
@@ -699,6 +738,9 @@ async function submitEod(bypassMismatchConfirm = false) {
           needsContinuation(w.outcome) && w.continuationReason.trim()
             ? w.continuationReason.trim()
             : undefined,
+        afterEvidenceIds:
+          w.afterFiles.length > 0 ? w.afterFiles.map((f) => f.id) : undefined,
+        afterEvidenceLinks: w.afterLinks.length > 0 ? w.afterLinks : undefined,
       })),
       finalDailyStatus: finalDailyStatus.value, // DEC-003: Hak konfirmasi status GREEN dijamin bebas
       dailyRiskExplanation:
@@ -1053,6 +1095,23 @@ onMounted(() => {
                   ></textarea>
                 </div>
               </div>
+
+              <!-- Bukti Sebelum (acuan) & Input Bukti Sesudah (Wajib Cerdas) -->
+              <EvidenceBeforeAfterCard
+                :before-evidences="c.beforeEvidences"
+                :no-before-evidence-declared="c.noBeforeEvidenceDeclared"
+                :show-after="false"
+                compact
+              />
+              <div class="form-group mt-2">
+                <EvidenceUploader
+                  stage="AFTER"
+                  v-model:files="c.afterFiles"
+                  v-model:links="c.afterLinks"
+                  :required="c.outcome === 'COMPLETED' || c.outcome === 'PARTIALLY_COMPLETED'"
+                  :disabled="isFormLocked"
+                />
+              </div>
             </div>
           </div>
 
@@ -1097,6 +1156,14 @@ onMounted(() => {
                   <span class="summary-meta-val">{{ c.outcomeReason || '-' }}</span>
                 </div>
               </div>
+
+              <EvidenceBeforeAfterCard
+                :before-evidences="c.beforeEvidences"
+                :after-evidences="c.afterEvidences"
+                :no-before-evidence-declared="c.noBeforeEvidenceDeclared"
+                :show-after="true"
+                compact
+              />
             </div>
           </div>
         </div>
@@ -1185,6 +1252,23 @@ onMounted(() => {
                   ></textarea>
                 </div>
               </div>
+
+              <!-- Bukti Sebelum (acuan) & Input Bukti Sesudah Pekerjaan Tambahan (Wajib Cerdas) -->
+              <EvidenceBeforeAfterCard
+                :before-evidences="w.beforeEvidences"
+                :no-before-evidence-declared="w.noBeforeEvidenceDeclared"
+                :show-after="false"
+                compact
+              />
+              <div class="form-group mt-2">
+                <EvidenceUploader
+                  stage="AFTER"
+                  v-model:files="w.afterFiles"
+                  v-model:links="w.afterLinks"
+                  :required="w.outcome === 'COMPLETED' || w.outcome === 'PARTIALLY_COMPLETED'"
+                  :disabled="isFormLocked"
+                />
+              </div>
             </div>
           </div>
 
@@ -1224,6 +1308,14 @@ onMounted(() => {
                   <span class="summary-meta-val">{{ w.outcomeReason || '-' }}</span>
                 </div>
               </div>
+
+              <EvidenceBeforeAfterCard
+                :before-evidences="w.beforeEvidences"
+                :after-evidences="w.afterEvidences"
+                :no-before-evidence-declared="w.noBeforeEvidenceDeclared"
+                :show-after="true"
+                compact
+              />
             </div>
           </div>
         </div>

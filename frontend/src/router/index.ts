@@ -15,6 +15,7 @@ import AdminUsersView from '../views/admin/AdminUsersView.vue';
 import OrgMappingView from '../views/admin/OrgMappingView.vue';
 import TempReviewerView from '../views/admin/TempReviewerView.vue';
 import PolicySettingsView from '../views/admin/PolicySettingsView.vue';
+import BlockerTaxonomyAdminView from '../views/admin/BlockerTaxonomyAdminView.vue';
 import MorningCommitmentView from '../views/daily/MorningCommitmentView.vue';
 import AdditionalWorkView from '../views/daily/AdditionalWorkView.vue';
 import EodOutcomeView from '../views/daily/EodOutcomeView.vue';
@@ -84,6 +85,12 @@ const routes: RouteRecordRaw[] = [
     path: '/admin/policies',
     name: 'admin-policies',
     component: PolicySettingsView,
+    meta: { requiresAuth: true, roles: ADMIN_LEVEL },
+  },
+  {
+    path: '/admin/blocker-taxonomy',
+    name: 'admin-blocker-taxonomy',
+    component: BlockerTaxonomyAdminView,
     meta: { requiresAuth: true, roles: ADMIN_LEVEL },
   },
   {

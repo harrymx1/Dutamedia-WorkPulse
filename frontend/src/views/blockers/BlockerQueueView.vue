@@ -9,10 +9,8 @@ import { useAuthStore } from '../../stores/auth';
 import { formatTimeWib, formatDateTimeWib } from '../../utils/dateTime';
 import {
   BLOCKER_DELETE_REASON_OPTIONS,
-  BLOCKER_IMPACT_OPTIONS,
   BLOCKER_SEVERITY_OPTIONS,
   BLOCKER_STATUS_FILTER_OPTIONS,
-  BLOCKER_TYPE_GROUPS,
   WAITING_FOR_FUNCTION_OPTIONS,
   buildBlockerTicketHistory,
   composeBlockerDescription,
@@ -28,6 +26,7 @@ import {
   type BlockerHistoryEntryType,
   type BlockerTicketStatus,
 } from '../../utils/blockerStatus';
+import { useBlockerTaxonomy } from '../../composables/useBlockerTaxonomy';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -794,7 +793,14 @@ function isSlaBreached(targetStr?: string) {
   return new Date() > new Date(targetStr);
 }
 
+const {
+  blockerTypeGroups: BLOCKER_TYPE_GROUPS,
+  blockerImpactOptions: BLOCKER_IMPACT_OPTIONS,
+  loadBlockerTaxonomy,
+} = useBlockerTaxonomy();
+
 onMounted(() => {
+  void loadBlockerTaxonomy();
   loadBlockers();
 });
 </script>

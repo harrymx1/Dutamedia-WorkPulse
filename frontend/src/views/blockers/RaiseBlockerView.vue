@@ -10,10 +10,8 @@ import { formatTimeWib, formatShortDateTimeWib } from '../../utils/dateTime';
 import { isInternStatus } from '../../utils/employmentStatus';
 import {
   BLOCKER_DELETE_REASON_OPTIONS,
-  BLOCKER_IMPACT_OPTIONS,
   BLOCKER_SEVERITY_OPTIONS,
   BLOCKER_STATUS_LABELS,
-  BLOCKER_TYPE_GROUPS,
   WAITING_FOR_FUNCTION_OPTIONS,
   buildBlockerTicketHistory,
   composeBlockerDescription,
@@ -27,6 +25,7 @@ import {
   toggleImpactSelection,
   type BlockerDeleteReasonCategory,
 } from '../../utils/blockerStatus';
+import { useBlockerTaxonomy } from '../../composables/useBlockerTaxonomy';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -1110,7 +1109,14 @@ async function submitDeleteTicket() {
   }
 }
 
+const {
+  blockerTypeGroups: BLOCKER_TYPE_GROUPS,
+  blockerImpactOptions: BLOCKER_IMPACT_OPTIONS,
+  loadBlockerTaxonomy,
+} = useBlockerTaxonomy();
+
 onMounted(() => {
+  void loadBlockerTaxonomy();
   if (typeof route?.query?.projectCode === 'string' && route.query.projectCode.trim()) {
     authorityContext.value = 'PROJECT_AUTHORITY';
     projectCode.value = route.query.projectCode.trim();

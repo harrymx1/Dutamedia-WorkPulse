@@ -7,6 +7,10 @@ if (!process.env.DATABASE_URL) {
 }
 
 import {
+  DEFAULT_BLOCKER_CATEGORIES,
+  DEFAULT_BLOCKER_IMPACTS,
+} from '../src/daily/constants/blocker-taxonomy.defaults';
+import {
   PrismaClient,
   CanonicalRole,
   CanonicalFunction,
@@ -885,6 +889,48 @@ async function main() {
         },
       });
     }
+  }
+
+  // =========================================================================
+  // 5b-2. SEED MASTER DATA KATEGORI & DAMPAK BLOCKER DINAMIS (Gelombang 2)
+  //       Menggunakan upsert dengan update: {} agar kustomisasi Admin tidak tertimpa.
+  // =========================================================================
+  console.log('🏷️  [5b-2/6] Menyinkronkan Master Kategori & Dampak Blocker...');
+
+  for (const cat of DEFAULT_BLOCKER_CATEGORIES) {
+    await prisma.blockerCategory.upsert({
+      where: { code: cat.code },
+      update: {},
+      create: {
+        code: cat.code,
+        groupName: cat.groupName,
+        name: cat.name,
+        examples: cat.examples,
+        defaultDivision: cat.defaultDivision,
+        defaultDivisionLabel: cat.defaultDivisionLabel,
+        sortOrder: cat.sortOrder,
+        isActive: true,
+        isSystemDefault: cat.isSystemDefault,
+        createdByUserId: adminUser.id,
+      },
+    });
+  }
+
+  for (const imp of DEFAULT_BLOCKER_IMPACTS) {
+    await prisma.blockerImpactConfig.upsert({
+      where: { code: imp.code },
+      update: {},
+      create: {
+        code: imp.code,
+        name: imp.name,
+        meaning: imp.meaning,
+        examples: imp.examples,
+        sortOrder: imp.sortOrder,
+        isActive: true,
+        isSystemDefault: imp.isSystemDefault,
+        createdByUserId: adminUser.id,
+      },
+    });
   }
 
   // =========================================================================

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
+import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
+import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
 import { ref, onMounted } from 'vue';
 import { apiClient } from '../../api/client';
 import { formatDateSpanWib, formatDateWib } from '../../utils/dateTime';
@@ -24,6 +26,9 @@ interface CommitmentRecord {
   outcomeReason?: string;
   continuation?: string;
   continuationReason?: string;
+  noBeforeEvidenceDeclared?: boolean;
+  beforeEvidences?: WorkEvidenceItem[];
+  afterEvidences?: WorkEvidenceItem[];
 }
 
 interface AdditionalWorkRecord {
@@ -34,6 +39,9 @@ interface AdditionalWorkRecord {
   outcomeReason?: string;
   continuation?: string;
   continuationReason?: string;
+  noBeforeEvidenceDeclared?: boolean;
+  beforeEvidences?: WorkEvidenceItem[];
+  afterEvidences?: WorkEvidenceItem[];
 }
 
 interface OrgContextSnapshot {
@@ -536,6 +544,13 @@ onMounted(() => {
                             >
                               <strong>Alasan Pembatalan:</strong> {{ c.outcomeReason }}
                             </div>
+                            <EvidenceBeforeAfterCard
+                              :before-evidences="c.beforeEvidences || []"
+                              :after-evidences="c.afterEvidences || []"
+                              :no-before-evidence-declared="Boolean(c.noBeforeEvidenceDeclared)"
+                              :show-after="true"
+                              compact
+                            />
                           </div>
                         </div>
                       </div>
@@ -561,6 +576,13 @@ onMounted(() => {
                             >
                               <strong>Alasan Pembatalan:</strong> {{ w.outcomeReason }}
                             </div>
+                            <EvidenceBeforeAfterCard
+                              :before-evidences="w.beforeEvidences || []"
+                              :after-evidences="w.afterEvidences || []"
+                              :no-before-evidence-declared="Boolean(w.noBeforeEvidenceDeclared)"
+                              :show-after="true"
+                              compact
+                            />
                           </div>
                         </div>
                       </div>

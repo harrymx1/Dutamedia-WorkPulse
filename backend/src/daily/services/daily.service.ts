@@ -1,8 +1,16 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClockService } from '../../common/time/clock.service';
 import { PolicyService } from '../../policy/services/policy.service';
 import { WorkdayService } from './workday.service';
+import {
+  WORK_EVIDENCE_METADATA_SELECT,
+  WorkEvidenceService,
+  assertSmartMandatoryAfterEvidence,
+  assertSmartMandatoryBeforeEvidence,
+  enrichWorkItemWithEvidences,
+  normalizeEvidenceLinks,
+} from './work-evidence.service';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 import { assertUserIsNotIntern } from '../../organization/utils/employment-status.util';
@@ -12,6 +20,7 @@ import {
   CommitmentRisk,
   ContinuationStatus,
   DailyRiskStatus,
+  EvidenceStage,
   LeaveStatus,
   NotificationChannel,
   NotificationStatus,
@@ -29,6 +38,7 @@ export class DailyService {
     private readonly clockService: ClockService,
     private readonly policyService: PolicyService,
     private readonly workdayService: WorkdayService,
+    @Optional() private readonly workEvidenceService?: WorkEvidenceService,
   ) {}
 
   /**
@@ -87,11 +97,21 @@ export class DailyService {
           include: {
             originCommitment: true,
             blockers: true,
+            evidences: {
+              select: WORK_EVIDENCE_METADATA_SELECT,
+              orderBy: { createdAt: 'asc' },
+            },
           },
         },
         additionalWorks: {
           orderBy: { createdAt: 'asc' },
-          include: { assignedByUser: { select: { id: true, fullName: true } } },
+          include: {
+            assignedByUser: { select: { id: true, fullName: true } },
+            evidences: {
+              select: WORK_EVIDENCE_METADATA_SELECT,
+              orderBy: { createdAt: 'asc' },
+            },
+          },
         },
       },
     });
@@ -234,20 +254,27 @@ export class DailyService {
         ...record,
         commitments: (record.commitments || []).map((c: any) => {
           const meta = commitmentMeta[String(c.sequenceNo)] || {};
-          return {
-            ...c,
-            projectCode: meta.projectCode || null,
-            linkedBlockerId: meta.linkedBlockerId || c.blockers?.[0]?.id || null,
-          };
+          return enrichWorkItemWithEvidences(
+            {
+              ...c,
+              projectCode: meta.projectCode || null,
+              linkedBlockerId: meta.linkedBlockerId || c.blockers?.[0]?.id || null,
+            },
+            c.referenceLink,
+          );
         }),
         additionalWorks: (record.additionalWorks || []).map((aw: any) => {
           const meta = additionalWorkMeta[String(aw.id)] || {};
-          return {
-            ...aw,
-            projectCode: meta.projectCode || null,
-            linkedBlockerId: meta.linkedBlockerId || null,
-            referenceLink: meta.referenceLink || null,
-          };
+          const legacyRef = meta.referenceLink || null;
+          return enrichWorkItemWithEvidences(
+            {
+              ...aw,
+              projectCode: meta.projectCode || null,
+              linkedBlockerId: meta.linkedBlockerId || null,
+              referenceLink: legacyRef,
+            },
+            legacyRef,
+          );
         }),
       };
     }
@@ -489,10 +516,26 @@ export class DailyService {
         commitmentMeta[String(seqNo)] = { projectCode, linkedBlockerId };
       }
 
+      // Validasi Wajib Cerdas (Smart Mandatory) Bukti Sebelum (Gelombang 2)
+      const normalizedBeforeLinks = normalizeEvidenceLinks(item.beforeEvidenceLinks);
+      const beforeEvidenceIds = Array.isArray(item.beforeEvidenceIds)
+        ? item.beforeEvidenceIds.filter(Boolean)
+        : [];
+      assertSmartMandatoryBeforeEvidence({
+        itemLabel: `Komitmen #${seqNo}`,
+        beforeEvidenceIds,
+        beforeEvidenceLinks: normalizedBeforeLinks,
+        referenceLink: item.referenceLink,
+        noBeforeEvidenceDeclared: item.noBeforeEvidenceDeclared,
+      });
+
       resolvedCommitments.push({
         sequenceNo: seqNo,
         taskText: item.taskText.trim(),
         referenceLink: item.referenceLink ? item.referenceLink.trim() : null,
+        noBeforeEvidenceDeclared: Boolean(item.noBeforeEvidenceDeclared),
+        beforeEvidenceIds,
+        beforeEvidenceLinks: normalizedBeforeLinks,
         initialRisk: item.initialRisk,
         knownBlockerNote: resolvedKnownBlockerNote,
         supportNeeded: item.supportNeeded ? item.supportNeeded.trim() : null,
@@ -532,6 +575,7 @@ export class DailyService {
     if (existing) {
       savedRecord = await this.executeMorningUpdate(
         existing.id,
+        userId,
         timingConfig,
         orgContextSnapshot,
         morningTiming,
@@ -557,12 +601,13 @@ export class DailyService {
           });
 
           for (const c of resolvedCommitments) {
-            await tx.commitment.create({
+            const createdCommitment = await tx.commitment.create({
               data: {
                 dailyRecordId: created.id,
                 sequenceNo: c.sequenceNo,
                 taskText: c.taskText,
                 referenceLink: c.referenceLink,
+                noBeforeEvidenceDeclared: Boolean(c.noBeforeEvidenceDeclared),
                 initialRisk: c.initialRisk,
                 knownBlockerNote: c.knownBlockerNote,
                 supportNeeded: c.supportNeeded,
@@ -571,6 +616,16 @@ export class DailyService {
                 originCommitmentId: c.originCommitmentId,
               },
             });
+
+            if (createdCommitment?.id && this.workEvidenceService) {
+              await this.workEvidenceService.attachEvidencesInTx(tx, {
+                userId,
+                stage: EvidenceStage.BEFORE,
+                commitmentId: createdCommitment.id,
+                evidenceIds: c.beforeEvidenceIds,
+                evidenceLinks: c.beforeEvidenceLinks,
+              });
+            }
           }
 
           return tx.dailyAccountabilityRecord.findUniqueOrThrow({
@@ -578,6 +633,12 @@ export class DailyService {
             include: {
               commitments: {
                 orderBy: { sequenceNo: 'asc' },
+                include: {
+                  evidences: {
+                    select: WORK_EVIDENCE_METADATA_SELECT,
+                    orderBy: { createdAt: 'asc' },
+                  },
+                },
               },
               additionalWorks: true,
             },
@@ -607,6 +668,7 @@ export class DailyService {
           if (conflicting && conflicting.morningSubmittedAt == null) {
             savedRecord = await this.executeMorningUpdate(
               conflicting.id,
+              userId,
               timingConfig,
               orgContextSnapshot,
               morningTiming,
@@ -639,6 +701,15 @@ export class DailyService {
       });
     }
 
+    if (savedRecord?.commitments) {
+      return {
+        ...savedRecord,
+        commitments: savedRecord.commitments.map((c: any) =>
+          enrichWorkItemWithEvidences(c, c.referenceLink),
+        ),
+      };
+    }
+
     return savedRecord;
   }
 
@@ -647,6 +718,7 @@ export class DailyService {
    */
   private async executeMorningUpdate(
     recordId: string,
+    userId: string,
     timingConfig: any,
     orgContextSnapshot: any,
     morningTiming: TimingStatus,
@@ -656,6 +728,9 @@ export class DailyService {
       sequenceNo: number;
       taskText: string;
       referenceLink: string | null;
+      noBeforeEvidenceDeclared?: boolean;
+      beforeEvidenceIds?: string[];
+      beforeEvidenceLinks?: string[];
       initialRisk: CommitmentRisk;
       knownBlockerNote: string | null;
       supportNeeded: string | null;
@@ -689,12 +764,13 @@ export class DailyService {
       }
 
       for (const c of resolvedCommitments) {
-        await tx.commitment.create({
+        const createdCommitment = await tx.commitment.create({
           data: {
             dailyRecordId: recordId,
             sequenceNo: c.sequenceNo,
             taskText: c.taskText,
             referenceLink: c.referenceLink,
+            noBeforeEvidenceDeclared: Boolean(c.noBeforeEvidenceDeclared),
             initialRisk: c.initialRisk,
             knownBlockerNote: c.knownBlockerNote,
             supportNeeded: c.supportNeeded,
@@ -703,6 +779,16 @@ export class DailyService {
             originCommitmentId: c.originCommitmentId,
           },
         });
+
+        if (createdCommitment?.id && this.workEvidenceService) {
+          await this.workEvidenceService.attachEvidencesInTx(tx, {
+            userId,
+            stage: EvidenceStage.BEFORE,
+            commitmentId: createdCommitment.id,
+            evidenceIds: c.beforeEvidenceIds,
+            evidenceLinks: c.beforeEvidenceLinks,
+          });
+        }
       }
 
       return tx.dailyAccountabilityRecord.findUniqueOrThrow({
@@ -710,6 +796,12 @@ export class DailyService {
         include: {
           commitments: {
             orderBy: { sequenceNo: 'asc' },
+            include: {
+              evidences: {
+                select: WORK_EVIDENCE_METADATA_SELECT,
+                orderBy: { createdAt: 'asc' },
+              },
+            },
           },
           additionalWorks: true,
         },
@@ -1137,18 +1229,55 @@ export class DailyService {
       await assertUserIsNotIntern(this.prisma, dto.assignedByUserId, 'atasan penugas');
     }
 
+    // Validasi Wajib Cerdas (Smart Mandatory) Bukti Sebelum (Gelombang 2)
+    const normalizedBeforeLinks = normalizeEvidenceLinks(dto.beforeEvidenceLinks);
+    const beforeEvidenceIds = Array.isArray(dto.beforeEvidenceIds)
+      ? dto.beforeEvidenceIds.filter(Boolean)
+      : [];
+    assertSmartMandatoryBeforeEvidence({
+      itemLabel: 'Pekerjaan tambahan',
+      beforeEvidenceIds,
+      beforeEvidenceLinks: normalizedBeforeLinks,
+      referenceLink: dto.referenceLink,
+      noBeforeEvidenceDeclared: dto.noBeforeEvidenceDeclared,
+    });
+
     const createdAw = await this.prisma.additionalWork.create({
       data: {
         dailyRecordId: record.id,
         taskText: dto.taskText.trim(),
         reason: dto.reason,
+        noBeforeEvidenceDeclared: Boolean(dto.noBeforeEvidenceDeclared),
         assignedByUserId:
           dto.reason === AdditionalWorkReason.NEWLY_ASSIGNED ? dto.assignedByUserId || null : null,
       },
       include: {
         assignedByUser: { select: { id: true, fullName: true, email: true } },
+        evidences: {
+          select: WORK_EVIDENCE_METADATA_SELECT,
+          orderBy: { createdAt: 'asc' },
+        },
       },
     });
+
+    if (createdAw?.id && this.workEvidenceService) {
+      await this.workEvidenceService.attachEvidencesInTx(this.prisma, {
+        userId,
+        stage: EvidenceStage.BEFORE,
+        additionalWorkId: createdAw.id,
+        evidenceIds: beforeEvidenceIds,
+        evidenceLinks: normalizedBeforeLinks,
+      });
+    }
+
+    const refreshedEvidences =
+      createdAw?.id && (this.prisma as any).workEvidence?.findMany
+        ? await (this.prisma as any).workEvidence.findMany({
+            where: { additionalWorkId: createdAw.id },
+            select: WORK_EVIDENCE_METADATA_SELECT,
+            orderBy: { createdAt: 'asc' },
+          })
+        : createdAw?.evidences || [];
 
     const projectCode = dto.projectCode && dto.projectCode.trim() ? dto.projectCode.trim() : null;
     const linkedBlockerId = dto.linkedBlockerId && dto.linkedBlockerId.trim() ? dto.linkedBlockerId.trim() : null;
@@ -1185,17 +1314,22 @@ export class DailyService {
           projectCode,
           linkedBlockerId,
           referenceLink,
+          noBeforeEvidenceDeclared: Boolean(dto.noBeforeEvidenceDeclared),
         },
       );
     }
 
     if (!createdAw) return createdAw;
-    return {
-      ...createdAw,
-      projectCode,
-      linkedBlockerId,
+    return enrichWorkItemWithEvidences(
+      {
+        ...createdAw,
+        evidences: refreshedEvidences,
+        projectCode,
+        linkedBlockerId,
+        referenceLink,
+      },
       referenceLink,
-    };
+    );
   }
 
   async updateAdditionalWork(userId: string, workId: string, dto: SubmitAdditionalWorkDto) {
@@ -1208,6 +1342,10 @@ export class DailyService {
           },
         },
         assignedByUser: { select: { id: true, fullName: true, email: true } },
+        evidences: {
+          select: WORK_EVIDENCE_METADATA_SELECT,
+          orderBy: { createdAt: 'asc' },
+        },
       },
     });
 
@@ -1245,6 +1383,23 @@ export class DailyService {
       await assertUserIsNotIntern(this.prisma, dto.assignedByUserId, 'atasan penugas');
     }
 
+    const normalizedBeforeLinks = normalizeEvidenceLinks(dto.beforeEvidenceLinks);
+    const existingBeforeFileIds = (existing.evidences || [])
+      .filter((e: any) => e.stage === EvidenceStage.BEFORE && e.evidenceType === 'FILE')
+      .map((e: any) => e.id);
+    const effectiveBeforeIds =
+      dto.beforeEvidenceIds !== undefined
+        ? dto.beforeEvidenceIds.filter(Boolean)
+        : existingBeforeFileIds;
+
+    assertSmartMandatoryBeforeEvidence({
+      itemLabel: 'Pekerjaan tambahan',
+      beforeEvidenceIds: effectiveBeforeIds,
+      beforeEvidenceLinks: normalizedBeforeLinks,
+      referenceLink: dto.referenceLink,
+      noBeforeEvidenceDeclared: dto.noBeforeEvidenceDeclared,
+    });
+
     const currentSnap = (existing.dailyRecord.orgContextSnapshot as any) || {};
     const prevMeta = currentSnap.additionalWorkMeta?.[String(workId)] || {};
     const valueBefore = {
@@ -1264,12 +1419,36 @@ export class DailyService {
       data: {
         taskText: dto.taskText.trim(),
         reason: dto.reason,
+        noBeforeEvidenceDeclared: Boolean(dto.noBeforeEvidenceDeclared),
         assignedByUserId: nextAssignedByUserId,
       },
       include: {
         assignedByUser: { select: { id: true, fullName: true, email: true } },
+        evidences: {
+          select: WORK_EVIDENCE_METADATA_SELECT,
+          orderBy: { createdAt: 'asc' },
+        },
       },
     });
+
+    if (this.workEvidenceService) {
+      await this.workEvidenceService.attachEvidencesInTx(this.prisma, {
+        userId,
+        stage: EvidenceStage.BEFORE,
+        additionalWorkId: workId,
+        evidenceIds: effectiveBeforeIds,
+        evidenceLinks: normalizedBeforeLinks,
+        replaceExistingLinks: dto.beforeEvidenceLinks !== undefined,
+      });
+    }
+
+    const refreshedEvidences = (this.prisma as any).workEvidence?.findMany
+      ? await (this.prisma as any).workEvidence.findMany({
+          where: { additionalWorkId: workId },
+          select: WORK_EVIDENCE_METADATA_SELECT,
+          orderBy: { createdAt: 'asc' },
+        })
+      : updatedAw?.evidences || [];
 
     const projectCode = dto.projectCode && dto.projectCode.trim() ? dto.projectCode.trim() : null;
     const linkedBlockerId = dto.linkedBlockerId && dto.linkedBlockerId.trim() ? dto.linkedBlockerId.trim() : null;
@@ -1334,12 +1513,16 @@ export class DailyService {
       });
     }
 
-    return {
-      ...updatedAw,
-      projectCode,
-      linkedBlockerId,
+    return enrichWorkItemWithEvidences(
+      {
+        ...updatedAw,
+        evidences: refreshedEvidences,
+        projectCode,
+        linkedBlockerId,
+        referenceLink,
+      },
       referenceLink,
-    };
+    );
   }
 
   async deleteAdditionalWork(userId: string, workId: string, deleteReason: string) {
@@ -1508,8 +1691,22 @@ export class DailyService {
         },
       },
       include: {
-        commitments: true,
-        additionalWorks: true,
+        commitments: {
+          include: {
+            evidences: {
+              select: WORK_EVIDENCE_METADATA_SELECT,
+              orderBy: { createdAt: 'asc' },
+            },
+          },
+        },
+        additionalWorks: {
+          include: {
+            evidences: {
+              select: WORK_EVIDENCE_METADATA_SELECT,
+              orderBy: { createdAt: 'asc' },
+            },
+          },
+        },
       },
     });
 
@@ -1569,26 +1766,85 @@ export class DailyService {
       });
     }
 
-    const preparedCommitments = dto.commitmentOutcomes.map((item) => ({
-      commitmentId: item.commitmentId,
-      data: this.prepareEodOutcomeData(item, 'Komitmen'),
-    }));
-    const preparedAdditionalWorks = (dto.additionalWorkOutcomes || []).map((item) => ({
-      additionalWorkId: item.additionalWorkId,
-      data: this.prepareEodOutcomeData(item, 'Pekerjaan tambahan'),
-    }));
+    const existingCommitmentsMap = new Map<string, any>(
+      ((record as any).commitments || []).map((c: any) => [c.id, c]),
+    );
+    const existingAwMap = new Map<string, any>(
+      ((record as any).additionalWorks || []).map((aw: any) => [aw.id, aw]),
+    );
+
+    const preparedCommitments = dto.commitmentOutcomes.map((item, idx) => {
+      const data = this.prepareEodOutcomeData(item, 'Komitmen');
+      const afterEvidenceLinks = normalizeEvidenceLinks(item.afterEvidenceLinks);
+      const afterEvidenceIds = Array.isArray(item.afterEvidenceIds)
+        ? item.afterEvidenceIds.filter(Boolean)
+        : [];
+      const existingAfterCount = (
+        existingCommitmentsMap.get(item.commitmentId)?.evidences || []
+      ).filter((e: any) => e.stage === EvidenceStage.AFTER).length;
+
+      assertSmartMandatoryAfterEvidence({
+        itemLabel: `Komitmen #${idx + 1}`,
+        outcome: item.outcome,
+        afterEvidenceIds,
+        afterEvidenceLinks,
+        existingAfterCount,
+      });
+
+      return {
+        commitmentId: item.commitmentId,
+        data,
+        afterEvidenceIds,
+        afterEvidenceLinks,
+      };
+    });
+
+    const preparedAdditionalWorks = (dto.additionalWorkOutcomes || []).map((item, idx) => {
+      const data = this.prepareEodOutcomeData(item, 'Pekerjaan tambahan');
+      const afterEvidenceLinks = normalizeEvidenceLinks(item.afterEvidenceLinks);
+      const afterEvidenceIds = Array.isArray(item.afterEvidenceIds)
+        ? item.afterEvidenceIds.filter(Boolean)
+        : [];
+      const existingAfterCount = (
+        existingAwMap.get(item.additionalWorkId)?.evidences || []
+      ).filter((e: any) => e.stage === EvidenceStage.AFTER).length;
+
+      assertSmartMandatoryAfterEvidence({
+        itemLabel: `Pekerjaan tambahan #${idx + 1}`,
+        outcome: item.outcome,
+        afterEvidenceIds,
+        afterEvidenceLinks,
+        existingAfterCount,
+      });
+
+      return {
+        additionalWorkId: item.additionalWorkId,
+        data,
+        afterEvidenceIds,
+        afterEvidenceLinks,
+      };
+    });
 
     const eodTiming =
       currentTimeStr <= (timingConfig.eodOnTimeCutoff || '17:00')
         ? TimingStatus.ON_TIME
         : TimingStatus.LATE;
 
-    return this.prisma.$transaction(async (tx) => {
+    const savedEodRecord = await this.prisma.$transaction(async (tx) => {
       for (const item of preparedCommitments) {
         await tx.commitment.update({
           where: { id: item.commitmentId },
           data: item.data,
         });
+        if (this.workEvidenceService) {
+          await this.workEvidenceService.attachEvidencesInTx(tx, {
+            userId,
+            stage: EvidenceStage.AFTER,
+            commitmentId: item.commitmentId,
+            evidenceIds: item.afterEvidenceIds,
+            evidenceLinks: item.afterEvidenceLinks,
+          });
+        }
       }
 
       for (const item of preparedAdditionalWorks) {
@@ -1596,6 +1852,15 @@ export class DailyService {
           where: { id: item.additionalWorkId },
           data: item.data,
         });
+        if (this.workEvidenceService) {
+          await this.workEvidenceService.attachEvidencesInTx(tx, {
+            userId,
+            stage: EvidenceStage.AFTER,
+            additionalWorkId: item.additionalWorkId,
+            evidenceIds: item.afterEvidenceIds,
+            evidenceLinks: item.afterEvidenceLinks,
+          });
+        }
       }
 
       // Update record EOD secara atomic dengan conditional guard (eodSubmittedAt: null)
@@ -1639,14 +1904,38 @@ export class DailyService {
         include: {
           commitments: {
             orderBy: { sequenceNo: 'asc' },
+            include: {
+              evidences: {
+                select: WORK_EVIDENCE_METADATA_SELECT,
+                orderBy: { createdAt: 'asc' },
+              },
+            },
           },
           additionalWorks: {
             orderBy: { createdAt: 'asc' },
-            include: { assignedByUser: { select: { id: true, fullName: true } } },
+            include: {
+              assignedByUser: { select: { id: true, fullName: true } },
+              evidences: {
+                select: WORK_EVIDENCE_METADATA_SELECT,
+                orderBy: { createdAt: 'asc' },
+              },
+            },
           },
         },
       });
     });
+
+    const snap = (savedEodRecord?.orgContextSnapshot as any) || {};
+    const awMeta = snap.additionalWorkMeta || {};
+    return {
+      ...savedEodRecord,
+      commitments: (savedEodRecord?.commitments || []).map((c: any) =>
+        enrichWorkItemWithEvidences(c, c.referenceLink),
+      ),
+      additionalWorks: (savedEodRecord?.additionalWorks || []).map((aw: any) =>
+        enrichWorkItemWithEvidences(aw, awMeta[String(aw.id)]?.referenceLink || null),
+      ),
+    };
   }
 
   /**
@@ -1667,7 +1956,7 @@ export class DailyService {
       start.setUTCDate(start.getUTCDate() - 6);
     }
 
-    const records = await this.prisma.dailyAccountabilityRecord.findMany({
+    const rawRecords = await this.prisma.dailyAccountabilityRecord.findMany({
       where: {
         userId,
         workDate: {
@@ -1678,11 +1967,50 @@ export class DailyService {
       include: {
         commitments: {
           orderBy: { sequenceNo: 'asc' },
-          include: { blockers: true },
+          include: {
+            blockers: true,
+            evidences: {
+              select: WORK_EVIDENCE_METADATA_SELECT,
+              orderBy: { createdAt: 'asc' },
+            },
+          },
         },
-        additionalWorks: true,
+        additionalWorks: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            assignedByUser: { select: { id: true, fullName: true } },
+            evidences: {
+              select: WORK_EVIDENCE_METADATA_SELECT,
+              orderBy: { createdAt: 'asc' },
+            },
+          },
+        },
       },
       orderBy: { workDate: 'desc' },
+    });
+
+    const records = (rawRecords || []).map((r: any) => {
+      const snap = (r.orgContextSnapshot as any) || {};
+      const awMeta = snap.additionalWorkMeta || {};
+      return {
+        ...r,
+        commitments: (r.commitments || []).map((c: any) =>
+          enrichWorkItemWithEvidences(c, c.referenceLink),
+        ),
+        additionalWorks: (r.additionalWorks || []).map((aw: any) => {
+          const meta = awMeta[String(aw.id)] || {};
+          const legacyRef = meta.referenceLink || null;
+          return enrichWorkItemWithEvidences(
+            {
+              ...aw,
+              projectCode: meta.projectCode || null,
+              linkedBlockerId: meta.linkedBlockerId || null,
+              referenceLink: legacyRef,
+            },
+            legacyRef,
+          );
+        }),
+      };
     });
 
     // Ringkasan KPI

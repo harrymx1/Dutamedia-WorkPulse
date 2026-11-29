@@ -5,6 +5,7 @@ import AccessLink from '../../components/AccessLink.vue';
 import { ref, computed, onMounted } from 'vue';
 import { apiClient } from '../../api/client';
 import { getBlockerTypeInfo, getTicketImpactsList } from '../../utils/blockerStatus';
+import { useBlockerTaxonomy } from '../../composables/useBlockerTaxonomy';
 import { formatTimeWib, formatShortDateTimeWib } from '../../utils/dateTime';
 import {
   Clock,
@@ -163,7 +164,10 @@ function formatCleanBlockerSummary(rawDescription?: string): string {
   return withoutExpectation;
 }
 
+const { loadBlockerTaxonomy } = useBlockerTaxonomy();
+
 onMounted(() => {
+  void loadBlockerTaxonomy();
   loadAgingMetrics(false);
 });
 </script>

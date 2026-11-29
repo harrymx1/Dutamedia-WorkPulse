@@ -8,34 +8,38 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MinLength,
 } from 'class-validator';
 import {
-  BlockerType,
   BlockerSeverity,
-  BlockerImpact,
   AuthorityContext,
   CanonicalFunction,
 } from '@prisma/client';
 
+const TAXONOMY_CODE_REGEX = /^[A-Za-z0-9_]{2,64}$/;
+
 export class RaiseBlockerDto {
-  @IsEnum(BlockerType, { message: 'Jenis kendala tidak valid' })
-  type!: BlockerType;
+  @IsString({ message: 'Jenis kendala wajib dipilih' })
+  @Matches(TAXONOMY_CODE_REGEX, { message: 'Jenis kendala tidak valid' })
+  type!: string;
 
   @IsEnum(BlockerSeverity, { message: 'Tingkat keparahan kendala tidak valid' })
   severity!: BlockerSeverity;
 
   @IsOptional()
-  @IsEnum(BlockerImpact, { message: 'Dampak kendala tidak valid' })
-  impact?: BlockerImpact;
+  @IsString({ message: 'Dampak kendala tidak valid' })
+  @Matches(TAXONOMY_CODE_REGEX, { message: 'Dampak kendala tidak valid' })
+  impact?: string;
 
   @IsOptional()
   @IsArray({ message: 'Daftar dampak kendala harus berupa array' })
   @ArrayMinSize(1, { message: 'Pilih minimal 1 dampak kendala' })
   @ArrayMaxSize(3, { message: 'Pilih maksimal 3 dampak kendala' })
   @ArrayUnique({ message: 'Pilihan dampak kendala tidak boleh duplikat' })
-  @IsEnum(BlockerImpact, { each: true, message: 'Pilihan dampak kendala tidak valid' })
-  impacts?: BlockerImpact[];
+  @IsString({ each: true, message: 'Pilihan dampak kendala tidak valid' })
+  @Matches(TAXONOMY_CODE_REGEX, { each: true, message: 'Pilihan dampak kendala tidak valid' })
+  impacts?: string[];
 
   @IsOptional()
   @IsEnum(CanonicalFunction, { message: 'Divisi yang ditunggu tidak valid' })
@@ -106,23 +110,26 @@ export class RespondSupportContributionDto {
 }
 
 export class UpdateBlockerDto {
-  @IsEnum(BlockerType, { message: 'Jenis kendala tidak valid' })
-  type!: BlockerType;
+  @IsString({ message: 'Jenis kendala wajib dipilih' })
+  @Matches(TAXONOMY_CODE_REGEX, { message: 'Jenis kendala tidak valid' })
+  type!: string;
 
   @IsEnum(BlockerSeverity, { message: 'Tingkat keparahan kendala tidak valid' })
   severity!: BlockerSeverity;
 
   @IsOptional()
-  @IsEnum(BlockerImpact, { message: 'Dampak kendala tidak valid' })
-  impact?: BlockerImpact;
+  @IsString({ message: 'Dampak kendala tidak valid' })
+  @Matches(TAXONOMY_CODE_REGEX, { message: 'Dampak kendala tidak valid' })
+  impact?: string;
 
   @IsOptional()
   @IsArray({ message: 'Daftar dampak kendala harus berupa array' })
   @ArrayMinSize(1, { message: 'Pilih minimal 1 dampak kendala' })
   @ArrayMaxSize(3, { message: 'Pilih maksimal 3 dampak kendala' })
   @ArrayUnique({ message: 'Pilihan dampak kendala tidak boleh duplikat' })
-  @IsEnum(BlockerImpact, { each: true, message: 'Pilihan dampak kendala tidak valid' })
-  impacts?: BlockerImpact[];
+  @IsString({ each: true, message: 'Pilihan dampak kendala tidak valid' })
+  @Matches(TAXONOMY_CODE_REGEX, { each: true, message: 'Pilihan dampak kendala tidak valid' })
+  impacts?: string[];
 
   @IsOptional()
   @IsEnum(CanonicalFunction, { message: 'Divisi yang ditunggu tidak valid' })

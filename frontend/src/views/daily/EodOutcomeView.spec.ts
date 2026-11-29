@@ -943,6 +943,8 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
         }),
       });
 
+    await wrapper.find('.eu-link-input').setValue('https://github.com/dutamedia/workpulse/pull/101');
+    await wrapper.find('.eu-add-link-btn').trigger('click');
     await riskTextarea.setValue('Menunggu approval gateway vendor untuk sandbox klien');
     await submitBtn!.trigger('click');
     await new Promise((resolve) => setTimeout(resolve, 25));
@@ -1068,6 +1070,8 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
     await wrapper.find('input[name="outcome-c-switch-1"][value="PARTIALLY_COMPLETED"]').setValue(true);
     await wrapper.find('input[name="cont-c-switch-1"][value="CONTINUE"]').setValue(true);
     await wrapper.find('input[name="outcome-c-switch-1"][value="COMPLETED"]').setValue(true);
+    await wrapper.find('.eu-link-input').setValue('https://github.com/dutamedia/workpulse/pull/103');
+    await wrapper.find('.eu-add-link-btn').trigger('click');
 
     const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('Kirim Evaluasi EOD'));
     await submitBtn!.trigger('click');
@@ -1146,6 +1150,12 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
     expect(wrapper.find('input[type="radio"][value="GREEN"]').attributes('disabled')).toBeUndefined();
 
     // Klik Kirim dengan pilihan GREEN -> muncul konfirmasi inline tanpa memblokir permanen
+    for (const input of wrapper.findAll('.eu-link-input')) {
+      await input.setValue('https://github.com/dutamedia/workpulse/pull/104');
+    }
+    for (const btn of wrapper.findAll('.eu-add-link-btn')) {
+      await btn.trigger('click');
+    }
     const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('Kirim Evaluasi EOD'));
     await submitBtn!.trigger('click');
 
@@ -1270,6 +1280,13 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
     // 4. Simpan draf ulang lalu Kirim Evaluasi EOD -> draf lokal otomatis terhapus saat submit sukses
     await wrapper2.find('[data-testid="btn-save-eod-draft"]').trigger('click');
     expect(window.localStorage.getItem(storageKey)).toBeTruthy();
+
+    for (const input of wrapper2.findAll('.eu-link-input')) {
+      await input.setValue('https://github.com/dutamedia/workpulse/pull/105');
+    }
+    for (const btn of wrapper2.findAll('.eu-add-link-btn')) {
+      await btn.trigger('click');
+    }
 
     await wrapper2.find('[data-testid="btn-submit-eod"]').trigger('click');
     await new Promise((resolve) => setTimeout(resolve, 25));

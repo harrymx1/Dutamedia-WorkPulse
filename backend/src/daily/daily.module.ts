@@ -1,19 +1,36 @@
 import { Module } from '@nestjs/common';
 import { DailyController } from './controllers/daily.controller';
 import { BlockerController } from './controllers/blocker.controller';
+import { BlockerTaxonomyController } from './controllers/blocker-taxonomy.controller';
 import { DailyService } from './services/daily.service';
 import { BlockerService } from './services/blocker.service';
+import { BlockerTaxonomyService } from './services/blocker-taxonomy.service';
 import { WorkdayService } from './services/workday.service';
+import { WorkEvidenceService } from './services/work-evidence.service';
 import { ClockService } from '../common/time/clock.service';
+import { StorageModule } from '../common/storage/storage.module';
 import { AuthModule } from '../auth/auth.module';
 import { PolicyModule } from '../policy/policy.module';
 import { OrganizationModule } from '../organization/organization.module';
 
 @Module({
-  imports: [AuthModule, PolicyModule, OrganizationModule],
-  controllers: [DailyController, BlockerController],
-  providers: [DailyService, BlockerService, WorkdayService, ClockService],
-  exports: [DailyService, BlockerService, WorkdayService],
+  imports: [AuthModule, PolicyModule, OrganizationModule, StorageModule],
+  controllers: [DailyController, BlockerController, BlockerTaxonomyController],
+  providers: [
+    DailyService,
+    BlockerService,
+    BlockerTaxonomyService,
+    WorkdayService,
+    WorkEvidenceService,
+    ClockService,
+  ],
+  exports: [
+    DailyService,
+    BlockerService,
+    BlockerTaxonomyService,
+    WorkdayService,
+    WorkEvidenceService,
+  ],
 })
 export class DailyModule {}
 

@@ -129,6 +129,7 @@ model User {
   reviewedCorrections        CorrectionRequest[]          @relation("ReviewedCorrections")
   userExemptions             BoundedExemption[]           @relation("UserExemptions")
   createdExemptions          BoundedExemption[]           @relation("CreatedExemptions")
+  uploadedWorkEvidences      WorkEvidence[]               @relation("UploadedWorkEvidences")
 
   @@map("users")
 }
@@ -212,16 +213,54 @@ model ProjectAuthorityMapping {
   @@map("project_authority_mappings")
 }
 
+model BlockerCategory {
+  id                   String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                 String             @unique @db.VarChar(64)
+  groupName            String             @map("group_name") @db.VarChar(120)
+  name                 String             @db.VarChar(150)
+  examples             String             @db.Text
+  defaultDivision      CanonicalFunction? @map("default_division")
+  defaultDivisionLabel String?            @map("default_division_label") @db.VarChar(120)
+  sortOrder            Int                @default(100) @map("sort_order")
+  isActive             Boolean            @default(true) @map("is_active")
+  isSystemDefault      Boolean            @default(false) @map("is_system_default")
+  createdByUserId      String?            @map("created_by_user_id") @db.Uuid
+  updatedByUserId      String?            @map("updated_by_user_id") @db.Uuid
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt            DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@index([isActive, sortOrder], map: "idx_blocker_categories_active_sort")
+  @@map("blocker_categories")
+}
+
+model BlockerImpactConfig {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code            String   @unique @db.VarChar(64)
+  name            String   @db.VarChar(150)
+  meaning         String   @db.Text
+  examples        String   @db.Text
+  sortOrder       Int      @default(100) @map("sort_order")
+  isActive        Boolean  @default(true) @map("is_active")
+  isSystemDefault Boolean  @default(false) @map("is_system_default")
+  createdByUserId String?  @map("created_by_user_id") @db.Uuid
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@index([isActive, sortOrder], map: "idx_blocker_impacts_active_sort")
+  @@map("blocker_impacts")
+}
+
 model BlockerCategoryOwner {
-  id               String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  blockerType      BlockerType @map("blocker_type")
-  ownerUserId      String      @map("owner_user_id") @db.Uuid
-  effectiveDate    DateTime    @map("effective_date") @db.Date
-  endDate          DateTime?   @map("end_date") @db.Date
-  assignmentReason String      @map("assignment_reason") @db.Text
-  createdByUserId  String      @map("created_by_user_id") @db.Uuid
-  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz()
-  updatedAt        DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  blockerType      String    @map("blocker_type") @db.VarChar(64)
+  ownerUserId      String    @map("owner_user_id") @db.Uuid
+  effectiveDate    DateTime  @map("effective_date") @db.Date
+  endDate          DateTime? @map("end_date") @db.Date
+  assignmentReason String    @map("assignment_reason") @db.Text
+  createdByUserId  String    @map("created_by_user_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   owner     User @relation("BlockerCategoryOwnerUser", fields: [ownerUserId], references: [id], onDelete: Restrict)
   createdBy User @relation("BlockerCategoryOwnerCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
@@ -468,32 +507,48 @@ model DailyAccountabilityRecord {
   @@map("daily_accountability_records")
 }
 
-model Commitment {
-  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  dailyRecordId      String              @map("daily_record_id") @db.Uuid
-  sequenceNo         Int                 @map("sequence_no") @db.SmallInt
-  taskText           String              @map("task_text") @db.Text
-  referenceLink      String?             @map("reference_link") @db.VarChar(500)
-  initialRisk        CommitmentRisk      @map("initial_risk")
-  knownBlockerNote   String?             @map("known_blocker_note") @db.Text
-  supportNeeded      String?             @map("support_needed") @db.Text
-  isCarryOver        Boolean             @default(false) @map("is_carry_over")
-  carryOverDaysCount Int                 @default(0) @map("carry_over_days_count")
-  originCommitmentId String?             @map("origin_commitment_id") @db.Uuid
-  outcome            CommitmentOutcome?
-  outcomeReason      String?             @map("outcome_reason") @db.Text
-  continuation       ContinuationStatus?
-  continuationReason String?             @map("continuation_reason") @db.Text
-  isMorningLocked    Boolean             @default(false) @map("is_morning_locked")
-  isEodLocked        Boolean             @default(false) @map("is_eod_locked")
-  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz()
-  updatedAt          DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+enum EvidenceStage {
+  BEFORE
+  AFTER
 
-  dailyRecord      DailyAccountabilityRecord @relation(fields: [dailyRecordId], references: [id], onDelete: Cascade)
-  originCommitment Commitment?               @relation("CommitmentCarryOver", fields: [originCommitmentId], references: [id], onDelete: Restrict)
-  childCommitments Commitment[]              @relation("CommitmentCarryOver")
-  blockers         BlockerTicket[]
+  @@map("evidence_stage_enum")
+}
+
+enum EvidenceType {
+  FILE
+  LINK
+
+  @@map("evidence_type_enum")
+}
+
+model Commitment {
+  id                       String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  dailyRecordId            String              @map("daily_record_id") @db.Uuid
+  sequenceNo               Int                 @map("sequence_no") @db.SmallInt
+  taskText                 String              @map("task_text") @db.Text
+  referenceLink            String?             @map("reference_link") @db.VarChar(500)
+  noBeforeEvidenceDeclared Boolean             @default(false) @map("no_before_evidence_declared")
+  initialRisk              CommitmentRisk      @map("initial_risk")
+  knownBlockerNote         String?             @map("known_blocker_note") @db.Text
+  supportNeeded            String?             @map("support_needed") @db.Text
+  isCarryOver              Boolean             @default(false) @map("is_carry_over")
+  carryOverDaysCount       Int                 @default(0) @map("carry_over_days_count")
+  originCommitmentId       String?             @map("origin_commitment_id") @db.Uuid
+  outcome                  CommitmentOutcome?
+  outcomeReason            String?             @map("outcome_reason") @db.Text
+  continuation             ContinuationStatus?
+  continuationReason       String?             @map("continuation_reason") @db.Text
+  isMorningLocked          Boolean             @default(false) @map("is_morning_locked")
+  isEodLocked              Boolean             @default(false) @map("is_eod_locked")
+  createdAt                DateTime            @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt                DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  dailyRecord        DailyAccountabilityRecord @relation(fields: [dailyRecordId], references: [id], onDelete: Cascade)
+  originCommitment   Commitment?               @relation("CommitmentCarryOver", fields: [originCommitmentId], references: [id], onDelete: Restrict)
+  childCommitments   Commitment[]              @relation("CommitmentCarryOver")
+  blockers           BlockerTicket[]
   correctionRequests CorrectionRequest[]
+  evidences          WorkEvidence[]
 
   @@unique([dailyRecordId, sequenceNo], map: "uq_record_sequence")
   @@index([originCommitmentId], map: "idx_commitments_origin")
@@ -501,33 +556,60 @@ model Commitment {
 }
 
 model AdditionalWork {
-  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  dailyRecordId      String               @map("daily_record_id") @db.Uuid
-  taskText           String               @map("task_text") @db.Text
-  reason             AdditionalWorkReason
-  assignedByUserId   String?              @map("assigned_by_user_id") @db.Uuid
-  outcome            CommitmentOutcome?
-  outcomeReason      String?              @map("outcome_reason") @db.Text
-  continuation       ContinuationStatus?
-  continuationReason String?              @map("continuation_reason") @db.Text
-  isEodLocked        Boolean              @default(false) @map("is_eod_locked")
-  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz()
-  updatedAt          DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+  id                       String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  dailyRecordId            String               @map("daily_record_id") @db.Uuid
+  taskText                 String               @map("task_text") @db.Text
+  reason                   AdditionalWorkReason
+  noBeforeEvidenceDeclared Boolean              @default(false) @map("no_before_evidence_declared")
+  assignedByUserId         String?              @map("assigned_by_user_id") @db.Uuid
+  outcome                  CommitmentOutcome?
+  outcomeReason            String?              @map("outcome_reason") @db.Text
+  continuation             ContinuationStatus?
+  continuationReason       String?              @map("continuation_reason") @db.Text
+  isEodLocked              Boolean              @default(false) @map("is_eod_locked")
+  createdAt                DateTime             @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt                DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   dailyRecord    DailyAccountabilityRecord @relation(fields: [dailyRecordId], references: [id], onDelete: Cascade)
   assignedByUser User?                     @relation("AssignedAdditionalWorks", fields: [assignedByUserId], references: [id], onDelete: Restrict)
+  evidences      WorkEvidence[]
 
   @@map("additional_works")
 }
 
+model WorkEvidence {
+  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  uploadedByUserId String        @map("uploaded_by_user_id") @db.Uuid
+  commitmentId     String?       @map("commitment_id") @db.Uuid
+  additionalWorkId String?       @map("additional_work_id") @db.Uuid
+  stage            EvidenceStage
+  evidenceType     EvidenceType  @map("evidence_type")
+  fileName         String?       @map("file_name") @db.VarChar(255)
+  mimeType         String?       @map("mime_type") @db.VarChar(120)
+  fileSize         Int?          @map("file_size")
+  fileData         Bytes?        @map("file_data")
+  externalUrl      String?       @map("external_url") @db.VarChar(1000)
+  caption          String?       @db.Text
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz()
+
+  uploadedBy     User            @relation("UploadedWorkEvidences", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+  commitment     Commitment?     @relation(fields: [commitmentId], references: [id], onDelete: Cascade)
+  additionalWork AdditionalWork? @relation(fields: [additionalWorkId], references: [id], onDelete: Cascade)
+
+  @@index([commitmentId, stage], map: "idx_work_evidences_commitment_stage")
+  @@index([additionalWorkId, stage], map: "idx_work_evidences_additional_stage")
+  @@index([uploadedByUserId, createdAt], map: "idx_work_evidences_uploader")
+  @@map("work_evidences")
+}
+
 model BlockerTicket {
-  id                            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  raisedByUserId                String           @map("raised_by_user_id") @db.Uuid
-  linkedCommitmentId            String?          @map("linked_commitment_id") @db.Uuid
-  type                          BlockerType
+  id                            String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  raisedByUserId                String             @map("raised_by_user_id") @db.Uuid
+  linkedCommitmentId            String?            @map("linked_commitment_id") @db.Uuid
+  type                          String             @db.VarChar(64)
   severity                      BlockerSeverity
-  impact                        BlockerImpact
-  impacts                       BlockerImpact[]  @default([])
+  impact                        String             @db.VarChar(64)
+  impacts                       String[]           @default([]) @db.VarChar(64)
   waitingForFunction            CanonicalFunction? @map("waiting_for_function")
   description                   String           @db.Text
   ownerNeededType               AuthorityContext @map("owner_needed_type")

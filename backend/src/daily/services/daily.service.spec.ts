@@ -208,7 +208,11 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
       await service.submitMorningCheckin('usr-siti', {
         workDate: '2026-10-28',
         commitments: [
-          { taskText: 'Menyelesaikan endpoint laporan harian', initialRisk: CommitmentRisk.GREEN },
+          {
+            taskText: 'Menyelesaikan endpoint laporan harian',
+            initialRisk: CommitmentRisk.GREEN,
+            noBeforeEvidenceDeclared: true,
+          },
         ],
       });
 
@@ -223,6 +227,7 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
             taskText: 'Refactor scope resolver',
             initialRisk: CommitmentRisk.GREEN,
             originCommitmentId: 'parent-123',
+            referenceLink: 'https://github.com/dutamedia/workpulse/issues/123',
           },
         ],
       };
@@ -271,7 +276,9 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
 
       const dto = {
         workDate: '2026-10-28',
-        commitments: [{ taskText: 'Task 1', initialRisk: CommitmentRisk.GREEN }],
+        commitments: [
+          { taskText: 'Task 1', initialRisk: CommitmentRisk.GREEN, noBeforeEvidenceDeclared: true },
+        ],
       };
 
       await expect(service.submitMorningCheckin('usr-1', dto)).rejects.toThrowError(AppException);
@@ -301,7 +308,9 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
 
       const dto = {
         workDate: '2026-10-28',
-        commitments: [{ taskText: 'Task 1', initialRisk: CommitmentRisk.GREEN }],
+        commitments: [
+          { taskText: 'Task 1', initialRisk: CommitmentRisk.GREEN, noBeforeEvidenceDeclared: true },
+        ],
       };
 
       const result = await service.submitMorningCheckin('usr-1', dto);
@@ -341,12 +350,14 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
           {
             commitmentId: 'c-1',
             outcome: CommitmentOutcome.COMPLETED,
+            afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/101'],
           },
           {
             commitmentId: 'c-2',
             outcome: CommitmentOutcome.PARTIALLY_COMPLETED,
             continuation: ContinuationStatus.CONTINUE,
             continuationReason: 'Perlu verifikasi pengujian tambahan besok',
+            afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/102'],
           },
         ],
         finalDailyStatus: DailyRiskStatus.GREEN, // Karyawan tetap berhak memilih GREEN (DEC-003)
@@ -512,6 +523,7 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
       const result = await service.submitAdditionalWork('usr-1', 'rec-today', {
         taskText: 'Menangani hotfix modul invoice lembur',
         reason: 'OPERATIONAL_INCIDENT' as any,
+        noBeforeEvidenceDeclared: true,
       });
 
       expect(result?.id).toBe('aw-overtime-1');
@@ -664,6 +676,7 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
       const res = await service.submitTodayAdditionalWork('usr-1', {
         taskText: 'Menangani revisi laporan karena pagi rapat mendadak',
         reason: 'MORNING_CUTOFF_MISSED' as any,
+        noBeforeEvidenceDeclared: true,
       });
 
       expect(res?.id).toBe('aw-late-1');
@@ -785,6 +798,7 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
         reason: 'NEWLY_ASSIGNED' as any,
         assignedByUserId: 'mgr-1',
         projectCode: 'PRJ-CORE',
+        noBeforeEvidenceDeclared: true,
       });
 
       expect(updated.taskText).toBe('Tugas diperbarui dari atasan (modul login)');
@@ -989,6 +1003,7 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
             outcome: CommitmentOutcome.COMPLETED,
             continuation: ContinuationStatus.CONTINUE,
             continuationReason: '',
+            afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/201'],
           },
         ],
         additionalWorkOutcomes: [
@@ -997,6 +1012,7 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
             outcome: CommitmentOutcome.COMPLETED,
             continuation: ContinuationStatus.CONTINUE,
             continuationReason: '',
+            afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/202'],
           },
         ],
         finalDailyStatus: DailyRiskStatus.GREEN,
@@ -1276,6 +1292,7 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
             taskText: 'Selesaikan integrasi database staging',
             initialRisk: CommitmentRisk.RED,
             linkedBlockerId: 'blk-open-1',
+            noBeforeEvidenceDeclared: true,
           },
         ],
       });
@@ -1311,11 +1328,52 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
             taskText: 'Lanjutkan refactoring modul analitik hari ke-2',
             initialRisk: CommitmentRisk.AMBER,
             knownBlockerNote: 'Ruang lingkup kompleks dan ada rapat sinkronisasi siang nanti',
+            noBeforeEvidenceDeclared: true,
           },
         ],
       });
 
       expect(res.initialDailyStatus).toBe(DailyRiskStatus.AMBER);
+    });
+
+    it('menegakkan Wajib Cerdas Bukti Sebelum & Sesudah (Gelombang 2A)', async () => {
+      await expect(
+        service.submitMorningCheckin('usr-1', {
+          workDate: '2026-10-28',
+          commitments: [
+            {
+              taskText: 'Komitmen tanpa bukti awal dan tanpa deklarasi',
+              initialRisk: CommitmentRisk.GREEN,
+            },
+          ],
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_FAILED,
+      });
+
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+        id: 'rec-today',
+        userId: 'usr-1',
+        workDate: new Date('2026-10-28'),
+        eodSubmittedAt: null,
+        commitments: [{ id: 'c-1', evidences: [] }],
+        additionalWorks: [],
+      });
+
+      await expect(
+        service.submitEodOutcome('usr-1', {
+          workDate: '2026-10-28',
+          commitmentOutcomes: [
+            {
+              commitmentId: 'c-1',
+              outcome: CommitmentOutcome.COMPLETED,
+            },
+          ],
+          finalDailyStatus: DailyRiskStatus.GREEN,
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_FAILED,
+      });
     });
   });
 });

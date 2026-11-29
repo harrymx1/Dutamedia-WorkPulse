@@ -2,6 +2,9 @@
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
 import AccessLink from '../../components/AccessLink.vue';
+import EvidenceUploader from '../../components/EvidenceUploader.vue';
+import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
+import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
 import { useAuthStore } from '../../stores/auth';
 import { getPromptHintForFunction, resolveUserFunction } from '../../config/prompts';
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
@@ -37,6 +40,11 @@ interface CommitmentSlot {
   supportNeeded: string;
   originCommitmentId?: string;
   carryOverDaysCount: number;
+  beforeFiles: WorkEvidenceItem[];
+  beforeLinks: string[];
+  beforeEvidences: WorkEvidenceItem[];
+  afterEvidences: WorkEvidenceItem[];
+  noBeforeEvidenceDeclared: boolean;
 }
 
 interface ProjectOption {
@@ -124,6 +132,11 @@ const commitmentSlots = ref<CommitmentSlot[]>([
     knownBlockerNote: '',
     supportNeeded: '',
     carryOverDaysCount: 0,
+    beforeFiles: [],
+    beforeLinks: [],
+    beforeEvidences: [],
+    afterEvidences: [],
+    noBeforeEvidenceDeclared: false,
   },
 ]);
 
@@ -272,6 +285,13 @@ async function loadTodayState() {
           supportNeeded: c.supportNeeded || '',
           originCommitmentId: c.originCommitmentId || undefined,
           carryOverDaysCount: c.carryOverDaysCount || 0,
+          beforeFiles: (c.beforeEvidences || []).filter((e: any) => e.evidenceType === 'FILE'),
+          beforeLinks: (c.beforeEvidences || [])
+            .filter((e: any) => e.evidenceType === 'LINK' && e.externalUrl)
+            .map((e: any) => e.externalUrl),
+          beforeEvidences: c.beforeEvidences || [],
+          afterEvidences: c.afterEvidences || [],
+          noBeforeEvidenceDeclared: Boolean(c.noBeforeEvidenceDeclared),
         }));
       }
       isSubmittedSuccess.value = !!morningSubmittedAt.value;
@@ -312,6 +332,11 @@ function addSlot() {
     knownBlockerNote: '',
     supportNeeded: '',
     carryOverDaysCount: 0,
+    beforeFiles: [],
+    beforeLinks: [],
+    beforeEvidences: [],
+    afterEvidences: [],
+    noBeforeEvidenceDeclared: false,
   });
 }
 
@@ -326,6 +351,11 @@ function removeSlot(index: number) {
       knownBlockerNote: '',
       supportNeeded: '',
       carryOverDaysCount: 0,
+      beforeFiles: [],
+      beforeLinks: [],
+      beforeEvidences: [],
+      afterEvidences: [],
+      noBeforeEvidenceDeclared: false,
     };
     showToast('Slot komitmen dikosongkan.');
     return;
@@ -382,6 +412,11 @@ function applyCarryOver(draft: CarryOverDraft, silent = false): boolean {
       supportNeeded: '',
       originCommitmentId: draft.originCommitmentId,
       carryOverDaysCount: draft.carryOverDaysCount,
+      beforeFiles: [],
+      beforeLinks: [],
+      beforeEvidences: [],
+      afterEvidences: [],
+      noBeforeEvidenceDeclared: false,
     };
     selectedCarryOverIds.value = selectedCarryOverIds.value.filter(
       (id) => id !== draft.originCommitmentId,
@@ -592,6 +627,11 @@ function restoreLocalDraft() {
             : undefined,
         carryOverDaysCount:
           typeof s.carryOverDaysCount === 'number' ? s.carryOverDaysCount : 0,
+        beforeFiles: Array.isArray(s.beforeFiles) ? s.beforeFiles : [],
+        beforeLinks: Array.isArray(s.beforeLinks) ? s.beforeLinks : [],
+        beforeEvidences: [],
+        afterEvidences: [],
+        noBeforeEvidenceDeclared: Boolean(s.noBeforeEvidenceDeclared),
       }));
     }
     if (typeof parsed.savedAt === 'string') {
@@ -625,6 +665,11 @@ function clearLocalDraft(silent = false) {
         knownBlockerNote: '',
         supportNeeded: '',
         carryOverDaysCount: 0,
+        beforeFiles: [],
+        beforeLinks: [],
+        beforeEvidences: [],
+        afterEvidences: [],
+        noBeforeEvidenceDeclared: false,
       },
     ];
     showToast('Draf lokal berhasil dihapus.');
@@ -707,6 +752,14 @@ async function submitMorningCheckin() {
         errorMessage.value = `Slot #${i + 1}: Komitmen dengan risiko ${slot.initialRisk} wajib menyertakan uraian potensi kendala.`;
         return;
       }
+      const hasBefore =
+        slot.beforeFiles.length > 0 ||
+        slot.beforeLinks.length > 0 ||
+        slot.referenceLink.trim().length > 0;
+      if (!hasBefore && !slot.noBeforeEvidenceDeclared) {
+        errorMessage.value = `Slot #${i + 1}: Wajib melampirkan minimal 1 bukti kondisi awal (file, gambar, atau tautan) atau mencentang "Belum ada berkas/tautan awal".`;
+        return;
+      }
     }
   }
 
@@ -719,6 +772,10 @@ async function submitMorningCheckin() {
         : commitmentSlots.value.map((s) => ({
             taskText: s.taskText.trim(),
             referenceLink: s.referenceLink.trim() ? s.referenceLink.trim() : undefined,
+            beforeEvidenceIds:
+              s.beforeFiles.length > 0 ? s.beforeFiles.map((f) => f.id) : undefined,
+            beforeEvidenceLinks: s.beforeLinks.length > 0 ? s.beforeLinks : undefined,
+            noBeforeEvidenceDeclared: s.noBeforeEvidenceDeclared || undefined,
             projectCode: s.projectCode.trim() ? s.projectCode.trim() : undefined,
             linkedBlockerId: s.linkedBlockerId.trim() ? s.linkedBlockerId.trim() : undefined,
             initialRisk: s.initialRisk,
@@ -1105,6 +1162,14 @@ onUnmounted(() => {
                   <span class="callout-desc">{{ slot.supportNeeded }}</span>
                 </div>
               </div>
+
+              <EvidenceBeforeAfterCard
+                :before-evidences="slot.beforeEvidences"
+                :after-evidences="slot.afterEvidences"
+                :no-before-evidence-declared="slot.noBeforeEvidenceDeclared"
+                :show-after="slot.afterEvidences.length > 0"
+                compact
+              />
             </div>
           </div>
         </section>
@@ -1369,6 +1434,20 @@ onUnmounted(() => {
                   </div>
                 </div>
               </div>
+            </div>
+
+            <!-- Bukti Kondisi Sebelum (Gelombang 2A — Wajib Cerdas) -->
+            <div class="form-group">
+              <EvidenceUploader
+                stage="BEFORE"
+                v-model:files="slot.beforeFiles"
+                v-model:links="slot.beforeLinks"
+                v-model:no-before-evidence-declared="slot.noBeforeEvidenceDeclared"
+                :legacy-reference-link="slot.referenceLink"
+                :allow-no-before-declaration="true"
+                :required="true"
+                :disabled="isFormLocked"
+              />
             </div>
 
             <!-- Initial Risk Selection -->
