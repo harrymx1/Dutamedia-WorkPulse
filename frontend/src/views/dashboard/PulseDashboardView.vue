@@ -309,7 +309,7 @@ const scopeBadgeLabel = computed(() => {
 
 const scopeSubtitle = computed(() => {
   if (activeScope.value === 'team') {
-    return 'Ringkasan status kerja, komitmen harian, dan kendala (blocker) personel yang tergabung dalam proyek yang Anda pimpin.';
+    return 'Ringkasan status kerja, komitmen harian, dan kendala anggota pada proyek yang Anda pimpin.';
   }
   if (activeScope.value === 'function') {
     return 'Tinjauan operasional seluruh anggota di divisi Anda, kepatuhan komitmen harian, serta eskalasi hambatan kerja.';
@@ -714,7 +714,8 @@ h1 {
 .subtitle {
   font-size: 14px;
   color: var(--color-text-secondary, #5C6E68);
-  max-width: 760px;
+  max-width: 860px;
+  margin: 0;
 }
 
 .scope-pill-box {
