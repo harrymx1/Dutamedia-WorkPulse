@@ -8,6 +8,7 @@ import {
   BlockerDependencySlaService,
   assertNoBlockerDependencyCycle,
   computeAdaptiveSlaMetrics,
+  formatWibDateTime,
 } from './blocker-dependency-sla.service';
 import { AppException } from '../../common/exceptions/app.exception';
 
@@ -333,6 +334,11 @@ describe('BlockerDependencySlaService (Gelombang 3 — Dependensi DAG, Pause/Res
       expect(sla.isPauseOverdue).toBe(true);
       expect(sla.totalPausedMinutes).toBe(180); // 3 jam jeda
       expect(sla.activeElapsedHours).toBe(1); // hanya 1 jam aktif sebelum jeda
+    });
+
+    it('memformat tanggal estimasi lanjut dalam format WIB yang mudah dibaca (bukan ISO UTC mentah)', () => {
+      const formatted = formatWibDateTime(new Date('2026-11-30T08:00:00.000Z'));
+      expect(formatted).toBe('30 Nov 2026, 15:00 WIB');
     });
   });
 });

@@ -58,6 +58,31 @@ export function formatShortBlockerCode(id?: string | null): string {
   return `#BLK-${String(id || '').slice(0, 6).toUpperCase()}`;
 }
 
+const ID_MONTHS_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
+];
+
+export function formatWibDateTime(date: Date): string {
+  const wib = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+  const dd = String(wib.getUTCDate()).padStart(2, '0');
+  const mon = ID_MONTHS_SHORT[wib.getUTCMonth()];
+  const yyyy = wib.getUTCFullYear();
+  const hh = String(wib.getUTCHours()).padStart(2, '0');
+  const mm = String(wib.getUTCMinutes()).padStart(2, '0');
+  return `${dd} ${mon} ${yyyy}, ${hh}:${mm} WIB`;
+}
+
 export function formatPauseDurationLabel(totalSeconds: number): string {
   const safe = Math.max(0, Math.round(totalSeconds || 0));
   if (safe < 60) return '< 1 menit';
@@ -559,7 +584,7 @@ export class BlockerDependencySlaService {
       `Alasan: ${cleanReason}`,
       ...(cleanEvidenceNote ? [`Rencana Sementara / Pendukung: ${cleanEvidenceNote}`] : []),
       ...(parsedExpectedResumeAt
-        ? [`Estimasi Lanjut: ${parsedExpectedResumeAt.toISOString()}`]
+        ? [`Estimasi Lanjut: ${formatWibDateTime(parsedExpectedResumeAt)}`]
         : []),
     ];
 

@@ -94,6 +94,7 @@ interface CandidateBlockerOption {
 }
 
 const showDependencySection = ref(false);
+const depSectionRef = ref<HTMLElement | null>(null);
 const initialDependencies = ref<InitialDependencyDraft[]>([]);
 const candidateBlockers = ref<CandidateBlockerOption[]>([]);
 const loadingCandidateBlockers = ref(false);
@@ -113,10 +114,14 @@ async function loadCandidateBlockers() {
   }
 }
 
-function toggleDependencySection() {
+async function toggleDependencySection() {
   showDependencySection.value = !showDependencySection.value;
-  if (showDependencySection.value && candidateBlockers.value.length === 0) {
-    void loadCandidateBlockers();
+  if (showDependencySection.value) {
+    if (candidateBlockers.value.length === 0) {
+      void loadCandidateBlockers();
+    }
+    await nextTick();
+    depSectionRef.value?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
   }
 }
 
@@ -1807,7 +1812,7 @@ onBeforeUnmount(() => {
           </section>
 
           <!-- Seksi 4 (Opsional): Keterkaitan dengan Kendala Lain (Pilar 3A) -->
-          <section class="form-card dep-optional-card" data-testid="initial-dependencies-section">
+          <section ref="depSectionRef" class="form-card dep-optional-card" data-testid="initial-dependencies-section">
             <div class="dep-optional-head">
               <div class="dep-optional-title">
                 <GitBranch :size="16" />
@@ -4444,6 +4449,8 @@ textarea:focus {
 
 .dep-optional-card {
   padding: 16px 20px;
+  margin-bottom: 112px;
+  scroll-margin-bottom: 112px;
 }
 
 .dep-optional-head {
