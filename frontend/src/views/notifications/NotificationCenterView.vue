@@ -295,6 +295,12 @@ function formatNotificationTypeLabel(type?: string): string {
       return 'Perubahan Kendala';
     case 'BLOCKER_DELETED_BY_REPORTER':
       return 'Pembatalan Kendala';
+    case 'BLOCKER_PAUSED':
+      return 'Jeda Tiket Kendala';
+    case 'BLOCKER_RESUMED':
+      return 'Kendala Dilanjutkan';
+    case 'BLOCKER_DEPENDENCY_UNBLOCKED':
+      return 'Prasyarat Kendala Selesai';
     case 'POLICY_UPDATED':
       return 'Pembaruan Kebijakan';
     case 'POLICY_OWNER_ASSIGNED':
@@ -597,6 +603,9 @@ function getDelegationHeading(notifOrType?: NotificationItem | string | null): s
   if (type === 'BLOCKER_SUPPORT_REJECTED') return 'Rincian Umpan Balik Bantuan (Kendala Masih Berlanjut)';
   if (type === 'BLOCKER_UPDATED_BY_REPORTER') return 'Rincian Pembaruan Laporan Kendala oleh Pelapor';
   if (type === 'BLOCKER_DELETED_BY_REPORTER') return 'Rincian Penghapusan Tiket Kendala oleh Pelapor';
+  if (type === 'BLOCKER_PAUSED') return 'Rincian Penjedaan Sementara Tiket Kendala (SLA Dibekukan)';
+  if (type === 'BLOCKER_RESUMED') return 'Rincian Dilanjutkannya Penanganan Tiket Kendala (SLA Adaptif)';
+  if (type === 'BLOCKER_DEPENDENCY_UNBLOCKED') return 'Rincian Prasyarat Kendala Selesai & Siap Dilanjutkan';
   if (type.includes('BLOCKER')) return 'Rincian Pemberitahuan Tiket Kendala';
   if (type === 'POLICY_OWNER_ASSIGNED') return 'Rincian Penetapan Pemilik Kebijakan';
   if (type === 'POLICY_OWNER_UPDATED') return 'Rincian Perubahan Pemilik Kebijakan';

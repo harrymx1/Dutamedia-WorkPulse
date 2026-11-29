@@ -130,6 +130,10 @@ model User {
   userExemptions             BoundedExemption[]           @relation("UserExemptions")
   createdExemptions          BoundedExemption[]           @relation("CreatedExemptions")
   uploadedWorkEvidences      WorkEvidence[]               @relation("UploadedWorkEvidences")
+  pausedBlockers             BlockerTicket[]              @relation("PausedBlockers")
+  createdBlockerDependencies BlockerDependency[]          @relation("CreatedBlockerDependencies")
+  blockerPauseActions        BlockerPauseLog[]            @relation("BlockerPauseActor")
+  blockerResumeActions       BlockerPauseLog[]            @relation("BlockerResumeActor")
 
   @@map("users")
 }
@@ -462,11 +466,27 @@ enum BlockerStatus {
   OPEN
   ACKNOWLEDGED
   IN_PROGRESS
+  PAUSED
   RESOLVED
   CLOSED
   ACCEPTED_RISK
 
   @@map("blocker_status_enum")
+}
+
+enum BlockerDependencyType {
+  BLOCKS
+  RELATED
+
+  @@map("blocker_dependency_type_enum")
+}
+
+enum BlockerPauseCategory {
+  EXTERNAL_DEPENDENCY
+  DEPENDENCY_WAIT
+  INTERNAL_JUSTIFIED
+
+  @@map("blocker_pause_category_enum")
 }
 
 enum LeaveStatus {
@@ -624,19 +644,75 @@ model BlockerTicket {
   resolutionNote                String?          @map("resolution_note") @db.Text
   riskAcceptanceJustification   String?          @map("risk_acceptance_justification") @db.Text
   riskMitigationPlan            String?          @map("risk_mitigation_plan") @db.Text
-  autoEscalationLevel           Int              @default(0) @map("auto_escalation_level") @db.SmallInt
-  lastEscalatedAt               DateTime?        @map("last_escalated_at") @db.Timestamptz()
-  createdAt                     DateTime         @default(now()) @map("created_at") @db.Timestamptz()
-  updatedAt                     DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+  autoEscalationLevel           Int                   @default(0) @map("auto_escalation_level") @db.SmallInt
+  lastEscalatedAt               DateTime?             @map("last_escalated_at") @db.Timestamptz()
+  isPaused                      Boolean               @default(false) @map("is_paused")
+  pausedAt                      DateTime?             @map("paused_at") @db.Timestamptz()
+  pauseCategory                 BlockerPauseCategory? @map("pause_category")
+  pauseReason                   String?               @map("pause_reason") @db.Text
+  pauseExternalParty            String?               @map("pause_external_party") @db.VarChar(150)
+  pauseExpectedResumeAt         DateTime?             @map("pause_expected_resume_at") @db.Timestamptz()
+  pausedByUserId                String?               @map("paused_by_user_id") @db.Uuid
+  previousStatusBeforePause     BlockerStatus?        @map("previous_status_before_pause")
+  totalPausedSeconds            Int                   @default(0) @map("total_paused_seconds")
+  createdAt                     DateTime              @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt                     DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   raisedBy             User                  @relation("RaisedBlockers", fields: [raisedByUserId], references: [id], onDelete: Restrict)
   assignedOwner        User                  @relation("AssignedBlockers", fields: [assignedOwnerId], references: [id], onDelete: Restrict)
+  pausedBy             User?                 @relation("PausedBlockers", fields: [pausedByUserId], references: [id], onDelete: SetNull)
   linkedCommitment     Commitment?           @relation(fields: [linkedCommitmentId], references: [id], onDelete: SetNull)
   supportContributions SupportContribution[]
+  dependencies         BlockerDependency[]   @relation("BlockerDependencies")
+  dependents           BlockerDependency[]   @relation("BlockerDependents")
+  pauseLogs            BlockerPauseLog[]
 
   @@index([status, severity, targetResolutionAt], map: "idx_blockers_status_severity")
   @@index([assignedOwnerId, status], map: "idx_blockers_assigned_owner")
   @@map("blocker_tickets")
+}
+
+model BlockerDependency {
+  id                 String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  blockerId          String                @map("blocker_id") @db.Uuid
+  dependsOnBlockerId String                @map("depends_on_blocker_id") @db.Uuid
+  relationType       BlockerDependencyType @default(BLOCKS) @map("relation_type")
+  note               String?               @db.Text
+  createdByUserId    String                @map("created_by_user_id") @db.Uuid
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz()
+
+  blocker          BlockerTicket @relation("BlockerDependencies", fields: [blockerId], references: [id], onDelete: Cascade)
+  dependsOnBlocker BlockerTicket @relation("BlockerDependents", fields: [dependsOnBlockerId], references: [id], onDelete: Cascade)
+  createdBy        User          @relation("CreatedBlockerDependencies", fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([blockerId, dependsOnBlockerId], map: "uq_blocker_dependency_pair")
+  @@index([blockerId], map: "idx_blocker_dep_blocker")
+  @@index([dependsOnBlockerId], map: "idx_blocker_dep_target")
+  @@map("blocker_dependencies")
+}
+
+model BlockerPauseLog {
+  id                String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  blockerId         String               @map("blocker_id") @db.Uuid
+  category          BlockerPauseCategory
+  reason            String               @db.Text
+  externalPartyName String?              @map("external_party_name") @db.VarChar(150)
+  evidenceNote      String?              @map("evidence_note") @db.Text
+  expectedResumeAt  DateTime?            @map("expected_resume_at") @db.Timestamptz()
+  pausedByUserId    String               @map("paused_by_user_id") @db.Uuid
+  pausedAt          DateTime             @default(now()) @map("paused_at") @db.Timestamptz()
+  resumedByUserId   String?              @map("resumed_by_user_id") @db.Uuid
+  resumedAt         DateTime?            @map("resumed_at") @db.Timestamptz()
+  resumeNote        String?              @map("resume_note") @db.Text
+  durationSeconds   Int?                 @map("duration_seconds")
+  isAutoResumed     Boolean              @default(false) @map("is_auto_resumed")
+
+  blocker   BlockerTicket @relation(fields: [blockerId], references: [id], onDelete: Cascade)
+  pausedBy  User          @relation("BlockerPauseActor", fields: [pausedByUserId], references: [id], onDelete: Restrict)
+  resumedBy User?         @relation("BlockerResumeActor", fields: [resumedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([blockerId, pausedAt], map: "idx_blocker_pause_logs_blocker")
+  @@map("blocker_pause_logs")
 }
 
 model SupportContribution {

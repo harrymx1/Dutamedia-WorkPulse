@@ -7,6 +7,7 @@ export type BlockerTicketStatus =
   | 'OPEN'
   | 'ACKNOWLEDGED'
   | 'IN_PROGRESS'
+  | 'PAUSED'
   | 'RESOLVED'
   | 'ACCEPTED_RISK'
   | 'CLOSED';
@@ -15,12 +16,14 @@ export const ACTIVE_BLOCKER_STATUSES: readonly BlockerTicketStatus[] = [
   'OPEN',
   'ACKNOWLEDGED',
   'IN_PROGRESS',
+  'PAUSED',
 ];
 
 export const BLOCKER_STATUS_LABELS: Record<BlockerTicketStatus, string> = {
   OPEN: 'Menunggu Respons',
   ACKNOWLEDGED: 'Sedang Ditangani',
   IN_PROGRESS: 'Sedang Ditangani',
+  PAUSED: 'Dijeda Sementara',
   RESOLVED: 'Solusi Diberikan',
   ACCEPTED_RISK: 'Lanjut dengan Mitigasi',
   CLOSED: 'Selesai Ditutup',
@@ -32,10 +35,42 @@ export const BLOCKER_STATUS_FILTER_OPTIONS: ReadonlyArray<{
 }> = [
   { value: 'OPEN', label: BLOCKER_STATUS_LABELS.OPEN },
   { value: 'ACKNOWLEDGED', label: BLOCKER_STATUS_LABELS.ACKNOWLEDGED },
+  { value: 'PAUSED', label: BLOCKER_STATUS_LABELS.PAUSED },
   { value: 'RESOLVED', label: BLOCKER_STATUS_LABELS.RESOLVED },
   { value: 'ACCEPTED_RISK', label: BLOCKER_STATUS_LABELS.ACCEPTED_RISK },
   { value: 'CLOSED', label: BLOCKER_STATUS_LABELS.CLOSED },
 ];
+
+export type BlockerPauseCategory =
+  | 'EXTERNAL_DEPENDENCY'
+  | 'DEPENDENCY_WAIT'
+  | 'INTERNAL_JUSTIFIED';
+
+export const BLOCKER_PAUSE_CATEGORY_LABELS: Record<BlockerPauseCategory, string> = {
+  EXTERNAL_DEPENDENCY: 'Menunggu Pihak Eksternal',
+  DEPENDENCY_WAIT: 'Menunggu Kendala Prasyarat',
+  INTERNAL_JUSTIFIED: 'Jeda Internal (Alasan Tervalidasi)',
+};
+
+export function getBlockerPauseCategoryLabel(category?: string | null): string {
+  if (!category) return '-';
+  return BLOCKER_PAUSE_CATEGORY_LABELS[category as BlockerPauseCategory] ?? category;
+}
+
+export function formatPauseDurationLabel(totalSeconds?: number | null): string {
+  const safe = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  if (safe === 0) return '0 menit';
+  const days = Math.floor(safe / 86400);
+  const hours = Math.floor((safe % 86400) / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  if (days > 0) {
+    return hours > 0 ? `${days} hari ${hours} jam` : `${days} hari`;
+  }
+  if (hours > 0) {
+    return minutes > 0 ? `${hours} jam ${minutes} mnt` : `${hours} jam`;
+  }
+  return `${Math.max(1, minutes)} menit`;
+}
 
 export type BlockerDeleteReasonCategory =
   | 'WRONG_INPUT_OR_DUPLICATE'
@@ -461,7 +496,9 @@ export type BlockerHistoryEntryType =
   | 'REPORTER_REOPEN'
   | 'PIC_RESOLUTION'
   | 'PIC_ACCEPTED_RISK'
-  | 'REPORTER_CLOSED';
+  | 'REPORTER_CLOSED'
+  | 'TICKET_PAUSED'
+  | 'TICKET_RESUMED';
 
 export interface BlockerHistoryEntryLike {
   id?: string;
@@ -486,7 +523,14 @@ export interface BlockerHistoryTicketLike {
   supportContributions?: readonly BlockerHistoryEntryLike[] | null;
 }
 
-export type BlockerHistoryVariant = 'support' | 'reopen' | 'resolution' | 'risk' | 'closed';
+export type BlockerHistoryVariant =
+  | 'support'
+  | 'reopen'
+  | 'resolution'
+  | 'risk'
+  | 'closed'
+  | 'paused'
+  | 'resumed';
 
 export const REPORTER_REOPEN_ACTION_LABEL = 'Dikembalikan oleh Pelapor (Belum Memadai)';
 export const PIC_RESOLUTION_ACTION_LABEL = 'Solusi Diberikan oleh Penanggung Jawab';
@@ -494,6 +538,8 @@ export const PIC_ACCEPTED_RISK_ACTION_PREFIX = '[PIC_ACCEPTED_RISK]';
 export const REPORTER_CLOSED_ACTION_LABEL = 'Dikonfirmasi & Ditutup oleh Pelapor';
 export const REPORTER_CLOSED_DEFAULT_NOTE =
   'Pelapor telah mengonfirmasi penyelesaian dan menutup tiket kendala secara permanen.';
+export const TICKET_PAUSED_ACTION_PREFIX = '[TICKET_PAUSED]';
+export const TICKET_RESUMED_ACTION_PREFIX = '[TICKET_RESUMED]';
 
 export const SUPPORT_RESOLVED_CLOSED_PREFIX = '[SUPPORT_RESOLVED_CLOSED]';
 export const SUPPORT_ACCEPTED_PROGRESS_PREFIX = '[SUPPORT_ACCEPTED_PROGRESS]';
@@ -571,6 +617,20 @@ const BLOCKER_HISTORY_ENTRY_CONFIG: Record<
     primaryLabel: null,
     secondaryLabel: 'Status Konfirmasi',
   },
+  TICKET_PAUSED: {
+    variant: 'paused',
+    badgeLabel: 'Tiket Dijeda Sementara',
+    includePrimaryLine: true,
+    primaryLabel: 'Kategori Jeda',
+    secondaryLabel: 'Alasan & Rincian Jeda',
+  },
+  TICKET_RESUMED: {
+    variant: 'resumed',
+    badgeLabel: 'Tiket Dilanjutkan (SLA Disesuaikan)',
+    includePrimaryLine: true,
+    primaryLabel: 'Status Lanjutan',
+    secondaryLabel: 'Ringkasan Jeda & SLA',
+  },
 };
 
 const KNOWN_HISTORY_ENTRY_TYPES: ReadonlySet<string> = new Set<BlockerHistoryEntryType>([
@@ -579,6 +639,8 @@ const KNOWN_HISTORY_ENTRY_TYPES: ReadonlySet<string> = new Set<BlockerHistoryEnt
   'PIC_RESOLUTION',
   'PIC_ACCEPTED_RISK',
   'REPORTER_CLOSED',
+  'TICKET_PAUSED',
+  'TICKET_RESUMED',
 ]);
 
 export function resolveBlockerHistoryEntryType(
@@ -592,6 +654,8 @@ export function resolveBlockerHistoryEntryType(
   if (normalized === PIC_RESOLUTION_ACTION_LABEL) return 'PIC_RESOLUTION';
   if (normalized?.startsWith(PIC_ACCEPTED_RISK_ACTION_PREFIX)) return 'PIC_ACCEPTED_RISK';
   if (normalized === REPORTER_CLOSED_ACTION_LABEL) return 'REPORTER_CLOSED';
+  if (normalized?.startsWith(TICKET_PAUSED_ACTION_PREFIX)) return 'TICKET_PAUSED';
+  if (normalized?.startsWith(TICKET_RESUMED_ACTION_PREFIX)) return 'TICKET_RESUMED';
   return 'PEER_SUPPORT';
 }
 
@@ -701,6 +765,18 @@ export function formatBlockerHistoryEntry(
         .slice(PIC_ACCEPTED_RISK_ACTION_PREFIX.length)
         .trim();
       primaryText = stripped || '-';
+    } else if (entryType === 'TICKET_PAUSED') {
+      const stripped = entry.actionTaken
+        ?.trim()
+        .replace(TICKET_PAUSED_ACTION_PREFIX, '')
+        .trim();
+      primaryText = stripped || 'Dijeda sementara';
+    } else if (entryType === 'TICKET_RESUMED') {
+      const stripped = entry.actionTaken
+        ?.trim()
+        .replace(TICKET_RESUMED_ACTION_PREFIX, '')
+        .trim();
+      primaryText = stripped || 'Dilanjutkan kembali';
     } else {
       primaryText = entry.actionTaken || '-';
     }

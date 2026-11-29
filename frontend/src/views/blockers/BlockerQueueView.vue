@@ -2,6 +2,10 @@
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
 import AccessLink from '../../components/AccessLink.vue';
+import BlockerDependencyPanel, {
+  type DependencyEdgeItem,
+} from '../../components/BlockerDependencyPanel.vue';
+import BlockerPauseModal from '../../components/BlockerPauseModal.vue';
 import { ref, computed, onMounted, nextTick, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { apiClient } from '../../api/client';
@@ -14,6 +18,8 @@ import {
   WAITING_FOR_FUNCTION_OPTIONS,
   buildBlockerTicketHistory,
   composeBlockerDescription,
+  formatPauseDurationLabel,
+  getBlockerPauseCategoryLabel,
   getBlockerStatusLabel,
   getBlockerTypeInfo,
   getTicketImpactsList,
@@ -43,10 +49,37 @@ import {
   ArrowUp,
   Pencil,
   Trash2,
+  PauseCircle,
+  PlayCircle,
   X,
 } from 'lucide-vue-next';
 
 export type { BlockerTicketStatus };
+
+interface BlockerSlaMetrics {
+  isPaused: boolean;
+  isBreached: boolean;
+  isPauseOverdue: boolean;
+  activeElapsedSeconds: number;
+  activeElapsedHours: number;
+  totalPausedSeconds: number;
+  currentPauseSessionSeconds: number;
+  effectiveTargetResolutionAt: string | null;
+}
+
+interface BlockerPauseLogItem {
+  id: string;
+  category: string;
+  reason: string;
+  externalPartyName?: string | null;
+  expectedResumeAt?: string | null;
+  pausedAt: string;
+  resumedAt?: string | null;
+  pausedDurationSeconds?: number | null;
+  autoResumedByBlockerId?: string | null;
+  pausedBy?: { id: string; fullName: string; email?: string } | null;
+  resumedBy?: { id: string; fullName: string; email?: string } | null;
+}
 
 interface BlockerTicketItem {
   id: string;
@@ -67,6 +100,17 @@ interface BlockerTicketItem {
   resolutionNote?: string;
   riskAcceptanceJustification?: string;
   riskMitigationPlan?: string;
+  isPaused?: boolean;
+  pausedAt?: string | null;
+  pauseCategory?: string | null;
+  pauseReason?: string | null;
+  pauseExternalParty?: string | null;
+  pauseExpectedResumeAt?: string | null;
+  totalPausedSeconds?: number;
+  dependencies?: DependencyEdgeItem[];
+  dependents?: DependencyEdgeItem[];
+  pauseLogs?: BlockerPauseLogItem[];
+  slaMetrics?: BlockerSlaMetrics;
   raisedBy: { id: string; fullName: string; email: string };
   assignedOwner?: { id: string; fullName: string; email: string };
   supportContributions?: Array<{
@@ -132,6 +176,9 @@ const isAcceptRiskModalOpen = ref(false);
 const riskJustification = ref('');
 const riskMitigation = ref('');
 const submittingAcceptRisk = ref(false);
+
+const isPauseModalOpen = ref(false);
+const resumingTicket = ref(false);
 
 const isReopenModalOpen = ref(false);
 const reopenReason = ref('');
@@ -309,6 +356,35 @@ const canProvideSupportOnSelectedTicket = computed(() => {
     return isActiveTicket(selectedTicket.value.status);
   }
   return isHandlingTicket(selectedTicket.value.status);
+});
+
+const canPauseOrResumeSelectedTicket = computed(() => {
+  if (!selectedTicket.value) return false;
+  if (isSelectedTicketAssignedOwner.value) return true;
+  const role = authStore.user?.role;
+  return Boolean(
+    role === 'CEO' ||
+      role === 'DIRECTOR' ||
+      role === 'HEAD_OF_FUNCTION' ||
+      role === 'HRGA' ||
+      role === 'SYSTEM_ADMIN' ||
+      authStore.user?.hasSubordinates,
+  );
+});
+
+const canManageDependencies = computed(() => {
+  if (!selectedTicket.value || !isActiveTicket(selectedTicket.value.status)) return false;
+  return Boolean(isSelectedTicketReporter.value || canPauseOrResumeSelectedTicket.value);
+});
+
+const activeBlockingPrerequisites = computed(() => {
+  const deps = selectedTicket.value?.dependencies || [];
+  return deps.filter(
+    (d) =>
+      d.relationType === 'BLOCKS' &&
+      d.dependsOnBlocker &&
+      !['RESOLVED', 'CLOSED', 'ACCEPTED_RISK'].includes(d.dependsOnBlocker.status),
+  );
 });
 
 function parseTicketContent(rawDescription?: string): {
@@ -793,6 +869,65 @@ function isSlaBreached(targetStr?: string) {
   return new Date() > new Date(targetStr);
 }
 
+function isTicketSlaBreached(ticket: BlockerTicketItem): boolean {
+  if (ticket.status === 'PAUSED' || ticket.isPaused) return false;
+  if (ticket.slaMetrics) return ticket.slaMetrics.isBreached;
+  return isActiveTicket(ticket.status) && isSlaBreached(ticket.targetResolutionAt);
+}
+
+async function handlePausedSuccess() {
+  isPauseModalOpen.value = false;
+  await loadBlockers();
+  showToast('Tiket kendala dijeda sementara dan jam SLA dibekukan.');
+}
+
+async function handleResumeTicket() {
+  if (!selectedTicket.value || resumingTicket.value) return;
+  resumingTicket.value = true;
+  try {
+    await apiClient(`/blockers/${selectedTicket.value.id}/resume`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    await loadBlockers();
+    showToast('Penanganan kendala dilanjutkan dan batas waktu SLA otomatis disesuaikan.');
+  } catch (err: any) {
+    showToast(err.message || 'Gagal melanjutkan penanganan kendala.', true);
+  } finally {
+    resumingTicket.value = false;
+  }
+}
+
+async function selectTicketById(ticketId: string) {
+  const existing = filteredBlockers.value.find((b) => b.id === ticketId);
+  if (existing) {
+    await selectTicket(existing);
+    void scrollLeftCardIntoView(existing.id);
+    return;
+  }
+  const inAll = blockers.value.find((b) => b.id === ticketId);
+  if (inAll) {
+    typeFilter.value = 'ALL';
+    projectFilter.value = 'ALL';
+    await nextTick();
+    await selectTicket(inAll);
+    void scrollLeftCardIntoView(inAll.id);
+    return;
+  }
+  statusFilter.value = 'ALL';
+  mineFilter.value = 'ALL';
+  typeFilter.value = 'ALL';
+  projectFilter.value = 'ALL';
+  await loadBlockers();
+  const afterReload = blockers.value.find((b) => b.id === ticketId);
+  if (afterReload) {
+    await selectTicket(afterReload);
+    void scrollLeftCardIntoView(afterReload.id);
+  } else {
+    showToast('Tiket terkait berada di luar cakupan antrean Anda saat ini.');
+  }
+}
+
 const {
   blockerTypeGroups: BLOCKER_TYPE_GROUPS,
   blockerImpactOptions: BLOCKER_IMPACT_OPTIONS,
@@ -947,7 +1082,8 @@ onMounted(() => {
             class="ticket-card"
             :class="{
               selected: selectedTicket?.id === ticket.id,
-              'sla-breached': isSlaBreached(ticket.targetResolutionAt) && isActiveTicket(ticket.status)
+              'sla-breached': isTicketSlaBreached(ticket),
+              'is-paused-card': ticket.status === 'PAUSED'
             }"
             :data-testid="`ticket-card-${ticket.id}`"
             @click="selectTicket(ticket)"
@@ -960,7 +1096,13 @@ onMounted(() => {
               </div>
               <div class="status-wrap">
                 <span
-                  v-if="isActiveTicket(ticket.status) && isSlaBreached(ticket.targetResolutionAt)"
+                  v-if="ticket.status === 'PAUSED' && ticket.slaMetrics?.isPauseOverdue"
+                  class="sla-pause-overdue-badge"
+                >
+                  ESTIMASI JEDA LEWAT
+                </span>
+                <span
+                  v-else-if="isTicketSlaBreached(ticket)"
                   class="sla-breach-badge"
                 >
                   LEWAT BATAS WAKTU
@@ -1081,6 +1223,34 @@ onMounted(() => {
                 >
                   <Check :size="15" />
                   <span>Selesaikan</span>
+                </button>
+
+                <button
+                  v-if="
+                    (selectedTicket.status === 'OPEN' ||
+                      selectedTicket.status === 'ACKNOWLEDGED' ||
+                      selectedTicket.status === 'IN_PROGRESS') &&
+                    canPauseOrResumeSelectedTicket
+                  "
+                  type="button"
+                  class="btn-action pause"
+                  data-testid="btn-pause-ticket"
+                  @click="isPauseModalOpen = true"
+                >
+                  <PauseCircle :size="15" />
+                  <span>Jeda Tiket</span>
+                </button>
+
+                <button
+                  v-if="selectedTicket.status === 'PAUSED' && canPauseOrResumeSelectedTicket"
+                  type="button"
+                  class="btn-action resume"
+                  data-testid="btn-resume-ticket"
+                  :disabled="resumingTicket"
+                  @click="handleResumeTicket"
+                >
+                  <PlayCircle :size="15" />
+                  <span>{{ resumingTicket ? 'Melanjutkan...' : 'Lanjutkan Penanganan' }}</span>
                 </button>
 
                 <button
@@ -1236,6 +1406,96 @@ onMounted(() => {
                   </div>
                 </div>
               </div>
+
+              <!-- Banner Status Dijeda Sementara (Pilar 3B) -->
+              <div
+                v-if="selectedTicket.status === 'PAUSED'"
+                class="paused-banner"
+                data-testid="paused-ticket-banner"
+              >
+                <div class="paused-banner-head">
+                  <div class="paused-banner-title">
+                    <PauseCircle :size="16" />
+                    <strong>Tiket Dijeda Sementara — Jam SLA Dibekukan</strong>
+                  </div>
+                  <span class="paused-cat-chip">
+                    {{ getBlockerPauseCategoryLabel(selectedTicket.pauseCategory) }}
+                  </span>
+                </div>
+                <p v-if="selectedTicket.pauseExternalParty" class="paused-meta-line">
+                  <strong>Pihak Eksternal:</strong> {{ selectedTicket.pauseExternalParty }}
+                </p>
+                <p v-if="selectedTicket.pauseReason" class="paused-meta-line">
+                  <strong>Alasan Jeda:</strong> {{ selectedTicket.pauseReason }}
+                </p>
+                <div class="paused-time-row">
+                  <span v-if="selectedTicket.pausedAt">
+                    Dijeda sejak: <strong class="wp-datetime">{{ formatDateTimeWib(selectedTicket.pausedAt) }}</strong>
+                  </span>
+                  <span v-if="selectedTicket.pauseExpectedResumeAt">
+                    Estimasi lanjut:
+                    <strong class="wp-datetime">{{ formatDateTimeWib(selectedTicket.pauseExpectedResumeAt) }}</strong>
+                    <span v-if="selectedTicket.slaMetrics?.isPauseOverdue" class="overdue-inline-pill">
+                      Melewati Estimasi
+                    </span>
+                  </span>
+                </div>
+              </div>
+
+              <!-- Ringkasan SLA Adaptif (Pilar 3C) -->
+              <div
+                v-if="
+                  selectedTicket.slaMetrics &&
+                  (selectedTicket.slaMetrics.totalPausedSeconds > 0 ||
+                    selectedTicket.status === 'PAUSED')
+                "
+                class="sla-adaptive-strip"
+                data-testid="adaptive-sla-strip"
+              >
+                <div class="sla-metric-cell">
+                  <span>Waktu Penanganan Aktif</span>
+                  <strong>{{ selectedTicket.slaMetrics.activeElapsedHours }} jam</strong>
+                </div>
+                <div class="sla-metric-cell">
+                  <span>Total Waktu Dijeda</span>
+                  <strong>{{ formatPauseDurationLabel(selectedTicket.slaMetrics.totalPausedSeconds) }}</strong>
+                </div>
+                <div class="sla-metric-cell">
+                  <span>Target SLA Adaptif</span>
+                  <strong class="wp-datetime">
+                    {{
+                      selectedTicket.slaMetrics.effectiveTargetResolutionAt
+                        ? formatDateTimeWib(selectedTicket.slaMetrics.effectiveTargetResolutionAt)
+                        : 'Tidak ditentukan'
+                    }}
+                  </strong>
+                </div>
+              </div>
+
+              <!-- Peringatan Prasyarat Aktif -->
+              <div
+                v-if="
+                  activeBlockingPrerequisites.length > 0 &&
+                  isActiveTicket(selectedTicket.status)
+                "
+                class="prereq-warning-banner"
+                data-testid="active-prerequisites-warning"
+              >
+                <AlertTriangle :size="15" />
+                <span>
+                  Tiket ini masih menunggu <strong>{{ activeBlockingPrerequisites.length }} kendala prasyarat</strong> selesai. Saat semua prasyarat selesai, sistem akan otomatis memberi notifikasi (dan melanjutkan tiket jika dijeda karena prasyarat).
+                </span>
+              </div>
+
+              <!-- Panel Keterkaitan & Dependensi Antar-Blocker (Pilar 3A) -->
+              <BlockerDependencyPanel
+                :ticket-id="selectedTicket.id"
+                :dependencies="selectedTicket.dependencies || []"
+                :dependents="selectedTicket.dependents || []"
+                :can-manage="canManageDependencies"
+                @updated="loadBlockers"
+                @select-ticket="selectTicketById"
+              />
 
               <!-- Banner Menunggu Konfirmasi Pelapor / Ditutup Final -->
               <div
@@ -1915,6 +2175,17 @@ onMounted(() => {
         </div>
       </div>
     </div>
+
+    <!-- Modal Jeda Tiket Sementara (Pilar 3B) -->
+    <BlockerPauseModal
+      v-if="selectedTicket"
+      :open="isPauseModalOpen"
+      :ticket-id="selectedTicket.id"
+      :ticket-title="parsedSelectedTicket.title"
+      :has-active-blocking-prerequisite="activeBlockingPrerequisites.length > 0"
+      @close="isPauseModalOpen = false"
+      @paused="handlePausedSuccess"
+    />
   </div>
 </template>
 
@@ -2243,9 +2514,25 @@ h1 {
 .status-badge.open { background: #FEF3C7; color: #92400E; }
 .status-badge.acknowledged { background: #E0F2FE; color: #075985; }
 .status-badge.in_progress { background: #E0E7FF; color: #3730A3; }
+.status-badge.paused { background: #F1F5F9; color: #334155; border: 1px solid #CBD5E1; }
 .status-badge.resolved { background: #CCFBF1; color: #0F766E; border: 1px solid #5EEAD4; }
 .status-badge.accepted_risk { background: #FFF7ED; color: #C2410C; border: 1px solid #FED7AA; }
 .status-badge.closed { background: #DCFCE7; color: #166534; border: 1px solid #86EFAC; }
+
+.ticket-card.is-paused-card {
+  border-left: 4px solid #64748B;
+}
+
+.sla-pause-overdue-badge {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #FCD34D;
+  margin-right: 6px;
+}
 
 .sla-breach-badge {
   font-size: 10px;
@@ -2437,6 +2724,146 @@ h1 {
 .btn-action.close { background: #00674D; color: #FFFFFF; border-color: #00674D; }
 .btn-action.edit { background: #F2FAF6; color: #00674D; border-color: #B7DEC9; }
 .btn-action.delete { background: #FEF2F2; color: #991B1B; border-color: #FECACA; }
+.btn-action.pause { background: #F1F5F9; color: #334155; border-color: #CBD5E1; }
+.btn-action.pause:hover { background: #E2E8F0; }
+.btn-action.resume { background: #00674D; color: #FFFFFF; border-color: #00674D; }
+.btn-action.resume:hover { background: #00553F; }
+
+.paused-banner {
+  background: #F8FAFC;
+  border: 1px solid #CBD5E1;
+  border-left: 4px solid #475569;
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #1E293B;
+}
+
+.paused-banner-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.paused-banner-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #0F172A;
+}
+
+.paused-cat-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #E2E8F0;
+  color: #334155;
+}
+
+.paused-meta-line {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #334155;
+}
+
+.paused-time-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 12px;
+  color: #475569;
+  padding-top: 4px;
+  border-top: 1px dashed #CBD5E1;
+}
+
+.overdue-inline-pill {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #FCD34D;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.sla-adaptive-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  background: #F4F9F6;
+  border: 1px solid #D3E6DD;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.sla-metric-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sla-metric-cell span {
+  font-size: 11px;
+  font-weight: 600;
+  color: #5C6E68;
+}
+
+.sla-metric-cell strong {
+  font-size: 13px;
+  color: #0E211B;
+}
+
+.prereq-warning-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #FFFBEB;
+  border: 1px solid #FCD34D;
+  color: #92400E;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.support-item.variant-paused {
+  background: #F8FAFC;
+  border-color: #CBD5E1;
+}
+
+.support-item.variant-resumed {
+  background: #ECFDF5;
+  border-color: #6EE7B7;
+}
+
+.support-item.variant-paused .sup-meta {
+  color: #334155;
+}
+
+.support-item.variant-resumed .sup-meta {
+  color: #047857;
+}
+
+.sup-type-badge.variant-paused {
+  background: #E2E8F0;
+  color: #334155;
+  border: 1px solid #CBD5E1;
+}
+
+.sup-type-badge.variant-resumed {
+  background: #D1FAE5;
+  color: #047857;
+  border: 1px solid #6EE7B7;
+}
 
 .detail-body {
   padding: 20px;
@@ -3320,6 +3747,10 @@ h1 {
   .info-grid-2 {
     grid-template-columns: 1fr;
     gap: 12px;
+  }
+
+  .sla-adaptive-strip {
+    grid-template-columns: 1fr;
   }
 
   .toast-popup {

@@ -15,6 +15,7 @@ import {
   WAITING_FOR_FUNCTION_OPTIONS,
   buildBlockerTicketHistory,
   composeBlockerDescription,
+  getBlockerPauseCategoryLabel,
   getBlockerStatusLabel,
   getBlockerTypeInfo,
   getTicketImpactsList,
@@ -41,6 +42,8 @@ import {
   RotateCcw,
   Pencil,
   Trash2,
+  GitBranch,
+  PauseCircle,
   X,
 } from 'lucide-vue-next';
 
@@ -72,6 +75,75 @@ const expectedHelp = ref('');
 const authorityContext = ref<'ORGANIZATIONAL_AUTHORITY' | 'PROJECT_AUTHORITY'>('ORGANIZATIONAL_AUTHORITY');
 const projectCode = ref('');
 const assignedOwnerId = ref('');
+
+// Pilar 3A: Keterkaitan awal dengan kendala lain (opsional saat lapor)
+interface InitialDependencyDraft {
+  dependsOnBlockerId: string;
+  relationType: 'BLOCKS' | 'RELATED';
+  note?: string;
+  targetCode: string;
+  targetTitle: string;
+}
+
+interface CandidateBlockerOption {
+  id: string;
+  code: string;
+  description: string;
+  status: string;
+  severity: string;
+}
+
+const showDependencySection = ref(false);
+const initialDependencies = ref<InitialDependencyDraft[]>([]);
+const candidateBlockers = ref<CandidateBlockerOption[]>([]);
+const loadingCandidateBlockers = ref(false);
+const draftDepTargetId = ref('');
+const draftDepType = ref<'BLOCKS' | 'RELATED'>('BLOCKS');
+const draftDepNote = ref('');
+
+async function loadCandidateBlockers() {
+  loadingCandidateBlockers.value = true;
+  try {
+    const res = await apiClient<CandidateBlockerOption[]>('/blockers/link-candidates');
+    candidateBlockers.value = Array.isArray(res.data) ? res.data : [];
+  } catch {
+    candidateBlockers.value = [];
+  } finally {
+    loadingCandidateBlockers.value = false;
+  }
+}
+
+function toggleDependencySection() {
+  showDependencySection.value = !showDependencySection.value;
+  if (showDependencySection.value && candidateBlockers.value.length === 0) {
+    void loadCandidateBlockers();
+  }
+}
+
+function addInitialDependency() {
+  if (!draftDepTargetId.value) return;
+  if (initialDependencies.value.length >= 5) return;
+  if (initialDependencies.value.some((d) => d.dependsOnBlockerId === draftDepTargetId.value)) {
+    return;
+  }
+  const found = candidateBlockers.value.find((c) => c.id === draftDepTargetId.value);
+  if (!found) return;
+  initialDependencies.value.push({
+    dependsOnBlockerId: found.id,
+    relationType: draftDepType.value,
+    note: draftDepNote.value.trim() || undefined,
+    targetCode: found.code,
+    targetTitle: parseBlockerTextParts(found.description).title,
+  });
+  draftDepTargetId.value = '';
+  draftDepNote.value = '';
+}
+
+function removeInitialDependency(targetId: string) {
+  initialDependencies.value = initialDependencies.value.filter(
+    (d) => d.dependsOnBlockerId !== targetId,
+  );
+}
 
 // Kebijakan batas waktu penanganan & rekomendasi penanggung jawab otomatis (sumber tunggal: backend)
 const slaMinutes = ref<Record<string, number>>({ CRITICAL: 120, HIGH: 240, MEDIUM: 480, LOW: 1440 });
@@ -138,6 +210,9 @@ watch(
 );
 
 function slaRemainingLabel(b: any): { text: string; overdue: boolean } | null {
+  if (b.status === 'PAUSED' || b.isPaused) {
+    return { text: 'Jam SLA Dijeda Sementara', overdue: false };
+  }
   if (!b.targetResolutionAt || ['RESOLVED', 'CLOSED', 'ACCEPTED_RISK'].includes(b.status)) return null;
   const diffMin = Math.round((new Date(b.targetResolutionAt).getTime() - nowTick.value) / 60000);
   const abs = Math.abs(diffMin);
@@ -478,7 +553,7 @@ const isFormValid = computed(() => {
 
 const activeBlockersCount = computed(() => {
   return myBlockers.value.filter((b) =>
-    ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS', 'RESOLVED', 'ACCEPTED_RISK'].includes(b.status),
+    ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS', 'PAUSED', 'RESOLVED', 'ACCEPTED_RISK'].includes(b.status),
   ).length;
 });
 
@@ -487,7 +562,7 @@ const countPendingResponse = computed(
   () => myBlockers.value.filter((b) => b.status === 'OPEN').length,
 );
 const countInProgress = computed(
-  () => myBlockers.value.filter((b) => ['ACKNOWLEDGED', 'IN_PROGRESS'].includes(b.status)).length,
+  () => myBlockers.value.filter((b) => ['ACKNOWLEDGED', 'IN_PROGRESS', 'PAUSED'].includes(b.status)).length,
 );
 const countResolved = computed(
   () => myBlockers.value.filter((b) => ['RESOLVED', 'ACCEPTED_RISK'].includes(b.status)).length,
@@ -501,7 +576,7 @@ const filteredBlockers = computed(() => {
   if (blockerFilter.value === 'open') {
     items = items.filter((b) => b.status === 'OPEN');
   } else if (blockerFilter.value === 'handling') {
-    items = items.filter((b) => ['ACKNOWLEDGED', 'IN_PROGRESS'].includes(b.status));
+    items = items.filter((b) => ['ACKNOWLEDGED', 'IN_PROGRESS', 'PAUSED'].includes(b.status));
   } else if (blockerFilter.value === 'resolved') {
     items = items.filter((b) => ['RESOLVED', 'ACCEPTED_RISK'].includes(b.status));
   } else if (blockerFilter.value === 'closed') {
@@ -564,6 +639,11 @@ function resetForm() {
   authorityContext.value = 'ORGANIZATIONAL_AUTHORITY';
   projectCode.value = '';
   assignedOwnerId.value = '';
+  showDependencySection.value = false;
+  initialDependencies.value = [];
+  draftDepTargetId.value = '';
+  draftDepType.value = 'BLOCKS';
+  draftDepNote.value = '';
   errorMessage.value = null;
   submittedTicket.value = null;
   toastMessage.value = 'Formulir berhasil dibersihkan.';
@@ -715,6 +795,15 @@ async function submitBlocker() {
       assignedOwnerId: targetOwnerId,
       projectCodeReference: authorityContext.value === 'PROJECT_AUTHORITY' ? projectCode.value.trim() : undefined,
       linkedCommitmentId: linkedCommitmentId.value ? linkedCommitmentId.value : undefined,
+      ...(initialDependencies.value.length > 0
+        ? {
+            initialDependencies: initialDependencies.value.map((d) => ({
+              dependsOnBlockerId: d.dependsOnBlockerId,
+              relationType: d.relationType,
+              ...(d.note ? { note: d.note } : {}),
+            })),
+          }
+        : {}),
     };
 
     const res = await apiClient<any>('/blockers', {
@@ -1717,6 +1806,93 @@ onBeforeUnmount(() => {
             </div>
           </section>
 
+          <!-- Seksi 4 (Opsional): Keterkaitan dengan Kendala Lain (Pilar 3A) -->
+          <section class="form-card dep-optional-card" data-testid="initial-dependencies-section">
+            <div class="dep-optional-head">
+              <div class="dep-optional-title">
+                <GitBranch :size="16" />
+                <div>
+                  <h3>Keterkaitan dengan Kendala Lain <span class="opt-tag">(Opsional)</span></h3>
+                  <p>Tautkan jika kendala ini menunggu penyelesaian kendala lain atau saling terkait lintas tim.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="btn-dep-toggle"
+                data-testid="toggle-initial-dependencies-btn"
+                @click="toggleDependencySection"
+              >
+                {{ showDependencySection ? 'Sembunyikan' : `+ Tautkan Kendala (${initialDependencies.length})` }}
+              </button>
+            </div>
+
+            <div v-if="showDependencySection" class="dep-optional-body">
+              <div class="dep-add-grid">
+                <select
+                  v-model="draftDepTargetId"
+                  class="dep-select"
+                  :disabled="loadingCandidateBlockers"
+                  aria-label="Pilih tiket kendala terkait"
+                  data-testid="initial-dep-target-select"
+                >
+                  <option value="">
+                    {{ loadingCandidateBlockers ? 'Memuat daftar kendala...' : '-- Pilih kendala yang ingin ditautkan --' }}
+                  </option>
+                  <option
+                    v-for="cand in candidateBlockers"
+                    :key="cand.id"
+                    :value="cand.id"
+                    :disabled="initialDependencies.some((d) => d.dependsOnBlockerId === cand.id)"
+                  >
+                    {{ cand.code }} — {{ parseBlockerTextParts(cand.description).title }} ({{ getStatusLabel(cand.status) }})
+                  </option>
+                </select>
+                <select v-model="draftDepType" class="dep-select-type" aria-label="Jenis keterkaitan" data-testid="initial-dep-type-select">
+                  <option value="BLOCKS">Menunggu Prasyarat (Wajib selesai dulu)</option>
+                  <option value="RELATED">Terkait Lintas Tim (Referensi saja)</option>
+                </select>
+                <button
+                  type="button"
+                  class="btn-dep-add"
+                  :disabled="!draftDepTargetId || initialDependencies.length >= 5"
+                  data-testid="add-initial-dep-btn"
+                  @click="addInitialDependency"
+                >
+                  <Plus :size="14" />
+                  <span>Tambahkan</span>
+                </button>
+              </div>
+              <input
+                v-model="draftDepNote"
+                type="text"
+                maxlength="200"
+                class="dep-note-input"
+                placeholder="Catatan singkat hubungan (opsional, mis. Menunggu server staging selesai diperbaiki)"
+              />
+
+              <ul v-if="initialDependencies.length > 0" class="dep-draft-list" data-testid="initial-dep-list">
+                <li v-for="dep in initialDependencies" :key="dep.dependsOnBlockerId" class="dep-draft-item">
+                  <div class="dep-draft-info">
+                    <span class="dep-draft-type" :class="dep.relationType.toLowerCase()">
+                      {{ dep.relationType === 'BLOCKS' ? 'Menunggu Prasyarat' : 'Terkait' }}
+                    </span>
+                    <strong>{{ dep.targetCode }}</strong>
+                    <span>{{ dep.targetTitle }}</span>
+                    <small v-if="dep.note">· {{ dep.note }}</small>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn-dep-remove"
+                    aria-label="Hapus tautan"
+                    @click="removeInitialDependency(dep.dependsOnBlockerId)"
+                  >
+                    <X :size="14" />
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </section>
+
           <!-- Form Sticky Footer (IMP-044) -->
           <div class="sticky-footer">
             <div class="footer-content">
@@ -1898,6 +2074,32 @@ onBeforeUnmount(() => {
               <span v-if="b.linkedCommitment" class="blocker-meta-item">
                 Terkait: <strong>Komitmen #{{ getCommitmentSeqNo(b.linkedCommitment) }}</strong>
               </span>
+              <span
+                v-if="(b.dependencies?.length || 0) + (b.dependents?.length || 0) > 0"
+                class="blocker-meta-item dep-count-meta"
+              >
+                <GitBranch :size="12" />
+                <strong>
+                  {{ (b.dependencies?.length || 0) + (b.dependents?.length || 0) }} Keterkaitan Blocker
+                </strong>
+              </span>
+            </div>
+
+            <div
+              v-if="b.status === 'PAUSED'"
+              class="my-blocker-paused-box"
+              data-testid="my-blocker-paused-banner"
+            >
+              <div class="my-paused-head">
+                <PauseCircle :size="14" />
+                <strong>Tiket Dijeda Sementara — {{ getBlockerPauseCategoryLabel(b.pauseCategory) }}</strong>
+              </div>
+              <p v-if="b.pauseExternalParty"><strong>Pihak Eksternal:</strong> {{ b.pauseExternalParty }}</p>
+              <p v-if="b.pauseReason"><strong>Alasan:</strong> {{ b.pauseReason }}</p>
+              <p v-if="b.pauseExpectedResumeAt">
+                <strong>Estimasi Lanjut:</strong>
+                <span class="wp-datetime">{{ formatDate(b.pauseExpectedResumeAt) }}</span>
+              </p>
             </div>
 
             <!-- Tombol Edit & Hapus Khusus Tiket Aktif oleh Pelapor (DEC-016) -->
@@ -4238,5 +4440,189 @@ textarea:focus {
   display: flex;
   align-items: flex-start;
   gap: 10px;
+}
+
+.dep-optional-card {
+  padding: 16px 20px;
+}
+
+.dep-optional-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dep-optional-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: #0E211B;
+}
+
+.dep-optional-title h3 {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.dep-optional-title p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: #5C6E68;
+}
+
+.opt-tag {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5C6E68;
+}
+
+.btn-dep-toggle {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid #B7DEC9;
+  background: #F2FAF6;
+  color: #00674D;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dep-optional-body {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #E2EBE7;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dep-add-grid {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr auto;
+  gap: 8px;
+}
+
+.dep-select,
+.dep-select-type,
+.dep-note-input {
+  padding: 8px 10px;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  font-size: 13px;
+  background: #fff;
+  color: #0E211B;
+}
+
+.btn-dep-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid #00674D;
+  background: #00674D;
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-dep-add:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dep-draft-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dep-draft-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  font-size: 12.5px;
+}
+
+.dep-draft-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dep-draft-type {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.dep-draft-type.blocks {
+  background: #FEF3C7;
+  color: #92400E;
+}
+
+.dep-draft-type.related {
+  background: #E0F2FE;
+  color: #075985;
+}
+
+.btn-dep-remove {
+  border: none;
+  background: transparent;
+  color: #64748B;
+  cursor: pointer;
+  padding: 4px;
+}
+
+.dep-count-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #00674D;
+}
+
+.my-blocker-paused-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #F8FAFC;
+  border: 1px solid #CBD5E1;
+  border-left: 3px solid #475569;
+  font-size: 12.5px;
+  color: #334155;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.my-paused-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #0F172A;
+}
+
+.my-blocker-paused-box p {
+  margin: 0;
+}
+
+@media (max-width: 768px) {
+  .dep-add-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

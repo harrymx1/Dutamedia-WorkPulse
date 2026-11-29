@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Optional,
   Param,
   Patch,
   Post,
@@ -11,6 +12,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { BlockerService } from '../services/blocker.service';
+import { BlockerDependencySlaService } from '../services/blocker-dependency-sla.service';
 import {
   AcceptRiskBlockerDto,
   DeleteBlockerDto,
@@ -20,6 +22,11 @@ import {
   RespondSupportContributionDto,
   UpdateBlockerDto,
 } from '../dto/raise-blocker.dto';
+import {
+  AddBlockerDependencyDto,
+  PauseBlockerDto,
+  ResumeBlockerDto,
+} from '../dto/blocker-dependency-pause.dto';
 import { AuthGuard } from '../../auth/guards/auth.guard';
 import { CsrfGuard } from '../../auth/guards/csrf.guard';
 import { AuthorityContext, BlockerStatus, CanonicalFunction } from '@prisma/client';
@@ -27,7 +34,51 @@ import { AuthorityContext, BlockerStatus, CanonicalFunction } from '@prisma/clie
 @Controller(['blockers', 'api/blockers'])
 @UseGuards(AuthGuard, CsrfGuard)
 export class BlockerController {
-  constructor(private readonly blockerService: BlockerService) {}
+  constructor(
+    private readonly blockerService: BlockerService,
+    @Optional() private readonly dependencySlaService?: BlockerDependencySlaService,
+  ) {}
+
+  @Get('link-candidates')
+  async getLinkCandidates(@Query('excludeId') excludeId?: string) {
+    return this.dependencySlaService!.listCandidateBlockersForLinking(excludeId);
+  }
+
+  @Post(':id/dependencies')
+  async addDependency(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: AddBlockerDependencyDto,
+  ) {
+    return this.dependencySlaService!.addDependency(req.user.id, id, dto);
+  }
+
+  @Delete(':id/dependencies/:dependencyId')
+  async removeDependency(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Param('dependencyId') dependencyId: string,
+  ) {
+    return this.dependencySlaService!.removeDependency(req.user.id, id, dependencyId);
+  }
+
+  @Post(':id/pause')
+  async pauseBlocker(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: PauseBlockerDto,
+  ) {
+    return this.dependencySlaService!.pauseBlocker(req.user.id, id, dto);
+  }
+
+  @Post(':id/resume')
+  async resumeBlocker(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: ResumeBlockerDto,
+  ) {
+    return this.dependencySlaService!.resumeBlocker(req.user.id, id, dto);
+  }
 
   @Post()
   async raiseBlocker(@Req() req: any, @Body() dto: RaiseBlockerDto) {

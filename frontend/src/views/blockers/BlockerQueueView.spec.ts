@@ -84,6 +84,7 @@ describe('BlockerQueueView.vue (WP-EP06 / Prototipe 09 - Antrean Eskalasi Blocke
       'Semua Status',
       'Menunggu Respons',
       'Sedang Ditangani',
+      'Dijeda Sementara',
       'Solusi Diberikan',
       'Lanjut dengan Mitigasi',
       'Selesai Ditutup',

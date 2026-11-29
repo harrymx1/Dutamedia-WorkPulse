@@ -5,6 +5,7 @@ import { BlockerTaxonomyController } from './controllers/blocker-taxonomy.contro
 import { DailyService } from './services/daily.service';
 import { BlockerService } from './services/blocker.service';
 import { BlockerTaxonomyService } from './services/blocker-taxonomy.service';
+import { BlockerDependencySlaService } from './services/blocker-dependency-sla.service';
 import { WorkdayService } from './services/workday.service';
 import { WorkEvidenceService } from './services/work-evidence.service';
 import { ClockService } from '../common/time/clock.service';
@@ -20,6 +21,7 @@ import { OrganizationModule } from '../organization/organization.module';
     DailyService,
     BlockerService,
     BlockerTaxonomyService,
+    BlockerDependencySlaService,
     WorkdayService,
     WorkEvidenceService,
     ClockService,
@@ -28,6 +30,7 @@ import { OrganizationModule } from '../organization/organization.module';
     DailyService,
     BlockerService,
     BlockerTaxonomyService,
+    BlockerDependencySlaService,
     WorkdayService,
     WorkEvidenceService,
   ],

@@ -224,10 +224,17 @@ export class DashboardService {
         })) || [];
     }
 
-    // Blocker Aktif
+    // Blocker Aktif (termasuk yang Dijeda Sementara agar tetap terpantau akuntabel)
     let openBlockers = await this.prisma.blockerTicket.findMany({
       where: {
-        status: { in: [BlockerStatus.OPEN, BlockerStatus.ACKNOWLEDGED, BlockerStatus.IN_PROGRESS] },
+        status: {
+          in: [
+            BlockerStatus.OPEN,
+            BlockerStatus.ACKNOWLEDGED,
+            BlockerStatus.IN_PROGRESS,
+            BlockerStatus.PAUSED,
+          ],
+        },
       },
       include: {
         raisedBy: { select: { id: true, fullName: true } },
@@ -545,7 +552,9 @@ export class DashboardService {
         supportNote:
           b.status === BlockerStatus.OPEN
             ? 'Kendala aktif (Menunggu Respons) — butuh tindakan pimpinan'
-            : 'Kendala aktif (Sedang Ditangani)',
+            : b.status === BlockerStatus.PAUSED
+              ? 'Kendala Dijeda Sementara (jam SLA dibekukan)'
+              : 'Kendala aktif (Sedang Ditangani)',
         actionUrl: b.id ? `/blockers?ticketId=${b.id}` : '/blockers',
         actionLabel: 'Bantu Tangani',
       });
@@ -756,7 +765,14 @@ export class DashboardService {
     // 2. Ambil seluruh open blockers
     const allOpenBlockers = await this.prisma.blockerTicket.findMany({
       where: {
-        status: { in: [BlockerStatus.OPEN, BlockerStatus.ACKNOWLEDGED, BlockerStatus.IN_PROGRESS] },
+        status: {
+          in: [
+            BlockerStatus.OPEN,
+            BlockerStatus.ACKNOWLEDGED,
+            BlockerStatus.IN_PROGRESS,
+            BlockerStatus.PAUSED,
+          ],
+        },
       },
       include: {
         assignedOwner: { select: { id: true, fullName: true } },

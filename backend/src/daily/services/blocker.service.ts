@@ -34,6 +34,13 @@ import {
   DYNAMIC_BLOCKER_TYPE_LABELS,
 } from '../constants/blocker-taxonomy.defaults';
 import { BlockerTaxonomyService } from './blocker-taxonomy.service';
+import {
+  BlockerDependencySlaService,
+  TERMINAL_OR_DONE_BLOCKER_STATUSES,
+  TICKET_PAUSED_ACTION_PREFIX,
+  TICKET_RESUMED_ACTION_PREFIX,
+  computeAdaptiveSlaMetrics,
+} from './blocker-dependency-sla.service';
 
 // Kategori kendala yang membutuhkan keahlian divisi tertentu (sinkron otomatis dengan Master Kategori Blocker)
 const BLOCKER_TYPE_DIVISION_ROUTING = DYNAMIC_BLOCKER_DIVISION_ROUTING;
@@ -99,6 +106,7 @@ const ACTIVE_STATUS_LABELS: Record<string, string> = {
   OPEN: 'Menunggu Respons',
   ACKNOWLEDGED: 'Sedang Ditangani',
   IN_PROGRESS: 'Sedang Ditangani',
+  PAUSED: 'Dijeda Sementara',
   RESOLVED: 'Solusi Diberikan',
   ACCEPTED_RISK: 'Lanjut dengan Mitigasi',
   CLOSED: 'Selesai Ditutup',
@@ -109,7 +117,9 @@ export type BlockerHistoryEntryType =
   | 'REPORTER_REOPEN'
   | 'PIC_RESOLUTION'
   | 'PIC_ACCEPTED_RISK'
-  | 'REPORTER_CLOSED';
+  | 'REPORTER_CLOSED'
+  | 'TICKET_PAUSED'
+  | 'TICKET_RESUMED';
 
 function resolveContributionEntryType(actionTaken?: string | null): BlockerHistoryEntryType {
   const normalized = actionTaken?.trim();
@@ -117,6 +127,8 @@ function resolveContributionEntryType(actionTaken?: string | null): BlockerHisto
   if (normalized === PIC_RESOLUTION_ACTION_LABEL) return 'PIC_RESOLUTION';
   if (normalized?.startsWith(PIC_ACCEPTED_RISK_ACTION_PREFIX)) return 'PIC_ACCEPTED_RISK';
   if (normalized === REPORTER_CLOSED_ACTION_LABEL) return 'REPORTER_CLOSED';
+  if (normalized?.startsWith(TICKET_PAUSED_ACTION_PREFIX)) return 'TICKET_PAUSED';
+  if (normalized?.startsWith(TICKET_RESUMED_ACTION_PREFIX)) return 'TICKET_RESUMED';
   return 'PEER_SUPPORT';
 }
 
@@ -602,6 +614,7 @@ export class BlockerService {
     private readonly clockService: ClockService,
     private readonly policyService: PolicyService,
     @Optional() private readonly taxonomyService?: BlockerTaxonomyService,
+    @Optional() private readonly dependencySlaService?: BlockerDependencySlaService,
   ) {}
 
   private async resolveAndValidateCategory(
@@ -861,6 +874,18 @@ export class BlockerService {
       }
 
       return ticket;
+    }).then(async (createdTicket) => {
+      if (
+        createdTicket?.id &&
+        Array.isArray(dto.initialDependencies) &&
+        dto.initialDependencies.length > 0 &&
+        this.dependencySlaService
+      ) {
+        for (const dep of dto.initialDependencies) {
+          await this.dependencySlaService.addDependency(userId, createdTicket.id, dep);
+        }
+      }
+      return createdTicket;
     });
   }
 
@@ -1726,6 +1751,10 @@ export class BlockerService {
       });
     }
 
+    if (this.dependencySlaService) {
+      await this.dependencySlaService.handlePrerequisiteCompleted(blockerId, actorUserId);
+    }
+
     return updated;
   }
 
@@ -1796,6 +1825,10 @@ export class BlockerService {
         actionUrl: '/raise-blockers?tab=mine',
         relatedEntityId: ticket.id,
       });
+    }
+
+    if (this.dependencySlaService) {
+      await this.dependencySlaService.handlePrerequisiteCompleted(blockerId, actorUserId);
     }
 
     return updated;
@@ -1875,6 +1908,10 @@ export class BlockerService {
         actionUrl: '/blockers',
         relatedEntityId: ticket.id,
       });
+    }
+
+    if (this.dependencySlaService) {
+      await this.dependencySlaService.handlePrerequisiteCompleted(blockerId, actorUserId);
     }
 
     return updated;
@@ -2404,10 +2441,51 @@ export class BlockerService {
       include: {
         raisedBy: { select: { id: true, fullName: true, email: true } },
         assignedOwner: { select: { id: true, fullName: true, email: true } },
+        pausedBy: { select: { id: true, fullName: true, email: true } },
         linkedCommitment: true,
         supportContributions: {
           orderBy: { createdAt: 'asc' },
           include: { supporter: { select: { id: true, fullName: true, email: true } } },
+        },
+        dependencies: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            dependsOnBlocker: {
+              select: {
+                id: true,
+                description: true,
+                status: true,
+                severity: true,
+                type: true,
+                assignedOwner: { select: { id: true, fullName: true } },
+              },
+            },
+            createdBy: { select: { id: true, fullName: true } },
+          },
+        },
+        dependents: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            blocker: {
+              select: {
+                id: true,
+                description: true,
+                status: true,
+                severity: true,
+                type: true,
+                assignedOwner: { select: { id: true, fullName: true } },
+              },
+            },
+            createdBy: { select: { id: true, fullName: true } },
+          },
+        },
+        pauseLogs: {
+          orderBy: { pausedAt: 'desc' },
+          take: 10,
+          include: {
+            pausedBy: { select: { id: true, fullName: true } },
+            resumedBy: { select: { id: true, fullName: true } },
+          },
         },
       },
       orderBy: [
@@ -2444,10 +2522,15 @@ export class BlockerService {
       notificationsByTicket.set(notif.relatedEntityId, list);
     }
 
+    const now = this.clockService.now();
     return Promise.all(
       tickets.map(async (ticket: any) => ({
         ...ticket,
         impacts: normalizeBlockerImpacts(ticket.impacts, ticket.impact),
+        dependencies: Array.isArray(ticket.dependencies) ? ticket.dependencies : [],
+        dependents: Array.isArray(ticket.dependents) ? ticket.dependents : [],
+        pauseLogs: Array.isArray(ticket.pauseLogs) ? ticket.pauseLogs : [],
+        slaMetrics: ticket.raisedAt ? computeAdaptiveSlaMetrics(ticket, now) : null,
         supportContributions: await this.syncAndBuildHistoryEntries(
           ticket,
           notificationsByTicket.get(ticket.id) || [],
@@ -3730,27 +3813,36 @@ export class BlockerService {
     const now = this.clockService.now();
     const rawOpenBlockers = await this.prisma.blockerTicket.findMany({
       where: {
-        status: { in: [BlockerStatus.OPEN, BlockerStatus.ACKNOWLEDGED, BlockerStatus.IN_PROGRESS] },
+        status: {
+          in: [
+            BlockerStatus.OPEN,
+            BlockerStatus.ACKNOWLEDGED,
+            BlockerStatus.IN_PROGRESS,
+            BlockerStatus.PAUSED,
+          ],
+        },
       },
       include: {
         raisedBy: { select: { id: true, fullName: true } },
         assignedOwner: { select: { id: true, fullName: true } },
         supportContributions: { select: { supporterUserId: true } },
+        dependencies: {
+          where: { relationType: 'BLOCKS' },
+          include: {
+            dependsOnBlocker: { select: { id: true, status: true } },
+          },
+        },
       },
       orderBy: { raisedAt: 'asc' },
     });
 
     const openBlockers = await this.filterBlockersByViewerScope(rawOpenBlockers, viewerUserId);
 
-    const items = openBlockers.map((b) => {
-      const elapsedHours = Math.max(
-        0,
-        Math.round((now.getTime() - b.raisedAt.getTime()) / (1000 * 3600)),
-      );
-      const isBreached = b.targetResolutionAt ? now > b.targetResolutionAt : false;
-      const hoursRemaining = b.targetResolutionAt
-        ? Math.round((b.targetResolutionAt.getTime() - now.getTime()) / (1000 * 3600))
-        : null;
+    const items = openBlockers.map((b: any) => {
+      const sla = computeAdaptiveSlaMetrics(b, now);
+      const activePrerequisiteCount = (b.dependencies || []).filter(
+        (d: any) => !TERMINAL_OR_DONE_BLOCKER_STATUSES.includes(d.dependsOnBlocker?.status),
+      ).length;
 
       return {
         id: b.id,
@@ -3758,14 +3850,23 @@ export class BlockerService {
         type: b.type,
         severity: b.severity,
         impact: b.impact,
-        impacts: normalizeBlockerImpacts((b as any).impacts, b.impact),
-        waitingForFunction: (b as any).waitingForFunction || null,
+        impacts: normalizeBlockerImpacts(b.impacts, b.impact),
+        waitingForFunction: b.waitingForFunction || null,
         status: b.status,
         raisedAt: b.raisedAt,
         targetResolutionAt: b.targetResolutionAt,
-        elapsedHours,
-        hoursRemaining,
-        isBreached,
+        elapsedHours: sla.activeElapsedHours,
+        totalElapsedHours: sla.totalElapsedHours,
+        totalPausedMinutes: sla.totalPausedMinutes,
+        hoursRemaining: sla.hoursRemaining,
+        isBreached: sla.isBreached,
+        isPaused: sla.isPaused,
+        isPauseOverdue: sla.isPauseOverdue,
+        pauseCategory: b.pauseCategory || null,
+        pauseReason: b.pauseReason || null,
+        pauseExternalParty: b.pauseExternalParty || null,
+        pauseExpectedResumeAt: b.pauseExpectedResumeAt || null,
+        activePrerequisiteCount,
         raisedBy: b.raisedBy,
         assignedOwner: b.assignedOwner,
         projectCodeReference: b.projectCodeReference,
@@ -3774,6 +3875,7 @@ export class BlockerService {
 
     const totalOpen = items.length;
     const breachedCount = items.filter((i) => i.isBreached).length;
+    const pausedCount = items.filter((i) => i.isPaused).length;
     const criticalCount = items.filter((i) => i.severity === 'CRITICAL').length;
     const highCount = items.filter((i) => i.severity === 'HIGH').length;
 
@@ -3782,6 +3884,7 @@ export class BlockerService {
       summary: {
         totalOpen,
         breachedCount,
+        pausedCount,
         criticalCount,
         highCount,
         slaComplianceRate: totalOpen > 0 ? Math.round(((totalOpen - breachedCount) / totalOpen) * 100) : 100,

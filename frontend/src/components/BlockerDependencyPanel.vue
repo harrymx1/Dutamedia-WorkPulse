@@ -1,0 +1,680 @@
+<script setup lang="ts">
+import { ref, computed } from 'vue';
+import {
+  GitBranch,
+  Link2,
+  Plus,
+  Trash2,
+  ArrowRight,
+  AlertCircle,
+  CheckCircle2,
+  Clock,
+  X,
+} from 'lucide-vue-next';
+import { apiClient, ApiError } from '../api/client';
+import { getBlockerStatusLabel, parseBlockerTextParts } from '../utils/blockerStatus';
+
+export interface DependencyEdgeItem {
+  id: string;
+  blockerId: string;
+  dependsOnBlockerId: string;
+  relationType: 'BLOCKS' | 'RELATED';
+  note?: string | null;
+  createdAt?: string;
+  dependsOnBlocker?: {
+    id: string;
+    description: string;
+    status: string;
+    severity: string;
+    type?: string;
+    assignedOwner?: { id: string; fullName: string } | null;
+  };
+  blocker?: {
+    id: string;
+    description: string;
+    status: string;
+    severity: string;
+    type?: string;
+    assignedOwner?: { id: string; fullName: string } | null;
+  };
+}
+
+interface CandidateTicketOption {
+  id: string;
+  code: string;
+  description: string;
+  severity: string;
+  status: string;
+  assignedOwnerName?: string | null;
+}
+
+const props = withDefaults(
+  defineProps<{
+    ticketId: string;
+    dependencies?: DependencyEdgeItem[];
+    dependents?: DependencyEdgeItem[];
+    canManage?: boolean;
+  }>(),
+  {
+    dependencies: () => [],
+    dependents: () => [],
+    canManage: true,
+  },
+);
+
+const emit = defineEmits<{
+  (e: 'updated'): void;
+  (e: 'select-ticket', ticketId: string): void;
+}>();
+
+const showAddForm = ref(false);
+const loadingCandidates = ref(false);
+const submitting = ref(false);
+const removingId = ref<string | null>(null);
+const localError = ref<string | null>(null);
+const candidates = ref<CandidateTicketOption[]>([]);
+
+const selectedTargetId = ref('');
+const selectedRelationType = ref<'BLOCKS' | 'RELATED'>('BLOCKS');
+const linkNote = ref('');
+
+const DONE_STATUSES = ['RESOLVED', 'CLOSED', 'ACCEPTED_RISK'];
+
+const blockingPrerequisites = computed(() =>
+  props.dependencies.filter((d) => d.relationType === 'BLOCKS'),
+);
+
+const relatedLinks = computed(() =>
+  props.dependencies.filter((d) => d.relationType === 'RELATED'),
+);
+
+const waitingDependents = computed(() =>
+  props.dependents.filter((d) => d.relationType === 'BLOCKS'),
+);
+
+const relatedByOthers = computed(() =>
+  props.dependents.filter((d) => d.relationType === 'RELATED'),
+);
+
+const activePrerequisiteCount = computed(
+  () =>
+    blockingPrerequisites.value.filter(
+      (d) => !DONE_STATUSES.includes(d.dependsOnBlocker?.status || ''),
+    ).length,
+);
+
+function formatCode(id?: string) {
+  return `#BLK-${String(id || '').slice(0, 6).toUpperCase()}`;
+}
+
+function getTicketTitle(description?: string) {
+  return parseBlockerTextParts(description).title;
+}
+
+function isDone(status?: string) {
+  return DONE_STATUSES.includes(status || '');
+}
+
+async function openAddForm() {
+  localError.value = null;
+  showAddForm.value = true;
+  loadingCandidates.value = true;
+  try {
+    const res = await apiClient<CandidateTicketOption[]>(
+      `/blockers/link-candidates?excludeId=${encodeURIComponent(props.ticketId)}`,
+    );
+    const alreadyIds = new Set(props.dependencies.map((d) => d.dependsOnBlockerId));
+    candidates.value = (res.data || []).filter((c) => !alreadyIds.has(c.id));
+  } catch (err: any) {
+    localError.value =
+      err instanceof ApiError ? err.message : 'Gagal memuat daftar tiket kendala.';
+  } finally {
+    loadingCandidates.value = false;
+  }
+}
+
+function closeAddForm() {
+  showAddForm.value = false;
+  selectedTargetId.value = '';
+  selectedRelationType.value = 'BLOCKS';
+  linkNote.value = '';
+  localError.value = null;
+}
+
+async function submitLink() {
+  if (!selectedTargetId.value) {
+    localError.value = 'Pilih tiket kendala yang ingin ditautkan terlebih dahulu.';
+    return;
+  }
+  localError.value = null;
+  submitting.value = true;
+  try {
+    await apiClient(`/blockers/${props.ticketId}/dependencies`, {
+      method: 'POST',
+      body: JSON.stringify({
+        dependsOnBlockerId: selectedTargetId.value,
+        relationType: selectedRelationType.value,
+        note: linkNote.value.trim() || undefined,
+      }),
+    });
+    closeAddForm();
+    emit('updated');
+  } catch (err: any) {
+    localError.value =
+      err instanceof ApiError ? err.message : 'Gagal menautkan keterkaitan kendala.';
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function removeLink(edgeId: string) {
+  localError.value = null;
+  removingId.value = edgeId;
+  try {
+    await apiClient(`/blockers/${props.ticketId}/dependencies/${edgeId}`, {
+      method: 'DELETE',
+    });
+    emit('updated');
+  } catch (err: any) {
+    localError.value =
+      err instanceof ApiError ? err.message : 'Gagal melepas keterkaitan kendala.';
+  } finally {
+    removingId.value = null;
+  }
+}
+</script>
+
+<template>
+  <section class="dep-panel" data-testid="blocker-dependency-panel">
+    <div class="dep-head">
+      <div class="dep-title-row">
+        <GitBranch :size="15" class="dep-icon" />
+        <h4>Keterkaitan &amp; Dependensi Kendala</h4>
+        <span v-if="activePrerequisiteCount > 0" class="dep-pill pill-warn">
+          Menunggu {{ activePrerequisiteCount }} prasyarat aktif
+        </span>
+      </div>
+      <button
+        v-if="canManage && !showAddForm"
+        type="button"
+        class="btn-dep-add"
+        data-testid="btn-open-add-dependency"
+        @click="openAddForm"
+      >
+        <Plus :size="14" /> Tambah Keterkaitan
+      </button>
+    </div>
+
+    <div v-if="localError" class="dep-error" role="alert">
+      <AlertCircle :size="14" />
+      <span>{{ localError }}</span>
+    </div>
+
+    <!-- Form Inline Tambah Keterkaitan -->
+    <div v-if="showAddForm" class="dep-add-box">
+      <div class="dep-add-top">
+        <strong>Tautkan dengan Tiket Kendala Lain</strong>
+        <button type="button" class="btn-icon-close" @click="closeAddForm">
+          <X :size="15" />
+        </button>
+      </div>
+
+      <div class="dep-relation-row">
+        <label class="dep-radio-pill" :class="{ selected: selectedRelationType === 'BLOCKS' }">
+          <input v-model="selectedRelationType" type="radio" value="BLOCKS" />
+          <span>Menunggu Prasyarat (Tergantung pada)</span>
+        </label>
+        <label class="dep-radio-pill" :class="{ selected: selectedRelationType === 'RELATED' }">
+          <input v-model="selectedRelationType" type="radio" value="RELATED" />
+          <span>Terkait (Referensi Lintas Tim)</span>
+        </label>
+      </div>
+
+      <select
+        v-model="selectedTargetId"
+        class="dep-select"
+        :disabled="loadingCandidates || submitting"
+        data-testid="select-dependency-target"
+      >
+        <option value="">
+          {{ loadingCandidates ? 'Memuat daftar kendala aktif...' : '-- Pilih Tiket Kendala --' }}
+        </option>
+        <option v-for="c in candidates" :key="c.id" :value="c.id">
+          {{ c.code }} · [{{ getBlockerStatusLabel(c.status) }}] {{ getTicketTitle(c.description) }}
+        </option>
+      </select>
+
+      <input
+        v-model="linkNote"
+        type="text"
+        class="dep-note-input"
+        placeholder="Catatan singkat hubungan (opsional, mis. Menunggu server staging menyala dulu)"
+      />
+
+      <div class="dep-add-actions">
+        <button type="button" class="btn-dep-cancel" @click="closeAddForm">Batal</button>
+        <button
+          type="button"
+          class="btn-dep-save"
+          :disabled="submitting || !selectedTargetId"
+          data-testid="btn-submit-dependency"
+          @click="submitLink"
+        >
+          {{ submitting ? 'Menyimpan...' : 'Simpan Keterkaitan' }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Daftar Kosong -->
+    <p
+      v-if="
+        blockingPrerequisites.length === 0 &&
+        waitingDependents.length === 0 &&
+        relatedLinks.length === 0 &&
+        relatedByOthers.length === 0 &&
+        !showAddForm
+      "
+      class="dep-empty"
+    >
+      Belum ada keterkaitan dengan tiket kendala lain. Tautkan jika tiket ini menunggu atau berhubungan dengan kendala lain.
+    </p>
+
+    <!-- 1. Menunggu Prasyarat (BLOCKS) -->
+    <div v-if="blockingPrerequisites.length > 0" class="dep-group">
+      <div class="dep-group-label">Menunggu Prasyarat ({{ blockingPrerequisites.length }}):</div>
+      <div class="dep-list">
+        <div v-for="edge in blockingPrerequisites" :key="edge.id" class="dep-item">
+          <button
+            type="button"
+            class="dep-item-main"
+            @click="emit('select-ticket', edge.dependsOnBlockerId)"
+          >
+            <CheckCircle2 v-if="isDone(edge.dependsOnBlocker?.status)" :size="14" class="ic-done" />
+            <Clock v-else :size="14" class="ic-wait" />
+            <span class="dep-code">{{ formatCode(edge.dependsOnBlockerId) }}</span>
+            <span class="dep-text">{{ getTicketTitle(edge.dependsOnBlocker?.description) }}</span>
+            <span class="dep-st-badge" :class="isDone(edge.dependsOnBlocker?.status) ? 'st-done' : 'st-open'">
+              {{ getBlockerStatusLabel(edge.dependsOnBlocker?.status) }}
+            </span>
+            <ArrowRight :size="13" class="dep-arrow" />
+          </button>
+          <button
+            v-if="canManage"
+            type="button"
+            class="btn-dep-remove"
+            :disabled="removingId === edge.id"
+            title="Lepas keterkaitan"
+            @click="removeLink(edge.id)"
+          >
+            <Trash2 :size="13" />
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Ditunggu oleh Tiket Lain (Dependents) -->
+    <div v-if="waitingDependents.length > 0" class="dep-group">
+      <div class="dep-group-label">Menghambat / Ditunggu oleh ({{ waitingDependents.length }}):</div>
+      <div class="dep-list">
+        <div v-for="edge in waitingDependents" :key="edge.id" class="dep-item dep-item-downstream">
+          <button
+            type="button"
+            class="dep-item-main"
+            @click="emit('select-ticket', edge.blockerId)"
+          >
+            <GitBranch :size="14" class="ic-down" />
+            <span class="dep-code">{{ formatCode(edge.blockerId) }}</span>
+            <span class="dep-text">{{ getTicketTitle(edge.blocker?.description) }}</span>
+            <span class="dep-st-badge st-open">
+              {{ getBlockerStatusLabel(edge.blocker?.status) }}
+            </span>
+            <ArrowRight :size="13" class="dep-arrow" />
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Terkait (RELATED) -->
+    <div v-if="relatedLinks.length > 0 || relatedByOthers.length > 0" class="dep-group">
+      <div class="dep-group-label">
+        Terkait Lintas Tim ({{ relatedLinks.length + relatedByOthers.length }}):
+      </div>
+      <div class="dep-list">
+        <div v-for="edge in relatedLinks" :key="edge.id" class="dep-item">
+          <button
+            type="button"
+            class="dep-item-main"
+            @click="emit('select-ticket', edge.dependsOnBlockerId)"
+          >
+            <Link2 :size="14" class="ic-rel" />
+            <span class="dep-code">{{ formatCode(edge.dependsOnBlockerId) }}</span>
+            <span class="dep-text">{{ getTicketTitle(edge.dependsOnBlocker?.description) }}</span>
+            <span class="dep-st-badge st-rel">
+              {{ getBlockerStatusLabel(edge.dependsOnBlocker?.status) }}
+            </span>
+          </button>
+          <button
+            v-if="canManage"
+            type="button"
+            class="btn-dep-remove"
+            :disabled="removingId === edge.id"
+            title="Lepas keterkaitan"
+            @click="removeLink(edge.id)"
+          >
+            <Trash2 :size="13" />
+          </button>
+        </div>
+
+        <div v-for="edge in relatedByOthers" :key="`rev-${edge.id}`" class="dep-item">
+          <button
+            type="button"
+            class="dep-item-main"
+            @click="emit('select-ticket', edge.blockerId)"
+          >
+            <Link2 :size="14" class="ic-rel" />
+            <span class="dep-code">{{ formatCode(edge.blockerId) }}</span>
+            <span class="dep-text">{{ getTicketTitle(edge.blocker?.description) }}</span>
+            <span class="dep-st-badge st-rel">
+              {{ getBlockerStatusLabel(edge.blocker?.status) }}
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.dep-panel {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dep-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dep-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.dep-icon {
+  color: #059669;
+}
+
+.dep-title-row h4 {
+  margin: 0;
+  font-size: 0.88rem;
+  color: #0f172a;
+}
+
+.dep-pill {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.pill-warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.btn-dep-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid #059669;
+  background: #ecfdf5;
+  color: #065f46;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-dep-add:hover {
+  background: #d1fae5;
+}
+
+.dep-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 7px;
+  padding: 7px 10px;
+}
+
+.dep-add-box {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.dep-add-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.82rem;
+}
+
+.btn-icon-close {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: #64748b;
+}
+
+.dep-relation-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dep-radio-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.dep-radio-pill.selected {
+  border-color: #059669;
+  background: #ecfdf5;
+  color: #065f46;
+  font-weight: 600;
+}
+
+.dep-select,
+.dep-note-input {
+  padding: 7px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  font-size: 0.8rem;
+  background: #ffffff;
+}
+
+.dep-add-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.btn-dep-cancel {
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.btn-dep-save {
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: none;
+  background: #059669;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-dep-save:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.dep-empty {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #64748b;
+  font-style: italic;
+}
+
+.dep-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dep-group-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #475569;
+}
+
+.dep-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.dep-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 6px 9px;
+}
+
+.dep-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dep-code {
+  font-family: monospace;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #0f172a;
+  flex-shrink: 0;
+}
+
+.dep-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.8rem;
+  color: #1e293b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dep-st-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.st-open {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.st-done {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.st-rel {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.ic-done {
+  color: #16a34a;
+  flex-shrink: 0;
+}
+
+.ic-wait {
+  color: #d97706;
+  flex-shrink: 0;
+}
+
+.ic-down {
+  color: #2563eb;
+  flex-shrink: 0;
+}
+
+.ic-rel {
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.dep-arrow {
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+
+.btn-dep-remove {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 5px;
+}
+
+.btn-dep-remove:hover {
+  color: #dc2626;
+  background: #fef2f2;
+}
+</style>

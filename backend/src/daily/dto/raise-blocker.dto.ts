@@ -10,12 +10,15 @@ import {
   IsUUID,
   Matches,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import {
   BlockerSeverity,
   AuthorityContext,
   CanonicalFunction,
 } from '@prisma/client';
+import { AddBlockerDependencyDto } from './blocker-dependency-pause.dto';
 
 const TAXONOMY_CODE_REGEX = /^[A-Za-z0-9_]{2,64}$/;
 
@@ -63,6 +66,13 @@ export class RaiseBlockerDto {
   @IsOptional()
   @IsUUID('4')
   linkedCommitmentId?: string;
+
+  @IsOptional()
+  @IsArray({ message: 'Daftar keterkaitan awal harus berupa array' })
+  @ArrayMaxSize(5, { message: 'Maksimal 5 keterkaitan awal saat melapor kendala' })
+  @ValidateNested({ each: true })
+  @Type(() => AddBlockerDependencyDto)
+  initialDependencies?: AddBlockerDependencyDto[];
 }
 
 export class AcknowledgeBlockerDto {

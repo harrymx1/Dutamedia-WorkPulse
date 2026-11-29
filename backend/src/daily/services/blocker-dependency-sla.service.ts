@@ -1,0 +1,943 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import {
+  BlockerDependencyType,
+  BlockerPauseCategory,
+  BlockerStatus,
+  NotificationChannel,
+  NotificationStatus,
+} from '@prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
+import { ClockService } from '../../common/time/clock.service';
+import { AppException } from '../../common/exceptions/app.exception';
+import { ErrorCode } from '../../common/constants/error-codes';
+import {
+  AddBlockerDependencyDto,
+  PauseBlockerDto,
+  ResumeBlockerDto,
+} from '../dto/blocker-dependency-pause.dto';
+
+export const TERMINAL_OR_DONE_BLOCKER_STATUSES: readonly BlockerStatus[] = [
+  BlockerStatus.RESOLVED,
+  BlockerStatus.CLOSED,
+  BlockerStatus.ACCEPTED_RISK,
+];
+
+export const PAUSABLE_BLOCKER_STATUSES: readonly BlockerStatus[] = [
+  BlockerStatus.OPEN,
+  BlockerStatus.ACKNOWLEDGED,
+  BlockerStatus.IN_PROGRESS,
+];
+
+export const BLOCKER_PAUSE_CATEGORY_LABELS: Record<BlockerPauseCategory, string> = {
+  EXTERNAL_DEPENDENCY: 'Ketergantungan Pihak Eksternal',
+  DEPENDENCY_WAIT: 'Menunggu Blocker / Dependensi Lain',
+  INTERNAL_JUSTIFIED: 'Jeda Internal (Alasan Kuat)',
+};
+
+export const TICKET_PAUSED_ACTION_PREFIX = '[TICKET_PAUSED]';
+export const TICKET_RESUMED_ACTION_PREFIX = '[TICKET_RESUMED]';
+
+const MAX_INTERNAL_PAUSE_DAYS = 14;
+const MIN_INTERNAL_PAUSE_REASON_LEN = 25;
+const MIN_INTERNAL_EVIDENCE_LEN = 10;
+
+export interface AdaptiveSlaMetrics {
+  isPaused: boolean;
+  isBreached: boolean;
+  isPauseOverdue: boolean;
+  totalPausedSeconds: number;
+  totalPausedMinutes: number;
+  activeElapsedMinutes: number;
+  activeElapsedHours: number;
+  totalElapsedHours: number;
+  hoursRemaining: number | null;
+  effectiveTargetResolutionAt: string | null;
+}
+
+export function formatShortBlockerCode(id?: string | null): string {
+  return `#BLK-${String(id || '').slice(0, 6).toUpperCase()}`;
+}
+
+export function formatPauseDurationLabel(totalSeconds: number): string {
+  const safe = Math.max(0, Math.round(totalSeconds || 0));
+  if (safe < 60) return '< 1 menit';
+  const totalMinutes = Math.round(safe / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  if (hours === 0) return `${mins} menit`;
+  if (mins === 0) return `${hours} jam`;
+  return `${hours}j ${mins}m`;
+}
+
+/**
+ * Menghitung metrik SLA adaptif secara deterministik dan matematis:
+ * - Selama dijeda (PAUSED): jam SLA dibekukan (isBreached = false),
+ *   totalPausedSeconds mencakup sesi jeda yang sedang berjalan,
+ *   dan isPauseOverdue = true bila melewati estimasi lanjut (pauseExpectedResumeAt).
+ * - Saat aktif berjalan: activeElapsed = totalElapsed - totalPausedSeconds,
+ *   dan isBreached dihitung terhadap targetResolutionAt yang sudah disesuaikan durasi jeda.
+ */
+export function computeAdaptiveSlaMetrics(
+  ticket: {
+    status?: BlockerStatus | string;
+    raisedAt: Date | string;
+    targetResolutionAt?: Date | string | null;
+    isPaused?: boolean;
+    pausedAt?: Date | string | null;
+    pauseExpectedResumeAt?: Date | string | null;
+    totalPausedSeconds?: number | null;
+  },
+  now: Date,
+): AdaptiveSlaMetrics {
+  const raisedAtMs = new Date(ticket.raisedAt).getTime();
+  const nowMs = now.getTime();
+  const isPaused = Boolean(ticket.isPaused || ticket.status === BlockerStatus.PAUSED);
+  const pausedAtMs = ticket.pausedAt ? new Date(ticket.pausedAt).getTime() : null;
+  const expectedResumeMs = ticket.pauseExpectedResumeAt
+    ? new Date(ticket.pauseExpectedResumeAt).getTime()
+    : null;
+  const targetMs = ticket.targetResolutionAt
+    ? new Date(ticket.targetResolutionAt).getTime()
+    : null;
+
+  const currentPauseSessionSeconds =
+    isPaused && pausedAtMs ? Math.max(0, Math.round((nowMs - pausedAtMs) / 1000)) : 0;
+  const totalPausedSeconds = Math.max(0, Number(ticket.totalPausedSeconds || 0)) + currentPauseSessionSeconds;
+  const totalPausedMinutes = Math.round(totalPausedSeconds / 60);
+
+  const totalElapsedSeconds = Math.max(0, Math.round((nowMs - raisedAtMs) / 1000));
+  const activeElapsedSeconds = Math.max(0, totalElapsedSeconds - totalPausedSeconds);
+  const activeElapsedMinutes = Math.round(activeElapsedSeconds / 60);
+  const activeElapsedHours = Math.max(0, Math.round(activeElapsedSeconds / 3600));
+  const totalElapsedHours = Math.max(0, Math.round(totalElapsedSeconds / 3600));
+
+  if (isPaused) {
+    const frozenRefMs = pausedAtMs ?? nowMs;
+    const hoursRemaining =
+      targetMs !== null ? Math.round((targetMs - frozenRefMs) / (1000 * 3600)) : null;
+    const projectedTargetMs =
+      targetMs !== null ? targetMs + currentPauseSessionSeconds * 1000 : null;
+
+    return {
+      isPaused: true,
+      isBreached: false,
+      isPauseOverdue: expectedResumeMs !== null ? nowMs > expectedResumeMs : false,
+      totalPausedSeconds,
+      totalPausedMinutes,
+      activeElapsedMinutes,
+      activeElapsedHours,
+      totalElapsedHours,
+      hoursRemaining,
+      effectiveTargetResolutionAt:
+        projectedTargetMs !== null ? new Date(projectedTargetMs).toISOString() : null,
+    };
+  }
+
+  const isBreached = targetMs !== null ? nowMs > targetMs : false;
+  const hoursRemaining =
+    targetMs !== null ? Math.round((targetMs - nowMs) / (1000 * 3600)) : null;
+
+  return {
+    isPaused: false,
+    isBreached,
+    isPauseOverdue: false,
+    totalPausedSeconds,
+    totalPausedMinutes,
+    activeElapsedMinutes,
+    activeElapsedHours,
+    totalElapsedHours,
+    hoursRemaining,
+    effectiveTargetResolutionAt: targetMs !== null ? new Date(targetMs).toISOString() : null,
+  };
+}
+
+/**
+ * Deteksi siklus graf (BFS) untuk relasi BLOCKS agar tidak mungkin terjadi deadlock
+ * (mis. A menunggu B, B menunggu C, C menunggu A).
+ */
+export async function assertNoBlockerDependencyCycle(
+  prisma: any,
+  blockerId: string,
+  dependsOnBlockerId: string,
+): Promise<void> {
+  if (blockerId === dependsOnBlockerId) {
+    throw new AppException({
+      code: ErrorCode.VALIDATION_FAILED,
+      message: 'Tiket kendala tidak dapat menunggu dirinya sendiri.',
+      statusCode: HttpStatus.BAD_REQUEST,
+    });
+  }
+
+  if (!prisma?.blockerDependency?.findMany) {
+    return;
+  }
+
+  const allBlockingEdges: Array<{ blockerId: string; dependsOnBlockerId: string }> =
+    await prisma.blockerDependency.findMany({
+      where: { relationType: BlockerDependencyType.BLOCKS },
+      select: { blockerId: true, dependsOnBlockerId: true },
+    });
+
+  const adjacency = new Map<string, string[]>();
+  for (const edge of allBlockingEdges || []) {
+    const list = adjacency.get(edge.blockerId) || [];
+    list.push(edge.dependsOnBlockerId);
+    adjacency.set(edge.blockerId, list);
+  }
+
+  // Telusuri dari dependsOnBlockerId; jika bisa mencapai blockerId berarti terbentuk siklus!
+  const visited = new Set<string>();
+  const queue: Array<{ nodeId: string; path: string[] }> = [
+    { nodeId: dependsOnBlockerId, path: [blockerId, dependsOnBlockerId] },
+  ];
+
+  while (queue.length > 0) {
+    const current = queue.shift()!;
+    if (visited.has(current.nodeId)) continue;
+    visited.add(current.nodeId);
+
+    const neighbors = adjacency.get(current.nodeId) || [];
+    for (const nextId of neighbors) {
+      if (nextId === blockerId) {
+        const cyclePath = [...current.path, blockerId]
+          .map((id) => formatShortBlockerCode(id))
+          .join(' → ');
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Keterkaitan ditolak karena membentuk lingkaran ketergantungan (siklus): ${cyclePath}. Pilih relasi "Terkait" atau selesaikan urutan prasyarat terlebih dahulu.`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      if (!visited.has(nextId)) {
+        queue.push({ nodeId: nextId, path: [...current.path, nextId] });
+      }
+    }
+  }
+}
+
+@Injectable()
+export class BlockerDependencySlaService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly clockService: ClockService,
+  ) {}
+
+  async listCandidateBlockersForLinking(excludeBlockerId?: string) {
+    if (!(this.prisma as any).blockerTicket?.findMany) return [];
+    const rows = await (this.prisma as any).blockerTicket.findMany({
+      where: {
+        status: {
+          in: [
+            BlockerStatus.OPEN,
+            BlockerStatus.ACKNOWLEDGED,
+            BlockerStatus.IN_PROGRESS,
+            BlockerStatus.PAUSED,
+          ],
+        },
+        ...(excludeBlockerId ? { id: { not: excludeBlockerId } } : {}),
+      },
+      select: {
+        id: true,
+        description: true,
+        type: true,
+        severity: true,
+        status: true,
+        projectCodeReference: true,
+        assignedOwner: { select: { id: true, fullName: true } },
+        raisedBy: { select: { id: true, fullName: true } },
+      },
+      orderBy: { raisedAt: 'desc' },
+      take: 60,
+    });
+
+    return (rows || []).map((b: any) => ({
+      id: b.id,
+      code: formatShortBlockerCode(b.id),
+      description: b.description,
+      type: b.type,
+      severity: b.severity,
+      status: b.status,
+      projectCodeReference: b.projectCodeReference || null,
+      assignedOwnerName: b.assignedOwner?.fullName || null,
+      raisedByName: b.raisedBy?.fullName || null,
+    }));
+  }
+
+  async addDependency(
+    actorUserId: string,
+    blockerId: string,
+    dto: AddBlockerDependencyDto,
+  ) {
+    if (blockerId === dto.dependsOnBlockerId) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Tiket kendala tidak dapat ditautkan dengan dirinya sendiri.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const [sourceTicket, targetTicket] = await Promise.all([
+      this.prisma.blockerTicket.findUnique({ where: { id: blockerId } }),
+      this.prisma.blockerTicket.findUnique({ where: { id: dto.dependsOnBlockerId } }),
+    ]);
+
+    if (!sourceTicket) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Tiket kendala sumber tidak ditemukan.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+    if (!targetTicket) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Tiket kendala yang ingin ditautkan tidak ditemukan.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    const existing = await (this.prisma as any).blockerDependency.findFirst({
+      where: {
+        blockerId,
+        dependsOnBlockerId: dto.dependsOnBlockerId,
+      },
+    });
+    if (existing) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `Keterkaitan antara ${formatShortBlockerCode(blockerId)} dan ${formatShortBlockerCode(dto.dependsOnBlockerId)} sudah terdaftar.`,
+        statusCode: HttpStatus.CONFLICT,
+      });
+    }
+
+    if (dto.relationType === BlockerDependencyType.BLOCKS) {
+      await assertNoBlockerDependencyCycle(this.prisma, blockerId, dto.dependsOnBlockerId);
+    }
+
+    const created = await (this.prisma as any).blockerDependency.create({
+      data: {
+        blockerId,
+        dependsOnBlockerId: dto.dependsOnBlockerId,
+        relationType: dto.relationType,
+        note: dto.note?.trim() || null,
+        createdByUserId: actorUserId,
+      },
+      include: {
+        dependsOnBlocker: {
+          select: {
+            id: true,
+            description: true,
+            status: true,
+            severity: true,
+            type: true,
+            assignedOwner: { select: { id: true, fullName: true } },
+          },
+        },
+        createdBy: { select: { id: true, fullName: true } },
+      },
+    });
+
+    await this.writeAuditLog(actorUserId, 'BLOCKER_DEPENDENCY_ADDED', created.id, null, {
+      blockerId,
+      dependsOnBlockerId: dto.dependsOnBlockerId,
+      relationType: dto.relationType,
+      note: created.note,
+    });
+
+    return created;
+  }
+
+  async removeDependency(actorUserId: string, blockerId: string, dependencyId: string) {
+    const existing = await (this.prisma as any).blockerDependency.findUnique({
+      where: { id: dependencyId },
+    });
+
+    if (!existing || existing.blockerId !== blockerId) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Relasi keterkaitan kendala tidak ditemukan.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    await (this.prisma as any).blockerDependency.delete({ where: { id: dependencyId } });
+
+    await this.writeAuditLog(
+      actorUserId,
+      'BLOCKER_DEPENDENCY_REMOVED',
+      dependencyId,
+      {
+        blockerId: existing.blockerId,
+        dependsOnBlockerId: existing.dependsOnBlockerId,
+        relationType: existing.relationType,
+      },
+      null,
+    );
+
+    return { deleted: true, id: dependencyId };
+  }
+
+  async pauseBlocker(actorUserId: string, blockerId: string, dto: PauseBlockerDto) {
+    const ticket = await this.prisma.blockerTicket.findUnique({
+      where: { id: blockerId },
+      include: {
+        raisedBy: { select: { id: true, fullName: true } },
+        assignedOwner: { select: { id: true, fullName: true } },
+        dependencies: {
+          include: {
+            dependsOnBlocker: { select: { id: true, status: true, description: true } },
+          },
+        },
+      },
+    });
+
+    if (!ticket) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Tiket kendala tidak ditemukan.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    if (!PAUSABLE_BLOCKER_STATUSES.includes(ticket.status)) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message:
+          ticket.status === BlockerStatus.PAUSED
+            ? 'Tiket kendala ini sudah dalam status Dijeda Sementara.'
+            : 'Hanya tiket kendala aktif (Menunggu Respons / Sedang Ditangani) yang dapat dijeda.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const now = this.clockService.now();
+    const cleanReason = (dto.reason || '').trim();
+    const cleanExternalParty = dto.externalPartyName?.trim() || null;
+    const cleanEvidenceNote = dto.evidenceNote?.trim() || null;
+    let parsedExpectedResumeAt: Date | null = null;
+
+    if (dto.expectedResumeAt) {
+      const dt = new Date(dto.expectedResumeAt);
+      if (Number.isNaN(dt.getTime())) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Tanggal estimasi lanjut tidak valid.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      if (dt.getTime() <= now.getTime()) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Tanggal estimasi lanjut harus berada di masa depan.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      parsedExpectedResumeAt = dt;
+    }
+
+    // Validasi ketat per kategori jeda (Poin #7 & #8)
+    if (dto.category === BlockerPauseCategory.EXTERNAL_DEPENDENCY) {
+      if (!cleanExternalParty || cleanExternalParty.length < 2) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Untuk jeda Ketergantungan Pihak Eksternal, wajib menyebutkan nama pihak luar yang ditunggu (mis. Klien, Vendor, Bank, atau Instansi).',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      if (cleanReason.length < 10) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Jelaskan apa yang sedang ditunggu dari pihak eksternal (minimal 10 karakter).',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+    } else if (dto.category === BlockerPauseCategory.DEPENDENCY_WAIT) {
+      // Izinkan menautkan prasyarat secara langsung saat menjeda jika dipilih di modal
+      if (dto.dependencyBlockerId) {
+        const alreadyLinked = (ticket.dependencies || []).some(
+          (d: any) =>
+            d.dependsOnBlockerId === dto.dependencyBlockerId &&
+            d.relationType === BlockerDependencyType.BLOCKS,
+        );
+        if (!alreadyLinked) {
+          await this.addDependency(actorUserId, blockerId, {
+            dependsOnBlockerId: dto.dependencyBlockerId,
+            relationType: BlockerDependencyType.BLOCKS,
+            note: cleanReason,
+          });
+        }
+      }
+
+      const activeBlockingDeps = await (this.prisma as any).blockerDependency.findMany({
+        where: {
+          blockerId,
+          relationType: BlockerDependencyType.BLOCKS,
+          dependsOnBlocker: {
+            status: { notIn: [...TERMINAL_OR_DONE_BLOCKER_STATUSES] },
+          },
+        },
+        select: { id: true, dependsOnBlockerId: true },
+      });
+
+      if (!activeBlockingDeps || activeBlockingDeps.length === 0) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Jeda "Menunggu Blocker Lain" wajib memiliki minimal 1 tiket prasyarat (Menunggu Prasyarat) yang masih aktif.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+    } else if (dto.category === BlockerPauseCategory.INTERNAL_JUSTIFIED) {
+      if (cleanReason.length < MIN_INTERNAL_PAUSE_REASON_LEN) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Jeda internal wajib menyertakan alasan kuat minimal ${MIN_INTERNAL_PAUSE_REASON_LEN} karakter agar dapat dipertanggungjawabkan ke pelapor dan atasan.`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      if (!parsedExpectedResumeAt) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Jeda internal wajib menentukan tanggal & jam rencana dilanjutkan.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      const maxAllowedMs = now.getTime() + MAX_INTERNAL_PAUSE_DAYS * 24 * 60 * 60 * 1000;
+      if (parsedExpectedResumeAt.getTime() > maxAllowedMs) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Estimasi lanjut untuk jeda internal maksimal ${MAX_INTERNAL_PAUSE_DAYS} hari ke depan.`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      if (!cleanEvidenceNote || cleanEvidenceNote.length < MIN_INTERNAL_EVIDENCE_LEN) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Jeda internal wajib menyertakan rencana sementara atau catatan pendukung minimal ${MIN_INTERNAL_EVIDENCE_LEN} karakter.`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+    }
+
+    const updated = await this.prisma.blockerTicket.update({
+      where: { id: blockerId },
+      data: {
+        status: BlockerStatus.PAUSED,
+        isPaused: true,
+        pausedAt: now,
+        pauseCategory: dto.category,
+        pauseReason: cleanReason,
+        pauseExternalParty: cleanExternalParty,
+        pauseExpectedResumeAt: parsedExpectedResumeAt,
+        pausedByUserId: actorUserId,
+        previousStatusBeforePause: ticket.status,
+      },
+      include: {
+        raisedBy: { select: { id: true, fullName: true, email: true } },
+        assignedOwner: { select: { id: true, fullName: true, email: true } },
+      },
+    });
+
+    const pauseLog = await (this.prisma as any).blockerPauseLog.create({
+      data: {
+        blockerId,
+        category: dto.category,
+        reason: cleanReason,
+        externalPartyName: cleanExternalParty,
+        evidenceNote: cleanEvidenceNote,
+        expectedResumeAt: parsedExpectedResumeAt,
+        pausedByUserId: actorUserId,
+        pausedAt: now,
+      },
+    });
+
+    const categoryLabel = BLOCKER_PAUSE_CATEGORY_LABELS[dto.category];
+    const timelineLines = [
+      `Kategori Jeda: ${categoryLabel}`,
+      ...(cleanExternalParty ? [`Pihak Eksternal: ${cleanExternalParty}`] : []),
+      `Alasan: ${cleanReason}`,
+      ...(cleanEvidenceNote ? [`Rencana Sementara / Pendukung: ${cleanEvidenceNote}`] : []),
+      ...(parsedExpectedResumeAt
+        ? [`Estimasi Lanjut: ${parsedExpectedResumeAt.toISOString()}`]
+        : []),
+    ];
+
+    if ((this.prisma as any).supportContribution?.create) {
+      await this.prisma.supportContribution.create({
+        data: {
+          blockerId,
+          supporterUserId: actorUserId,
+          actionTaken: `${TICKET_PAUSED_ACTION_PREFIX} ${categoryLabel}`,
+          resultNote: timelineLines.join('\n'),
+          createdAt: now,
+        },
+      });
+    }
+
+    await this.writeAuditLog(
+      actorUserId,
+      'BLOCKER_PAUSED',
+      blockerId,
+      { status: ticket.status, isPaused: false },
+      {
+        status: BlockerStatus.PAUSED,
+        isPaused: true,
+        pauseCategory: dto.category,
+        pauseReason: cleanReason,
+        pauseExternalParty: cleanExternalParty,
+        pauseExpectedResumeAt: parsedExpectedResumeAt,
+        pauseLogId: pauseLog?.id || null,
+      },
+    );
+
+    // Kirim notifikasi transparansi:
+    // - Selalu ke Pelapor (jika bukan pelapor sendiri yang menjeda)
+    // - Khusus INTERNAL_JUSTIFIED: otomatis ke Atasan Langsung PIC juga!
+    const recipients = new Set<string>();
+    if (ticket.raisedByUserId && ticket.raisedByUserId !== actorUserId) {
+      recipients.add(ticket.raisedByUserId);
+    }
+    if (ticket.assignedOwnerId && ticket.assignedOwnerId !== actorUserId) {
+      recipients.add(ticket.assignedOwnerId);
+    }
+
+    if (
+      dto.category === BlockerPauseCategory.INTERNAL_JUSTIFIED &&
+      (this.prisma as any).organizationalAssignment?.findFirst
+    ) {
+      const picOrg = await this.prisma.organizationalAssignment.findFirst({
+        where: {
+          userId: ticket.assignedOwnerId || actorUserId,
+          endDate: null,
+        },
+        orderBy: { effectiveDate: 'desc' },
+        select: { directManagerId: true },
+      });
+      if (picOrg?.directManagerId && picOrg.directManagerId !== actorUserId) {
+        recipients.add(picOrg.directManagerId);
+      }
+    }
+
+    const code = formatShortBlockerCode(blockerId);
+    await this.sendNotifications(
+      Array.from(recipients),
+      'BLOCKER_PAUSED',
+      `Tiket Kendala Dijeda (${categoryLabel}): ${code}`,
+      `${code} dijeda sementara (jam SLA dibekukan).\n${timelineLines.join('\n')}`,
+      `/blockers?ticketId=${blockerId}`,
+      blockerId,
+      now,
+    );
+
+    return {
+      ...updated,
+      pauseLog,
+      slaMetrics: computeAdaptiveSlaMetrics(updated, now),
+    };
+  }
+
+  async resumeBlocker(
+    actorUserId: string,
+    blockerId: string,
+    dto: ResumeBlockerDto = {},
+    options?: { isAutoResumed?: boolean; systemReason?: string },
+  ) {
+    const ticket = await this.prisma.blockerTicket.findUnique({
+      where: { id: blockerId },
+      include: {
+        raisedBy: { select: { id: true, fullName: true, email: true } },
+        assignedOwner: { select: { id: true, fullName: true, email: true } },
+      },
+    });
+
+    if (!ticket) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Tiket kendala tidak ditemukan.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    if (ticket.status !== BlockerStatus.PAUSED && !ticket.isPaused) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Tiket kendala ini tidak sedang dalam status Dijeda.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const now = this.clockService.now();
+    const pausedAtMs = ticket.pausedAt ? new Date(ticket.pausedAt).getTime() : now.getTime();
+    const sessionSeconds = Math.max(0, Math.round((now.getTime() - pausedAtMs) / 1000));
+    const nextTotalPausedSeconds = Math.max(0, Number(ticket.totalPausedSeconds || 0)) + sessionSeconds;
+    const restoredStatus =
+      ticket.previousStatusBeforePause &&
+      PAUSABLE_BLOCKER_STATUSES.includes(ticket.previousStatusBeforePause)
+        ? ticket.previousStatusBeforePause
+        : BlockerStatus.ACKNOWLEDGED;
+
+    // SLA Adaptif: perpanjang targetResolutionAt persis sebesar durasi sesi jeda
+    const nextTargetResolutionAt = ticket.targetResolutionAt
+      ? new Date(new Date(ticket.targetResolutionAt).getTime() + sessionSeconds * 1000)
+      : null;
+
+    const cleanNote =
+      options?.systemReason ||
+      dto.resumeNote?.trim() ||
+      'Penanganan tiket dilanjutkan kembali; jam SLA disesuaikan otomatis dengan durasi jeda.';
+
+    const updated = await this.prisma.blockerTicket.update({
+      where: { id: blockerId },
+      data: {
+        status: restoredStatus,
+        isPaused: false,
+        pausedAt: null,
+        pauseCategory: null,
+        pauseReason: null,
+        pauseExternalParty: null,
+        pauseExpectedResumeAt: null,
+        pausedByUserId: null,
+        previousStatusBeforePause: null,
+        totalPausedSeconds: nextTotalPausedSeconds,
+        ...(nextTargetResolutionAt ? { targetResolutionAt: nextTargetResolutionAt } : {}),
+      },
+      include: {
+        raisedBy: { select: { id: true, fullName: true, email: true } },
+        assignedOwner: { select: { id: true, fullName: true, email: true } },
+      },
+    });
+
+    if ((this.prisma as any).blockerPauseLog?.findFirst) {
+      const openLog = await (this.prisma as any).blockerPauseLog.findFirst({
+        where: { blockerId, resumedAt: null },
+        orderBy: { pausedAt: 'desc' },
+      });
+      if (openLog) {
+        await (this.prisma as any).blockerPauseLog.update({
+          where: { id: openLog.id },
+          data: {
+            resumedByUserId: actorUserId,
+            resumedAt: now,
+            resumeNote: cleanNote,
+            durationSeconds: sessionSeconds,
+            isAutoResumed: Boolean(options?.isAutoResumed),
+          },
+        });
+      }
+    }
+
+    const durationLabel = formatPauseDurationLabel(sessionSeconds);
+    if ((this.prisma as any).supportContribution?.create) {
+      await this.prisma.supportContribution.create({
+        data: {
+          blockerId,
+          supporterUserId: actorUserId,
+          actionTaken: options?.isAutoResumed
+            ? `${TICKET_RESUMED_ACTION_PREFIX} Dilanjutkan Otomatis (Prasyarat Selesai)`
+            : `${TICKET_RESUMED_ACTION_PREFIX} Penanganan Dilanjutkan`,
+          resultNote: `Durasi jeda sesi ini: ${durationLabel} (target SLA disesuaikan otomatis).\nCatatan: ${cleanNote}`,
+          createdAt: now,
+        },
+      });
+    }
+
+    await this.writeAuditLog(
+      actorUserId,
+      options?.isAutoResumed ? 'BLOCKER_AUTO_RESUMED' : 'BLOCKER_RESUMED',
+      blockerId,
+      {
+        status: BlockerStatus.PAUSED,
+        targetResolutionAt: ticket.targetResolutionAt,
+        totalPausedSeconds: ticket.totalPausedSeconds,
+      },
+      {
+        status: restoredStatus,
+        targetResolutionAt: nextTargetResolutionAt,
+        totalPausedSeconds: nextTotalPausedSeconds,
+        sessionSeconds,
+        isAutoResumed: Boolean(options?.isAutoResumed),
+      },
+    );
+
+    const recipients = new Set<string>();
+    if (ticket.raisedByUserId && (options?.isAutoResumed || ticket.raisedByUserId !== actorUserId)) {
+      recipients.add(ticket.raisedByUserId);
+    }
+    if (
+      ticket.assignedOwnerId &&
+      (options?.isAutoResumed || ticket.assignedOwnerId !== actorUserId)
+    ) {
+      recipients.add(ticket.assignedOwnerId);
+    }
+
+    const code = formatShortBlockerCode(blockerId);
+    await this.sendNotifications(
+      Array.from(recipients),
+      'BLOCKER_RESUMED',
+      options?.isAutoResumed
+        ? `Tiket Dilanjutkan Otomatis (Prasyarat Selesai): ${code}`
+        : `Penanganan Tiket Dilanjutkan: ${code}`,
+      `${code} kembali aktif ditangani setelah jeda ${durationLabel}. Target SLA telah diperpanjang otomatis.\nCatatan: ${cleanNote}`,
+      `/blockers?ticketId=${blockerId}`,
+      blockerId,
+      now,
+    );
+
+    return {
+      ...updated,
+      sessionPausedSeconds: sessionSeconds,
+      slaMetrics: computeAdaptiveSlaMetrics(updated, now),
+    };
+  }
+
+  /**
+   * Dipanggil otomatis ketika tiket prasyarat (Blocker B) tuntas (RESOLVED / CLOSED / ACCEPTED_RISK):
+   * - Memeriksa semua tiket Blocker A yang menunggu B (relasi BLOCKS).
+   * - Jika seluruh prasyarat Blocker A sudah tuntas:
+   *   1) Jika Blocker A sedang dijeda karena DEPENDENCY_WAIT -> otomatis Auto-Resume!
+   *   2) Mengirim notifikasi BLOCKER_DEPENDENCY_UNBLOCKED ke PIC & Pelapor Blocker A.
+   */
+  async handlePrerequisiteCompleted(
+    completedBlockerId: string,
+    actorUserId: string,
+  ): Promise<{ autoResumedIds: string[]; notifiedTicketIds: string[] }> {
+    const autoResumedIds: string[] = [];
+    const notifiedTicketIds: string[] = [];
+
+    if (!(this.prisma as any).blockerDependency?.findMany) {
+      return { autoResumedIds, notifiedTicketIds };
+    }
+
+    const waitingLinks = await (this.prisma as any).blockerDependency.findMany({
+      where: {
+        dependsOnBlockerId: completedBlockerId,
+        relationType: BlockerDependencyType.BLOCKS,
+      },
+      include: {
+        blocker: {
+          include: {
+            dependencies: {
+              where: { relationType: BlockerDependencyType.BLOCKS },
+              include: {
+                dependsOnBlocker: { select: { id: true, status: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const completedCode = formatShortBlockerCode(completedBlockerId);
+    const now = this.clockService.now();
+
+    for (const link of waitingLinks || []) {
+      const dependentTicket = link.blocker;
+      if (!dependentTicket) continue;
+      if (TERMINAL_OR_DONE_BLOCKER_STATUSES.includes(dependentTicket.status)) continue;
+
+      const remainingOpenPrereqs = (dependentTicket.dependencies || []).filter(
+        (d: any) =>
+          d.dependsOnBlockerId !== completedBlockerId &&
+          !TERMINAL_OR_DONE_BLOCKER_STATUSES.includes(d.dependsOnBlocker?.status),
+      );
+
+      if (remainingOpenPrereqs.length > 0) {
+        continue;
+      }
+
+      const depCode = formatShortBlockerCode(dependentTicket.id);
+      if (
+        dependentTicket.status === BlockerStatus.PAUSED &&
+        dependentTicket.pauseCategory === BlockerPauseCategory.DEPENDENCY_WAIT
+      ) {
+        await this.resumeBlocker(
+          actorUserId,
+          dependentTicket.id,
+          {},
+          {
+            isAutoResumed: true,
+            systemReason: `Seluruh tiket prasyarat (termasuk ${completedCode}) telah selesai. Penanganan ${depCode} dilanjutkan otomatis.`,
+          },
+        );
+        autoResumedIds.push(dependentTicket.id);
+      } else {
+        const recipients = Array.from(
+          new Set(
+            [dependentTicket.assignedOwnerId, dependentTicket.raisedByUserId].filter(Boolean),
+          ),
+        ) as string[];
+        await this.sendNotifications(
+          recipients,
+          'BLOCKER_DEPENDENCY_UNBLOCKED',
+          `Prasyarat Selesai — Tiket Siap Dilanjutkan: ${depCode}`,
+          `Tiket prasyarat ${completedCode} telah selesai ditangani. Seluruh ketergantungan untuk ${depCode} kini sudah terbuka dan siap dituntaskan.`,
+          `/blockers?ticketId=${dependentTicket.id}`,
+          dependentTicket.id,
+          now,
+        );
+      }
+
+      notifiedTicketIds.push(dependentTicket.id);
+    }
+
+    return { autoResumedIds, notifiedTicketIds };
+  }
+
+  private async writeAuditLog(
+    actorUserId: string,
+    actionCode: string,
+    relatedEntityId: string,
+    valueBefore: any,
+    valueAfter: any,
+  ) {
+    if (!(this.prisma as any).auditLog?.create) return;
+    try {
+      await (this.prisma as any).auditLog.create({
+        data: {
+          actorUserId,
+          actionCode,
+          relatedEntityType: 'blocker_tickets',
+          relatedEntityId,
+          valueBefore: valueBefore ?? undefined,
+          valueAfter: valueAfter ?? undefined,
+        },
+      });
+    } catch {
+      // Abaikan kegagalan audit pada mock pengujian
+    }
+  }
+
+  private async sendNotifications(
+    recipientUserIds: string[],
+    triggerType: string,
+    title: string,
+    message: string,
+    actionUrl: string,
+    relatedEntityId: string,
+    now: Date,
+  ) {
+    if (!(this.prisma as any).notification?.create || recipientUserIds.length === 0) return;
+    const safeTitle = title.length <= 200 ? title : `${title.slice(0, 197)}...`;
+    for (const recipientUserId of recipientUserIds) {
+      try {
+        await (this.prisma as any).notification.create({
+          data: {
+            recipientUserId,
+            triggerType,
+            channel: NotificationChannel.IN_APP_CENTER,
+            title: safeTitle,
+            message,
+            actionUrl,
+            relatedEntityType: 'blocker_tickets',
+            relatedEntityId,
+            status: NotificationStatus.SENT,
+            sentAt: now,
+          },
+        });
+      } catch {
+        // Abaikan kegagalan notifikasi agar mutasi utama tetap aman
+      }
+    }
+  }
+}

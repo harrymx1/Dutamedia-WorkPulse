@@ -4,7 +4,12 @@ import TopBar from '../../components/TopBar.vue';
 import AccessLink from '../../components/AccessLink.vue';
 import { ref, computed, onMounted } from 'vue';
 import { apiClient } from '../../api/client';
-import { getBlockerTypeInfo, getTicketImpactsList } from '../../utils/blockerStatus';
+import {
+  formatPauseDurationLabel,
+  getBlockerPauseCategoryLabel,
+  getBlockerTypeInfo,
+  getTicketImpactsList,
+} from '../../utils/blockerStatus';
 import { useBlockerTaxonomy } from '../../composables/useBlockerTaxonomy';
 import { formatTimeWib, formatShortDateTimeWib } from '../../utils/dateTime';
 import {
@@ -15,6 +20,8 @@ import {
   Search,
   User,
   ArrowUpRight,
+  PauseCircle,
+  GitBranch,
 } from 'lucide-vue-next';
 
 interface AgingBlockerItem {
@@ -30,6 +37,14 @@ interface AgingBlockerItem {
   elapsedHours: number;
   hoursRemaining: number | null;
   isBreached: boolean;
+  isPaused?: boolean;
+  isPauseOverdue?: boolean;
+  pauseCategory?: string | null;
+  pauseReason?: string | null;
+  pauseExternalParty?: string | null;
+  pauseExpectedResumeAt?: string | null;
+  totalPausedMinutes?: number;
+  activePrerequisiteCount?: number;
   raisedBy: { id: string; fullName: string };
   assignedOwner?: { id: string; fullName: string };
   projectCodeReference?: string;
@@ -42,6 +57,7 @@ interface AgingMetricsResponse {
     breachedCount: number;
     criticalCount: number;
     highCount: number;
+    pausedCount?: number;
     slaComplianceRate: number;
   };
   blockers: AgingBlockerItem[];
@@ -52,6 +68,7 @@ const loading = ref(false);
 const data = ref<AgingMetricsResponse | null>(null);
 const severityFilter = ref<string>('ALL');
 const breachOnlyFilter = ref<boolean>(false);
+const pausedOnlyFilter = ref<boolean>(false);
 const searchQuery = ref('');
 const toastMessage = ref<string | null>(null);
 const errorMessage = ref<string | null>(null);
@@ -80,6 +97,7 @@ const filteredBlockers = computed(() => {
   return data.value.blockers.filter((b) => {
     if (severityFilter.value !== 'ALL' && b.severity !== severityFilter.value) return false;
     if (breachOnlyFilter.value && !b.isBreached) return false;
+    if (pausedOnlyFilter.value && !b.isPaused && b.status !== 'PAUSED') return false;
     if (q) {
       const summary = formatCleanBlockerSummary(b.description).toLowerCase();
       const projectCode = (b.projectCodeReference || '').toLowerCase();
@@ -104,35 +122,50 @@ const hasActiveFilters = computed(
   () =>
     severityFilter.value !== 'ALL' ||
     breachOnlyFilter.value ||
+    pausedOnlyFilter.value ||
     searchQuery.value.trim().length > 0,
 );
 
 function resetFilters() {
   severityFilter.value = 'ALL';
   breachOnlyFilter.value = false;
+  pausedOnlyFilter.value = false;
   searchQuery.value = '';
 }
 
 function selectAllMetric() {
   severityFilter.value = 'ALL';
   breachOnlyFilter.value = false;
+  pausedOnlyFilter.value = false;
 }
 
 function toggleBreachMetric() {
-  if (breachOnlyFilter.value && severityFilter.value === 'ALL') {
+  if (breachOnlyFilter.value && severityFilter.value === 'ALL' && !pausedOnlyFilter.value) {
     breachOnlyFilter.value = false;
   } else {
     breachOnlyFilter.value = true;
+    pausedOnlyFilter.value = false;
+    severityFilter.value = 'ALL';
+  }
+}
+
+function togglePausedMetric() {
+  if (pausedOnlyFilter.value && severityFilter.value === 'ALL' && !breachOnlyFilter.value) {
+    pausedOnlyFilter.value = false;
+  } else {
+    pausedOnlyFilter.value = true;
+    breachOnlyFilter.value = false;
     severityFilter.value = 'ALL';
   }
 }
 
 function toggleCriticalMetric() {
-  if (severityFilter.value === 'CRITICAL' && !breachOnlyFilter.value) {
+  if (severityFilter.value === 'CRITICAL' && !breachOnlyFilter.value && !pausedOnlyFilter.value) {
     severityFilter.value = 'ALL';
   } else {
     severityFilter.value = 'CRITICAL';
     breachOnlyFilter.value = false;
+    pausedOnlyFilter.value = false;
   }
 }
 
@@ -214,8 +247,8 @@ onMounted(() => {
         <button
           type="button"
           class="metric-card metric-card-action"
-          :class="{ active: !breachOnlyFilter && severityFilter === 'ALL' }"
-          :aria-pressed="!breachOnlyFilter && severityFilter === 'ALL'"
+          :class="{ active: !breachOnlyFilter && !pausedOnlyFilter && severityFilter === 'ALL' }"
+          :aria-pressed="!breachOnlyFilter && !pausedOnlyFilter && severityFilter === 'ALL'"
           data-testid="metric-card-total"
           @click="selectAllMetric"
         >
@@ -227,21 +260,34 @@ onMounted(() => {
         <button
           type="button"
           class="metric-card metric-card-action alert-breach"
-          :class="{ active: breachOnlyFilter && severityFilter === 'ALL' }"
-          :aria-pressed="breachOnlyFilter && severityFilter === 'ALL'"
+          :class="{ active: breachOnlyFilter && severityFilter === 'ALL' && !pausedOnlyFilter }"
+          :aria-pressed="breachOnlyFilter && severityFilter === 'ALL' && !pausedOnlyFilter"
           data-testid="metric-card-breach"
           @click="toggleBreachMetric"
         >
           <div class="metric-label">Lewat Batas Waktu</div>
           <div class="metric-value">{{ data?.summary.breachedCount ?? 0 }}</div>
-          <div class="metric-sub">Tiket melampaui target batas penanganan</div>
+          <div class="metric-sub">Tiket aktif melampaui batas penanganan</div>
+        </button>
+
+        <button
+          type="button"
+          class="metric-card metric-card-action alert-paused"
+          :class="{ active: pausedOnlyFilter && severityFilter === 'ALL' && !breachOnlyFilter }"
+          :aria-pressed="pausedOnlyFilter && severityFilter === 'ALL' && !breachOnlyFilter"
+          data-testid="metric-card-paused"
+          @click="togglePausedMetric"
+        >
+          <div class="metric-label">Dijeda Sementara</div>
+          <div class="metric-value">{{ data?.summary.pausedCount ?? 0 }}</div>
+          <div class="metric-sub">Hitungan batas waktu dibekukan sementara</div>
         </button>
 
         <button
           type="button"
           class="metric-card metric-card-action alert-critical"
-          :class="{ active: severityFilter === 'CRITICAL' && !breachOnlyFilter }"
-          :aria-pressed="severityFilter === 'CRITICAL' && !breachOnlyFilter"
+          :class="{ active: severityFilter === 'CRITICAL' && !breachOnlyFilter && !pausedOnlyFilter }"
+          :aria-pressed="severityFilter === 'CRITICAL' && !breachOnlyFilter && !pausedOnlyFilter"
           data-testid="metric-card-critical"
           @click="toggleCriticalMetric"
         >
@@ -253,7 +299,7 @@ onMounted(() => {
         <div class="metric-card rate-card" data-testid="metric-card-rate">
           <div class="metric-label">Tingkat Ketepatan Waktu</div>
           <div class="metric-value">{{ data?.summary.slaComplianceRate ?? 100 }}%</div>
-          <div class="metric-sub">Persentase tiket terselesaikan tepat waktu</div>
+          <div class="metric-sub">Persentase tiket tepat waktu</div>
         </div>
       </div>
 
@@ -336,8 +382,15 @@ onMounted(() => {
               >
                 <!-- Kolom 1: Kendala -->
                 <td class="col-desc">
-                  <div v-if="item.projectCodeReference" class="ticket-type-row">
-                    <span class="proj-pill">{{ item.projectCodeReference }}</span>
+                  <div v-if="item.projectCodeReference || (item.activePrerequisiteCount && item.activePrerequisiteCount > 0)" class="ticket-type-row">
+                    <span v-if="item.projectCodeReference" class="proj-pill">{{ item.projectCodeReference }}</span>
+                    <span
+                      v-if="item.activePrerequisiteCount && item.activePrerequisiteCount > 0"
+                      class="prereq-mini-pill"
+                    >
+                      <GitBranch :size="11" />
+                      Menunggu {{ item.activePrerequisiteCount }} prasyarat
+                    </span>
                   </div>
                   <div class="ticket-title-desc">{{ formatCleanBlockerSummary(item.description) }}</div>
                   <div class="aging-taxonomy-meta">
@@ -370,11 +423,24 @@ onMounted(() => {
                 <!-- Kolom 5: Elapsed Hours -->
                 <td class="col-elapsed">
                   <strong>{{ item.elapsedHours }} jam</strong>
+                  <small v-if="item.totalPausedMinutes && item.totalPausedMinutes > 0" class="paused-sub">
+                    Jeda: {{ formatPauseDurationLabel(item.totalPausedMinutes * 60) }}
+                  </small>
                 </td>
 
                 <!-- Kolom 6: SLA Status -->
                 <td class="col-sla">
-                  <div v-if="item.isBreached" class="sla-pill breached">
+                  <div v-if="item.isPaused || item.status === 'PAUSED'" class="sla-paused-stack">
+                    <div class="sla-pill paused" :title="item.pauseReason || ''">
+                      <PauseCircle :size="13" />
+                      <span>Dijeda ({{ getBlockerPauseCategoryLabel(item.pauseCategory) }})</span>
+                    </div>
+                    <div v-if="item.isPauseOverdue" class="sla-pill pause-overdue">
+                      <AlertTriangle :size="12" />
+                      <span>Estimasi Jeda Lewat</span>
+                    </div>
+                  </div>
+                  <div v-else-if="item.isBreached" class="sla-pill breached">
                     <AlertTriangle :size="13" />
                     <span>Terlewat ({{ Math.abs(item.hoursRemaining || 0) }}j)</span>
                   </div>
@@ -532,9 +598,65 @@ h1 {
 
 .metrics-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 14px;
   margin-bottom: 24px;
+}
+
+.metric-card.alert-paused {
+  border-color: #CBD5E1;
+  background: #F8FAFC;
+}
+
+.metric-card.alert-paused .metric-value {
+  color: #334155;
+}
+
+.metric-card.alert-paused.active {
+  border-color: #475569;
+  box-shadow: 0 0 0 2px rgba(71, 85, 105, 0.2);
+}
+
+.prereq-mini-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #FCD34D;
+  margin-left: 6px;
+}
+
+.paused-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #475569;
+  font-weight: 600;
+}
+
+.sla-paused-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+
+.sla-pill.paused {
+  background: #F1F5F9;
+  color: #334155;
+  border: 1px solid #CBD5E1;
+}
+
+.sla-pill.pause-overdue {
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #FCD34D;
+  font-size: 11px;
 }
 
 .metric-card {
