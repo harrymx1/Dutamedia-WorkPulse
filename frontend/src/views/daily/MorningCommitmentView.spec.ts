@@ -864,7 +864,7 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
 
     // 1. Peringatan amber muncul pada Carry-Over #2 dengan teks 2+ hari berturut-turut
     expect(copyPanel.text()).toContain('Carry-Over #2');
-    expect(copyPanel.text()).toContain('Carry-over 2+ hari berturut-turut — Disarankan AMBER');
+    expect(copyPanel.text()).toContain('Tugas berlanjut 2+ hari berturut-turut — Disarankan YELLOW (Waspada)');
     expect(copyPanel.text()).toContain('Sumber:');
     expect(copyPanel.text()).toContain('Keputusan EOD:');
 

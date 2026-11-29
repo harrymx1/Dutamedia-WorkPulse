@@ -150,7 +150,7 @@ function formatRiskLabel(risk?: string | null): string {
     case 'GREEN':
       return 'Aman (GREEN)';
     case 'AMBER':
-      return 'Waspada (AMBER)';
+      return 'Waspada (YELLOW)';
     case 'RED':
       return 'Kritis (RED)';
     default:
@@ -163,16 +163,16 @@ function formatOutcomeLabel(outcome?: string | null): string {
   switch (outcome) {
     case 'COMPLETED':
     case 'DONE':
-      return 'DONE (Tuntas)';
+      return 'Selesai (Tuntas)';
     case 'PARTIALLY_COMPLETED':
     case 'IN_PROGRESS':
-      return 'IN_PROGRESS (Sebagian)';
+      return 'Sebagian';
     case 'NOT_COMPLETED':
     case 'BLOCKED':
-      return 'BLOCKED (Terhambat)';
+      return 'Belum Selesai (Terhambat)';
     case 'CANCELLED':
     case 'DROPPED':
-      return 'DROPPED (Dibatalkan)';
+      return 'Dibatalkan';
     default:
       return outcome;
   }

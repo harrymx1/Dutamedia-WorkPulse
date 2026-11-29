@@ -65,9 +65,12 @@ describe('EodCorrectionRequestView.vue (WP-EP09 / Prototipe 16b - Koreksi Evalua
     expect(wrapper.text()).toContain('Permohonan Koreksi Evaluasi Sore (EOD)');
     expect(wrapper.text()).toContain('Evaluasi Sore Tersimpan (Terkunci)');
     expect(wrapper.text()).toContain('Deployment staging environment');
-    expect(wrapper.text()).toContain('DONE (Tuntas)');
-    expect(wrapper.text()).toContain('IN_PROGRESS');
-    expect(wrapper.text()).toContain('BLOCKED');
+    expect(wrapper.text()).toContain('Selesai (Tuntas)');
+    expect(wrapper.text()).toContain('Sebagian');
+    expect(wrapper.text()).toContain('Belum Selesai (Terhambat)');
+    expect(wrapper.text()).toContain('Dibatalkan');
+    expect(wrapper.text()).not.toContain('IN_PROGRESS');
+    expect(wrapper.text()).not.toContain('BLOCKED');
     expect(wrapper.text()).not.toContain('AUTO_APPLIED');
     expect(wrapper.text()).not.toContain('Objection Window');
   });
@@ -254,7 +257,7 @@ describe('EodCorrectionRequestView.vue (WP-EP09 / Prototipe 16b - Koreksi Evalua
     expect(wrapper.text()).toContain('Koreksi Komitmen Pagi');
     expect(wrapper.text()).toContain('Koreksi Evaluasi Sore (EOD)');
     expect(wrapper.text()).toContain('21:15 WIB');
-    expect(wrapper.text()).toContain('IN_PROGRESS (Sebagian)');
+    expect(wrapper.text()).toContain('Sebagian');
     expect(wrapper.find('.char-counter').text()).toContain('0 / 10 karakter minimum');
 
     await wrapper.find('#eodReasonInput').setValue('Mencoba kirim tanpa mengubah hasil EOD.');
@@ -373,8 +376,8 @@ describe('EodCorrectionRequestView.vue (WP-EP09 / Prototipe 16b - Koreksi Evalua
     expect((wrapper.find('.btn-submit').element as HTMLButtonElement).disabled).toBe(true);
     expect(wrapper.text()).toContain('Tugas #1');
     expect(wrapper.text()).toContain('Tugas #2');
-    expect(wrapper.text()).toContain('BLOCKED (Terhambat)');
-    expect(wrapper.text()).toContain('DONE (Tuntas)');
+    expect(wrapper.text()).toContain('Belum Selesai (Terhambat)');
+    expect(wrapper.text()).toContain('Selesai (Tuntas)');
     expect(wrapper.text()).toContain('Kelanjutan Tugas:');
     expect(wrapper.text()).toContain('Keterangan Hasil:');
     expect(wrapper.text()).toContain('Batas Waktu Tinjauan 24 Jam:');

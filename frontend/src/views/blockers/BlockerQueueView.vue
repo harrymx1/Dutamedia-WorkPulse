@@ -549,7 +549,7 @@ async function submitAcceptRisk() {
     await loadBlockers();
     showToast(`Keputusan ${getBlockerStatusLabel('ACCEPTED_RISK')} dicatat dan menunggu konfirmasi pelapor.`);
   } catch (err: any) {
-    setModalValidationError(err.message || 'Gagal menetapkan Terima Risiko.');
+    setModalValidationError(err.message || 'Gagal menyimpan keputusan Lanjut dengan Mitigasi.');
   } finally {
     submittingAcceptRisk.value = false;
   }
@@ -657,7 +657,7 @@ async function handleSupportDecision(
     }
     await loadBlockers();
     if (decision === 'RESOLVE_AND_CLOSE') {
-      showToast(`Bantuan diterima sebagai penyelesaian. Tiket berstatus ${getBlockerStatusLabel('CLOSED')}.`);
+      showToast(`Bantuan dikonfirmasi menyelesaikan kendala. Tiket berstatus ${getBlockerStatusLabel('CLOSED')}.`);
     } else if (decision === 'ACCEPT_AS_SUPPORT') {
       showToast('Bantuan diterima (membantu sebagian). Tiket tetap dilanjutkan penanggung jawab.');
     } else {
@@ -1064,7 +1064,7 @@ onMounted(() => {
                   @click="openAcceptRiskModal"
                 >
                   <ShieldAlert :size="15" />
-                  <span>Terima Risiko</span>
+                  <span>Lanjut dengan Mitigasi</span>
                 </button>
 
                 <button
@@ -1116,7 +1116,7 @@ onMounted(() => {
                   @click="openReopenModal"
                 >
                   <RotateCcw :size="15" />
-                  <span>Belum Memadai</span>
+                  <span>Kembalikan Tiket</span>
                 </button>
 
                 <button
@@ -1132,7 +1132,7 @@ onMounted(() => {
                   @click="openCloseConfirmModal()"
                 >
                   <CheckCircle2 :size="15" />
-                  <span>{{ submittingClose ? 'Menutup...' : 'Konfirmasi & Tutup' }}</span>
+                  <span>{{ submittingClose ? 'Menutup...' : 'Tutup Tiket' }}</span>
                 </button>
               </div>
             </div>
@@ -1284,11 +1284,11 @@ onMounted(() => {
                   <strong>Keputusan {{ getBlockerStatusLabel('ACCEPTED_RISK') }}</strong>
                 </div>
                 <div v-if="selectedTicket.riskAcceptanceJustification" class="risk-field">
-                  <span class="risk-field-label">Justifikasi Penerimaan Risiko:</span>
+                  <span class="risk-field-label">Alasan Lanjut dengan Mitigasi:</span>
                   <p>{{ selectedTicket.riskAcceptanceJustification }}</p>
                 </div>
                 <div v-if="selectedTicket.riskMitigationPlan" class="risk-field">
-                  <span class="risk-field-label">Rencana Mitigasi Sementara:</span>
+                  <span class="risk-field-label">Rencana Mitigasi / Solusi Sementara:</span>
                   <p>{{ selectedTicket.riskMitigationPlan }}</p>
                 </div>
               </div>
@@ -1355,7 +1355,7 @@ onMounted(() => {
                           :disabled="respondingSupportId === entry.id"
                           @click="handleSupportDecision(selectedTicket.id, entry.id, 'RESOLVE_AND_CLOSE')"
                         >
-                          Terima sbg Penyelesaian (Tutup Tiket)
+                          Tutup Tiket
                         </button>
                         <button
                           type="button"
@@ -1373,7 +1373,7 @@ onMounted(() => {
                           :data-testid="`queue-support-reject-open-${entry.id}`"
                           @click="openSupportRejectForm(entry.id)"
                         >
-                          Bantuan Belum Membantu
+                          Kembalikan Tiket
                         </button>
                       </div>
                       <div v-else class="inline-sup-reject-form">
@@ -1543,11 +1543,11 @@ onMounted(() => {
         </div>
         <div class="modal-body">
           <p class="modal-hint">
-            Gunakan opsi ini apabila kendala belum dapat dihilangkan dalam waktu dekat (misalnya ketergantungan pihak ketiga/biaya) dan pekerjaan harus tetap berjalan dengan mitigasi sementara.
+            Gunakan opsi ini apabila kendala belum dapat dihilangkan dalam waktu dekat (misalnya ketergantungan pihak ketiga/biaya) dan pekerjaan harus tetap berjalan dengan solusi sementara.
           </p>
           <div class="form-group">
             <div class="label-row">
-              <label for="riskJustification">Justifikasi Penerimaan Risiko <span class="req">*</span></label>
+              <label for="riskJustification">Alasan Lanjut dengan Mitigasi <span class="req">*</span></label>
               <span class="char-count" :class="{ ok: riskJustification.trim().length >= 10 }">
                 {{ riskJustification.trim().length }} / 10 min
               </span>
@@ -1556,12 +1556,12 @@ onMounted(() => {
               id="riskJustification"
               v-model="riskJustification"
               rows="3"
-              placeholder="Jelaskan alasan mengapa risiko ini diterima sementara (min. 10 karakter)..."
+              placeholder="Jelaskan alasan mengapa kendala belum dapat dihilangkan sekarang dan pekerjaan perlu tetap berjalan (min. 10 karakter)..."
             ></textarea>
           </div>
           <div class="form-group">
             <div class="label-row">
-              <label for="riskMitigation">Rencana Mitigasi Sementara <span class="req">*</span></label>
+              <label for="riskMitigation">Rencana Mitigasi / Solusi Sementara <span class="req">*</span></label>
               <span class="char-count" :class="{ ok: riskMitigation.trim().length >= 10 }">
                 {{ riskMitigation.trim().length }} / 10 min
               </span>
@@ -1570,7 +1570,7 @@ onMounted(() => {
               id="riskMitigation"
               v-model="riskMitigation"
               rows="3"
-              placeholder="Jelaskan langkah workaround atau kontrol risiko bagi pelapor (min. 10 karakter)..."
+              placeholder="Jelaskan langkah pengaman atau solusi sementara bagi pelapor (min. 10 karakter)..."
             ></textarea>
           </div>
           <div v-if="modalError" class="modal-inline-error" role="alert" data-testid="modal-inline-error">
@@ -1586,7 +1586,7 @@ onMounted(() => {
             :disabled="submittingAcceptRisk"
             @click="submitAcceptRisk"
           >
-            {{ submittingAcceptRisk ? 'Menyimpan...' : 'Tetapkan Terima Risiko' }}
+            {{ submittingAcceptRisk ? 'Menyimpan...' : 'Simpan & Lanjut dengan Mitigasi' }}
           </button>
         </div>
       </div>

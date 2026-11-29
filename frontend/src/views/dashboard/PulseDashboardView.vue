@@ -479,10 +479,10 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- 2. Komitmen Status Amber -->
+        <!-- 2. Komitmen Status Yellow -->
         <div class="metric-card caution">
           <div class="metric-header">
-            <span class="metric-label">Komitmen Waspada (Amber)</span>
+            <span class="metric-label">Komitmen Waspada (Yellow)</span>
             <span class="pill amber">Perlu Pantauan</span>
           </div>
           <div class="metric-val-wrap">
@@ -545,7 +545,7 @@ onMounted(() => {
               data-testid="empty-attention-items"
             >
               <CheckCircle2 :size="32" class="empty-icon" />
-              <p>Seluruh personel dalam lingkup ini berjalan terkendali pada periode {{ periodLabel.toLowerCase() }} (Tidak ada kendala aktif atau komitmen Amber/Merah).</p>
+              <p>Seluruh personel dalam lingkup ini berjalan terkendali pada periode {{ periodLabel.toLowerCase() }} (Tidak ada kendala aktif atau komitmen Kuning/Merah).</p>
             </div>
             <div v-else class="action-items-list">
               <div

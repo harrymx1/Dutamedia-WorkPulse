@@ -73,7 +73,7 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
     expect(wrapper.text()).toContain('Konteks Waktu EOD');
     expect(wrapper.text()).toContain('Refleksi Mandiri Akhir Hari');
     expect(wrapper.text()).toContain('GREEN');
-    expect(wrapper.text()).toContain('AMBER');
+    expect(wrapper.text()).toContain('YELLOW');
     expect(wrapper.text()).toContain('RED');
 
     // Pastikan radio GREEN tidak disabled saat belum submit
@@ -763,7 +763,7 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
     expect(text).toContain('Belum Selesai');
     expect(text).toContain('Lanjutkan Besok (Carry-Over)');
     expect(text).toContain('Menunggu kredensial sandbox');
-    expect(text).toContain('AMBER — Terkendala Sebagian / Butuh Penyesuaian');
+    expect(text).toContain('YELLOW — Terkendala Sebagian / Butuh Penyesuaian');
     expect(text).toContain('Fokus selesaikan integrasi webhook pagi hari.');
   });
 

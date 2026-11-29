@@ -85,7 +85,7 @@ describe('BlockerQueueView.vue (WP-EP06 / Prototipe 09 - Antrean Eskalasi Blocke
       'Menunggu Respons',
       'Sedang Ditangani',
       'Solusi Diberikan',
-      'Risiko Diterima',
+      'Lanjut dengan Mitigasi',
       'Selesai Ditutup',
     ]);
   });
@@ -173,11 +173,11 @@ describe('BlockerQueueView.vue (WP-EP06 / Prototipe 09 - Antrean Eskalasi Blocke
     expect(wrapper.text()).toContain('Struktural Organisasi (Atasan Langsung / Divisi)');
     expect(wrapper.text()).toContain('Target Batas Penanganan');
 
-    const acceptRiskBtn = wrapper.findAll('button').find(b => b.text().includes('Terima Risiko'));
+    const acceptRiskBtn = wrapper.findAll('button').find(b => b.text().includes('Lanjut dengan Mitigasi'));
     expect(acceptRiskBtn).toBeDefined();
     await acceptRiskBtn!.trigger('click');
 
-    expect(wrapper.text()).toContain('Tetapkan Risiko Diterima');
+    expect(wrapper.text()).toContain('Tetapkan Lanjut dengan Mitigasi');
   });
 
   it('auto-scrolls to detail panel on tablet/mobile card click and scrolls back to list', async () => {
@@ -568,11 +568,11 @@ describe('BlockerQueueView.vue (WP-EP06 / Prototipe 09 - Antrean Eskalasi Blocke
     expect(wrapper.find('[data-testid="detail-owner-badge"]').exists()).toBe(false);
     expect(wrapper.find('.detail-actions').text()).not.toContain('Beri Bantuan');
     expect(wrapper.find('.detail-actions').text()).not.toContain('Selesaikan');
-    expect(wrapper.find('.detail-actions').text()).not.toContain('Terima Risiko');
+    expect(wrapper.find('.detail-actions').text()).not.toContain('Lanjut dengan Mitigasi');
     const riskItem = wrapper.find('[data-testid="history-item-synthetic-risk-blk-other-pic-risk"]');
     expect(riskItem.classes()).toContain('variant-risk');
-    expect(riskItem.text()).toContain('Risiko Diterima');
-    expect(riskItem.text()).toContain('Justifikasi Risiko:');
+    expect(riskItem.text()).toContain('Lanjut dengan Mitigasi');
+    expect(riskItem.text()).toContain('Alasan Lanjut dengan Mitigasi:');
     expect(riskItem.text()).toContain('Menunggu approval kuartal depan');
     expect(riskItem.text()).toContain('Rencana Mitigasi:');
     expect(riskItem.text()).toContain('Gunakan fallback cache');
@@ -653,7 +653,7 @@ describe('BlockerQueueView.vue (WP-EP06 / Prototipe 09 - Antrean Eskalasi Blocke
     await picWrapper.find('[data-testid="ticket-card-blk-ack-auth"]').trigger('click');
     await flushPromises();
     expect(picWrapper.find('.detail-actions').text()).toContain('Beri Bantuan');
-    expect(picWrapper.find('.detail-actions').text()).toContain('Terima Risiko');
+    expect(picWrapper.find('.detail-actions').text()).toContain('Lanjut dengan Mitigasi');
     expect(picWrapper.find('.detail-actions').text()).toContain('Selesaikan');
     expect(picWrapper.find('.no-support').text()).toContain('Klik "Beri Bantuan"');
 

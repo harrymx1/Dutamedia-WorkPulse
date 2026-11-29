@@ -145,7 +145,7 @@ describe('CorrectionReviewView.vue (WP-EP09 / Prototipe 22 - Review Koreksi & Je
 
     // Default PENDING shows Aditya EOD row cleanly
     expect(wrapper.find('tbody').text()).toContain('Belum diisi');
-    expect(wrapper.find('tbody').text()).toContain('IN_PROGRESS (Sebagian)');
+    expect(wrapper.find('tbody').text()).toContain('Sebagian');
     expect(wrapper.find('tbody').text()).toContain('Lanjutkan Besok');
     expect(wrapper.find('tbody').text()).toContain('Karyawan · Engineering');
     expect(wrapper.find('tbody').text()).not.toContain('"outcome":null');

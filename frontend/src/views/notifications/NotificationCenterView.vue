@@ -280,7 +280,7 @@ function formatNotificationTypeLabel(type?: string): string {
     case 'BLOCKER_RESOLVED_AWAITING_CONFIRMATION':
       return 'Solusi Kendala';
     case 'BLOCKER_ACCEPTED_RISK_AWAITING_CONFIRMATION':
-      return 'Keputusan Risiko Kendala';
+      return 'Keputusan Mitigasi Kendala';
     case 'BLOCKER_REOPENED_BY_REPORTER':
       return 'Solusi Belum Memadai';
     case 'BLOCKER_CLOSED_BY_REPORTER':
@@ -472,6 +472,7 @@ function normalizeStructuredMessage(raw: string): string {
       'Batas Respon Kepala Divisi:',
       'Batas Naik ke Atasan Berikutnya:',
       'Ambang Peringatan Saran AMBER:',
+      'Ambang Peringatan Saran YELLOW:',
       'Proteksi Hak Opsi GREEN:',
       'Batas Maksimal Pengajuan Koreksi:',
       'Waktu Pengingat:',
@@ -501,6 +502,8 @@ function cleanStructuredLine(line: string): { label?: string; value: string; tex
   if (label === 'Batas Respon Kepala Divisi') label = 'Batas Penanganan Jenjang Lanjutan';
   if (label === 'Batas Naik ke Atasan Berikutnya') label = 'Batas Waktu Naik ke Atasan Berikutnya';
   if (label === 'Alasan Pengembalian') label = 'Catatan / Alasan Belum Memadai';
+  if (label === 'Ambang Peringatan Saran AMBER') label = 'Ambang Peringatan Saran YELLOW';
+  if (label === 'Justifikasi Risiko') label = 'Alasan Lanjut dengan Mitigasi';
   value = value.replace(/^Tetap\s+/i, '');
 
   return { label, value, text: `${label}: ${value}` };
@@ -578,7 +581,7 @@ function getDelegationHeading(notifOrType?: NotificationItem | string | null): s
     return 'Rincian Eskalasi Darurat Kendala (Critical)';
   }
   if (type === 'BLOCKER_RESOLVED_AWAITING_CONFIRMATION') return 'Rincian Penyelesaian Kendala oleh PIC';
-  if (type === 'BLOCKER_ACCEPTED_RISK_AWAITING_CONFIRMATION') return 'Rincian Keputusan Terima Risiko & Mitigasi';
+  if (type === 'BLOCKER_ACCEPTED_RISK_AWAITING_CONFIRMATION') return 'Rincian Keputusan Lanjut dengan Mitigasi';
   if (type === 'BLOCKER_REOPENED_BY_REPORTER') {
     if (title.startsWith('Mitigasi Belum Memadai')) {
       return 'Rincian Mitigasi Belum Memadai (Perlu Penanganan Ulang)';

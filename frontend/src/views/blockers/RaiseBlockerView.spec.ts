@@ -394,7 +394,7 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     expect(badgesText).toContain('Menunggu Respons');
     expect(badgesText).toContain('Sedang Ditangani');
     expect(badgesText).toContain('Solusi Diberikan');
-    expect(badgesText).toContain('Risiko Diterima');
+    expect(badgesText).toContain('Lanjut dengan Mitigasi');
     expect(badgesText).toContain('Selesai Ditutup');
     const resolvedPill = wrapper.findAll('.pill').find((p) => p.text() === 'Solusi Diberikan');
     const closedPill = wrapper.findAll('.pill').find((p) => p.text() === 'Selesai Ditutup');
@@ -525,7 +525,7 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     expect(historyBox.text()).toContain('Bantuan Diterima (Membantu Sebagian)');
     expect(historyBox.text()).toContain('Catatan Progres & Sisa Kendala:');
     expect(historyBox.text()).toContain('Koneksi host berhasil, namun query transaksi masih timeout.');
-    expect(historyBox.text()).toContain('Bantuan Belum Membantu');
+    expect(historyBox.text()).toContain('Tiket Dikembalikan (Belum Membantu)');
     expect(historyBox.text()).toContain('Catatan / Kendala yang Masih Terjadi:');
     expect(historyBox.text()).toContain('Kendala ada pada IAM policy vault, bukan akses VPN.');
 

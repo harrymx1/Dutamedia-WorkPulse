@@ -6,6 +6,7 @@ import { useAuthStore } from '../../stores/auth';
 import { ref, computed, onMounted, watch } from 'vue';
 import { apiClient } from '../../api/client';
 import { formatTimeWib, formatDateSpanWib, formatDateWib, formatWeekdayDateWib } from '../../utils/dateTime';
+import { formatRiskCode } from '../../utils/riskLabels';
 import {
   CheckCircle2,
   AlertCircle,
@@ -207,8 +208,8 @@ function getFinalStatusInfo(status: 'GREEN' | 'AMBER' | 'RED' | null | undefined
       };
     case 'AMBER':
       return {
-        label: 'AMBER — Terkendala Sebagian / Butuh Penyesuaian',
-        desc: 'Ada target tertunda atau butuh waktu lanjutan (Carry-Over).',
+        label: 'YELLOW — Terkendala Sebagian / Butuh Penyesuaian',
+        desc: 'Ada target tertunda atau butuh waktu lanjutan.',
         cardClass: 'summary-card-amber',
         badgeClass: 'badge-warning',
       };
@@ -665,7 +666,7 @@ async function submitEod(bypassMismatchConfirm = false) {
 
   if (requiresRiskExplanation.value && dailyRiskExplanation.value.trim().length < 10) {
     errorMessage.value =
-      'Penjelasan risiko atau kendala hari ini wajib diisi minimal 10 karakter ketika status akhir hari AMBER atau RED.';
+      'Penjelasan risiko atau kendala hari ini wajib diisi minimal 10 karakter ketika status akhir hari YELLOW atau RED.';
     return;
   }
 
@@ -976,7 +977,7 @@ onMounted(() => {
                 </div>
                 <div class="badges-row">
                   <span class="badge" :class="c.initialRisk === 'GREEN' ? 'badge-active' : c.initialRisk === 'AMBER' ? 'badge-warning' : 'badge-danger'">
-                    Pagi: {{ c.initialRisk }}
+                    Pagi: {{ formatRiskCode(c.initialRisk) }}
                   </span>
                   <span v-if="c.carryOverDaysCount > 0" class="badge badge-neutral">
                     Carry-Over #{{ c.carryOverDaysCount }}
@@ -1070,7 +1071,7 @@ onMounted(() => {
                   </span>
                 </div>
                 <div class="badges-row">
-                  <span class="badge badge-neutral">Pagi: {{ c.initialRisk }}</span>
+                  <span class="badge badge-neutral">Pagi: {{ formatRiskCode(c.initialRisk) }}</span>
                   <span class="badge" :class="getOutcomeBadgeClass(c.outcome)">
                     {{ formatOutcomeLabel(c.outcome) }}
                   </span>
@@ -1263,7 +1264,7 @@ onMounted(() => {
                         : 'badge-danger'
                   "
                 >
-                  {{ statusSuggestion.status }}
+                  {{ formatRiskCode(statusSuggestion.status) }}
                 </span>
               </div>
               <p class="suggestion-reason">
@@ -1288,10 +1289,10 @@ onMounted(() => {
                 <input type="radio" value="AMBER" v-model="finalDailyStatus" :disabled="isFormLocked" />
                 <div class="status-card-header">
                   <AlertCircle :size="20" class="text-amber" />
-                  <span class="status-name">AMBER</span>
+                  <span class="status-name">YELLOW</span>
                 </div>
                 <p class="status-summary">
-                  Terdapat kendala dependensi atau carry-over berulang yang perlu atensi tim.
+                  Terdapat kendala dependensi atau tugas berlanjut berulang yang perlu atensi tim.
                 </p>
               </label>
 
@@ -1317,7 +1318,7 @@ onMounted(() => {
               <label class="form-label" for="daily-risk-explanation">
                 <span>Penjelasan Risiko / Kendala Hari Ini *</span>
                 <span class="field-sub-inline" style="font-weight: normal; font-size: 12px; color: var(--color-text-secondary); margin-left: 6px;">
-                  (Wajib minimal 10 karakter saat memilih AMBER / RED)
+                  (Wajib minimal 10 karakter saat memilih YELLOW / RED)
                 </span>
               </label>
               <textarea
@@ -1367,7 +1368,7 @@ onMounted(() => {
                   class="badge"
                   :class="getFinalStatusInfo(hasSubmittedEod ? finalDailyStatus : null).badgeClass"
                 >
-                  {{ hasSubmittedEod ? finalDailyStatus : 'TERKUNCI' }}
+                  {{ hasSubmittedEod ? formatRiskCode(finalDailyStatus) : 'TERKUNCI' }}
                 </span>
               </div>
               <p class="final-status-summary-desc">
@@ -1409,7 +1410,7 @@ onMounted(() => {
           <div>
             <h3 id="mismatch-confirm-title">Konfirmasi Pilihan Status Akhir Hari</h3>
             <p>
-              Sistem menyarankan status <strong>{{ statusSuggestion.status }}</strong> ({{ statusSuggestion.reason.replace(/\.$/, '') }}), sedangkan Anda memilih <strong>{{ finalDailyStatus }}</strong>. Anda tetap dapat mengirim dengan status <strong>{{ finalDailyStatus }}</strong> jika sudah yakin, atau sesuaikan ke saran sistem.
+              Sistem menyarankan status <strong>{{ formatRiskCode(statusSuggestion.status) }}</strong> ({{ statusSuggestion.reason.replace(/\.$/, '') }}), sedangkan Anda memilih <strong>{{ formatRiskCode(finalDailyStatus) }}</strong>. Anda tetap dapat mengirim dengan status <strong>{{ formatRiskCode(finalDailyStatus) }}</strong> jika sudah yakin, atau sesuaikan ke saran sistem.
             </p>
           </div>
         </div>
@@ -1420,7 +1421,7 @@ onMounted(() => {
             data-testid="btn-apply-suggested-status"
             @click="finalDailyStatus = statusSuggestion.status; showMismatchConfirm = false"
           >
-            Ubah ke Saran ({{ statusSuggestion.status }})
+            Ubah ke Saran ({{ formatRiskCode(statusSuggestion.status) }})
           </button>
           <button
             type="button"
@@ -1429,7 +1430,7 @@ onMounted(() => {
             data-testid="btn-confirm-keep-status"
             @click="submitEod(true)"
           >
-            Tetap Kirim sebagai {{ finalDailyStatus }}
+            Tetap Kirim sebagai {{ formatRiskCode(finalDailyStatus) }}
           </button>
         </div>
       </div>

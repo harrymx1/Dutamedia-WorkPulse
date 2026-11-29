@@ -20,7 +20,7 @@ export class CommitmentItemDto {
   @IsString()
   referenceLink?: string;
 
-  @IsEnum(CommitmentRisk, { message: 'Tingkat risiko awal komitmen harus GREEN, AMBER, atau RED' })
+  @IsEnum(CommitmentRisk, { message: 'Tingkat risiko awal komitmen harus GREEN, YELLOW, atau RED' })
   initialRisk!: CommitmentRisk;
 
   @IsOptional()

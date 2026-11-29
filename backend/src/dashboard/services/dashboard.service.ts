@@ -547,7 +547,7 @@ export class DashboardService {
             ? 'Kendala aktif (Menunggu Respons) — butuh tindakan pimpinan'
             : 'Kendala aktif (Sedang Ditangani)',
         actionUrl: b.id ? `/blockers?ticketId=${b.id}` : '/blockers',
-        actionLabel: 'Bantu Unblock',
+        actionLabel: 'Bantu Tangani',
       });
     }
 
@@ -656,7 +656,7 @@ export class DashboardService {
             projectCode: pCode,
             level: c.initialRisk === CommitmentRisk.RED ? 'RED' : 'AMBER',
             badgeLabel:
-              c.initialRisk === CommitmentRisk.RED ? 'Komitmen Merah (Kritis)' : 'Komitmen Amber (Waspada)',
+              c.initialRisk === CommitmentRisk.RED ? 'Komitmen Merah (Kritis)' : 'Komitmen Kuning (Waspada)',
             description: c.knownBlockerNote || c.taskText,
             supportNote: c.supportNeeded || `Tugas: ${c.taskText}`,
             actionUrl: c.initialRisk === CommitmentRisk.RED ? '/blockers' : '/coaching',

@@ -80,7 +80,7 @@ describe('PulseDashboardView.vue (Prototipe 08 / EP12 - Pulse Dashboard & Except
 
     expect(wrapper.find('h1').text()).toBe('Management Dashboard');
     expect(wrapper.text()).toContain('Belum Mengisi Komitmen');
-    expect(wrapper.text()).toContain('Komitmen Waspada (Amber)');
+    expect(wrapper.text()).toContain('Komitmen Waspada (Yellow)');
     expect(wrapper.text()).toContain('Komitmen Kritis (Merah)');
     expect(wrapper.text()).toContain('Blocker Belum Direspon');
     expect(wrapper.text()).toContain('Hendra Gunawan');

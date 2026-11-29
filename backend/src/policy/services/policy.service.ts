@@ -202,7 +202,7 @@ export class PolicyService {
           cfg.carryOverAmberDays,
           1,
           10,
-          'Ambang Saran Amber Carry-Over',
+          'Ambang Saran Kuning (YELLOW) Tugas Berlanjut',
         );
       }
       if (cfg.allowGreenWithCarryOver === false) {
@@ -757,7 +757,7 @@ export class PolicyService {
         : `Mulai ${effDateLabel}, aturan Ambang Batas Tugas Berlanjut (Carry-Over) akan disesuaikan.`;
 
       const paramLines = buildChangedLines([
-        { label: 'Ambang Peringatan Saran AMBER', oldVal: before.carryOverAmberDays, newVal: days, unit: 'Hari Berturut-turut' },
+        { label: 'Ambang Peringatan Saran YELLOW', oldVal: before.carryOverAmberDays, newVal: days, unit: 'Hari Berturut-turut' },
       ]);
 
       const message = [
@@ -766,7 +766,7 @@ export class PolicyService {
         `Mulai Berlaku: ${effectiveDisplay}`,
         ...paramLines,
         'Proteksi Hak Opsi GREEN: Bebas Dipilih (Tidak Terkunci)',
-        `Artinya bagi Anda: Tugas yang berlanjut (Continue) selama ${days} hari berturut-turut akan memunculkan saran status AMBER sebagai bahan refleksi mandiri.`,
+        `Artinya bagi Anda: Tugas yang berlanjut selama ${days} hari berturut-turut akan memunculkan saran status YELLOW (Kuning / Waspada) sebagai bahan refleksi mandiri.`,
         `Alasan Perubahan: "${changeJustification}"`,
         `Diubah Oleh: ${issuerName}`,
       ].join('\n');

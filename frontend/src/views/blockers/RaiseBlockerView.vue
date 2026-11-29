@@ -913,7 +913,7 @@ async function respondToSupport(
       rejectingSupportId.value = null;
     }
     if (decision === 'RESOLVE_AND_CLOSE') {
-      toastMessage.value = 'Bantuan diterima sebagai penyelesaian. Tiket ditutup permanen.';
+      toastMessage.value = 'Bantuan dikonfirmasi menyelesaikan kendala. Tiket ditutup permanen.';
     } else if (decision === 'ACCEPT_AS_SUPPORT') {
       toastMessage.value = 'Bantuan diterima (membantu sebagian). Tiket tetap dilanjutkan penanggung jawab.';
     } else {
@@ -1938,10 +1938,10 @@ onBeforeUnmount(() => {
             >
               <div class="risk-title">
                 <ShieldAlert :size="14" />
-                <span>Keputusan Terima Risiko &amp; Arahan Mitigasi:</span>
+                <span>Keputusan Lanjut dengan Mitigasi:</span>
               </div>
               <p v-if="b.riskAcceptanceJustification" class="risk-text">
-                <strong>Justifikasi:</strong> {{ b.riskAcceptanceJustification }}
+                <strong>Alasan:</strong> {{ b.riskAcceptanceJustification }}
               </p>
               <p v-if="b.riskMitigationPlan" class="risk-text">
                 <strong>Mitigasi Sementara:</strong> {{ b.riskMitigationPlan }}
@@ -2010,7 +2010,7 @@ onBeforeUnmount(() => {
                         :data-testid="`support-resolve-close-${entry.id}`"
                         @click="respondToSupport(b.id, entry.id, 'RESOLVE_AND_CLOSE')"
                       >
-                        Terima sbg Penyelesaian (Tutup Tiket)
+                        Tutup Tiket
                       </button>
                       <button
                         type="button"
@@ -2028,7 +2028,7 @@ onBeforeUnmount(() => {
                         :data-testid="`support-reject-open-${entry.id}`"
                         @click="openSupportRejectForm(entry.id)"
                       >
-                        Bantuan Belum Membantu
+                        Kembalikan Tiket
                       </button>
                     </div>
                     <div v-else class="inline-reopen-form">
@@ -2093,7 +2093,7 @@ onBeforeUnmount(() => {
                   @click="openCloseConfirmModal(b)"
                 >
                   <CheckCircle2 :size="14" />
-                  <span>{{ closingId === b.id ? 'Menutup Tiket...' : 'Konfirmasi & Tutup Tiket' }}</span>
+                  <span>{{ closingId === b.id ? 'Menutup Tiket...' : 'Tutup Tiket' }}</span>
                 </button>
                 <button
                   type="button"
@@ -2102,7 +2102,7 @@ onBeforeUnmount(() => {
                   @click="openInlineReopen(b.id)"
                 >
                   <RotateCcw :size="14" />
-                  <span>Belum Memadai (Kembalikan)</span>
+                  <span>Kembalikan Tiket</span>
                 </button>
               </div>
               <div v-else class="inline-reopen-form">

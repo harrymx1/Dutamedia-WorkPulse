@@ -872,7 +872,7 @@ onUnmounted(() => {
                 <span v-if="activeLeave" class="badge badge-neutral">CUTI (DIKECUALIKAN)</span>
                 <span v-else-if="activeExemption" class="badge badge-neutral">DISPENSASI (DIKECUALIKAN)</span>
                 <span v-else-if="initialDailyStatus === 'GREEN'" class="badge badge-active">GREEN — Terkendali</span>
-                <span v-else-if="initialDailyStatus === 'AMBER'" class="badge badge-warning">AMBER — Berisiko</span>
+                <span v-else-if="initialDailyStatus === 'AMBER'" class="badge badge-warning">YELLOW — Berisiko</span>
                 <span v-else-if="initialDailyStatus === 'RED'" class="badge badge-danger">RED — Kritis</span>
                 <span v-else class="badge badge-neutral">0 KOMITMEN</span>
               </div>
@@ -1044,7 +1044,7 @@ onUnmounted(() => {
                 </div>
                 <div class="summary-risk-pill">
                   <span v-if="slot.initialRisk === 'GREEN'" class="badge badge-active">GREEN — Terkendali</span>
-                  <span v-else-if="slot.initialRisk === 'AMBER'" class="badge badge-warning">AMBER — Berisiko</span>
+                  <span v-else-if="slot.initialRisk === 'AMBER'" class="badge badge-warning">YELLOW — Berisiko</span>
                   <span v-else-if="slot.initialRisk === 'RED'" class="badge badge-danger">RED — Kritis</span>
                 </div>
               </div>
@@ -1186,7 +1186,7 @@ onUnmounted(() => {
                     Carry-Over #{{ item.carryOverDaysCount }}
                   </span>
                   <span v-if="item.isAmberWarningAdvised || item.carryOverDaysCount >= 2" class="amber-advice">
-                    Carry-over 2+ hari berturut-turut — Disarankan AMBER
+                    Tugas berlanjut 2+ hari berturut-turut — Disarankan YELLOW (Waspada)
                   </span>
                 </div>
                 <div v-if="item.continuationReason" class="carry-note">
@@ -1401,7 +1401,7 @@ onUnmounted(() => {
                     v-model="slot.initialRisk"
                     :disabled="isFormLocked"
                   />
-                  <div class="risk-title">AMBER</div>
+                  <div class="risk-title">YELLOW</div>
                   <div class="risk-desc">Ada Dependensi / Potensi Hambatan</div>
                 </label>
 
@@ -1482,7 +1482,7 @@ onUnmounted(() => {
                   :data-testid="`amber-blocker-hint-${idx}`"
                 >
                   <span>
-                    Opsional untuk <strong>AMBER</strong>: biarkan tanpa tiket jika sekadar antisipasi/carry-over dan pekerjaan masih bisa berjalan, atau kaitkan jika sudah ada tiket kendala terkait.
+                    Opsional untuk <strong>YELLOW</strong>: biarkan tanpa tiket jika sekadar antisipasi dan pekerjaan masih bisa berjalan, atau kaitkan jika sudah ada tiket kendala terkait.
                   </span>
                   <button
                     v-if="!slot.linkedBlockerId"

@@ -1564,7 +1564,7 @@ export class DailyService {
       throw new AppException({
         code: ErrorCode.VALIDATION_FAILED,
         message:
-          'Penjelasan risiko atau kendala harian wajib diisi minimal 10 karakter ketika status akhir hari AMBER atau RED.',
+          'Penjelasan risiko atau kendala harian wajib diisi minimal 10 karakter ketika status akhir hari YELLOW (Waspada) atau RED (Kritis).',
         statusCode: HttpStatus.BAD_REQUEST,
       });
     }

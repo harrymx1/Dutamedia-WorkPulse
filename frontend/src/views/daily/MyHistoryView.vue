@@ -412,7 +412,7 @@ onMounted(() => {
         </article>
 
         <article class="kpi-card">
-          <div class="kpi-label">Hari Amber (AMBER)</div>
+          <div class="kpi-label">Hari Waspada (YELLOW)</div>
           <div class="kpi-value text-amber">{{ kpi.amberDays }} Hari</div>
           <div class="kpi-sub">Terdapat dependensi / carry-over</div>
         </article>

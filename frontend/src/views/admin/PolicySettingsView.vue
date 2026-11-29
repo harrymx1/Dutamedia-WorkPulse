@@ -584,7 +584,7 @@ async function submitNewVersion() {
       countWeekends: false,
     };
   } else if (formCategory.value === 'COMPLIANCE_THRESHOLD') {
-    const errDays = checkIntRange(formCarryOverAmberDays.value, 1, 10, 'Ambang Saran Amber Carry-Over');
+    const errDays = checkIntRange(formCarryOverAmberDays.value, 1, 10, 'Ambang Saran Kuning (YELLOW) Tugas Berlanjut');
     if (errDays) {
       modalError.value = errDays;
       return;
@@ -1199,14 +1199,14 @@ onUnmounted(() => {
           <div class="params-grid">
             <div class="param-item">
               <div class="param-item-header">
-                <span class="param-title">Ambang Peringatan Saran AMBER</span>
+                <span class="param-title">Ambang Peringatan Saran YELLOW (Kuning)</span>
                 <span class="badge badge-warning">Hari ke-{{ policyMap.COMPLIANCE_THRESHOLD?.configurationValues?.carryOverAmberDays ?? 3 }}+</span>
               </div>
               <div class="param-value-box">
                 <span class="param-value">{{ policyMap.COMPLIANCE_THRESHOLD?.configurationValues?.carryOverAmberDays || 3 }}</span>
                 <span class="param-unit">Hari Berturut-turut</span>
               </div>
-              <div class="param-desc">Tugas yang mengalami <code>Continue</code> sebanyak {{ policyMap.COMPLIANCE_THRESHOLD?.configurationValues?.carryOverAmberDays ?? 3 }} hari berturut-turut memicu status saran minimal AMBER dari sistem.</div>
+              <div class="param-desc">Tugas yang dipilih <strong>Lanjutkan Besok</strong> sebanyak {{ policyMap.COMPLIANCE_THRESHOLD?.configurationValues?.carryOverAmberDays ?? 3 }} hari berturut-turut memicu status saran minimal YELLOW dari sistem.</div>
             </div>
 
             <div class="param-item">
@@ -1688,7 +1688,7 @@ onUnmounted(() => {
 
           <div v-else-if="formCategory === 'COMPLIANCE_THRESHOLD'" class="form-row">
             <div class="form-group">
-              <label for="input-carryover-days">Ambang Saran Amber Carry-Over (Hari) *</label>
+              <label for="input-carryover-days">Ambang Saran Kuning (YELLOW) Tugas Berlanjut (Hari) *</label>
               <input id="input-carryover-days" v-model="formCarryOverAmberDays" type="number" min="1" max="10" class="input-control" required />
             </div>
             <div class="form-group">

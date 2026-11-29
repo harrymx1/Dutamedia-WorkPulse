@@ -147,10 +147,10 @@ const hasRequestedDiff = computed(() => {
 
 function formatOutcomeLabel(outcome?: string | null): string {
   const normalized = DB_TO_FORM_OUTCOME[outcome || ''];
-  if (normalized === 'DONE') return 'DONE (Tuntas)';
-  if (normalized === 'IN_PROGRESS') return 'IN_PROGRESS (Sebagian)';
-  if (normalized === 'BLOCKED') return 'BLOCKED (Terhambat)';
-  if (normalized === 'DROPPED') return 'DROPPED (Dibatalkan)';
+  if (normalized === 'DONE') return 'Selesai (Tuntas)';
+  if (normalized === 'IN_PROGRESS') return 'Sebagian';
+  if (normalized === 'BLOCKED') return 'Belum Selesai (Terhambat)';
+  if (normalized === 'DROPPED') return 'Dibatalkan';
   return 'Belum diisi';
 }
 
@@ -497,22 +497,22 @@ onMounted(() => {
                 <label class="outcome-card done" :class="{ selected: newOutcome === 'DONE' }">
                   <input type="radio" v-model="newOutcome" value="DONE" />
                   <CheckCircle2 :size="16" />
-                  <span>DONE (Tuntas)</span>
+                  <span>Selesai (Tuntas)</span>
                 </label>
                 <label class="outcome-card in-progress" :class="{ selected: newOutcome === 'IN_PROGRESS' }">
                   <input type="radio" v-model="newOutcome" value="IN_PROGRESS" />
                   <Clock :size="16" />
-                  <span>IN_PROGRESS (Sebagian)</span>
+                  <span>Sebagian</span>
                 </label>
                 <label class="outcome-card blocked" :class="{ selected: newOutcome === 'BLOCKED' }">
                   <input type="radio" v-model="newOutcome" value="BLOCKED" />
                   <AlertTriangle :size="16" />
-                  <span>BLOCKED (Terhambat)</span>
+                  <span>Belum Selesai (Terhambat)</span>
                 </label>
                 <label class="outcome-card dropped" :class="{ selected: newOutcome === 'DROPPED' }">
                   <input type="radio" v-model="newOutcome" value="DROPPED" />
                   <AlertCircle :size="16" />
-                  <span>DROPPED (Dibatalkan)</span>
+                  <span>Dibatalkan</span>
                 </label>
               </div>
             </div>

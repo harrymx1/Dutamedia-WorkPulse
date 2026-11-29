@@ -158,7 +158,7 @@ const hasRequestedDiff = computed(() => {
 
 function formatRiskLabel(risk?: string): string {
   if (risk === 'GREEN') return 'GREEN (Lancar)';
-  if (risk === 'AMBER') return 'AMBER (Waspada)';
+  if (risk === 'AMBER') return 'YELLOW (Waspada)';
   if (risk === 'RED') return 'RED (Kritis)';
   return risk || '-';
 }
@@ -676,7 +676,7 @@ onMounted(() => {
                     value="AMBER"
                     :disabled="classification === 'MINOR'"
                   />
-                  <span>AMBER (Waspada)</span>
+                  <span>YELLOW (Waspada)</span>
                 </label>
                 <label
                   class="risk-label red"

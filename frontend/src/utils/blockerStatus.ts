@@ -22,7 +22,7 @@ export const BLOCKER_STATUS_LABELS: Record<BlockerTicketStatus, string> = {
   ACKNOWLEDGED: 'Sedang Ditangani',
   IN_PROGRESS: 'Sedang Ditangani',
   RESOLVED: 'Solusi Diberikan',
-  ACCEPTED_RISK: 'Risiko Diterima',
+  ACCEPTED_RISK: 'Lanjut dengan Mitigasi',
   CLOSED: 'Selesai Ditutup',
 };
 
@@ -523,9 +523,9 @@ const BLOCKER_HISTORY_ENTRY_CONFIG: Record<
   },
   PIC_ACCEPTED_RISK: {
     variant: 'risk',
-    badgeLabel: 'Risiko Diterima',
+    badgeLabel: 'Lanjut dengan Mitigasi',
     includePrimaryLine: true,
-    primaryLabel: 'Justifikasi Risiko',
+    primaryLabel: 'Alasan Lanjut dengan Mitigasi',
     secondaryLabel: 'Rencana Mitigasi',
   },
   REPORTER_CLOSED: {
@@ -597,7 +597,7 @@ export function formatBlockerHistoryEntry(
       return {
         entryType,
         variant: 'resolution',
-        badgeLabel: 'Bantuan Diterima sbg Penyelesaian',
+        badgeLabel: 'Tutup Tiket (Bantuan Menyelesaikan)',
         primaryLabel: cfg.primaryLabel,
         primaryText: normalizedAction.slice(SUPPORT_RESOLVED_CLOSED_PREFIX.length).trim() || '-',
         secondaryLabel: cfg.secondaryLabel,
@@ -633,7 +633,7 @@ export function formatBlockerHistoryEntry(
       return {
         entryType,
         variant: 'reopen',
-        badgeLabel: 'Bantuan Belum Membantu',
+        badgeLabel: 'Tiket Dikembalikan (Belum Membantu)',
         primaryLabel: cfg.primaryLabel,
         primaryText: normalizedAction.slice(SUPPORT_REJECTED_PREFIX.length).trim() || '-',
         secondaryLabel: cfg.secondaryLabel,

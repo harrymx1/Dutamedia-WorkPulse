@@ -141,7 +141,7 @@ const ACTIVE_STATUS_LABELS: Record<string, string> = {
   ACKNOWLEDGED: 'Sedang Ditangani',
   IN_PROGRESS: 'Sedang Ditangani',
   RESOLVED: 'Solusi Diberikan',
-  ACCEPTED_RISK: 'Risiko Diterima',
+  ACCEPTED_RISK: 'Lanjut dengan Mitigasi',
   CLOSED: 'Selesai Ditutup',
 };
 
@@ -450,7 +450,7 @@ export function enrichLegacyBlockerNotification(
       } else if (trigger === 'BLOCKER_RESOLVED_AWAITING_CONFIRMATION' && firstLineHasQuote) {
         filteredLines[0] = `${ownerFullName} telah memberikan solusi pada tiket kendala Anda. Mohon verifikasi rincian solusi di bawah ini untuk mengonfirmasi penutupan tiket atau kembalikan jika kendala masih berlanjut.`;
       } else if (trigger === 'BLOCKER_ACCEPTED_RISK_AWAITING_CONFIRMATION' && firstLineHasQuote) {
-        filteredLines[0] = `${ownerFullName} telah menetapkan keputusan Risiko Diterima beserta arahan mitigasi sementara. Mohon tinjau rincian arahan di bawah ini dan konfirmasi penutupan tiket.`;
+        filteredLines[0] = `${ownerFullName} telah menetapkan keputusan Lanjut dengan Mitigasi beserta arahan solusi sementara. Mohon tinjau rincian arahan di bawah ini dan konfirmasi penutupan tiket.`;
       } else if (
         trigger === 'BLOCKER_REOPENED_BY_REPORTER' &&
         (firstLineHasQuote ||
@@ -594,15 +594,15 @@ export function enrichLegacyBlockerNotification(
 
   if (trigger === 'BLOCKER_ACCEPTED_RISK_AWAITING_CONFIRMATION') {
     const risk = extractRiskFromNotificationText(existingMessage);
-    baseLines.push('Status Tiket: Risiko Diterima (Menunggu Konfirmasi Pelapor)');
+    baseLines.push('Status Tiket: Lanjut dengan Mitigasi (Menunggu Konfirmasi Pelapor)');
     if (risk?.justification) {
-      baseLines.push(`Justifikasi Risiko: ${flattenInlineNotificationText(risk.justification)}`);
+      baseLines.push(`Alasan Lanjut dengan Mitigasi: ${flattenInlineNotificationText(risk.justification)}`);
     }
     if (risk?.mitigation) {
       baseLines.push(`Rencana Mitigasi: ${flattenInlineNotificationText(risk.mitigation)}`);
     }
     return {
-      title: formatBlockerNotificationTitle('Risiko Diterima (Mitigasi Aktif)', parsed.title),
+      title: formatBlockerNotificationTitle('Lanjut dengan Mitigasi (Solusi Sementara)', parsed.title),
       message: baseLines.join('\n'),
     };
   }
@@ -1784,13 +1784,13 @@ export class BlockerService {
       await this.createBlockerNotification({
         recipientUserId: ticket.raisedByUserId,
         triggerType: 'BLOCKER_ACCEPTED_RISK_AWAITING_CONFIRMATION',
-        title: formatBlockerNotificationTitle('Risiko Diterima (Mitigasi Aktif)', cleanTitle),
+        title: formatBlockerNotificationTitle('Lanjut dengan Mitigasi (Solusi Sementara)', cleanTitle),
         message: [
-          `${ownerName} telah menetapkan keputusan Risiko Diterima beserta arahan mitigasi sementara. Mohon tinjau rincian arahan di bawah ini dan konfirmasi penutupan tiket.`,
+          `${ownerName} telah menetapkan keputusan Lanjut dengan Mitigasi beserta arahan solusi sementara. Mohon tinjau rincian arahan di bawah ini dan konfirmasi penutupan tiket.`,
           `Judul Kendala: ${cleanTitle}`,
           `Penanggung Jawab (PIC): ${ownerName}`,
-          'Status Tiket: Risiko Diterima (Menunggu Konfirmasi Pelapor)',
-          `Justifikasi Risiko: ${inlineJust}`,
+          'Status Tiket: Lanjut dengan Mitigasi (Menunggu Konfirmasi Pelapor)',
+          `Alasan Lanjut dengan Mitigasi: ${inlineJust}`,
           `Rencana Mitigasi: ${inlinePlan}`,
         ].join('\n'),
         actionUrl: '/raise-blockers?tab=mine',
@@ -1832,7 +1832,7 @@ export class BlockerService {
       throw new AppException({
         code: ErrorCode.RESOURCE_CONFLICT,
         message:
-          'Tiket hanya dapat ditutup setelah penanggung jawab memberikan solusi (Solusi Diberikan) atau menetapkan mitigasi (Risiko Diterima).',
+          'Tiket hanya dapat ditutup setelah penanggung jawab memberikan solusi (Solusi Diberikan) atau menetapkan mitigasi (Lanjut dengan Mitigasi).',
         statusCode: HttpStatus.CONFLICT,
       });
     }
@@ -1911,7 +1911,7 @@ export class BlockerService {
       throw new AppException({
         code: ErrorCode.RESOURCE_CONFLICT,
         message:
-          'Tiket hanya dapat dikembalikan apabila sedang berstatus Solusi Diberikan atau Risiko Diterima.',
+          'Tiket hanya dapat dikembalikan apabila sedang berstatus Solusi Diberikan atau Lanjut dengan Mitigasi.',
         statusCode: HttpStatus.CONFLICT,
       });
     }
@@ -3168,7 +3168,7 @@ export class BlockerService {
     const preservedStatusLabel = ACTIVE_STATUS_LABELS[ticket.status] || 'Sedang Ditangani';
     await this.notifyBlockerRecipients(recipients, actorUserId, {
       triggerType: 'BLOCKER_SUPPORT_REJECTED',
-      title: formatBlockerNotificationTitle('Bantuan Belum Membantu', cleanTitle),
+      title: formatBlockerNotificationTitle('Tiket Dikembalikan (Bantuan Belum Membantu)', cleanTitle),
       message: [
         `${reporterName} menginformasikan bahwa bantuan yang diberikan belum membantu mengatasi kendala.`,
         `Judul Kendala: ${cleanTitle}`,
