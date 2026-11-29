@@ -4,7 +4,10 @@ import BlockerTaxonomyAdminView from './BlockerTaxonomyAdminView.vue';
 import * as clientModule from '../../api/client';
 
 vi.mock('../../components/TopBar.vue', () => ({
-  default: { template: '<div class="topbar-stub" />' },
+  default: {
+    props: ['breadcrumb'],
+    template: '<div class="topbar-stub">{{ breadcrumb }}</div>',
+  },
 }));
 
 describe('BlockerTaxonomyAdminView.vue (Gelombang 2B — Master Kategori & Dampak Blocker)', () => {
@@ -76,6 +79,7 @@ describe('BlockerTaxonomyAdminView.vue (Gelombang 2B — Master Kategori & Dampa
     const wrapper = mount(BlockerTaxonomyAdminView);
     await flushPromises();
 
+    expect(wrapper.find('.topbar-stub').text()).toBe('Administration / Kategori & Dampak Blocker');
     expect(wrapper.text()).toContain('Teknis & Kode Program');
     expect(wrapper.text()).toContain('Bambang Pratama');
 

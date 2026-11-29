@@ -436,12 +436,20 @@ onMounted(() => {
 
 <template>
   <div class="taxonomy-admin-page">
-    <TopBar section="Administration" page-title="Kategori & Dampak Blocker" />
+    <TopBar breadcrumb="Administration / Kategori & Dampak Blocker" />
 
-    <ToastPopup :message="toastMessage" @close="toastMessage = null" />
-    <ToastPopup :message="errorMessage" type="error" @close="errorMessage = null" />
+    <ToastPopup
+      :toast-message="toastMessage"
+      :error-message="errorMessage"
+      @clear-toast="toastMessage = null"
+      @clear-error="errorMessage = null"
+    />
 
     <div class="page-content">
+      <div v-if="errorMessage && !loading" class="inline-error-banner" role="alert">
+        <AlertTriangle :size="16" />
+        <span>{{ errorMessage }}</span>
+      </div>
       <div class="page-header">
         <div>
           <span class="kicker">MASTER DATA DINAMIS</span>
@@ -860,6 +868,19 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+.inline-error-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 0.86rem;
+  font-weight: 500;
 }
 
 .page-header {
