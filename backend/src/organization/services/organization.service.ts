@@ -8,6 +8,39 @@ import { CanonicalFunction, CanonicalRole, EmploymentStatus } from '@prisma/clie
 import { toJakartaDateOnly } from '../../common/time/date-only.util';
 import { assertUserIsNotIntern } from '../utils/employment-status.util';
 
+const ROLE_RANK: Record<CanonicalRole, number> = {
+  [CanonicalRole.EMPLOYEE]: 1,
+  [CanonicalRole.SUPERVISOR]: 2,
+  [CanonicalRole.PROJECT_MANAGER]: 2,
+  [CanonicalRole.HEAD]: 3,
+  [CanonicalRole.HRGA]: 3,
+  [CanonicalRole.CEO_MANAGEMENT]: 4,
+  [CanonicalRole.SYSTEM_ADMIN]: 4,
+};
+
+const ROLE_LABELS: Record<CanonicalRole, string> = {
+  [CanonicalRole.EMPLOYEE]: 'Karyawan',
+  [CanonicalRole.SUPERVISOR]: 'Supervisor',
+  [CanonicalRole.PROJECT_MANAGER]: 'Manajer Proyek',
+  [CanonicalRole.HEAD]: 'Kepala Divisi',
+  [CanonicalRole.HRGA]: 'HRGA',
+  [CanonicalRole.CEO_MANAGEMENT]: 'Direktur / CEO',
+  [CanonicalRole.SYSTEM_ADMIN]: 'Admin Sistem',
+};
+
+const FUNCTION_LABELS: Record<CanonicalFunction, string> = {
+  [CanonicalFunction.Engineering]: 'Engineering',
+  [CanonicalFunction.Quality]: 'Quality',
+  [CanonicalFunction.OperationsInfrastructure]: 'Operations & Infrastructure',
+  [CanonicalFunction.RnD]: 'R&D',
+  [CanonicalFunction.Delivery]: 'Delivery',
+  [CanonicalFunction.BusinessDevelopment]: 'Business Development',
+  [CanonicalFunction.SalesEnablementPresales]: 'Sales Enablement & Presales',
+  [CanonicalFunction.Finance]: 'Finance',
+  [CanonicalFunction.HRGA]: 'HRGA',
+  [CanonicalFunction.Management]: 'Management',
+};
+
 @Injectable()
 export class OrganizationService {
   constructor(private readonly prisma: PrismaService) {}
@@ -121,6 +154,64 @@ export class OrganizationService {
             {
               field: 'directManagerId',
               issue: `Siklus pelaporan hierarki melingkar: ${readablePath}`,
+            },
+          ],
+        });
+      }
+
+      // Pastikan pangkat peran atasan langsung minimal setara atau lebih tinggi (tidak di bawah bawahan)
+      const managerActiveAssignment = await this.getUserActiveAssignment(
+        dto.directManagerId,
+        effectiveDateParsed,
+      );
+      if (
+        managerActiveAssignment &&
+        (ROLE_RANK[managerActiveAssignment.role] ?? 0) < (ROLE_RANK[dto.role] ?? 0)
+      ) {
+        const managerRoleLabel =
+          ROLE_LABELS[managerActiveAssignment.role] || managerActiveAssignment.role;
+        const assigneeRoleLabel = ROLE_LABELS[dto.role] || dto.role;
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Penugasan ditolak: ${manager.fullName || 'Atasan langsung yang dipilih'} memiliki peran ${managerRoleLabel} yang lebih rendah dari ${assigneeRoleLabel}, sehingga tidak dapat ditugaskan sebagai atasan langsung.`,
+          statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+          details: [
+            {
+              field: 'directManagerId',
+              issue: 'Direct manager role rank is lower than assignee role rank',
+            },
+          ],
+        });
+      }
+    }
+
+    // Pastikan maksimal 1 Kepala Divisi (HEAD) aktif per divisi pada periode berlaku yang bersinggungan
+    if (dto.role === CanonicalRole.HEAD && this.prisma.organizationalAssignment?.findFirst) {
+      const existingHead = await this.prisma.organizationalAssignment.findFirst({
+        where: {
+          function: dto.function,
+          role: CanonicalRole.HEAD,
+          userId: { not: dto.userId },
+          user: { status: 'ACTIVE' },
+          ...(parsedEndDate ? { effectiveDate: { lte: parsedEndDate } } : {}),
+          OR: [{ endDate: null }, { endDate: { gte: effectiveDate } }],
+        },
+        include: {
+          user: { select: { id: true, fullName: true } },
+        },
+        orderBy: { effectiveDate: 'desc' },
+      });
+
+      if (existingHead) {
+        const divLabel = FUNCTION_LABELS[dto.function] || dto.function;
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Penugasan ditolak: Divisi ${divLabel} sudah memiliki Kepala Divisi aktif (${existingHead.user?.fullName || 'pejabat lain'}). Mutasikan atau ubah peran Kepala Divisi sebelumnya terlebih dahulu sebelum menunjuk penggantinya.`,
+          statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+          details: [
+            {
+              field: 'role',
+              issue: 'Division already has an active HEAD',
             },
           ],
         });

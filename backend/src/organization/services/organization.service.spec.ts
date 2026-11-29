@@ -158,6 +158,203 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
         expect(err.message).not.toContain('usr-b');
       }
     });
+
+    it('should reject assigning a second active HEAD in the same division', async () => {
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce({ id: 'usr-bambang', fullName: 'Bambang Pratama' })
+        .mockResolvedValueOnce({ id: 'usr-ceo', fullName: 'Hendra Wijaya' });
+
+      mockPrisma.organizationalAssignment.findFirst.mockImplementation(
+        async (args: any) => {
+          if (args.where?.userId === 'usr-ceo') {
+            return { userId: 'usr-ceo', role: CanonicalRole.CEO_MANAGEMENT, directManagerId: null };
+          }
+          if (
+            args.where?.function === CanonicalFunction.Engineering &&
+            args.where?.role === CanonicalRole.HEAD
+          ) {
+            return {
+              id: 'asg-head-eng',
+              userId: 'usr-arif',
+              role: CanonicalRole.HEAD,
+              function: CanonicalFunction.Engineering,
+              user: { id: 'usr-arif', fullName: 'Arif Budiman' },
+            };
+          }
+          return null;
+        },
+      );
+
+      await expect(
+        service.assignUser(
+          {
+            userId: 'usr-bambang',
+            jobTitle: 'Co-Head of Engineering',
+            role: CanonicalRole.HEAD,
+            function: CanonicalFunction.Engineering,
+            directManagerId: 'usr-ceo',
+            effectiveDate: '2026-11-29',
+            assignmentReason: 'Tes duplikat HEAD divisi',
+          },
+          'admin-id',
+        ),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: expect.stringMatching(/Divisi Engineering.*Arif Budiman/),
+      });
+      expect(mockPrisma.organizationalAssignment.create).not.toHaveBeenCalled();
+    });
+
+    it('should allow updating assignment for the same existing HEAD in that division', async () => {
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce({ id: 'usr-arif', fullName: 'Arif Budiman' })
+        .mockResolvedValueOnce({ id: 'usr-ceo', fullName: 'Hendra Wijaya' });
+
+      mockPrisma.organizationalAssignment.findFirst.mockImplementation(
+        async (args: any) => {
+          if (args.where?.userId === 'usr-ceo') {
+            return { userId: 'usr-ceo', role: CanonicalRole.CEO_MANAGEMENT, directManagerId: null };
+          }
+          // Query excludes usr-arif via userId: { not: 'usr-arif' }, so no conflicting HEAD returned
+          return null;
+        },
+      );
+      mockPrisma.organizationalAssignment.findMany.mockResolvedValue([]);
+      mockPrisma.organizationalAssignment.create.mockResolvedValue({
+        id: 'asg-arif-new',
+        userId: 'usr-arif',
+      });
+
+      const res = await service.assignUser(
+        {
+          userId: 'usr-arif',
+          jobTitle: 'VP / Head of Engineering',
+          role: CanonicalRole.HEAD,
+          function: CanonicalFunction.Engineering,
+          directManagerId: 'usr-ceo',
+          effectiveDate: '2026-11-29',
+          assignmentReason: 'Pembaruan penugasan HEAD yang sama',
+        },
+        'admin-id',
+      );
+
+      expect(res.id).toBe('asg-arif-new');
+    });
+
+    it('should reject assigning a direct manager whose role rank is lower than the assignee (e.g., HEAD/PROJECT_MANAGER -> EMPLOYEE)', async () => {
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce({ id: 'usr-head', fullName: 'Arif Budiman' })
+        .mockResolvedValueOnce({ id: 'usr-staff', fullName: 'Intan Permata' });
+
+      mockPrisma.organizationalAssignment.findFirst.mockImplementation(
+        async (args: any) => {
+          if (args.where?.userId === 'usr-staff') {
+            return { userId: 'usr-staff', role: CanonicalRole.EMPLOYEE, directManagerId: 'usr-fin' };
+          }
+          return null;
+        },
+      );
+
+      await expect(
+        service.assignUser(
+          {
+            userId: 'usr-head',
+            jobTitle: 'Head of Engineering',
+            role: CanonicalRole.HEAD,
+            function: CanonicalFunction.Engineering,
+            directManagerId: 'usr-staff',
+            effectiveDate: '2026-11-29',
+            assignmentReason: 'Tes atasan pangkat lebih rendah untuk HEAD',
+          },
+          'admin-id',
+        ),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: expect.stringMatching(/Intan Permata.*Karyawan.*Kepala Divisi/),
+      });
+
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce({ id: 'usr-pm', fullName: 'Dimas Prakoso' })
+        .mockResolvedValueOnce({ id: 'usr-staff', fullName: 'Intan Permata' });
+
+      await expect(
+        service.assignUser(
+          {
+            userId: 'usr-pm',
+            jobTitle: 'Project Manager 1',
+            role: CanonicalRole.PROJECT_MANAGER,
+            function: CanonicalFunction.Delivery,
+            directManagerId: 'usr-staff',
+            effectiveDate: '2026-11-29',
+            assignmentReason: 'Tes atasan pangkat lebih rendah untuk PM',
+          },
+          'admin-id',
+        ),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: expect.stringMatching(/Intan Permata.*Karyawan.*Manajer Proyek/),
+      });
+    });
+
+    it('should allow equal-rank reporting (EMPLOYEE -> EMPLOYEE such as Finance lead) and upward reporting (HEAD -> CEO_MANAGEMENT)', async () => {
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce({ id: 'usr-fin-staff', fullName: 'Intan Permata' })
+        .mockResolvedValueOnce({ id: 'usr-fin-lead', fullName: 'PJ Finance' });
+
+      mockPrisma.organizationalAssignment.findFirst.mockImplementation(
+        async (args: any) => {
+          if (args.where?.userId === 'usr-fin-lead') {
+            return { userId: 'usr-fin-lead', role: CanonicalRole.EMPLOYEE, directManagerId: 'usr-ceo' };
+          }
+          return null;
+        },
+      );
+      mockPrisma.organizationalAssignment.findMany.mockResolvedValue([]);
+      mockPrisma.organizationalAssignment.create
+        .mockResolvedValueOnce({ id: 'asg-fin-1' })
+        .mockResolvedValueOnce({ id: 'asg-head-1' });
+
+      const resEqual = await service.assignUser(
+        {
+          userId: 'usr-fin-staff',
+          jobTitle: 'Staff Finance',
+          role: CanonicalRole.EMPLOYEE,
+          function: CanonicalFunction.Finance,
+          directManagerId: 'usr-fin-lead',
+          effectiveDate: '2026-11-29',
+          assignmentReason: 'Pelaporan sejajar tim Finance',
+        },
+        'admin-id',
+      );
+      expect(resEqual.id).toBe('asg-fin-1');
+
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce({ id: 'usr-head', fullName: 'Arif Budiman' })
+        .mockResolvedValueOnce({ id: 'usr-ceo', fullName: 'Hendra Wijaya' });
+
+      mockPrisma.organizationalAssignment.findFirst.mockImplementation(
+        async (args: any) => {
+          if (args.where?.userId === 'usr-ceo') {
+            return { userId: 'usr-ceo', role: CanonicalRole.CEO_MANAGEMENT, directManagerId: null };
+          }
+          return null;
+        },
+      );
+
+      const resUpward = await service.assignUser(
+        {
+          userId: 'usr-head',
+          jobTitle: 'Head of Engineering',
+          role: CanonicalRole.HEAD,
+          function: CanonicalFunction.Engineering,
+          directManagerId: 'usr-ceo',
+          effectiveDate: '2026-11-29',
+          assignmentReason: 'Pelaporan ke CEO',
+        },
+        'admin-id',
+      );
+      expect(resUpward.id).toBe('asg-head-1');
+    });
   });
 });
 
