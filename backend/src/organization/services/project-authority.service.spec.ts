@@ -87,11 +87,33 @@ describe('ProjectAuthorityService (Prototipe 15 - Project Authority)', () => {
             },
             expect.objectContaining({
               effectiveDate: { lte: expect.any(Date) },
-              OR: [{ endDate: null }, { endDate: { gte: expect.any(Date) } }],
+              OR: [{ endDate: null }, { endDate: { gt: expect.any(Date) } }],
             }),
           ],
         },
       }),
     );
+  });
+
+  it('closes project authority by setting endDate to today in Jakarta WIB', async () => {
+    mockPrisma.projectAuthorityMapping.findUnique.mockResolvedValue({
+      id: 'pa-test',
+      projectCode: 'PRJ-TEST',
+      endDate: null,
+    });
+    mockPrisma.projectAuthorityMapping.update.mockResolvedValue({
+      id: 'pa-test',
+      projectCode: 'PRJ-TEST',
+      endDate: new Date('2026-11-29T00:00:00.000Z'),
+    });
+
+    await service.endProjectAuthority('pa-test', 'admin-1');
+
+    expect(mockPrisma.projectAuthorityMapping.update).toHaveBeenCalledWith({
+      where: { id: 'pa-test' },
+      data: expect.objectContaining({
+        endDate: expect.any(Date),
+      }),
+    });
   });
 });

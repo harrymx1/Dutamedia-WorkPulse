@@ -63,7 +63,7 @@ export class ProjectAuthorityService {
       const activeMappings = await tx.projectAuthorityMapping.findMany({
         where: {
           projectCode: dto.projectCode.trim().toUpperCase(),
-          OR: [{ endDate: null }, { endDate: { gte: effectiveDate } }],
+          OR: [{ endDate: null }, { endDate: { gt: effectiveDate } }],
         },
       });
 
@@ -127,7 +127,7 @@ export class ProjectAuthorityService {
       const today = toJakartaDateOnly();
       conditions.push({
         effectiveDate: { lte: today },
-        OR: [{ endDate: null }, { endDate: { gte: today } }],
+        OR: [{ endDate: null }, { endDate: { gt: today } }],
       });
     }
 
@@ -189,7 +189,7 @@ export class ProjectAuthorityService {
       where: {
         projectCode: projectCode.toUpperCase(),
         effectiveDate: { lte: dateOnly },
-        OR: [{ endDate: null }, { endDate: { gte: dateOnly } }],
+        OR: [{ endDate: null }, { endDate: { gt: dateOnly } }],
       },
       orderBy: { effectiveDate: 'desc' },
       include: {

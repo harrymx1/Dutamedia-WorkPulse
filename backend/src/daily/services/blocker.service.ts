@@ -874,6 +874,13 @@ export class BlockerService {
     };
   }
 
+  private activeProjectAuthorityWhere(today: Date) {
+    return {
+      effectiveDate: { lte: today },
+      OR: [{ endDate: null }, { endDate: { gt: today } }],
+    };
+  }
+
   private async isUserActive(userId: string): Promise<boolean> {
     if (!this.prisma.user?.findFirst) {
       return true;
@@ -976,7 +983,7 @@ export class BlockerService {
         const mapping = await this.prisma.projectAuthorityMapping.findFirst({
           where: {
             projectCode: projectCode.trim(),
-            ...this.activeDateWhere(today),
+            ...this.activeProjectAuthorityWhere(today),
           },
           orderBy: { createdAt: 'desc' },
         });
@@ -1309,7 +1316,7 @@ export class BlockerService {
       const mapping = await this.prisma.projectAuthorityMapping.findFirst({
         where: {
           projectCode: input.projectCode.trim(),
-          ...this.activeDateWhere(today),
+          ...this.activeProjectAuthorityWhere(today),
         },
         orderBy: { createdAt: 'desc' },
       });
@@ -2137,7 +2144,7 @@ export class BlockerService {
             { escalationReviewerId: actorUserId },
           ],
           effectiveDate: { lte: today },
-          AND: [{ OR: [{ endDate: null }, { endDate: { gte: today } }] }],
+          AND: [{ OR: [{ endDate: null }, { endDate: { gt: today } }] }],
         },
       });
       if (leadCount > 0) {
@@ -2196,7 +2203,7 @@ export class BlockerService {
       this.prisma.projectAuthorityMapping?.findMany
         ? this.prisma.projectAuthorityMapping.findMany({
             where: {
-              ...this.activeDateWhere(today),
+              ...this.activeProjectAuthorityWhere(today),
             },
             select: {
               projectCode: true,
@@ -3359,7 +3366,7 @@ export class BlockerService {
         const mapping = await this.prisma.projectAuthorityMapping.findFirst({
           where: {
             projectCode: ticket.projectCodeReference,
-            ...this.activeDateWhere(today),
+            ...this.activeProjectAuthorityWhere(today),
           },
           orderBy: { createdAt: 'desc' },
         });

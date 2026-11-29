@@ -521,7 +521,7 @@ describe('DashboardService (WP-EP12 / Executive Pulse Dashboard & Project Risk R
       expect.objectContaining({
         where: {
           effectiveDate: { lte: expectedWibToday },
-          OR: [{ endDate: null }, { endDate: { gte: expectedWibToday } }],
+          OR: [{ endDate: null }, { endDate: { gt: expectedWibToday } }],
         },
       }),
     );

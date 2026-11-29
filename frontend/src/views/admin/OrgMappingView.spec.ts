@@ -186,4 +186,59 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
       'Project Manager dan Escalation Reviewer tidak boleh dijabat oleh orang yang sama.',
     );
   });
+
+  it('immediately shows Ditutup badge instead of Tutup Wewenang button when project authority endDate equals today WIB', async () => {
+    const { getTodayIsoWib } = await import('../../utils/dateTime');
+    const todayIso = getTodayIsoWib();
+
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/v1/admin/project-authorities')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: {
+              data: [
+                {
+                  id: 'pa-closed-today',
+                  projectCode: 'PRJ-TEST',
+                  projectName: 'Proyek Uji Mode Dashboard',
+                  projectManagerId: 'u-1',
+                  escalationReviewerId: 'u-3',
+                  involvedFunction: 'Engineering',
+                  effectiveDate: todayIso,
+                  endDate: todayIso,
+                  assignmentReason: 'Uji tutup wewenang hari ini',
+                  projectManager: { id: 'u-1', fullName: 'Arif Budiman', email: 'head.eng@dutamedia.com' },
+                  escalationReviewer: { id: 'u-3', fullName: 'Dimas Prakoso', email: 'pm@dutamedia.com' },
+                },
+              ],
+            },
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({
+          success: true,
+          data: { data: [] },
+        }),
+      });
+    }));
+
+    const wrapper = mount(OrgMappingView, {
+      global: { plugins: [router] },
+    });
+
+    await flushPromises();
+    await wrapper.findAll('.tab-bar-btn')[1].trigger('click');
+
+    expect(wrapper.find('[data-testid="pa-closed-badge"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="pa-closed-badge"]').text()).toBe('Ditutup');
+    expect(wrapper.find('.btn-end-pa').exists()).toBe(false);
+
+    vi.unstubAllGlobals();
+  });
 });

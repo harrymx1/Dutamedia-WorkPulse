@@ -121,7 +121,7 @@ export class DashboardService {
         (await (this.prisma as any).projectAuthorityMapping.findMany({
           where: {
             effectiveDate: { lte: today },
-            OR: [{ endDate: null }, { endDate: { gte: today } }],
+            OR: [{ endDate: null }, { endDate: { gt: today } }],
           },
         })) || [];
     }
@@ -724,7 +724,7 @@ export class DashboardService {
     const mappings = await this.prisma.projectAuthorityMapping.findMany({
       where: {
         effectiveDate: { lte: today },
-        OR: [{ endDate: null }, { endDate: { gte: today } }],
+        OR: [{ endDate: null }, { endDate: { gt: today } }],
       },
       include: {
         projectManager: { select: { id: true, fullName: true, email: true } },
@@ -929,7 +929,7 @@ export class DashboardService {
         (await (this.prisma as any).projectAuthorityMapping.findMany({
           where: {
             effectiveDate: { lte: today },
-            OR: [{ endDate: null }, { endDate: { gte: today } }],
+            OR: [{ endDate: null }, { endDate: { gt: today } }],
           },
           select: { projectCode: true, projectManagerId: true, involvedFunction: true },
         })) || [];

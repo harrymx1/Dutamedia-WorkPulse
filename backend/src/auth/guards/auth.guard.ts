@@ -124,7 +124,7 @@ export class AuthGuard implements CanActivate {
           where: {
             projectManagerId: session.user.id,
             effectiveDate: { lte: today },
-            OR: [{ endDate: null }, { endDate: { gte: today } }],
+            OR: [{ endDate: null }, { endDate: { gt: today } }],
           },
         })
       : 0;

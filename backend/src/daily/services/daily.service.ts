@@ -147,7 +147,7 @@ export class DailyService {
       const mappings = await (this.prisma as any).projectAuthorityMapping.findMany({
         where: {
           effectiveDate: { lte: todayDate },
-          OR: [{ endDate: null }, { endDate: { gte: todayDate } }],
+          OR: [{ endDate: null }, { endDate: { gt: todayDate } }],
         },
         select: { projectCode: true, projectName: true },
       });

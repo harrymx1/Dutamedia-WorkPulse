@@ -87,6 +87,11 @@ function isDateActiveWib(endDate: string | null | undefined): boolean {
   return endDate.slice(0, 10) >= getTodayIsoWib();
 }
 
+function isProjectAuthorityActiveWib(endDate: string | null | undefined): boolean {
+  if (!endDate) return true;
+  return endDate.slice(0, 10) > getTodayIsoWib();
+}
+
 function formatRoleLabel(role: string): string {
   switch (role) {
     case 'EMPLOYEE':
@@ -614,14 +619,14 @@ function showToast(msg: string, isError = false) {
                 </td>
                 <td>
                   <button
-                    v-if="isDateActiveWib(pa.endDate)"
+                    v-if="isProjectAuthorityActiveWib(pa.endDate)"
                     type="button"
                     class="btn-end-pa"
                     @click="openEndPaConfirm(pa)"
                   >
                     Tutup Wewenang
                   </button>
-                  <span v-else class="text-muted">Ditutup</span>
+                  <span v-else class="pa-closed-badge" data-testid="pa-closed-badge">Ditutup</span>
                 </td>
               </tr>
             </tbody>
@@ -1116,6 +1121,17 @@ function showToast(msg: string, isError = false) {
 .btn-end-pa:hover {
   background: #FEE2E2;
   color: #991B1B;
+}
+
+.pa-closed-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #F1F5F9;
+  color: #64748B;
+  border: 1px solid #CBD5E1;
 }
 
 .btn {

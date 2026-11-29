@@ -191,7 +191,7 @@ export class AuthService {
           where: {
             projectManagerId: user.id,
             effectiveDate: { lte: today },
-            OR: [{ endDate: null }, { endDate: { gte: today } }],
+            OR: [{ endDate: null }, { endDate: { gt: today } }],
           },
         })
       : 0;
