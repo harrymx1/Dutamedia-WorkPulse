@@ -938,6 +938,8 @@ export class DailyService {
           morningSubmittedAt: null,
           morningTiming: TimingStatus.NO_SUBMISSION,
           initialDailyStatus: DailyRiskStatus.NOT_APPLICABLE_NO_COMMITMENT,
+          zeroCommitmentReason:
+            'Komitmen Pagi tidak diisi hingga melewati batas waktu cut-off (dicatat melalui Pekerjaan Tambahan / Evaluasi Sore).',
           morningCutoffLockedAt: this.clockService.now(),
         },
         ...(includeObj ? { include: includeObj } : {}),

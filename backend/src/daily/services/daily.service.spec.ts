@@ -686,6 +686,7 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
             morningSubmittedAt: null,
             morningTiming: 'NO_SUBMISSION',
             initialDailyStatus: DailyRiskStatus.NOT_APPLICABLE_NO_COMMITMENT,
+            zeroCommitmentReason: expect.any(String),
           }),
         }),
       );

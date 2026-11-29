@@ -1115,6 +1115,10 @@ const {
   loadBlockerTaxonomy,
 } = useBlockerTaxonomy();
 
+const totalActiveCategoryCount = computed(() =>
+  BLOCKER_TYPE_GROUPS.value.reduce((sum, g) => sum + g.options.length, 0),
+);
+
 onMounted(() => {
   void loadBlockerTaxonomy();
   if (typeof route?.query?.projectCode === 'string' && route.query.projectCode.trim()) {
@@ -1311,7 +1315,7 @@ onBeforeUnmount(() => {
               <div class="form-group">
                 <label for="blockerType">Kategori Kendala <span class="req">*</span></label>
                 <select id="blockerType" v-model="blockerType" required>
-                  <option value="" disabled>-- Pilih Kategori Kendala (16 Kategori) --</option>
+                  <option value="" disabled>-- Pilih Kategori Kendala ({{ totalActiveCategoryCount }} Kategori) --</option>
                   <optgroup
                     v-for="group in BLOCKER_TYPE_GROUPS"
                     :key="group.groupLabel"

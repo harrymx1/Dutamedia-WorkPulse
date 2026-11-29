@@ -349,6 +349,7 @@ async function confirmDeleteWork(item: AdditionalWorkItem) {
 }
 
 async function addAdditionalWork() {
+  errorMessage.value = null;
   if (!recordId.value && !isMorningMissedPostCutoff.value) {
     showToast('Silakan isi Morning Commitment hari ini terlebih dahulu sebelum mencatat pekerjaan tambahan.', true);
     return;
