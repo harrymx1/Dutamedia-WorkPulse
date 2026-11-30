@@ -382,7 +382,7 @@ async function submitPause() {
 }
 
 .pm-icon {
-  color: #0369a1;
+  color: #00674D;
   margin-top: 2px;
   flex-shrink: 0;
 }
@@ -460,9 +460,15 @@ async function submitPause() {
   gap: 5px;
   padding: 10px 11px;
   border-radius: 9px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid #DCE7E2;
   cursor: pointer;
-  background: #f8fafc;
+  background: #FAFCFB;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.pm-cat-card:hover {
+  border-color: #9BC7B7;
+  background: #F4FAF7;
 }
 
 .pm-cat-card input {
@@ -472,37 +478,44 @@ async function submitPause() {
 .pm-cat-card strong {
   display: block;
   font-size: 0.8rem;
-  color: #0f172a;
+  color: #0E211B;
 }
 
 .pm-cat-card span {
   display: block;
   font-size: 0.72rem;
-  color: #64748b;
+  color: #5C6E68;
   line-height: 1.35;
 }
 
 .pm-cat-card.selected {
-  border-color: #0369a1;
-  background: #f0f9ff;
+  border-color: #00674D;
+  background: #E6F4EE;
+  box-shadow: 0 0 0 1px #00674D;
 }
 
 .cat-ic {
-  color: #0369a1;
+  color: #00674D;
 }
 
 .pm-input {
   padding: 8px 11px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid #CBD5E1;
   border-radius: 8px;
   font-size: 0.84rem;
   font-family: inherit;
   background: #ffffff;
 }
 
+.pm-input:focus {
+  outline: none;
+  border-color: #00674D;
+  box-shadow: 0 0 0 3px rgba(0, 103, 77, 0.12);
+}
+
 .pm-counter {
   font-size: 0.73rem;
-  color: #64748b;
+  color: #5C6E68;
 }
 
 .pm-info-note {
@@ -511,8 +524,9 @@ async function submitPause() {
   align-items: flex-start;
   gap: 6px;
   font-size: 0.76rem;
-  color: #0369a1;
-  background: #f0f9ff;
+  color: #00674D;
+  background: #E6F4EE;
+  border: 1px solid #B7DEC9;
   border-radius: 7px;
   padding: 7px 10px;
 }
@@ -552,7 +566,7 @@ async function submitPause() {
   padding: 8px 16px;
   border-radius: 8px;
   border: none;
-  background: #0369a1;
+  background: #00674D;
   color: #ffffff;
   font-size: 0.84rem;
   font-weight: 600;
@@ -560,7 +574,7 @@ async function submitPause() {
 }
 
 .btn-pm-submit:hover:not(:disabled) {
-  background: #075985;
+  background: #00523D;
 }
 
 .btn-pm-submit:disabled {

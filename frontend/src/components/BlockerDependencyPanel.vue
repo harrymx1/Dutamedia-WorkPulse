@@ -438,16 +438,16 @@ async function removeLink(edgeId: string) {
   gap: 4px;
   padding: 5px 10px;
   border-radius: 7px;
-  border: 1px solid #059669;
-  background: #ecfdf5;
-  color: #065f46;
+  border: 1px solid #B7DEC9;
+  background: #F2FAF6;
+  color: #00674D;
   font-size: 0.76rem;
   font-weight: 600;
   cursor: pointer;
 }
 
 .btn-dep-add:hover {
-  background: #d1fae5;
+  background: #E6F4EE;
 }
 
 .dep-error {
@@ -504,9 +504,9 @@ async function removeLink(edgeId: string) {
 }
 
 .dep-radio-pill.selected {
-  border-color: #059669;
-  background: #ecfdf5;
-  color: #065f46;
+  border-color: #00674D;
+  background: #E6F4EE;
+  color: #00674D;
   font-weight: 600;
 }
 
@@ -538,7 +538,7 @@ async function removeLink(edgeId: string) {
   padding: 6px 12px;
   border-radius: 7px;
   border: none;
-  background: #059669;
+  background: #00674D;
   color: #ffffff;
   font-size: 0.78rem;
   font-weight: 600;
@@ -650,7 +650,7 @@ async function removeLink(edgeId: string) {
 }
 
 .ic-down {
-  color: #2563eb;
+  color: #00674D;
   flex-shrink: 0;
 }
 

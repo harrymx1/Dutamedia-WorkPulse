@@ -1811,14 +1811,14 @@ onBeforeUnmount(() => {
             </div>
           </section>
 
-          <!-- Seksi 4 (Opsional): Keterkaitan dengan Kendala Lain (Pilar 3A) -->
-          <section ref="depSectionRef" class="form-card dep-optional-card" data-testid="initial-dependencies-section">
-            <div class="dep-optional-head">
+          <!-- Panel 3 (Opsional): Keterkaitan dengan Kendala Lain (Pilar 3A) -->
+          <section ref="depSectionRef" class="panel dep-optional-card" data-testid="initial-dependencies-section">
+            <div class="panel-head dep-optional-head">
               <div class="dep-optional-title">
-                <GitBranch :size="16" />
+                <GitBranch :size="18" class="dep-head-icon" />
                 <div>
-                  <h3>Keterkaitan dengan Kendala Lain <span class="opt-tag">(Opsional)</span></h3>
-                  <p>Tautkan jika kendala ini menunggu penyelesaian kendala lain atau saling terkait lintas tim.</p>
+                  <h2>Keterkaitan dengan Kendala Lain <span class="opt-tag">(Opsional)</span></h2>
+                  <p class="panel-desc">Tautkan jika kendala ini menunggu penyelesaian kendala lain atau saling terkait lintas tim.</p>
                 </div>
               </div>
               <button
@@ -1831,7 +1831,7 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
-            <div v-if="showDependencySection" class="dep-optional-body">
+            <div v-if="showDependencySection" class="panel-body dep-optional-body">
               <div class="dep-add-grid">
                 <select
                   v-model="draftDepTargetId"
@@ -4448,7 +4448,6 @@ textarea:focus {
 }
 
 .dep-optional-card {
-  padding: 16px 20px;
   margin-bottom: 112px;
   scroll-margin-bottom: 112px;
 }
@@ -4468,26 +4467,20 @@ textarea:focus {
   color: #0E211B;
 }
 
-.dep-optional-title h3 {
-  margin: 0;
-  font-size: 14.5px;
-  font-weight: 700;
-}
-
-.dep-optional-title p {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  color: #5C6E68;
+.dep-head-icon {
+  color: #00674D;
+  margin-top: 2px;
+  flex-shrink: 0;
 }
 
 .opt-tag {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: #5C6E68;
 }
 
 .btn-dep-toggle {
-  padding: 7px 12px;
+  padding: 7px 14px;
   border-radius: 8px;
   border: 1px solid #B7DEC9;
   background: #F2FAF6;
@@ -4497,10 +4490,11 @@ textarea:focus {
   cursor: pointer;
 }
 
+.btn-dep-toggle:hover {
+  background: #E6F4EE;
+}
+
 .dep-optional-body {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid #E2EBE7;
   display: flex;
   flex-direction: column;
   gap: 10px;
