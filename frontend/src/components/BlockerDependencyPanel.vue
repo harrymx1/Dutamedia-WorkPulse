@@ -644,10 +644,16 @@ async function removeLink(edgeId: string) {
   margin-top: 2px;
 }
 
-.dep-group-label.is-wait,
-.dep-group-label.is-downstream,
+.dep-group-label.is-wait {
+  color: #92400E;
+}
+
+.dep-group-label.is-downstream {
+  color: #C2410C;
+}
+
 .dep-group-label.is-related {
-  color: #334155;
+  color: #475569;
 }
 
 .dep-list {
@@ -763,7 +769,7 @@ async function removeLink(edgeId: string) {
 }
 
 .ic-down {
-  color: #00674D;
+  color: #C2410C;
   flex-shrink: 0;
 }
 
