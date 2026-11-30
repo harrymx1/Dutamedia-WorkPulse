@@ -243,12 +243,29 @@ export async function assertNoBlockerDependencyCycle(
     const neighbors = adjacency.get(current.nodeId) || [];
     for (const nextId of neighbors) {
       if (nextId === blockerId) {
-        const cyclePath = [...current.path, blockerId]
-          .map((id) => formatShortBlockerCode(id))
-          .join(' → ');
+        const cycleIds = [...current.path, blockerId];
+        const titleById = new Map<string, string>();
+        if (prisma?.blockerTicket?.findMany) {
+          const uniqueIds = Array.from(new Set(cycleIds));
+          const rows =
+            (await prisma.blockerTicket.findMany({
+              where: { id: { in: uniqueIds } },
+              select: { id: true, description: true },
+            })) || [];
+          for (const row of rows) {
+            titleById.set(row.id, extractBlockerTitle(row.description, row.id));
+          }
+        }
+        const getLabel = (id: string) => titleById.get(id) || formatShortBlockerCode(id);
+
+        const message =
+          current.path.length === 2
+            ? `Tidak bisa ditautkan sebagai "Menunggu Prasyarat" karena kedua kendala ini akan saling menunggu: "${getLabel(dependsOnBlockerId)}" sudah menunggu "${getLabel(blockerId)}". Jika hanya ingin menandai bahwa keduanya berhubungan, pilih "Terkait (Referensi Lintas Tim)".`
+            : `Tidak bisa ditautkan sebagai "Menunggu Prasyarat" karena membentuk rantai saling menunggu: ${cycleIds.map((id) => `"${getLabel(id)}"`).join(' → ')}. Jika hanya berhubungan, pilih "Terkait (Referensi Lintas Tim)".`;
+
         throw new AppException({
           code: ErrorCode.VALIDATION_FAILED,
-          message: `Keterkaitan ditolak karena membentuk lingkaran ketergantungan (siklus): ${cyclePath}. Pilih relasi "Terkait" atau selesaikan urutan prasyarat terlebih dahulu.`,
+          message,
           statusCode: HttpStatus.BAD_REQUEST,
         });
       }

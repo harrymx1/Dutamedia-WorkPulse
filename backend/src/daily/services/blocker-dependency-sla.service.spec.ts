@@ -66,10 +66,14 @@ describe('BlockerDependencySlaService (Gelombang 3 — Dependensi DAG, Pause/Res
       mockPrisma.blockerDependency.findMany.mockResolvedValue([
         { blockerId: 'blk-a', dependsOnBlockerId: 'blk-b' },
       ]);
+      mockPrisma.blockerTicket.findMany.mockResolvedValue([
+        { id: 'blk-a', description: '[Halaman Checkout Gagal Uji] Detail' },
+        { id: 'blk-b', description: '[API Pembayaran Error 502] Detail' },
+      ]);
 
       await expect(
         assertNoBlockerDependencyCycle(mockPrisma, 'blk-b', 'blk-a'),
-      ).rejects.toThrow(/lingkaran ketergantungan/i);
+      ).rejects.toThrow(/saling menunggu.*"Halaman Checkout Gagal Uji".*"API Pembayaran Error 502"/i);
     });
 
     it('menolak siklus 3-node transitif (A -> B -> C, lalu C -> A)', async () => {
@@ -80,7 +84,7 @@ describe('BlockerDependencySlaService (Gelombang 3 — Dependensi DAG, Pause/Res
 
       await expect(
         assertNoBlockerDependencyCycle(mockPrisma, 'blk-c', 'blk-a'),
-      ).rejects.toThrow(/lingkaran ketergantungan/i);
+      ).rejects.toThrow(/rantai saling menunggu/i);
     });
 
     it('mengizinkan rantai bertingkat tanpa siklus (A -> B -> C -> D)', async () => {
