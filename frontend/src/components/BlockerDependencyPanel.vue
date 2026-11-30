@@ -250,7 +250,7 @@ async function removeLink(edgeId: string) {
           {{ loadingCandidates ? 'Memuat daftar kendala aktif...' : '-- Pilih Tiket Kendala --' }}
         </option>
         <option v-for="c in candidates" :key="c.id" :value="c.id">
-          {{ getTicketTitle(c.description) }}{{ c.assignedOwnerName ? ` — PIC: ${c.assignedOwnerName}` : '' }} ({{ getBlockerStatusLabel(c.status) }})
+          {{ getTicketTitle(c.description) }}{{ c.assignedOwnerName ? ` — Penanggung Jawab: ${c.assignedOwnerName}` : '' }} ({{ getBlockerStatusLabel(c.status) }})
         </option>
       </select>
 
@@ -312,12 +312,12 @@ async function removeLink(edgeId: string) {
                 </span>
               </div>
               <div class="dep-item-people">
-                <span>
-                  Ditangani oleh:
-                  <strong>{{ edge.dependsOnBlocker?.assignedOwner?.fullName || 'Belum ditugaskan' }}</strong>
-                </span>
                 <span v-if="edge.dependsOnBlocker?.raisedBy?.fullName">
-                  · Pelapor: <strong>{{ edge.dependsOnBlocker.raisedBy.fullName }}</strong>
+                  Pelapor: <strong>{{ edge.dependsOnBlocker.raisedBy.fullName }}</strong> ·
+                </span>
+                <span>
+                  Penanggung Jawab:
+                  <strong>{{ edge.dependsOnBlocker?.assignedOwner?.fullName || 'Belum ditugaskan' }}</strong>
                 </span>
               </div>
               <div v-if="edge.note" class="dep-item-note">Catatan: {{ edge.note }}</div>
@@ -364,7 +364,8 @@ async function removeLink(edgeId: string) {
                   Pelapor: <strong>{{ edge.blocker.raisedBy.fullName }}</strong> ·
                 </span>
                 <span>
-                  PIC: <strong>{{ edge.blocker?.assignedOwner?.fullName || 'Belum ditugaskan' }}</strong>
+                  Penanggung Jawab:
+                  <strong>{{ edge.blocker?.assignedOwner?.fullName || 'Belum ditugaskan' }}</strong>
                 </span>
               </div>
               <div v-if="edge.note" class="dep-item-note">Catatan: {{ edge.note }}</div>
@@ -397,11 +398,12 @@ async function removeLink(edgeId: string) {
                 </span>
               </div>
               <div class="dep-item-people">
-                <span>
-                  PIC: <strong>{{ edge.dependsOnBlocker?.assignedOwner?.fullName || 'Belum ditugaskan' }}</strong>
-                </span>
                 <span v-if="edge.dependsOnBlocker?.raisedBy?.fullName">
-                  · Pelapor: <strong>{{ edge.dependsOnBlocker.raisedBy.fullName }}</strong>
+                  Pelapor: <strong>{{ edge.dependsOnBlocker.raisedBy.fullName }}</strong> ·
+                </span>
+                <span>
+                  Penanggung Jawab:
+                  <strong>{{ edge.dependsOnBlocker?.assignedOwner?.fullName || 'Belum ditugaskan' }}</strong>
                 </span>
               </div>
               <div v-if="edge.note" class="dep-item-note">Catatan: {{ edge.note }}</div>
@@ -435,11 +437,12 @@ async function removeLink(edgeId: string) {
                 </span>
               </div>
               <div class="dep-item-people">
-                <span>
-                  PIC: <strong>{{ edge.blocker?.assignedOwner?.fullName || 'Belum ditugaskan' }}</strong>
-                </span>
                 <span v-if="edge.blocker?.raisedBy?.fullName">
-                  · Pelapor: <strong>{{ edge.blocker.raisedBy.fullName }}</strong>
+                  Pelapor: <strong>{{ edge.blocker.raisedBy.fullName }}</strong> ·
+                </span>
+                <span>
+                  Penanggung Jawab:
+                  <strong>{{ edge.blocker?.assignedOwner?.fullName || 'Belum ditugaskan' }}</strong>
                 </span>
               </div>
               <div v-if="edge.note" class="dep-item-note">Catatan: {{ edge.note }}</div>
