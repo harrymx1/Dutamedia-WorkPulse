@@ -56,7 +56,7 @@ describe('BlockerTaxonomyAdminView.vue (Gelombang 2B — Master Kategori & Dampa
                 ticketCount: 2,
               },
             ],
-            existingGroups: ['1. Teknis & Sistem'],
+            existingGroups: ['1. Teknis & Sistem', '2. Kantor & Perangkat', '4. Pihak Luar, Uang & Hukum'],
             divisionOptions: [{ value: 'HRGA', label: 'HRGA & Legal' }],
             eligibleOwners: [
               {
@@ -90,14 +90,19 @@ describe('BlockerTaxonomyAdminView.vue (Gelombang 2B — Master Kategori & Dampa
 
     const inputs = modal.findAll('input');
     await inputs[0].setValue('Logistik Kantor');
-    await inputs[2].setValue('2. Kantor & Perangkat');
+    const groupSelect = modal.find('[data-testid="cat-group-select"]');
+    expect(groupSelect.findAll('option').length).toBe(4); // 3 kelompok + Buat Kelompok Baru
+    await groupSelect.setValue('2. Kantor & Perangkat');
     await modal.find('textarea').setValue('Kurir pengiriman perangkat proyek terlambat datang');
     await modal.find('form').trigger('submit.prevent');
     await flushPromises();
 
     expect(spy).toHaveBeenCalledWith(
       '/admin/blocker-taxonomy/categories',
-      expect.objectContaining({ method: 'POST' }),
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.stringContaining('"groupName":"2. Kantor & Perangkat"'),
+      }),
     );
 
     // Pindah ke tab Dampak Kendala

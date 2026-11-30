@@ -86,6 +86,10 @@ const errorMessage = ref<string | null>(null);
 // Modal Kategori
 const showCategoryModal = ref(false);
 const editingCategory = ref<AdminCategoryItem | null>(null);
+const CUSTOM_GROUP_OPTION = '__CUSTOM_GROUP__';
+const catFormGroupMode = ref<string>('1. Teknis & Sistem');
+const catFormCustomGroup = ref<string>('');
+
 const catForm = ref({
   name: '',
   code: '',
@@ -189,10 +193,13 @@ async function loadData() {
 
 function openCreateCategoryModal() {
   editingCategory.value = null;
+  const defaultGroup = existingGroups.value[0] || '1. Teknis & Sistem';
+  catFormGroupMode.value = defaultGroup;
+  catFormCustomGroup.value = '';
   catForm.value = {
     name: '',
     code: '',
-    groupName: existingGroups.value[0] || '1. Teknis & Sistem',
+    groupName: defaultGroup,
     examples: '',
     defaultDivision: '',
     sortOrder: (categories.value.length + 1) * 10,
@@ -202,6 +209,13 @@ function openCreateCategoryModal() {
 
 function openEditCategoryModal(cat: AdminCategoryItem) {
   editingCategory.value = cat;
+  if (existingGroups.value.includes(cat.groupName)) {
+    catFormGroupMode.value = cat.groupName;
+    catFormCustomGroup.value = '';
+  } else {
+    catFormGroupMode.value = CUSTOM_GROUP_OPTION;
+    catFormCustomGroup.value = cat.groupName;
+  }
   catForm.value = {
     name: cat.name,
     code: cat.code,
@@ -213,13 +227,27 @@ function openEditCategoryModal(cat: AdminCategoryItem) {
   showCategoryModal.value = true;
 }
 
+function handleGroupModeChange() {
+  if (catFormGroupMode.value === CUSTOM_GROUP_OPTION) {
+    catForm.value.groupName = catFormCustomGroup.value.trim();
+  } else {
+    catForm.value.groupName = catFormGroupMode.value;
+  }
+}
+
 async function saveCategory() {
+  const resolvedGroupName =
+    catFormGroupMode.value === CUSTOM_GROUP_OPTION
+      ? catFormCustomGroup.value.trim()
+      : catFormGroupMode.value.trim();
+  catForm.value.groupName = resolvedGroupName;
+
   if (catForm.value.name.trim().length < 2) {
     showToast('Nama kategori wajib diisi minimal 2 karakter.', true);
     return;
   }
   if (catForm.value.groupName.trim().length < 2) {
-    showToast('Nama kelompok kategori wajib diisi.', true);
+    showToast('Nama kelompok kategori wajib dipilih atau diisi minimal 2 karakter.', true);
     return;
   }
   if (catForm.value.examples.trim().length < 5) {
@@ -702,17 +730,26 @@ onMounted(() => {
           </div>
 
           <div class="form-field">
-            <label>Kelompok Kategori *</label>
-            <input
-              v-model="catForm.groupName"
-              type="text"
-              list="existing-groups-datalist"
+            <label for="cat-group-select">Kelompok Kategori *</label>
+            <select
+              id="cat-group-select"
+              v-model="catFormGroupMode"
+              data-testid="cat-group-select"
               required
-              placeholder="Pilih kelompok yang ada atau ketik kelompok baru"
+              @change="handleGroupModeChange"
+            >
+              <option v-for="g in existingGroups" :key="g" :value="g">{{ g }}</option>
+              <option :value="CUSTOM_GROUP_OPTION">+ Buat Kelompok Baru...</option>
+            </select>
+            <input
+              v-if="catFormGroupMode === CUSTOM_GROUP_OPTION"
+              v-model="catFormCustomGroup"
+              type="text"
+              data-testid="cat-group-custom-input"
+              required
+              placeholder="Ketik nama kelompok baru (mis. 6. Operasional Lapangan)"
+              style="margin-top: 8px;"
             />
-            <datalist id="existing-groups-datalist">
-              <option v-for="g in existingGroups" :key="g" :value="g" />
-            </datalist>
           </div>
 
           <div class="form-field">
