@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
+import BlockerDependencyPanel from '../../components/BlockerDependencyPanel.vue';
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { apiClient } from '../../api/client';
@@ -44,6 +45,8 @@ import {
   Trash2,
   GitBranch,
   PauseCircle,
+  ChevronDown,
+  ChevronUp,
   X,
 } from 'lucide-vue-next';
 
@@ -146,6 +149,30 @@ function removeInitialDependency(targetId: string) {
   initialDependencies.value = initialDependencies.value.filter(
     (d) => d.dependsOnBlockerId !== targetId,
   );
+}
+
+// Buka–tutup rincian keterkaitan blocker di tab Blocker Saya
+const expandedDepTicketIds = ref<Record<string, boolean>>({});
+
+function getBlockerDependencyCount(b: any): number {
+  return (b?.dependencies?.length || 0) + (b?.dependents?.length || 0);
+}
+
+function toggleMyBlockerDeps(ticketId: string) {
+  expandedDepTicketIds.value[ticketId] = !expandedDepTicketIds.value[ticketId];
+}
+
+async function handleMyBlockerSelectLinkedTicket(targetTicketId: string) {
+  if (myBlockers.value.some((b) => b.id === targetTicketId)) {
+    await focusTicketFromQuery(targetTicketId);
+    return;
+  }
+  if (canAccessRoute('/blockers', authStore.user) && router && typeof router.push === 'function') {
+    await router.push({ path: '/blockers', query: { ticketId: targetTicketId } });
+    return;
+  }
+  toastMessage.value =
+    'Tiket terkait ini dilaporkan oleh rekan lain; status terkininya sudah tampil langsung pada daftar keterkaitan.';
 }
 
 // Kebijakan batas waktu penanganan & rekomendasi penanggung jawab otomatis (sumber tunggal: backend)
@@ -2082,15 +2109,22 @@ onBeforeUnmount(() => {
               <span v-if="b.linkedCommitment" class="blocker-meta-item">
                 Terkait: <strong>Komitmen #{{ getCommitmentSeqNo(b.linkedCommitment) }}</strong>
               </span>
-              <span
-                v-if="(b.dependencies?.length || 0) + (b.dependents?.length || 0) > 0"
-                class="blocker-meta-item dep-count-meta"
+              <button
+                v-if="getBlockerDependencyCount(b) > 0"
+                type="button"
+                class="blocker-meta-item dep-count-btn"
+                :class="{ active: Boolean(expandedDepTicketIds[b.id]) }"
+                :aria-expanded="Boolean(expandedDepTicketIds[b.id])"
+                :data-testid="`toggle-my-deps-${b.id}`"
+                @click="toggleMyBlockerDeps(b.id)"
               >
                 <GitBranch :size="12" />
                 <strong>
-                  {{ (b.dependencies?.length || 0) + (b.dependents?.length || 0) }} Keterkaitan Blocker
+                  {{ getBlockerDependencyCount(b) }} Keterkaitan Blocker
                 </strong>
-              </span>
+                <ChevronUp v-if="expandedDepTicketIds[b.id]" :size="13" />
+                <ChevronDown v-else :size="13" />
+              </button>
             </div>
 
             <div
@@ -2113,7 +2147,7 @@ onBeforeUnmount(() => {
               </div>
             </div>
 
-            <!-- Tombol Edit & Hapus Khusus Tiket Aktif oleh Pelapor (DEC-016) -->
+            <!-- Tombol Edit, Tautkan & Hapus Khusus Tiket Aktif oleh Pelapor (DEC-016) -->
             <div
               v-if="isActiveBlockerStatus(b.status)"
               class="reporter-manage-bar"
@@ -2129,6 +2163,16 @@ onBeforeUnmount(() => {
                 <span>Edit Tiket</span>
               </button>
               <button
+                v-if="getBlockerDependencyCount(b) === 0"
+                type="button"
+                class="btn-manage-edit"
+                :data-testid="`add-my-deps-${b.id}`"
+                @click="toggleMyBlockerDeps(b.id)"
+              >
+                <GitBranch :size="13" />
+                <span>{{ expandedDepTicketIds[b.id] ? 'Tutup Keterkaitan' : 'Tautkan Kendala' }}</span>
+              </button>
+              <button
                 type="button"
                 class="btn-manage-delete"
                 :data-testid="`delete-ticket-${b.id}`"
@@ -2137,6 +2181,22 @@ onBeforeUnmount(() => {
                 <Trash2 :size="13" />
                 <span>Hapus Tiket</span>
               </button>
+            </div>
+
+            <!-- Panel Rincian Keterkaitan Blocker (Buka–Tutup saat pil/tombol diklik) -->
+            <div
+              v-if="expandedDepTicketIds[b.id]"
+              class="my-blocker-deps-wrap"
+              :data-testid="`my-blocker-deps-panel-${b.id}`"
+            >
+              <BlockerDependencyPanel
+                :ticket-id="b.id"
+                :dependencies="b.dependencies || []"
+                :dependents="b.dependents || []"
+                :can-manage="isActiveBlockerStatus(b.status)"
+                @updated="loadMyBlockers"
+                @select-ticket="handleMyBlockerSelectLinkedTicket"
+              />
             </div>
 
             <!-- Fallback Resolution Note (hanya jika data lama belum tercatat di Riwayat) -->
@@ -4619,11 +4679,26 @@ textarea:focus {
   padding: 4px;
 }
 
-.dep-count-meta {
+.dep-count-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   color: #00674D;
+  background: #F2FAF6;
+  border: 1px solid #B7DEC9;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.dep-count-btn:hover,
+.dep-count-btn.active {
+  background: #E6F4EE;
+  border-color: #00674D;
+}
+
+.my-blocker-deps-wrap {
+  margin-top: 10px;
 }
 
 .my-blocker-paused-box {

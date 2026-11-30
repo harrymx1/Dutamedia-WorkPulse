@@ -1353,4 +1353,93 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
       vi.unstubAllGlobals();
     }
   });
+
+  it('expands and collapses BlockerDependencyPanel inside Blocker Saya card when clicking Keterkaitan Blocker pill', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/blockers?mine=raised')) {
+          return Promise.resolve({
+            ok: true,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            json: async () => ({
+              success: true,
+              data: [
+                {
+                  id: 'blk-child-dep',
+                  description: '[Halaman Checkout Klien Gagal Uji] Tertahan API staging',
+                  type: 'TECHNICAL',
+                  severity: 'HIGH',
+                  impacts: ['MILESTONE'],
+                  status: 'OPEN',
+                  raisedAt: '2026-11-30T03:38:00Z',
+                  assignedOwner: { id: 'o-1', fullName: 'Bambang Pratama', email: 'lead.tech@dutamedia.com' },
+                  dependencies: [
+                    {
+                      id: 'edge-1',
+                      blockerId: 'blk-child-dep',
+                      dependsOnBlockerId: 'blk-root-dep',
+                      relationType: 'BLOCKS',
+                      dependsOnBlocker: {
+                        id: 'blk-root-dep',
+                        description: '[API Pembayaran Staging Error 502] Endpoint 502',
+                        status: 'OPEN',
+                        severity: 'HIGH',
+                      },
+                    },
+                  ],
+                  dependents: [],
+                },
+                {
+                  id: 'blk-root-dep',
+                  description: '[API Pembayaran Staging Error 502] Endpoint 502',
+                  type: 'TECHNICAL',
+                  severity: 'HIGH',
+                  impacts: ['TEAM'],
+                  status: 'OPEN',
+                  raisedAt: '2026-11-30T03:21:00Z',
+                  assignedOwner: { id: 'o-1', fullName: 'Bambang Pratama', email: 'lead.tech@dutamedia.com' },
+                  dependencies: [],
+                  dependents: [],
+                },
+              ],
+            }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ success: true, data: [] }),
+        });
+      }),
+    );
+
+    await router.push('/raise-blockers?tab=mine');
+    await router.isReady();
+
+    const wrapper = mount(RaiseBlockerView, {
+      global: { plugins: [pinia, router] },
+    });
+    await flushPromises();
+
+    // Tertutup secara default
+    expect(wrapper.find('[data-testid="my-blocker-deps-panel-blk-child-dep"]').exists()).toBe(false);
+
+    // Klik pil "1 Keterkaitan Blocker" -> panel rincian keterkaitan terbuka menampilkan prasyarat
+    const toggleBtn = wrapper.find('[data-testid="toggle-my-deps-blk-child-dep"]');
+    expect(toggleBtn.exists()).toBe(true);
+    await toggleBtn.trigger('click');
+
+    const depPanel = wrapper.find('[data-testid="my-blocker-deps-panel-blk-child-dep"]');
+    expect(depPanel.exists()).toBe(true);
+    expect(depPanel.text()).toContain('API Pembayaran Staging Error 502');
+    expect(depPanel.text()).toContain('Menunggu 1 prasyarat aktif');
+
+    // Klik lagi -> tertutup kembali
+    await toggleBtn.trigger('click');
+    expect(wrapper.find('[data-testid="my-blocker-deps-panel-blk-child-dep"]').exists()).toBe(false);
+
+    vi.unstubAllGlobals();
+  });
 });
