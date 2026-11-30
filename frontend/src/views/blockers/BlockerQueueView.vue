@@ -1480,21 +1480,6 @@ onMounted(() => {
                 </div>
               </div>
 
-              <!-- Peringatan Prasyarat Aktif -->
-              <div
-                v-if="
-                  activeBlockingPrerequisites.length > 0 &&
-                  isActiveTicket(selectedTicket.status)
-                "
-                class="prereq-warning-banner"
-                data-testid="active-prerequisites-warning"
-              >
-                <AlertTriangle :size="15" />
-                <span>
-                  Tiket ini masih menunggu <strong>{{ activeBlockingPrerequisites.length }} kendala prasyarat</strong> selesai. Saat semua prasyarat selesai, sistem akan otomatis memberi notifikasi (dan melanjutkan tiket jika dijeda karena prasyarat).
-                </span>
-              </div>
-
               <!-- Panel Keterkaitan & Dependensi Antar-Blocker (Pilar 3A) -->
               <BlockerDependencyPanel
                 :ticket-id="selectedTicket.id"
@@ -2831,19 +2816,6 @@ h1 {
   border: 1px solid #FCD34D;
   font-size: 10.5px;
   font-weight: 700;
-}
-
-.prereq-warning-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: #FFFBEB;
-  border: 1px solid #FCD34D;
-  color: #92400E;
-  font-size: 12.5px;
-  line-height: 1.45;
 }
 
 .support-item.variant-paused {
