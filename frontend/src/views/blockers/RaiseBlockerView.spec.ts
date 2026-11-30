@@ -993,6 +993,14 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     await flushPromises();
     expect(wrapper.find('[data-ticket-id="blk-new-open"]').exists()).toBe(true);
 
+    // 4. Kembali ke tab "+ Buat Laporan Blocker" -> seluruh kolom formulir sudah bersih kosong (tidak tertinggal isi tiket lama)
+    await wrapper.find('[data-testid="tab-create-blocker"]').trigger('click');
+    await flushPromises();
+    expect((wrapper.find('#blockerTitle').element as HTMLInputElement).value).toBe('');
+    expect((wrapper.find('#blockerType').element as HTMLSelectElement).value).toBe('');
+    expect((wrapper.find('#blockerDesc').element as HTMLTextAreaElement).value).toBe('');
+    expect((wrapper.find('[data-testid="impact-checkbox-MILESTONE"]').element as HTMLInputElement).checked).toBe(false);
+
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });

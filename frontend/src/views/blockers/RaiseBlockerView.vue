@@ -117,9 +117,7 @@ async function loadCandidateBlockers() {
 async function toggleDependencySection() {
   showDependencySection.value = !showDependencySection.value;
   if (showDependencySection.value) {
-    if (candidateBlockers.value.length === 0) {
-      void loadCandidateBlockers();
-    }
+    void loadCandidateBlockers();
     await nextTick();
     depSectionRef.value?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
   }
@@ -630,7 +628,7 @@ function appendExpectedHelp(chipText: string) {
 }
 
 
-function resetForm() {
+function clearFormFields() {
   title.value = '';
   linkedCommitmentId.value = '';
   blockerType.value = '';
@@ -650,13 +648,17 @@ function resetForm() {
   draftDepType.value = 'BLOCKS';
   draftDepNote.value = '';
   errorMessage.value = null;
+}
+
+function resetForm() {
+  clearFormFields();
   submittedTicket.value = null;
   toastMessage.value = 'Formulir berhasil dibersihkan.';
 }
 
 function resetFormForAnother() {
+  clearFormFields();
   submittedTicket.value = null;
-  resetForm();
 }
 
 function switchToMyBlockers(resetFilter = false) {
@@ -816,6 +818,7 @@ async function submitBlocker() {
       body: JSON.stringify(payload),
     });
 
+    clearFormFields();
     submittedTicket.value = res.data;
     toastMessage.value = 'Tiket kendala berhasil diterbitkan dan dinotifikasi ke penanggung jawab.';
     loadMyBlockers();
