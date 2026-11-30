@@ -578,8 +578,7 @@ export class BlockerDependencySlaService {
     });
 
     const categoryLabel = BLOCKER_PAUSE_CATEGORY_LABELS[dto.category];
-    const timelineLines = [
-      `Kategori Jeda: ${categoryLabel}`,
+    const detailLines = [
       ...(cleanExternalParty ? [`Pihak Eksternal: ${cleanExternalParty}`] : []),
       `Alasan: ${cleanReason}`,
       ...(cleanEvidenceNote ? [`Langkah Sementara Selama Menunggu: ${cleanEvidenceNote}`] : []),
@@ -587,6 +586,7 @@ export class BlockerDependencySlaService {
         ? [`Estimasi Lanjut: ${formatWibDateTime(parsedExpectedResumeAt)}`]
         : []),
     ];
+    const notificationLines = [`Kategori Jeda: ${categoryLabel}`, ...detailLines];
 
     if ((this.prisma as any).supportContribution?.create) {
       await this.prisma.supportContribution.create({
@@ -594,7 +594,7 @@ export class BlockerDependencySlaService {
           blockerId,
           supporterUserId: actorUserId,
           actionTaken: `${TICKET_PAUSED_ACTION_PREFIX} ${categoryLabel}`,
-          resultNote: timelineLines.join('\n'),
+          resultNote: detailLines.join('\n'),
           createdAt: now,
         },
       });
@@ -649,7 +649,7 @@ export class BlockerDependencySlaService {
       Array.from(recipients),
       'BLOCKER_PAUSED',
       `Tiket Kendala Dijeda (${categoryLabel}): ${code}`,
-      `${code} dijeda sementara (jam SLA dibekukan).\n${timelineLines.join('\n')}`,
+      `${code} dijeda sementara (jam SLA dibekukan).\n${notificationLines.join('\n')}`,
       `/blockers?ticketId=${blockerId}`,
       blockerId,
       now,

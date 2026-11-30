@@ -2097,14 +2097,17 @@ onBeforeUnmount(() => {
             >
               <div class="my-paused-head">
                 <PauseCircle :size="14" />
-                <strong>Tiket Dijeda Sementara — {{ getBlockerPauseCategoryLabel(b.pauseCategory) }}</strong>
+                <span>
+                  <strong>Dijeda Sementara</strong>
+                  <template v-if="b.pauseCategory">
+                    ({{ getBlockerPauseCategoryLabel(b.pauseCategory) }})
+                  </template>
+                  <template v-if="b.pauseExpectedResumeAt">
+                    · Estimasi lanjut:
+                    <strong class="wp-datetime">{{ formatDate(b.pauseExpectedResumeAt) }}</strong>
+                  </template>
+                </span>
               </div>
-              <p v-if="b.pauseExternalParty"><strong>Pihak Eksternal:</strong> {{ b.pauseExternalParty }}</p>
-              <p v-if="b.pauseReason"><strong>Alasan:</strong> {{ b.pauseReason }}</p>
-              <p v-if="b.pauseExpectedResumeAt">
-                <strong>Estimasi Lanjut:</strong>
-                <span class="wp-datetime">{{ formatDate(b.pauseExpectedResumeAt) }}</span>
-              </p>
             </div>
 
             <!-- Tombol Edit & Hapus Khusus Tiket Aktif oleh Pelapor (DEC-016) -->
@@ -2133,9 +2136,17 @@ onBeforeUnmount(() => {
               </button>
             </div>
 
-            <!-- Resolution Note (if available) -->
+            <!-- Fallback Resolution Note (hanya jika data lama belum tercatat di Riwayat) -->
             <div
-              v-if="b.resolutionNote && (b.status === 'RESOLVED' || b.status === 'CLOSED')"
+              v-if="
+                !getTicketHistory(b).some(
+                  (e) =>
+                    e.entryType === 'PIC_RESOLUTION' ||
+                    (e.entryType === 'PEER_SUPPORT' && e.supportStatus === 'RESOLVED_CLOSED'),
+                ) &&
+                b.resolutionNote &&
+                (b.status === 'RESOLVED' || b.status === 'CLOSED')
+              "
               class="resolution-box"
             >
               <div class="resolution-title">
@@ -2145,9 +2156,10 @@ onBeforeUnmount(() => {
               <p class="resolution-text">{{ b.resolutionNote }}</p>
             </div>
 
-            <!-- Accepted Risk Guidance (if available) -->
+            <!-- Fallback Accepted Risk Guidance (hanya jika data lama belum tercatat di Riwayat) -->
             <div
               v-if="
+                !getTicketHistory(b).some((e) => e.entryType === 'PIC_ACCEPTED_RISK') &&
                 (b.riskAcceptanceJustification || b.riskMitigationPlan) &&
                 (b.status === 'ACCEPTED_RISK' || b.status === 'CLOSED')
               "
@@ -2196,7 +2208,16 @@ onBeforeUnmount(() => {
                   <div v-if="entry.primaryLabel" class="my-hist-line">
                     <strong>{{ entry.primaryLabel }}:</strong> {{ entry.primaryText }}
                   </div>
-                  <div class="my-hist-line">
+                  <div v-if="entry.detailLines && entry.detailLines.length > 0" class="my-hist-detail-lines">
+                    <div
+                      v-for="(line, idx) in entry.detailLines"
+                      :key="idx"
+                      class="my-hist-line"
+                    >
+                      <strong v-if="line.label">{{ line.label }}:</strong> {{ line.value }}
+                    </div>
+                  </div>
+                  <div v-else class="my-hist-line">
                     <strong>{{ entry.secondaryLabel }}:</strong> {{ entry.secondaryText }}
                   </div>
                   <div

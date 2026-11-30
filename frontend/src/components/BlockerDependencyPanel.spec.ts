@@ -120,4 +120,17 @@ describe('BlockerDependencyPanel.vue (Pilar 3A — Keterkaitan & Dependensi DAG)
     expect(wrapper.text()).toContain('lingkaran ketergantungan');
     expect(wrapper.emitted('updated')).toBeFalsy();
   });
+
+  it('hides the empty dependency box cleanly when ticket is read-only (canManage=false) and has no links', () => {
+    const wrapper = mount(BlockerDependencyPanel, {
+      props: {
+        ticketId: 'blk-closed',
+        dependencies: [],
+        dependents: [],
+        canManage: false,
+      },
+    });
+
+    expect(wrapper.find('[data-testid="blocker-dependency-panel"]').exists()).toBe(false);
+  });
 });

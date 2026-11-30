@@ -553,6 +553,11 @@ export type PeerSupportResponseStatus =
   | 'ACCEPTED_PROGRESS'
   | 'REJECTED';
 
+export interface BlockerHistoryDetailLine {
+  label: string | null;
+  value: string;
+}
+
 export interface BlockerHistoryPresentation {
   entryType: BlockerHistoryEntryType;
   variant: BlockerHistoryVariant;
@@ -561,6 +566,7 @@ export interface BlockerHistoryPresentation {
   primaryText: string | null;
   secondaryLabel: string;
   secondaryText: string;
+  detailLines?: BlockerHistoryDetailLine[];
   supportStatus?: PeerSupportResponseStatus;
   reporterFeedbackLabel?: string | null;
   reporterFeedback?: string | null;
@@ -621,8 +627,8 @@ const BLOCKER_HISTORY_ENTRY_CONFIG: Record<
     variant: 'paused',
     badgeLabel: 'Tiket Dijeda Sementara',
     includePrimaryLine: true,
-    primaryLabel: 'Kategori Jeda',
-    secondaryLabel: 'Alasan & Rincian Jeda',
+    primaryLabel: 'Penyebab Jeda',
+    secondaryLabel: 'Rincian Jeda',
   },
   TICKET_RESUMED: {
     variant: 'resumed',
@@ -683,6 +689,39 @@ function splitReporterContributionFeedback(
     initialResult: rawResult.slice(0, markerIdx).trim() || '-',
     feedbackNote: rawResult.slice(markerIdx + marker.length).trim() || null,
   };
+}
+
+function parseStructuredDetailLines(
+  rawText: string,
+  entryType: BlockerHistoryEntryType,
+): BlockerHistoryDetailLine[] | undefined {
+  if (entryType !== 'TICKET_PAUSED' && !rawText.includes('\n')) {
+    return undefined;
+  }
+  const rawLines = rawText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (rawLines.length === 0) return undefined;
+
+  const parsed: BlockerHistoryDetailLine[] = [];
+  for (const line of rawLines) {
+    // Hapus baris "Kategori Jeda: ..." yang duplikat dari data lama karena sudah tampil di baris Penyebab Jeda
+    if (entryType === 'TICKET_PAUSED' && /^Kategori Jeda\s*:/i.test(line)) {
+      continue;
+    }
+    const colonIdx = line.indexOf(':');
+    if (colonIdx > 0 && colonIdx <= 42) {
+      const label = line.slice(0, colonIdx).trim();
+      const value = line.slice(colonIdx + 1).trim();
+      if (label && value) {
+        parsed.push({ label, value });
+        continue;
+      }
+    }
+    parsed.push({ label: null, value: line });
+  }
+  return parsed.length > 0 ? parsed : undefined;
 }
 
 export function formatBlockerHistoryEntry(
@@ -781,6 +820,8 @@ export function formatBlockerHistoryEntry(
       primaryText = entry.actionTaken || '-';
     }
   }
+  const rawSecondary = entry.resultNote || '-';
+  const detailLines = parseStructuredDetailLines(rawSecondary, entryType);
   return {
     entryType,
     variant: cfg.variant,
@@ -788,7 +829,8 @@ export function formatBlockerHistoryEntry(
     primaryLabel: cfg.primaryLabel,
     primaryText,
     secondaryLabel: cfg.secondaryLabel,
-    secondaryText: entry.resultNote || '-',
+    secondaryText: rawSecondary,
+    detailLines,
   };
 }
 

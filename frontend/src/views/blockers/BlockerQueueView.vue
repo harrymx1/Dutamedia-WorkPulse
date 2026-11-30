@@ -483,6 +483,18 @@ const selectedTicketHistory = computed(() =>
   selectedTicket.value ? buildBlockerTicketHistory(selectedTicket.value) : [],
 );
 
+const hasSelectedTicketTimelineResolution = computed(() =>
+  selectedTicketHistory.value.some(
+    (entry) =>
+      entry.entryType === 'PIC_RESOLUTION' ||
+      (entry.entryType === 'PEER_SUPPORT' && entry.supportStatus === 'RESOLVED_CLOSED'),
+  ),
+);
+
+const hasSelectedTicketTimelineAcceptedRisk = computed(() =>
+  selectedTicketHistory.value.some((entry) => entry.entryType === 'PIC_ACCEPTED_RISK'),
+);
+
 function isAssignedToMe(ticket: BlockerTicketItem): boolean {
   return Boolean(
     authStore.user?.id &&
@@ -1400,14 +1412,46 @@ onMounted(() => {
 
                 <div class="info-block">
                   <label>Target Batas Penanganan</label>
-                  <div class="context-val">
-                    <Clock :size="14" />
-                    <span :class="{ 'wp-datetime': Boolean(selectedTicket.targetResolutionAt) }">{{ selectedTicket.targetResolutionAt ? formatDateTimeWib(selectedTicket.targetResolutionAt) : 'Tidak ditentukan' }}</span>
+                  <div class="context-val-stack">
+                    <div class="context-val">
+                      <Clock :size="14" />
+                      <span
+                        :class="{
+                          'wp-datetime': Boolean(
+                            selectedTicket.slaMetrics?.effectiveTargetResolutionAt ||
+                              selectedTicket.targetResolutionAt,
+                          ),
+                        }"
+                      >
+                        {{
+                          selectedTicket.slaMetrics?.effectiveTargetResolutionAt ||
+                          selectedTicket.targetResolutionAt
+                            ? formatDateTimeWib(
+                                selectedTicket.slaMetrics?.effectiveTargetResolutionAt ||
+                                  selectedTicket.targetResolutionAt!,
+                              )
+                            : 'Tidak ditentukan'
+                        }}
+                      </span>
+                    </div>
+                    <small v-if="selectedTicket.slaMetrics" class="sla-inline-meta" data-testid="sla-inline-meta">
+                      Waktu aktif: <strong>{{ selectedTicket.slaMetrics.activeElapsedHours }} jam</strong>
+                      <template
+                        v-if="
+                          selectedTicket.slaMetrics.totalPausedSeconds > 0 ||
+                          selectedTicket.status === 'PAUSED'
+                        "
+                      >
+                        · Total jeda:
+                        <strong>{{ formatPauseDurationLabel(selectedTicket.slaMetrics.totalPausedSeconds) }}</strong>
+                        <span class="sla-adjusted-note">(batas waktu disesuaikan)</span>
+                      </template>
+                    </small>
                   </div>
                 </div>
               </div>
 
-              <!-- Banner Status Dijeda Sementara (Pilar 3B) -->
+              <!-- Banner Status Dijeda Sementara (Kompak 1 Baris, rincian lengkap di Riwayat) -->
               <div
                 v-if="selectedTicket.status === 'PAUSED'"
                 class="paused-banner"
@@ -1416,59 +1460,21 @@ onMounted(() => {
                 <div class="paused-banner-head">
                   <div class="paused-banner-title">
                     <PauseCircle :size="16" />
-                    <strong>Tiket Dijeda Sementara — Jam SLA Dibekukan</strong>
-                  </div>
-                  <span class="paused-cat-chip">
-                    {{ getBlockerPauseCategoryLabel(selectedTicket.pauseCategory) }}
-                  </span>
-                </div>
-                <p v-if="selectedTicket.pauseExternalParty" class="paused-meta-line">
-                  <strong>Pihak Eksternal:</strong> {{ selectedTicket.pauseExternalParty }}
-                </p>
-                <p v-if="selectedTicket.pauseReason" class="paused-meta-line">
-                  <strong>Alasan Jeda:</strong> {{ selectedTicket.pauseReason }}
-                </p>
-                <div class="paused-time-row">
-                  <span v-if="selectedTicket.pausedAt">
-                    Dijeda sejak: <strong class="wp-datetime">{{ formatDateTimeWib(selectedTicket.pausedAt) }}</strong>
-                  </span>
-                  <span v-if="selectedTicket.pauseExpectedResumeAt">
-                    Estimasi lanjut:
-                    <strong class="wp-datetime">{{ formatDateTimeWib(selectedTicket.pauseExpectedResumeAt) }}</strong>
+                    <span>
+                      <strong>Dijeda Sementara</strong>
+                      <template v-if="selectedTicket.pauseCategory">
+                        ({{ getBlockerPauseCategoryLabel(selectedTicket.pauseCategory) }})
+                      </template>
+                      <template v-if="selectedTicket.pauseExpectedResumeAt">
+                        · Estimasi lanjut:
+                        <strong class="wp-datetime">{{ formatDateTimeWib(selectedTicket.pauseExpectedResumeAt) }}</strong>
+                      </template>
+                    </span>
                     <span v-if="selectedTicket.slaMetrics?.isPauseOverdue" class="overdue-inline-pill">
                       Melewati Estimasi
                     </span>
-                  </span>
-                </div>
-              </div>
-
-              <!-- Ringkasan SLA Adaptif (Pilar 3C) -->
-              <div
-                v-if="
-                  selectedTicket.slaMetrics &&
-                  (selectedTicket.slaMetrics.totalPausedSeconds > 0 ||
-                    selectedTicket.status === 'PAUSED')
-                "
-                class="sla-adaptive-strip"
-                data-testid="adaptive-sla-strip"
-              >
-                <div class="sla-metric-cell">
-                  <span>Waktu Penanganan Aktif</span>
-                  <strong>{{ selectedTicket.slaMetrics.activeElapsedHours }} jam</strong>
-                </div>
-                <div class="sla-metric-cell">
-                  <span>Total Waktu Dijeda</span>
-                  <strong>{{ formatPauseDurationLabel(selectedTicket.slaMetrics.totalPausedSeconds) }}</strong>
-                </div>
-                <div class="sla-metric-cell">
-                  <span>Target SLA Adaptif</span>
-                  <strong class="wp-datetime">
-                    {{
-                      selectedTicket.slaMetrics.effectiveTargetResolutionAt
-                        ? formatDateTimeWib(selectedTicket.slaMetrics.effectiveTargetResolutionAt)
-                        : 'Tidak ditentukan'
-                    }}
-                  </strong>
+                  </div>
+                  <span class="paused-cat-chip">Jam SLA Dibekukan</span>
                 </div>
               </div>
 
@@ -1521,9 +1527,10 @@ onMounted(() => {
                 </span>
               </div>
 
-              <!-- Hasil Resolusi -->
+              <!-- Fallback Hasil Resolusi (hanya jika data lama belum memiliki entri di Riwayat) -->
               <div
                 v-if="
+                  !hasSelectedTicketTimelineResolution &&
                   selectedTicket.resolutionNote &&
                   (selectedTicket.status === 'RESOLVED' || selectedTicket.status === 'CLOSED')
                 "
@@ -1536,9 +1543,10 @@ onMounted(() => {
                 <p>{{ selectedTicket.resolutionNote }}</p>
               </div>
 
-              <!-- Keputusan Risiko Diterima -->
+              <!-- Fallback Keputusan Risiko Diterima (hanya jika data lama belum memiliki entri di Riwayat) -->
               <div
                 v-if="
+                  !hasSelectedTicketTimelineAcceptedRisk &&
                   (selectedTicket.riskAcceptanceJustification ||
                     selectedTicket.riskMitigationPlan) &&
                   (selectedTicket.status === 'ACCEPTED_RISK' || selectedTicket.status === 'CLOSED')
@@ -1593,7 +1601,17 @@ onMounted(() => {
                     <div v-if="entry.primaryLabel" class="sup-action">
                       <strong>{{ entry.primaryLabel }}:</strong> {{ entry.primaryText }}
                     </div>
-                    <div class="sup-result">
+                    <div v-if="entry.detailLines && entry.detailLines.length > 0" class="sup-detail-lines">
+                      <div
+                        v-for="(line, idx) in entry.detailLines"
+                        :key="idx"
+                        class="sup-detail-line"
+                      >
+                        <strong v-if="line.label">{{ line.label }}:</strong>
+                        <span>{{ line.value }}</span>
+                      </div>
+                    </div>
+                    <div v-else class="sup-result">
                       <strong>{{ entry.secondaryLabel }}:</strong> {{ entry.secondaryText }}
                     </div>
                     <div
@@ -2729,15 +2747,48 @@ h1 {
 .btn-action.resume { background: #00674D; color: #FFFFFF; border-color: #00674D; }
 .btn-action.resume:hover { background: #00553F; }
 
+.context-val-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sla-inline-meta {
+  font-size: 11.5px;
+  color: #5C6E68;
+  line-height: 1.4;
+}
+
+.sla-inline-meta strong {
+  color: #0E211B;
+}
+
+.sla-adjusted-note {
+  color: #00674D;
+  font-weight: 600;
+  margin-left: 3px;
+}
+
+.sup-detail-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.sup-detail-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  line-height: 1.45;
+}
+
 .paused-banner {
   background: #F8FAFC;
   border: 1px solid #CBD5E1;
   border-left: 4px solid #475569;
   border-radius: 10px;
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  padding: 10px 14px;
   color: #1E293B;
 }
 
@@ -2752,6 +2803,7 @@ h1 {
 .paused-banner-title {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   font-size: 13px;
   color: #0F172A;
@@ -2764,28 +2816,12 @@ h1 {
   border-radius: 999px;
   background: #E2E8F0;
   color: #334155;
-}
-
-.paused-meta-line {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: #334155;
-}
-
-.paused-time-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  font-size: 12px;
-  color: #475569;
-  padding-top: 4px;
-  border-top: 1px dashed #CBD5E1;
+  white-space: nowrap;
 }
 
 .overdue-inline-pill {
   display: inline-block;
-  margin-left: 6px;
+  margin-left: 4px;
   padding: 1px 6px;
   border-radius: 4px;
   background: #FEF3C7;
@@ -2793,33 +2829,6 @@ h1 {
   border: 1px solid #FCD34D;
   font-size: 10.5px;
   font-weight: 700;
-}
-
-.sla-adaptive-strip {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  background: #F4F9F6;
-  border: 1px solid #D3E6DD;
-  border-radius: 10px;
-  padding: 10px 12px;
-}
-
-.sla-metric-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.sla-metric-cell span {
-  font-size: 11px;
-  font-weight: 600;
-  color: #5C6E68;
-}
-
-.sla-metric-cell strong {
-  font-size: 13px;
-  color: #0E211B;
 }
 
 .prereq-warning-banner {

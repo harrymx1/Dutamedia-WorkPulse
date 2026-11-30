@@ -103,6 +103,14 @@ const activePrerequisiteCount = computed(
     ).length,
 );
 
+const hasAnyLinks = computed(
+  () =>
+    blockingPrerequisites.value.length > 0 ||
+    waitingDependents.value.length > 0 ||
+    relatedLinks.value.length > 0 ||
+    relatedByOthers.value.length > 0,
+);
+
 function formatCode(id?: string) {
   return `#BLK-${String(id || '').slice(0, 6).toUpperCase()}`;
 }
@@ -185,7 +193,11 @@ async function removeLink(edgeId: string) {
 </script>
 
 <template>
-  <section class="dep-panel" data-testid="blocker-dependency-panel">
+  <section
+    v-if="canManage || hasAnyLinks"
+    class="dep-panel"
+    data-testid="blocker-dependency-panel"
+  >
     <div class="dep-head">
       <div class="dep-title-row">
         <GitBranch :size="15" class="dep-icon" />
