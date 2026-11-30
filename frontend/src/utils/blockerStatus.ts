@@ -48,8 +48,8 @@ export type BlockerPauseCategory =
 
 export const BLOCKER_PAUSE_CATEGORY_LABELS: Record<BlockerPauseCategory, string> = {
   EXTERNAL_DEPENDENCY: 'Menunggu Pihak Eksternal',
-  DEPENDENCY_WAIT: 'Menunggu Kendala Prasyarat',
-  INTERNAL_JUSTIFIED: 'Jeda Internal (Alasan Tervalidasi)',
+  DEPENDENCY_WAIT: 'Menunggu Blocker Lain',
+  INTERNAL_JUSTIFIED: 'Kondisi Internal',
 };
 
 export function getBlockerPauseCategoryLabel(category?: string | null): string {

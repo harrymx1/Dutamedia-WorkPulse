@@ -28,6 +28,10 @@ describe('BlockerPauseModal.vue (Pilar 3B — Jeda Tiket Sementara)', () => {
 
     await flushPromises();
     expect(wrapper.find('[data-testid="blocker-pause-modal"]').exists()).toBe(true);
+    // Langkah Sementara & Transparansi tampil juga pada pilihan Eksternal
+    expect(wrapper.text()).toContain('Langkah Sementara Selama Menunggu');
+    expect(wrapper.text()).toContain('Transparansi Jeda:');
+    expect(wrapper.find('#pauseEvidenceNote').exists()).toBe(true);
 
     // Submit without filling external party -> inline error
     await wrapper.find('form').trigger('submit.prevent');
@@ -53,7 +57,7 @@ describe('BlockerPauseModal.vue (Pilar 3B — Jeda Tiket Sementara)', () => {
     expect(wrapper.emitted('paused')).toBeTruthy();
   });
 
-  it('enforces strict INTERNAL_JUSTIFIED requirements (min 25 chars reason, plan, future resume date)', async () => {
+  it('enforces Kondisi Internal requirements (min 20 chars reason, temporary step, future resume date)', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       headers: new Headers({ 'content-type': 'application/json' }),
@@ -75,14 +79,14 @@ describe('BlockerPauseModal.vue (Pilar 3B — Jeda Tiket Sementara)', () => {
     await wrapper.find('[data-testid="pause-cat-internal"] input').setValue(true);
     await flushPromises();
 
-    // Transparency banner must appear for internal pause
-    expect(wrapper.text()).toContain('Transparansi Jeda Internal');
+    // Transparency banner must appear for Kondisi Internal
+    expect(wrapper.text()).toContain('Pengawasan Jeda Internal:');
     expect(wrapper.find('#pauseEvidenceNote').exists()).toBe(true);
 
-    // Short reason (< 25 chars) must be rejected client-side
-    await wrapper.find('#pauseReason').setValue('Alasan terlalu pendek');
+    // Short reason (< 20 chars) must be rejected client-side
+    await wrapper.find('#pauseReason').setValue('Alasan pendek');
     await wrapper.find('form').trigger('submit.prevent');
-    expect(wrapper.text()).toContain('minimal 25 karakter');
+    expect(wrapper.text()).toContain('minimal 20 karakter');
     expect(fetchMock).not.toHaveBeenCalled();
 
     // Fill valid strict internal pause fields

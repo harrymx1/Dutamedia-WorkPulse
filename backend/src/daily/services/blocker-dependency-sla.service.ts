@@ -29,16 +29,16 @@ export const PAUSABLE_BLOCKER_STATUSES: readonly BlockerStatus[] = [
 ];
 
 export const BLOCKER_PAUSE_CATEGORY_LABELS: Record<BlockerPauseCategory, string> = {
-  EXTERNAL_DEPENDENCY: 'Ketergantungan Pihak Eksternal',
-  DEPENDENCY_WAIT: 'Menunggu Blocker / Dependensi Lain',
-  INTERNAL_JUSTIFIED: 'Jeda Internal (Alasan Kuat)',
+  EXTERNAL_DEPENDENCY: 'Menunggu Pihak Eksternal',
+  DEPENDENCY_WAIT: 'Menunggu Blocker Lain',
+  INTERNAL_JUSTIFIED: 'Kondisi Internal',
 };
 
 export const TICKET_PAUSED_ACTION_PREFIX = '[TICKET_PAUSED]';
 export const TICKET_RESUMED_ACTION_PREFIX = '[TICKET_RESUMED]';
 
 const MAX_INTERNAL_PAUSE_DAYS = 14;
-const MIN_INTERNAL_PAUSE_REASON_LEN = 25;
+const MIN_INTERNAL_PAUSE_REASON_LEN = 20;
 const MIN_INTERNAL_EVIDENCE_LEN = 10;
 
 export interface AdaptiveSlaMetrics {
@@ -517,14 +517,14 @@ export class BlockerDependencySlaService {
       if (cleanReason.length < MIN_INTERNAL_PAUSE_REASON_LEN) {
         throw new AppException({
           code: ErrorCode.VALIDATION_FAILED,
-          message: `Jeda internal wajib menyertakan alasan kuat minimal ${MIN_INTERNAL_PAUSE_REASON_LEN} karakter agar dapat dipertanggungjawabkan ke pelapor dan atasan.`,
+          message: `Jeda Kondisi Internal wajib menyertakan alasan penundaan minimal ${MIN_INTERNAL_PAUSE_REASON_LEN} karakter agar dapat dipertanggungjawabkan ke pelapor dan atasan.`,
           statusCode: HttpStatus.BAD_REQUEST,
         });
       }
       if (!parsedExpectedResumeAt) {
         throw new AppException({
           code: ErrorCode.VALIDATION_FAILED,
-          message: 'Jeda internal wajib menentukan tanggal & jam rencana dilanjutkan.',
+          message: 'Jeda Kondisi Internal wajib menentukan tanggal & jam rencana dilanjutkan.',
           statusCode: HttpStatus.BAD_REQUEST,
         });
       }
@@ -532,14 +532,14 @@ export class BlockerDependencySlaService {
       if (parsedExpectedResumeAt.getTime() > maxAllowedMs) {
         throw new AppException({
           code: ErrorCode.VALIDATION_FAILED,
-          message: `Estimasi lanjut untuk jeda internal maksimal ${MAX_INTERNAL_PAUSE_DAYS} hari ke depan.`,
+          message: `Estimasi lanjut untuk jeda Kondisi Internal maksimal ${MAX_INTERNAL_PAUSE_DAYS} hari ke depan.`,
           statusCode: HttpStatus.BAD_REQUEST,
         });
       }
       if (!cleanEvidenceNote || cleanEvidenceNote.length < MIN_INTERNAL_EVIDENCE_LEN) {
         throw new AppException({
           code: ErrorCode.VALIDATION_FAILED,
-          message: `Jeda internal wajib menyertakan rencana sementara atau catatan pendukung minimal ${MIN_INTERNAL_EVIDENCE_LEN} karakter.`,
+          message: `Jeda Kondisi Internal wajib mengisi Langkah Sementara Selama Menunggu minimal ${MIN_INTERNAL_EVIDENCE_LEN} karakter.`,
           statusCode: HttpStatus.BAD_REQUEST,
         });
       }
@@ -582,7 +582,7 @@ export class BlockerDependencySlaService {
       `Kategori Jeda: ${categoryLabel}`,
       ...(cleanExternalParty ? [`Pihak Eksternal: ${cleanExternalParty}`] : []),
       `Alasan: ${cleanReason}`,
-      ...(cleanEvidenceNote ? [`Rencana Sementara / Pendukung: ${cleanEvidenceNote}`] : []),
+      ...(cleanEvidenceNote ? [`Langkah Sementara Selama Menunggu: ${cleanEvidenceNote}`] : []),
       ...(parsedExpectedResumeAt
         ? [`Estimasi Lanjut: ${formatWibDateTime(parsedExpectedResumeAt)}`]
         : []),

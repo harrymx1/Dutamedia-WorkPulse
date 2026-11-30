@@ -141,10 +141,10 @@ describe('BlockerDependencySlaService (Gelombang 3 — Dependensi DAG, Pause/Res
       expect(res.slaMetrics.isBreached).toBe(false);
     });
 
-    it('menolak jeda internal bila alasan < 25 karakter, tanpa tanggal rencana lanjut, atau > 14 hari', async () => {
+    it('menolak jeda internal bila alasan < 20 karakter, tanpa tanggal rencana lanjut, atau > 14 hari', async () => {
       mockPrisma.blockerTicket.findUnique.mockResolvedValue(baseOpenTicket);
 
-      // Alasan terlalu pendek
+      // Alasan terlalu pendek (< 20 karakter)
       await expect(
         service.pauseBlocker('pic-1', 'blk-1', {
           category: BlockerPauseCategory.INTERNAL_JUSTIFIED,
@@ -152,7 +152,7 @@ describe('BlockerDependencySlaService (Gelombang 3 — Dependensi DAG, Pause/Res
           expectedResumeAt: '2026-12-01T09:00:00.000Z',
           evidenceNote: 'Akan dilanjutkan setelah rapat selesai',
         }),
-      ).rejects.toThrow(/minimal 25 karakter/i);
+      ).rejects.toThrow(/minimal 20 karakter/i);
 
       // Tanpa tanggal lanjut
       await expect(

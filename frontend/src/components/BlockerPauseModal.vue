@@ -53,7 +53,7 @@ const isInternal = computed(() => category.value === 'INTERNAL_JUSTIFIED');
 const isExternal = computed(() => category.value === 'EXTERNAL_DEPENDENCY');
 const isDependency = computed(() => category.value === 'DEPENDENCY_WAIT');
 
-const reasonMinChars = computed(() => (isInternal.value ? 25 : 10));
+const reasonMinChars = computed(() => (isInternal.value ? 20 : 10));
 
 function formatTitle(desc: string) {
   return parseBlockerTextParts(desc).title;
@@ -102,7 +102,7 @@ async function submitPause() {
 
   if (cleanReason.length < reasonMinChars.value) {
     localError.value = isInternal.value
-      ? `Alasan kuat jeda internal wajib diisi minimal 25 karakter (saat ini ${cleanReason.length} karakter).`
+      ? `Alasan penundaan untuk Kondisi Internal wajib diisi minimal 20 karakter (saat ini ${cleanReason.length} karakter).`
       : 'Alasan penundaan wajib diisi minimal 10 karakter.';
     return;
   }
@@ -114,11 +114,11 @@ async function submitPause() {
 
   if (isInternal.value) {
     if (!expectedResumeLocal.value) {
-      localError.value = 'Jeda internal wajib menentukan tanggal & jam rencana dilanjutkan.';
+      localError.value = 'Jeda Kondisi Internal wajib menentukan tanggal & jam rencana dilanjutkan.';
       return;
     }
     if (evidenceNote.value.trim().length < 10) {
-      localError.value = 'Rencana sementara / catatan pendukung wajib diisi minimal 10 karakter.';
+      localError.value = 'Langkah Sementara Selama Menunggu wajib diisi minimal 10 karakter.';
       return;
     }
   }
@@ -193,8 +193,8 @@ async function submitPause() {
               <input v-model="category" type="radio" value="EXTERNAL_DEPENDENCY" />
               <Globe :size="17" class="cat-ic" />
               <div>
-                <strong>Pihak Eksternal</strong>
-                <span>Menunggu klien, vendor, bank, atau pihak luar</span>
+                <strong>Menunggu Pihak Eksternal</strong>
+                <span>Klien, vendor, bank, atau pihak luar</span>
               </div>
             </label>
 
@@ -207,7 +207,7 @@ async function submitPause() {
               <GitBranch :size="17" class="cat-ic" />
               <div>
                 <strong>Menunggu Blocker Lain</strong>
-                <span>Otomatis jalan lagi saat tiket prasyarat selesai</span>
+                <span>Tiket kendala lain yang harus selesai dulu</span>
               </div>
             </label>
 
@@ -219,8 +219,8 @@ async function submitPause() {
               <input v-model="category" type="radio" value="INTERNAL_JUSTIFIED" />
               <ShieldAlert :size="17" class="cat-ic" />
               <div>
-                <strong>Alasan Kuat Internal</strong>
-                <span>Wajib alasan jelas, tanggal lanjut &amp; notif atasan</span>
+                <strong>Kondisi Internal</strong>
+                <span>Jadwal maintenance, stok gudang, atau pejabat ACC</span>
               </div>
             </label>
           </div>
@@ -263,16 +263,12 @@ async function submitPause() {
               {{ c.code }} · [{{ getBlockerStatusLabel(c.status) }}] {{ formatTitle(c.description) }}
             </option>
           </select>
-          <p class="pm-info-note">
-            <Info :size="14" />
-            <span>Begitu semua tiket prasyarat selesai, tiket ini otomatis dilanjutkan kembali dan jam SLA kembali berjalan.</span>
-          </p>
         </div>
 
-        <!-- Alasan -->
+        <!-- Alasan Penundaan (Seragam untuk ketiga pilihan) -->
         <div class="pm-field">
           <label class="pm-label" for="pauseReason">
-            {{ isInternal ? 'Alasan Kuat Jeda Internal *' : 'Alasan & Konteks Penundaan *' }}
+            Alasan Penundaan *
           </label>
           <textarea
             id="pauseReason"
@@ -281,8 +277,8 @@ async function submitPause() {
             rows="3"
             :placeholder="
               isInternal
-                ? 'Jelaskan alasan kuat mengapa penanganan harus ditunda sementara (min. 25 karakter)...'
-                : 'Jelaskan apa yang sedang ditunggu dan status komunikasi terakhir (min. 10 karakter)...'
+                ? 'Jelaskan kondisi internal yang membuat penanganan perlu ditunda dulu (min. 20 karakter)...'
+                : 'Jelaskan apa yang sedang ditunggu dan perkembangan terakhir (min. 10 karakter)...'
             "
             required
           ></textarea>
@@ -291,18 +287,20 @@ async function submitPause() {
           </span>
         </div>
 
-        <!-- Rencana Sementara / Catatan Pendukung (wajib untuk Internal) -->
-        <div v-if="isInternal" class="pm-field">
+        <!-- Langkah Sementara Selama Menunggu (Tampil di semua pilihan; wajib untuk Kondisi Internal) -->
+        <div class="pm-field">
           <label class="pm-label" for="pauseEvidenceNote">
-            Rencana Sementara / Catatan Pendukung *
+            Langkah Sementara Selama Menunggu
+            <span v-if="isInternal">*</span>
+            <span v-else class="pm-opt">(opsional)</span>
           </label>
           <textarea
             id="pauseEvidenceNote"
             v-model="evidenceNote"
             class="pm-input"
             rows="2"
-            placeholder="Misal: Skrip migrasi sudah siap di staging; layanan sementara dialihkan ke server cadangan..."
-            required
+            placeholder="Misal: Pelapor dipinjamkan laptop cadangan, rapat pindah ke Ruang B, atau file perbaikan sudah siap dijalankan nanti malam..."
+            :required="isInternal"
           ></textarea>
         </div>
 
@@ -322,10 +320,23 @@ async function submitPause() {
           />
         </div>
 
-        <div v-if="isInternal" class="pm-transparency-box">
+        <!-- Kotak Transparansi (Jelas di ketiga pilihan) -->
+        <div v-if="isExternal" class="pm-info-note" data-testid="pause-transparency-notice">
           <Info :size="15" />
           <span>
-            <strong>Transparansi Jeda Internal:</strong> Begitu disimpan, pelapor dan atasan langsung Anda akan otomatis menerima notifikasi berisi alasan kuat dan rencana tanggal lanjut.
+            <strong>Transparansi Jeda:</strong> Pelapor akan otomatis mendapat notifikasi bahwa tiket sedang dijeda menunggu pihak eksternal.
+          </span>
+        </div>
+        <div v-else-if="isDependency" class="pm-info-note" data-testid="pause-transparency-notice">
+          <Info :size="15" />
+          <span>
+            <strong>Transparansi &amp; Lanjut Otomatis:</strong> Pelapor otomatis mendapat notifikasi. Begitu semua tiket prasyarat selesai, tiket ini otomatis aktif kembali dan jam batas waktu berjalan lagi.
+          </span>
+        </div>
+        <div v-else class="pm-transparency-box" data-testid="pause-transparency-notice">
+          <Info :size="15" />
+          <span>
+            <strong>Pengawasan Jeda Internal:</strong> Pelapor dan <strong>Atasan Langsung Anda</strong> otomatis menerima notifikasi berisi alasan penundaan, langkah sementara, dan estimasi tanggal lanjut.
           </span>
         </div>
 
