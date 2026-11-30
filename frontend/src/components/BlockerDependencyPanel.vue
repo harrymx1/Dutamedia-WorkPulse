@@ -293,7 +293,7 @@ async function removeLink(edgeId: string) {
     <div v-if="blockingPrerequisites.length > 0" class="dep-group">
       <div class="dep-group-label is-wait">
         <Clock :size="13" />
-        <span>Menunggu Kendala Ini Selesai Dulu ({{ blockingPrerequisites.length }})</span>
+        <span>Sedang Menunggu Kendala Lain ({{ blockingPrerequisites.length }})</span>
       </div>
       <div class="dep-list">
         <div v-for="edge in blockingPrerequisites" :key="edge.id" class="dep-item">

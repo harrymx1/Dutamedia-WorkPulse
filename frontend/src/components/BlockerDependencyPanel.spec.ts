@@ -59,7 +59,7 @@ describe('BlockerDependencyPanel.vue (Pilar 3A — Keterkaitan & Dependensi DAG)
     });
 
     expect(wrapper.text()).toContain('Menunggu 1 prasyarat aktif');
-    expect(wrapper.text()).toContain('Menunggu Kendala Ini Selesai Dulu (1)');
+    expect(wrapper.text()).toContain('Sedang Menunggu Kendala Lain (1)');
     expect(wrapper.text()).toContain('Sedang Ditunggu oleh Kendala Lain (1)');
     expect(wrapper.text()).toContain('Server Staging Down');
     expect(wrapper.text()).toContain('Penanggung Jawab: Bambang Pratama');
