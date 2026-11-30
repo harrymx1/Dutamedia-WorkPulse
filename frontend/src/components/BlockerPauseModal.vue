@@ -220,7 +220,7 @@ async function submitPause() {
               <ShieldAlert :size="17" class="cat-ic" />
               <div>
                 <strong>Kondisi Internal</strong>
-                <span>Jadwal maintenance, stok gudang, atau pejabat ACC</span>
+                <span>Jadwal perbaikan, stok barang, atau persetujuan atasan</span>
               </div>
             </label>
           </div>
