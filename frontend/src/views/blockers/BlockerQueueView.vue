@@ -882,9 +882,11 @@ function isSlaBreached(targetStr?: string) {
 }
 
 function isTicketSlaBreached(ticket: BlockerTicketItem): boolean {
-  if (ticket.status === 'PAUSED' || ticket.isPaused) return false;
+  if (!isActiveTicket(ticket.status) || ticket.status === 'PAUSED' || ticket.isPaused) {
+    return false;
+  }
   if (ticket.slaMetrics) return ticket.slaMetrics.isBreached;
-  return isActiveTicket(ticket.status) && isSlaBreached(ticket.targetResolutionAt);
+  return isSlaBreached(ticket.targetResolutionAt);
 }
 
 async function handlePausedSuccess() {

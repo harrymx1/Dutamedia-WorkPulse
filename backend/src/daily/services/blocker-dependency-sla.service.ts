@@ -174,9 +174,12 @@ export function computeAdaptiveSlaMetrics(
     };
   }
 
-  const isBreached = targetMs !== null ? nowMs > targetMs : false;
+  const isDoneStatus = Boolean(
+    ticket.status && TERMINAL_OR_DONE_BLOCKER_STATUSES.includes(ticket.status as BlockerStatus),
+  );
+  const isBreached = !isDoneStatus && targetMs !== null ? nowMs > targetMs : false;
   const hoursRemaining =
-    targetMs !== null ? Math.round((targetMs - nowMs) / (1000 * 3600)) : null;
+    !isDoneStatus && targetMs !== null ? Math.round((targetMs - nowMs) / (1000 * 3600)) : null;
 
   return {
     isPaused: false,

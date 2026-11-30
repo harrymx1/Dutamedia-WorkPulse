@@ -22,6 +22,7 @@ describe('BlockerDependencyPanel.vue (Pilar 3A — Keterkaitan & Dependensi DAG)
               description: '[Server Staging Down] Perlu restart node staging',
               status: 'OPEN',
               severity: 'CRITICAL',
+              assignedOwner: { id: 'u-pic', fullName: 'Bambang Pratama' },
             },
           },
           {
@@ -34,6 +35,7 @@ describe('BlockerDependencyPanel.vue (Pilar 3A — Keterkaitan & Dependensi DAG)
               description: '[Audit Log Lambat] Terkait indeks yang sama',
               status: 'ACKNOWLEDGED',
               severity: 'MEDIUM',
+              assignedOwner: { id: 'u-pic', fullName: 'Bambang Pratama' },
             },
           },
         ],
@@ -48,6 +50,8 @@ describe('BlockerDependencyPanel.vue (Pilar 3A — Keterkaitan & Dependensi DAG)
               description: '[Rilis Mobile Tertahan] Menunggu API siap',
               status: 'PAUSED',
               severity: 'HIGH',
+              raisedBy: { id: 'u-rep', fullName: 'Aditya Nugroho' },
+              assignedOwner: { id: 'u-pic', fullName: 'Bambang Pratama' },
             },
           },
         ],
@@ -55,8 +59,12 @@ describe('BlockerDependencyPanel.vue (Pilar 3A — Keterkaitan & Dependensi DAG)
     });
 
     expect(wrapper.text()).toContain('Menunggu 1 prasyarat aktif');
+    expect(wrapper.text()).toContain('Menunggu Kendala Ini Selesai Dulu (1)');
+    expect(wrapper.text()).toContain('Sedang Ditunggu oleh Kendala Lain (1)');
     expect(wrapper.text()).toContain('Server Staging Down');
+    expect(wrapper.text()).toContain('Ditangani oleh: Bambang Pratama');
     expect(wrapper.text()).toContain('Rilis Mobile Tertahan');
+    expect(wrapper.text()).toContain('Pelapor: Aditya Nugroho');
     expect(wrapper.text()).toContain('Audit Log Lambat');
 
     // Click prerequisite ticket -> emits select-ticket

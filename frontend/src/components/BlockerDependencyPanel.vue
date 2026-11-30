@@ -27,6 +27,7 @@ export interface DependencyEdgeItem {
     status: string;
     severity: string;
     type?: string;
+    raisedBy?: { id: string; fullName: string } | null;
     assignedOwner?: { id: string; fullName: string } | null;
   };
   blocker?: {
@@ -35,6 +36,7 @@ export interface DependencyEdgeItem {
     status: string;
     severity: string;
     type?: string;
+    raisedBy?: { id: string; fullName: string } | null;
     assignedOwner?: { id: string; fullName: string } | null;
   };
 }
@@ -110,10 +112,6 @@ const hasAnyLinks = computed(
     relatedLinks.value.length > 0 ||
     relatedByOthers.value.length > 0,
 );
-
-function formatCode(id?: string) {
-  return `#BLK-${String(id || '').slice(0, 6).toUpperCase()}`;
-}
 
 function getTicketTitle(description?: string) {
   return parseBlockerTextParts(description).title;
@@ -252,7 +250,7 @@ async function removeLink(edgeId: string) {
           {{ loadingCandidates ? 'Memuat daftar kendala aktif...' : '-- Pilih Tiket Kendala --' }}
         </option>
         <option v-for="c in candidates" :key="c.id" :value="c.id">
-          {{ c.code }} · [{{ getBlockerStatusLabel(c.status) }}] {{ getTicketTitle(c.description) }}
+          {{ getTicketTitle(c.description) }}{{ c.assignedOwnerName ? ` — PIC: ${c.assignedOwnerName}` : '' }} ({{ getBlockerStatusLabel(c.status) }})
         </option>
       </select>
 
@@ -293,7 +291,10 @@ async function removeLink(edgeId: string) {
 
     <!-- 1. Menunggu Prasyarat (BLOCKS) -->
     <div v-if="blockingPrerequisites.length > 0" class="dep-group">
-      <div class="dep-group-label">Menunggu Prasyarat ({{ blockingPrerequisites.length }}):</div>
+      <div class="dep-group-label is-wait">
+        <Clock :size="13" />
+        <span>Menunggu Kendala Ini Selesai Dulu ({{ blockingPrerequisites.length }})</span>
+      </div>
       <div class="dep-list">
         <div v-for="edge in blockingPrerequisites" :key="edge.id" class="dep-item">
           <button
@@ -301,14 +302,27 @@ async function removeLink(edgeId: string) {
             class="dep-item-main"
             @click="emit('select-ticket', edge.dependsOnBlockerId)"
           >
-            <CheckCircle2 v-if="isDone(edge.dependsOnBlocker?.status)" :size="14" class="ic-done" />
-            <Clock v-else :size="14" class="ic-wait" />
-            <span class="dep-code">{{ formatCode(edge.dependsOnBlockerId) }}</span>
-            <span class="dep-text">{{ getTicketTitle(edge.dependsOnBlocker?.description) }}</span>
-            <span class="dep-st-badge" :class="isDone(edge.dependsOnBlocker?.status) ? 'st-done' : 'st-open'">
-              {{ getBlockerStatusLabel(edge.dependsOnBlocker?.status) }}
-            </span>
-            <ArrowRight :size="13" class="dep-arrow" />
+            <div class="dep-item-content">
+              <div class="dep-item-top">
+                <CheckCircle2 v-if="isDone(edge.dependsOnBlocker?.status)" :size="14" class="ic-done" />
+                <Clock v-else :size="14" class="ic-wait" />
+                <span class="dep-text">{{ getTicketTitle(edge.dependsOnBlocker?.description) }}</span>
+                <span class="dep-st-badge" :class="isDone(edge.dependsOnBlocker?.status) ? 'st-done' : 'st-open'">
+                  {{ getBlockerStatusLabel(edge.dependsOnBlocker?.status) }}
+                </span>
+              </div>
+              <div class="dep-item-people">
+                <span>
+                  Ditangani oleh:
+                  <strong>{{ edge.dependsOnBlocker?.assignedOwner?.fullName || 'Belum ditugaskan' }}</strong>
+                </span>
+                <span v-if="edge.dependsOnBlocker?.raisedBy?.fullName">
+                  · Pelapor: <strong>{{ edge.dependsOnBlocker.raisedBy.fullName }}</strong>
+                </span>
+              </div>
+              <div v-if="edge.note" class="dep-item-note">Catatan: {{ edge.note }}</div>
+            </div>
+            <ArrowRight :size="14" class="dep-arrow" />
           </button>
           <button
             v-if="canManage"
@@ -326,7 +340,10 @@ async function removeLink(edgeId: string) {
 
     <!-- 2. Ditunggu oleh Tiket Lain (Dependents) -->
     <div v-if="waitingDependents.length > 0" class="dep-group">
-      <div class="dep-group-label">Menghambat / Ditunggu oleh ({{ waitingDependents.length }}):</div>
+      <div class="dep-group-label is-downstream">
+        <GitBranch :size="13" />
+        <span>Sedang Ditunggu oleh Kendala Lain ({{ waitingDependents.length }})</span>
+      </div>
       <div class="dep-list">
         <div v-for="edge in waitingDependents" :key="edge.id" class="dep-item dep-item-downstream">
           <button
@@ -334,13 +351,25 @@ async function removeLink(edgeId: string) {
             class="dep-item-main"
             @click="emit('select-ticket', edge.blockerId)"
           >
-            <GitBranch :size="14" class="ic-down" />
-            <span class="dep-code">{{ formatCode(edge.blockerId) }}</span>
-            <span class="dep-text">{{ getTicketTitle(edge.blocker?.description) }}</span>
-            <span class="dep-st-badge st-open">
-              {{ getBlockerStatusLabel(edge.blocker?.status) }}
-            </span>
-            <ArrowRight :size="13" class="dep-arrow" />
+            <div class="dep-item-content">
+              <div class="dep-item-top">
+                <GitBranch :size="14" class="ic-down" />
+                <span class="dep-text">{{ getTicketTitle(edge.blocker?.description) }}</span>
+                <span class="dep-st-badge" :class="isDone(edge.blocker?.status) ? 'st-done' : 'st-open'">
+                  {{ getBlockerStatusLabel(edge.blocker?.status) }}
+                </span>
+              </div>
+              <div class="dep-item-people">
+                <span v-if="edge.blocker?.raisedBy?.fullName">
+                  Pelapor: <strong>{{ edge.blocker.raisedBy.fullName }}</strong> ·
+                </span>
+                <span>
+                  PIC: <strong>{{ edge.blocker?.assignedOwner?.fullName || 'Belum ditugaskan' }}</strong>
+                </span>
+              </div>
+              <div v-if="edge.note" class="dep-item-note">Catatan: {{ edge.note }}</div>
+            </div>
+            <ArrowRight :size="14" class="dep-arrow" />
           </button>
         </div>
       </div>
@@ -348,8 +377,9 @@ async function removeLink(edgeId: string) {
 
     <!-- 3. Terkait (RELATED) -->
     <div v-if="relatedLinks.length > 0 || relatedByOthers.length > 0" class="dep-group">
-      <div class="dep-group-label">
-        Terkait Lintas Tim ({{ relatedLinks.length + relatedByOthers.length }}):
+      <div class="dep-group-label is-related">
+        <Link2 :size="13" />
+        <span>Terkait Lintas Tim ({{ relatedLinks.length + relatedByOthers.length }})</span>
       </div>
       <div class="dep-list">
         <div v-for="edge in relatedLinks" :key="edge.id" class="dep-item">
@@ -358,12 +388,25 @@ async function removeLink(edgeId: string) {
             class="dep-item-main"
             @click="emit('select-ticket', edge.dependsOnBlockerId)"
           >
-            <Link2 :size="14" class="ic-rel" />
-            <span class="dep-code">{{ formatCode(edge.dependsOnBlockerId) }}</span>
-            <span class="dep-text">{{ getTicketTitle(edge.dependsOnBlocker?.description) }}</span>
-            <span class="dep-st-badge st-rel">
-              {{ getBlockerStatusLabel(edge.dependsOnBlocker?.status) }}
-            </span>
+            <div class="dep-item-content">
+              <div class="dep-item-top">
+                <Link2 :size="14" class="ic-rel" />
+                <span class="dep-text">{{ getTicketTitle(edge.dependsOnBlocker?.description) }}</span>
+                <span class="dep-st-badge st-rel">
+                  {{ getBlockerStatusLabel(edge.dependsOnBlocker?.status) }}
+                </span>
+              </div>
+              <div class="dep-item-people">
+                <span>
+                  PIC: <strong>{{ edge.dependsOnBlocker?.assignedOwner?.fullName || 'Belum ditugaskan' }}</strong>
+                </span>
+                <span v-if="edge.dependsOnBlocker?.raisedBy?.fullName">
+                  · Pelapor: <strong>{{ edge.dependsOnBlocker.raisedBy.fullName }}</strong>
+                </span>
+              </div>
+              <div v-if="edge.note" class="dep-item-note">Catatan: {{ edge.note }}</div>
+            </div>
+            <ArrowRight :size="14" class="dep-arrow" />
           </button>
           <button
             v-if="canManage"
@@ -383,12 +426,25 @@ async function removeLink(edgeId: string) {
             class="dep-item-main"
             @click="emit('select-ticket', edge.blockerId)"
           >
-            <Link2 :size="14" class="ic-rel" />
-            <span class="dep-code">{{ formatCode(edge.blockerId) }}</span>
-            <span class="dep-text">{{ getTicketTitle(edge.blocker?.description) }}</span>
-            <span class="dep-st-badge st-rel">
-              {{ getBlockerStatusLabel(edge.blocker?.status) }}
-            </span>
+            <div class="dep-item-content">
+              <div class="dep-item-top">
+                <Link2 :size="14" class="ic-rel" />
+                <span class="dep-text">{{ getTicketTitle(edge.blocker?.description) }}</span>
+                <span class="dep-st-badge st-rel">
+                  {{ getBlockerStatusLabel(edge.blocker?.status) }}
+                </span>
+              </div>
+              <div class="dep-item-people">
+                <span>
+                  PIC: <strong>{{ edge.blocker?.assignedOwner?.fullName || 'Belum ditugaskan' }}</strong>
+                </span>
+                <span v-if="edge.blocker?.raisedBy?.fullName">
+                  · Pelapor: <strong>{{ edge.blocker.raisedBy.fullName }}</strong>
+                </span>
+              </div>
+              <div v-if="edge.note" class="dep-item-note">Catatan: {{ edge.note }}</div>
+            </div>
+            <ArrowRight :size="14" class="dep-arrow" />
           </button>
         </div>
       </div>
@@ -576,25 +632,47 @@ async function removeLink(edgeId: string) {
 }
 
 .dep-group-label {
-  font-size: 0.74rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
   font-weight: 700;
+  color: #1E293B;
+  margin-top: 2px;
+}
+
+.dep-group-label.is-wait {
+  color: #92400E;
+}
+
+.dep-group-label.is-downstream {
+  color: #00674D;
+}
+
+.dep-group-label.is-related {
   color: #475569;
 }
 
 .dep-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
 }
 
 .dep-item {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid #DCE7E2;
   border-radius: 8px;
-  padding: 6px 9px;
+  padding: 9px 11px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.dep-item:hover {
+  border-color: #9BC7B7;
+  background: #FAFCFB;
 }
 
 .dep-item-main {
@@ -602,7 +680,8 @@ async function removeLink(edgeId: string) {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 7px;
+  justify-content: space-between;
+  gap: 10px;
   background: transparent;
   border: none;
   padding: 0;
@@ -610,22 +689,47 @@ async function removeLink(edgeId: string) {
   cursor: pointer;
 }
 
-.dep-code {
-  font-family: monospace;
-  font-size: 0.74rem;
-  font-weight: 700;
-  color: #0f172a;
-  flex-shrink: 0;
+.dep-item-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dep-item-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
 }
 
 .dep-text {
-  flex: 1;
-  min-width: 0;
-  font-size: 0.8rem;
-  color: #1e293b;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #0E211B;
+  line-height: 1.35;
+}
+
+.dep-item-people {
+  font-size: 0.76rem;
+  color: #475B54;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-left: 21px;
+}
+
+.dep-item-people strong {
+  color: #0E211B;
+  font-weight: 600;
+}
+
+.dep-item-note {
+  font-size: 0.74rem;
+  color: #5C6E68;
+  padding-left: 21px;
+  font-style: italic;
 }
 
 .dep-st-badge {
