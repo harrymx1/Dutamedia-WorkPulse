@@ -29,19 +29,19 @@ import {
  * 2. Mengosongkan catatan harian HARI INI khusus untuk Aditya Nugroho (dev.frontend@dutamedia.com)
  *    agar Babak 1 (Morning Commitment YELLOW + Bukti Before-After + Tugas Tambahan + EOD) siap live.
  * 3. Memastikan tidak ada sisa kategori uji coba (KEAMANAN_DATA_PRIVASI) agar Babak 2 siap live.
- * 4. Menyiapkan 6 tiket demo yang saling terhubung logis (Cerita Rilis Portal Pembayaran Klien PRJ-PORTAL):
+ * 4. Menyiapkan 5 tiket latar belakang yang saling terhubung logis (Cerita Rilis Portal Pembayaran Klien PRJ-PORTAL),
+ *    sementara Tiket A ("Halaman Checkout Klien Gagal Uji") sengaja TIDAK ditanam agar dibuat LIVE saat demo
+ *    oleh Aditya di /raise-blockers dan ditautkan langsung ke Tiket B & Tiket D di depan stakeholder:
  *    - Tiket C (Akar Masalah INFRA -> Reza): PAUSED (Menunggu Pihak Eksternal: Vendor Midtrans, sudah 65 menit)
  *    - Tiket B (Tengah TECHNICAL -> Bambang): PAUSED (Menunggu Blocker Lain -> Tiket C) — siap Auto-Resume!
- *    - Tiket A (Ujung TECHNICAL -> Bambang): ACKNOWLEDGED, Menunggu Tiket B (rantai A->B->C) + Terkait Tiket D
- *    - Tiket D (QA REQUIREMENT -> Bambang): OPEN, terhubung RELATED dengan Tiket A
- *    - Tiket E (Pengawasan Anti-Mangkrak): PAUSED (Kondisi Internal) dengan Estimasi Lanjut SUDAH LEWAT
+ *    - Tiket D (QA REQUIREMENT -> Bambang): OPEN, siap ditautkan RELATED dari Tiket A saat demo
+ *    - Tiket E (Pengawasan Anti-Mangkrak): PAUSED (Kondisi Internal) dengan Estimasi Lanjut SUDAH LEWAT 1 jam
  *    - Tiket F (Bantuan Rekan & Tutup/Kembalikan Tiket): ACKNOWLEDGED (Aditya -> Bambang)
  */
 
 const DEMO_IDS = {
   TICKET_C_GATEWAY: 'd3000000-0000-4000-a000-000000000001',
   TICKET_B_API: 'd3000000-0000-4000-a000-000000000002',
-  TICKET_A_CHECKOUT: 'd3000000-0000-4000-a000-000000000003',
   TICKET_D_QA: 'd3000000-0000-4000-a000-000000000004',
   TICKET_E_OVERDUE_PAUSE: 'd3000000-0000-4000-a000-000000000005',
   TICKET_F_SUPPORT_FLOW: 'd3000000-0000-4000-a000-000000000006',
@@ -88,7 +88,10 @@ async function main() {
   const reza = await requireUser('network.infra@dutamedia.com');
   const bambang = await requireUser('lead.tech@dutamedia.com');
 
-  const demoTicketIdList = Object.values(DEMO_IDS);
+  const demoTicketIdList = [
+    ...Object.values(DEMO_IDS),
+    'd3000000-0000-4000-a000-000000000003', // Bersihkan Tiket A lama bila sempat ditanam versi sebelumnya
+  ];
 
   // 2. Bersihkan tiket sampah uji coba lama & sisa demo sebelumnya
   const junkTickets = await prisma.blockerTicket.findMany({
@@ -142,7 +145,8 @@ async function main() {
   const minusMinutes = (mins: number) => new Date(now.getTime() - mins * 60 * 1000);
   const plusMinutes = (mins: number) => new Date(now.getTime() + mins * 60 * 1000);
 
-  // 5. Tanam 6 Tiket Demo Terstruktur (PRJ-PORTAL)
+  // 5. Tanam 5 Tiket Latar Belakang Demo Terstruktur (PRJ-PORTAL)
+  //    (Tiket A "Halaman Checkout Klien Gagal Uji" sengaja dibuat LIVE saat demo oleh Aditya!)
 
   // 5A. Tiket C — Akar Masalah INFRA (PIC: Reza Mahendra), PAUSED menunggu Vendor Midtrans selama 65 menit
   const ticketCPausedAt = minusMinutes(65);
@@ -260,30 +264,8 @@ async function main() {
     },
   });
 
-  // 5C. Tiket A — Ujung TECHNICAL (Pelapor: Aditya, PIC: Bambang), ACKNOWLEDGED -> menunggu Tiket B + terkait Tiket D
-  await prisma.blockerTicket.create({
-    data: {
-      id: DEMO_IDS.TICKET_A_CHECKOUT,
-      raisedByUserId: aditya.id,
-      type: 'TECHNICAL',
-      severity: BlockerSeverity.HIGH,
-      impact: 'MILESTONE',
-      impacts: ['MILESTONE', 'CLIENT'],
-      description:
-        '[Halaman Checkout Klien Gagal Uji] Pengujian akhir halaman checkout portal klien tertahan karena respons API pembayaran di server staging selalu gagal. (Ekspektasi: Konfirmasi API normal agar uji akhir halaman checkout dapat diselesaikan sebelum demo klien)',
-      ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY,
-      assignedOwnerId: bambang.id,
-      projectCodeReference: 'PRJ-PORTAL',
-      status: BlockerStatus.ACKNOWLEDGED,
-      raisedAt: minusMinutes(45),
-      acknowledgedAt: minusMinutes(30),
-      targetResolutionAt: plusMinutes(195),
-      isPaused: false,
-      totalPausedSeconds: 0,
-    },
-  });
-
-  // 5D. Tiket D — Terkait Lintas Tim (Pelapor: Nadia QA, PIC: Bambang), OPEN
+  // 5C. Tiket D — Terkait Lintas Tim (Pelapor: Nadia QA, PIC: Bambang), OPEN
+  // (Tiket A "Halaman Checkout Klien Gagal Uji" dibuat LIVE oleh Aditya saat demo!)
   await prisma.blockerTicket.create({
     data: {
       id: DEMO_IDS.TICKET_D_QA,
@@ -385,7 +367,8 @@ async function main() {
     },
   });
 
-  // 6. Rangkai Keterkaitan 3 Tingkat (A -> B -> C) + Terkait Lintas Tim (A <-> D)
+  // 6. Rangkai Keterkaitan Latar Belakang (Tiket B -> Tiket C)
+  // Saat demo, Aditya membuat Tiket A LIVE dan menautkannya ke Tiket B (BLOCKS) + Tiket D (RELATED) -> membentuk rantai 3 tingkat A -> B -> C!
   await (prisma as any).blockerDependency.createMany({
     data: [
       {
@@ -395,26 +378,12 @@ async function main() {
         note: 'API pembayaran baru bisa diuji setelah IP server gateway dibuka vendor.',
         createdByUserId: bambang.id,
       },
-      {
-        blockerId: DEMO_IDS.TICKET_A_CHECKOUT,
-        dependsOnBlockerId: DEMO_IDS.TICKET_B_API,
-        relationType: BlockerDependencyType.BLOCKS,
-        note: 'Halaman checkout baru dapat diuji tuntas setelah API pembayaran staging normal.',
-        createdByUserId: aditya.id,
-      },
-      {
-        blockerId: DEMO_IDS.TICKET_A_CHECKOUT,
-        dependsOnBlockerId: DEMO_IDS.TICKET_D_QA,
-        relationType: BlockerDependencyType.RELATED,
-        note: 'Skenario pengujian QA mengacu pada halaman checkout portal yang sama.',
-        createdByUserId: aditya.id,
-      },
     ],
   });
 
   console.log('\n✅ Data Demo Stakeholder berhasil disiapkan!');
-  console.log('   • Rantai 3 tingkat aktif : Tiket A (Checkout) → Tiket B (API, Dijeda) → Tiket C (Gateway, Dijeda Vendor)');
-  console.log('   • Tautan lintas tim      : Tiket A ↔ Tiket D (QA Skenario)');
+  console.log('   • Latar belakang rantai  : Tiket B (API, Dijeda) → Tiket C (Gateway, Dijeda Vendor 65 mnt)');
+  console.log('   • Siap dibuat LIVE demo  : Tiket A (Checkout) dibuat Aditya & ditautkan ke Tiket B + Tiket D (QA)');
   console.log('   • Pengawasan anti-molor  : Tiket E (Dijeda Internal, Estimasi Jeda Lewat 1 jam)');
   console.log('   • Alur Bantuan & Tutup   : Tiket F (Optimasi Ekspor Excel, siap Beri Bantuan)');
   console.log('   • Harian Aditya hari ini : Bersih (siap demo Morning YELLOW + Before-After + EOD)');

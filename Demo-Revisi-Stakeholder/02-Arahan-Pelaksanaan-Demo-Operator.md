@@ -13,7 +13,7 @@ Buka terminal (PowerShell) di folder proyek `d:\PKL Duta Media\Dutamedia-WorkPul
 npm run demo:seed
 ```
 **✅ Pastikan muncul tulisan:** `✅ Data Demo Stakeholder berhasil disiapkan!`  
-*(Perintah ini aman dijalankan ulang berkali-kali — setiap dijalankan, tiket sampah lama dihapus, harian Aditya hari ini dikosongkan, dan 6 tiket demo dirakit ulang dengan jam terbaru.)*
+*(Perintah ini aman dijalankan ulang berkali-kali — setiap dijalankan, tiket sampah lama dihapus, harian Aditya hari ini dikosongkan, dan 5 tiket latar belakang demo dirakit ulang dengan jam terbaru, sementara Tiket A sengaja tidak ditanam agar dibuat LIVE oleh Aditya di Babak 3A.)*
 
 ### 2. Siapkan 2 File Gambar Bukti (Sudah Tersedia di Folder Ini)
 Pastikan kamu tahu letak 2 file gambar ini untuk Babak 1 (upload bukti *Before–After*):
@@ -151,27 +151,60 @@ Permintaan penghapusan data pribadi klien, audit enkripsi berkas rahasia, atau v
 
 ---
 
-## BABAK 3 — Dependensi Berjenjang 3 Tingkat (`A → B → C`) & Anti-Saling Menunggu (3 Menit)
+## BABAK 3 — Buat Blocker Berantai (`A → B → C`) Secara LIVE & Uji Anti-Saling Menunggu (3 Menit)
 
-### 3A — Pantau Rantai Keterkaitan dari Sisi Staf Biasa (`Blocker Saya`)
-🪟 **Jendela Aktif:** Jendela 2 (`Aditya Nugroho`)
-1. Masih di halaman **`Lapor Blocker`**, klik tab **`Blocker Saya`**.
-2. Pada kartu **`Halaman Checkout Klien Gagal Uji`**, klik pil hijau **`2 Keterkaitan Blocker ▾`**.
-3. **✅ Cek Hasil:** Panel rincian terbuka rapi di dalam kartu menampilkan:
+### 3A — LIVE: Aditya Membuat Tiket A (`Halaman Checkout`) & Menautkan Keterkaitan ke Tiket B & D
+🪟 **Jendela Aktif:** Jendela 2 (`Aditya Nugroho — masih di halaman Lapor Blocker dari Babak 2B`)
+1. Pastikan kamu berada di tab **`Buat Laporan Blocker`** (`/raise-blockers`), lalu isi **Bagian 1 dari 2**:
+   - **Judul Kendala *:**
+```text
+Halaman Checkout Klien Gagal Uji
+```
+   - **Tautkan ke Komitmen / Tugas Hari Ini *(opsional)*:** pilih `[Komitmen #1] Menyelesaikan perbaikan tampilan dan integrasi halaman checkout portal klien PRJ-PORTAL`.
+   - **Kategori Kendala *:** pilih **`Teknis & Kode Program`** *(kelompok `1. Teknis & Sistem`)*.
+   - **Dampak Kendala (Pilih 1–3 Dampak) *:** centang 2 kotak: **`Target & Tenggat Waktu`** dan **`Kepuasan & Hubungan Klien`** *(counter jadi `2 / 3 dipilih`)*.
+   - **Tingkat Keparahan (Severity) *:** biarkan **`High`**.
+   - **Deskripsi Kendala & Upaya Mandiri *:**
+```text
+Pengujian akhir halaman checkout portal klien PRJ-PORTAL gagal karena respons API pembayaran di server staging selalu error 502. Tampilan formulir di komputer lokal sudah berjalan normal.
+```
+   - **Bantuan Konkret yang Diharapkan *(opsional)*:**
+```text
+Koordinasi pengecekan jalur API pembayaran staging agar pengujian checkout klien dapat dilanjutkan
+```
+2. Di **Bagian 2 dari 2 (`Penanggung Jawab Awal & Jalur Kewenangan`)**:
+   - Biarkan default **`Organizational Authority (Struktural)`** & **`Penanggung Jawab Khusus`** pada opsi default (`Otomatis`).
+   - **✅ Cek Hasil:** Kotak biru **`Jalur Penanganan Otomatis`** langsung menampilkan **`Bambang Pratama (Technical Lead 1)`** sebagai Penanggung Jawab Kategori `Teknis & Kode Program`.
+3. **Panel 3 (`Keterkaitan dengan Kendala Lain (Opsional)`) — ESENSI UTAMA:**
+   - Klik tombol **`+ Tautkan Kendala (0)`** di pojok kanan panel.
+   - **Tautan 1 *(Menunggu Prasyarat — `BLOCKS`)*:**
+     - Dropdown kiri: pilih **`API Pembayaran Staging Gagal Merespons (Dijeda Sementara)`**.
+     - Dropdown kanan: biarkan **`Menunggu Prasyarat (Wajib selesai dulu)`**.
+     - Kotak catatan singkat:
+```text
+Halaman checkout baru bisa diuji setelah API pembayaran staging kembali normal
+```
+     - Klik tombol **`+ Tambahkan`**.
+   - **Tautan 2 *(Terkait Lintas Tim — `RELATED`)*:**
+     - Dropdown kiri: pilih **`Skenario Uji Transaksi QA Portal Pembayaran (Menunggu Respons)`**.
+     - Dropdown kanan: ganti ke **`Terkait Lintas Tim (Referensi saja)`**.
+     - Klik tombol **`+ Tambahkan`**.
+4. Klik tombol hijau **`Kirim Laporan Blocker`**, lalu pada kartu sukses klik **`Lihat di Blocker Saya`**.
+5. Pada kartu paling atas **`Halaman Checkout Klien Gagal Uji`**, klik pil hijau **`2 Keterkaitan Blocker ▾`**.
+6. **✅ Cek Hasil:** Panel rincian terbuka rapi di dalam kartu menampilkan keterkaitan yang baru saja dibuat:
    - **`Sedang Menunggu Kendala Lain (1)`** *(kuning)*: `API Pembayaran Staging Gagal Merespons` (`Dijeda Sementara`) — `Pelapor: Siti Rahma · Penanggung Jawab: Bambang Pratama`.
    - **`Terkait Lintas Tim (1)`**: `Skenario Uji Transaksi QA Portal Pembayaran` (`Menunggu Respons`).
-4. Klik lagi pil **`2 Keterkaitan Blocker ▴`** untuk menutupnya (tunjukkan tampilan tetap ringkas).
+7. Klik lagi pil **`2 Keterkaitan Blocker ▴`** untuk menutupnya (tunjukkan tampilan tetap ringkas).
 
-### 3B — Telusuri Rantai 3 Tingkat (`A → B → C`) Secara Klik-Langsung
+### 3B — Bambang Menerima Tiket Baru & Menelusuri Rantai 3 Tingkat (`A → B → C`) Secara Klik-Langsung
 🪟 **Jendela Aktif:** Jendela 4 (`Bambang Pratama — Technical Lead`)
-1. Di sidebar kiri bagian **Management**, klik **`Antrean Blocker`** (`/blockers`).
-2. Klik tiket **`Halaman Checkout Klien Gagal Uji`** (**Tiket A**):
-   - Di panel **`Keterkaitan & Dependensi Kendala`**, tunjukkan **`Sedang Menunggu Kendala Lain (1)`** (`API Pembayaran Staging Gagal Merespons`) & **`Terkait Lintas Tim (1)`**.
-   - **Klik langsung kartu `API Pembayaran Staging Gagal Merespons`** → layar otomatis melompat ke **Tiket B**!
-3. Di **Tiket B (`API Pembayaran Staging Gagal Merespons`)**:
+1. Di sidebar kiri bagian **Management**, klik **`Antrean Blocker`** (`/blockers`), lalu tekan **`F5`** (refresh) agar **Tiket A** yang baru dibuat Aditya muncul di paling atas!
+2. Klik tiket paling atas **`Halaman Checkout Klien Gagal Uji`** (**Tiket A**), lalu klik **`Terima & Tangani`** di kanan atas *(status berubah menjadi `Sedang Ditangani`)*.
+3. Di panel **`Keterkaitan & Dependensi Kendala`**, tunjukkan **`Sedang Menunggu Kendala Lain (1)`** (`API Pembayaran Staging Gagal Merespons`) & **`Terkait Lintas Tim (1)`**, lalu **klik langsung kartu `API Pembayaran Staging Gagal Merespons`** → layar otomatis melompat ke **Tiket B**!
+4. Di **Tiket B (`API Pembayaran Staging Gagal Merespons`)**:
    - **✅ Cek Hasil:** Terlihat **2 arah sekaligus**:
      - **`Sedang Menunggu Kendala Lain (1)`** *(kuning)*: `Server Gateway Staging Error 502` (`Dijeda Sementara`, `Penanggung Jawab: Reza Mahendra`).
-     - **`Sedang Ditunggu oleh Kendala Lain (1)`** *(oranye prioritas)*: `Halaman Checkout Klien Gagal Uji` (`Pelapor: Aditya Nugroho · Penanggung Jawab: Bambang Pratama`).
+     - **`Sedang Ditunggu oleh Kendala Lain (1)`** *(oranye prioritas)*: `Halaman Checkout Klien Gagal Uji` (`Pelapor: Aditya Nugroho · Penanggung Jawab: Bambang Pratama`) — tiket yang barusan dibuat Aditya!
    - **Klik langsung `Server Gateway Staging Error 502`** *(jika muncul toast di luar cakupan antrean karena milik divisi Ops/Infra, jelaskan ke audiens bahwa tiket itu dikelola oleh Reza Mahendra di Jendela 5!)*.
 
 ### 3C — Uji Penolakan Saling Menunggu (Anti-Siklus 2 Tingkat & 3 Tingkat)
@@ -273,7 +306,7 @@ Uji coba ekspor dua puluh ribu baris selesai dalam 4 detik dengan penggunaan mem
 
 ### 5B — Keputusan `Lanjut dengan Mitigasi` (Pengganti "Terima Risiko")
 🪟 **Jendela Aktif:** Jendela 4 (`Bambang`)
-1. Klik **Tiket A** (`Halaman Checkout Klien Gagal Uji`) → klik **`Lanjutkan Penanganan`**.
+1. Klik **Tiket A** (`Halaman Checkout Klien Gagal Uji`) → klik **`Lanjutkan Penanganan`** *(jika statusnya masih `Menunggu Respons`, klik **`Terima & Tangani`** dulu)*.
 2. Klik tombol oranye **`Lanjut dengan Mitigasi`**, lalu isi:
    - **Alasan Lanjut dengan Mitigasi *:**
 ```text

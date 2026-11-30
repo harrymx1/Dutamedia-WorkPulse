@@ -1,7 +1,18 @@
 # Panduan Demo Ringkas & Spontan (10 Menit) — Revisi WorkPulse
 
-> **Konsep:** Alurnya dibuat **ringkas & mengalir santai (10 menit)** — hanya **3 menit** tunjukkan cepat hal-hal yang sudah jelas sekali lihat, lalu **7 menit fokus penuh** pada simulasi insiden nyata berantai yang paling ditunggu atasan.  
-> **Tetap 100% Terpandu:** Setiap langkah tetap mencantumkan **jendela mana, akun/email, menu sidebar, tombol yang diklik, dan teks siap copy–paste** supaya siapapun pelaksananya bisa menjalankan dengan lancar tanpa menebak-nebak.
+> **Konsep:** Ringkas & mengalir santai (**~10 menit**) — hal yang sudah jelas sekali lihat cukup ditunjukkan singkat (**3 menit**), sedangkan **seluruh inti *user journey* yang esensial dicoba LIVE dari awal sampai akhir (7 menit)**: bikin komitmen & uji wajib bukti *Before–After*, **membuat blocker baru secara LIVE sambil menautkan keterkaitannya**, uji anti-saling menunggu, jeda internal ketat, *auto-resume* lintas divisi, hingga pengawasan atasan.  
+> **Tetap 100% Terpandu:** Setiap langkah mencantumkan **jendela mana, akun/email, menu sidebar, tombol yang diklik, dan teks siap salin–tempel (copy–paste)**.
+
+---
+
+## PETA CEPAT: MANA YANG DICOBA LIVE VS MANA YANG LATAR BELAKANG SEED
+
+| Bagian | Dijalankan LIVE saat Demo | Disiapkan di Seed (Latar Belakang) | Alasan Logisnya |
+|---|---|---|---|
+| **Master Kategori HRGA** | Tunjuk layar *(tes tambah live tersedia di Cadangan #1)* | 16 Kategori & 9 Dampak resmi sudah aktif | CRUD admin langsung paham sekali lihat |
+| **Harian (`YELLOW` + *Before–After*)** | **100% LIVE** — Aditya isi Morning (`YELLOW` + upload *Before* + centang tugas baru) & EOD (uji blokir + upload *After*) | Harian Aditya hari ini dikosongkan | Bukti wajib cerdas harus dilihat langsung saat sistem memblokir |
+| **Buat Blocker + Tautkan Dependensi** | **100% LIVE** — Aditya membuat **Tiket A (`Halaman Checkout`)** baru & menautkannya ke **Tiket B** (`Menunggu Prasyarat`) + **Tiket D** (`Terkait Lintas Tim`) | **Tiket B** (`API Pembayaran`, dijeda 50 mnt menunggu C), **Tiket C** (`Server Gateway`, dijeda 65 mnt menunggu Vendor Midtrans), **Tiket D** (`QA`, aktif) | **Tiket A wajib dibuat live** agar atasan menyaksikan proses melapor & menautkan; **Tiket B & C** perlu sudah berjalan 1 jam lalu agar pergeseran SLA ±1 jam & *Auto-Resume* terbukti nyata tanpa menunggu 1 jam di ruang rapat |
+| **Penelusuran, Anti-Siklus, Jeda & *Auto-Resume*** | **100% LIVE** — Bambang terima Tiket A, lompat `A → B`, tes tolak `B → A`, jeda Tiket A (`Kondisi Internal`), lalu Reza selesaikan Tiket C hingga **Tiket B otomatis bangun** | **Tiket E** (jeda internal lewat estimasi 1 jam) & **Tiket F** (cadangan `Beri Bantuan`) | Tiket E membuktikan radar **`Estimasi Jeda Lewat`** tanpa menunggu berjam-jam |
 
 ---
 
@@ -45,30 +56,30 @@ Penyesuaian sementara jam cut-off pagi untuk keperluan demo revisi stakeholder
 
 ---
 
-## BAGIAN 1 — Tunjukkan Cepat Hal yang Sudah Jelas Sekali Lihat (3 Menit)
+## BAGIAN 1 — Master Kategori Dinamis & Bukti Kerja *Before–After* (3 Menit)
 
-### Langkah 1 — Master Kategori & Dampak Dinamis HRGA *(45 detik — cukup tunjuk layar!)*
+### Langkah 1 — Master Kategori & Dampak Dinamis HRGA *(45 detik — cukup tunjuk layar)*
 🪟 **Jendela Aktif:** Jendela 2 (`Dewi Lestari — hrga@dutamedia.com`)  
 📍 **Menu Sidebar:** Administration → **`Kategori & Dampak Blocker`** (`/admin/blocker-taxonomy`)
 
-1. Tunjukkan daftar **16 Kategori** dan **9 Dampak** yang sudah dikelola langsung dari web, lalu arahkan kursor ke tombol **`+ Tambah Kategori`**.
-2. *(Tidak perlu ketik form sekarang — cukup tunjukkan saja, kecuali atasan minta dicoba langsung.)*
-- **💬 Ucapkan:** *"Sesuai masukan kemarin, daftar kategori dan dampak kendala sekarang sudah dinamis. Kalau suatu saat divisi atau jenis kendala bertambah, HRGA tinggal klik Tambah Kategori di sini — langsung muncul di form karyawan tanpa perlu developer."*
+1. Tunjukkan daftar **16 Kategori** dan **9 Dampak** yang kini dikelola langsung dari web, lalu arahkan kursor ke tombol **`+ Tambah Kategori`**.
+2. *(Tidak perlu isi form sekarang agar hemat waktu — kalau atasan minta tes langsung, lihat Aksi Cadangan #1 di bagian bawah.)*
+- **💬 Ucapkan:** *"Sesuai masukan kemarin, kategori dan dampak kendala kini dinamis. Kalau suatu saat jenis kendala bertambah, HRGA tinggal klik Tambah Kategori di sini — langsung muncul di form seluruh karyawan tanpa perlu developer."*
 
 ---
 
-### Langkah 2 — Istilah `YELLOW` & Bukti Kerja *Before–After* Wajib Cerdas *(2 menit)*
+### Langkah 2 — LIVE: Istilah `YELLOW` & Bukti Kerja *Before–After* Wajib Cerdas *(2 menit)*
 🪟 **Jendela Aktif:** Jendela 3 (`Aditya Nugroho — dev.frontend@dutamedia.com`)  
 📍 **Menu Sidebar:** Workspace → **`My Today`** (`/daily/morning`)
 
 **A. Komitmen Pagi (Morning):**
-1. **Slot #1 (tugas perbaikan bug — pakai foto *Before* + status `YELLOW`):**
+1. **Slot #1 (tugas perbaikan bug — unggah bukti *Before* + pilih `YELLOW`):**
    - **Deskripsi Komitmen:**
 ```text
 Menyelesaikan perbaikan tampilan dan integrasi halaman checkout portal klien PRJ-PORTAL
 ```
    - Di kotak **`SEBELUM`**, klik **`Unggah Gambar / File (0/3)`** → pilih **`bukti-before-error-checkout.png`** *(dari `Demo-Revisi-Stakeholder\assets\`)*.
-   - Klik sebentar thumbnail gambarnya agar atasan melihat screenshot error **`HTTP 502`**, lalu tutup preview.
+   - Klik sebentar thumbnail gambarnya agar atasan melihat bukti error **`HTTP 502`**, lalu tutup preview.
    - Klik kartu kuning **`YELLOW`** *(tunjuk bahwa istilah `AMBER` sudah berubah jadi `YELLOW`)*.
 2. **Slot #2 (tugas baru dari nol — cukup centang tanpa berkas awal):**
    - Klik **`+ Tambah Komitmen`**, isi deskripsi:
@@ -79,49 +90,86 @@ Menyusun dokumentasi panduan komponen formulir checkout baru
 3. Klik **`Kirim Komitmen Pagi`**.
 - **✅ Yang Terlihat:** Badge **`YELLOW — Berisiko`** tampil rapi.
 
-**B. Langsung Lompat ke Evaluasi Sore (EOD):**
+**B. Evaluasi Sore (EOD) — Uji Pemblokiran Wajib Bukti *Sesudah*:**
 1. Klik tab **`Evaluasi Sore (EOD)`** (`/daily/eod`) di bagian atas halaman `My Today`.
 2. Pilih hasil **`Selesai (Completed)`** pada Slot #1 & Slot #2, pilih status akhir **`GREEN`**, lalu klik **`Kirim Evaluasi Sore`** **tanpa mengisi bukti Sesudah**.
    - **✅ Yang Terlihat:** Sistem **otomatis memblokir** dengan peringatan wajib melampirkan bukti penyelesaian!
-3. Sekarang lampirkan bukti **`SESUDAH`**:
+3. Sekarang lengkapi bukti **`SESUDAH`**:
    - Slot #1: klik **`Unggah Gambar / File`** → pilih **`bukti-after-checkout-berhasil.png`**.
    - Slot #2: tempel tautan di kotak URL lalu klik **`+ Tautan`**:
 ```text
 https://docs.dutamedia.co.id/frontend/panduan-checkout-v1
 ```
-4. Klik **`Kirim Evaluasi Sore`** → klik sebentar thumbnail **`bukti-after-checkout-berhasil.png`** (tunjuk layar **`HTTP 200 OK`**).
-- **💬 Ucapkan:** *"Pagi fleksibel — tugas baru boleh centang tanpa kondisi awal. Tapi sore saat melapor selesai, wajib ada bukti hasilnya sebelum bisa dikirim."*
+4. Klik **`Kirim Evaluasi Sore`** → klik sebentar thumbnail **`bukti-after-checkout-berhasil.png`** (tunjuk bukti **`HTTP 200 OK`**).
+- **💬 Ucapkan:** *"Pagi fleksibel — tugas baru boleh centang tanpa kondisi awal. Tapi sore saat melapor selesai, wajib melampirkan bukti hasilnya sebelum bisa dikirim."*
 
 ---
 
-## BAGIAN 2 — Simulasi Insiden Nyata: *"Rilis Pembayaran Klien Terhenti"* (7 Menit)
+## BAGIAN 2 — Simulasi Insiden Nyata *End-to-End*: *"Rilis Pembayaran Klien Terhenti"* (7 Menit)
 
-> **💬 Buka cerita (10 detik):** *"Sekarang kita masuk ke inti perbaikan terbesar: simulasi insiden nyata rilis halaman pembayaran klien (`PRJ-PORTAL`). Kendalanya tersangkut berantai 3 tingkat: **Halaman Checkout** (Aditya) menunggu **API Pembayaran** (Bambang), dan API menunggu **Server Gateway** yang ditangani **Reza (Infra)** sambil menunggu **Vendor Midtrans**."*
+> **💬 Buka cerita (10 detik):** *"Sekarang kita masuk ke inti perbaikan terbesar: simulasi insiden nyata rilis portal pembayaran klien (`PRJ-PORTAL`). Sebagai latar belakang, 1 jam lalu tim Backend sudah melaporkan **API Pembayaran Staging gagal merespons** (dipegang Bambang) karena menunggu **Server Gateway Error 502** yang sedang ditangani Reza (Infra) sambil menunggu **Vendor Midtrans**. Sekarang, kita lihat dari awal bagaimana Aditya (Frontend) **melaporkan kendala baru sekaligus menautkan keterkaitannya secara langsung**."*
 
 ---
 
-### Langkah 3 — Peta Rantai 3 Tingkat (`A → B → C`) & Tes Anti-Saling Menunggu *(2 menit)*
+### Langkah 3 — LIVE: Buat Blocker Baru dengan Keterkaitan, Telusuri Rantai `A → B → C`, & Tes Anti-Siklus *(2,5 menit)*
 
-**A. Dari Sisi Staf Biasa (Pelapor):**
+**A. Aditya Membuat Blocker Baru (`Tiket A`) & Menautkan Keterkaitan Secara LIVE:**
 🪟 **Jendela Aktif:** Jendela 3 (`Aditya Nugroho — dev.frontend@dutamedia.com`)  
-📍 **Menu Sidebar:** Workspace → **`Lapor Blocker`** (`/raise-blockers`) → klik tab **`Blocker Saya`**
+📍 **Menu Sidebar:** Workspace → **`Lapor Blocker`** (`/raise-blockers`) *(otomatis terbuka di tab **`Buat Laporan Blocker`**)*
 
-1. Pada kartu **`Halaman Checkout Klien Gagal Uji`**, klik pil hijau **`2 Keterkaitan Blocker ▾`**.
-2. **✅ Yang Terlihat:** Rincian terbuka rapi di dalam kartu:
-   - **`Sedang Menunggu Kendala Lain (1)`** *(kuning)*: `API Pembayaran Staging Gagal Merespons` (`Dijeda Sementara`, `Pelapor: Siti Rahma · Penanggung Jawab: Bambang Pratama`).
-   - **`Terkait Lintas Tim (1)`**: `Skenario Uji Transaksi QA Portal Pembayaran`.
-- **💬 Ucapkan:** *"Staf biasa tidak bisa buka antrean manajemen, tapi lewat tombol ini mereka tetap tahu kendalanya sedang tertahan di tiket mana dan siapa penanggung jawabnya."*
+1. Isi **Bagian 1 dari 2 (`Detail Kendala, Taksonomi & Dampak`)**:
+   - **Judul Kendala *:**
+```text
+Halaman Checkout Klien Gagal Uji
+```
+   - **Tautkan ke Komitmen / Tugas Hari Ini *(opsional)*:** pilih `[Komitmen #1] Menyelesaikan perbaikan tampilan dan integrasi halaman checkout portal klien PRJ-PORTAL`.
+   - **Kategori Kendala *:** pilih **`Teknis & Kode Program`** *(kelompok `1. Teknis & Sistem`)*.
+   - **Dampak Kendala (Pilih 1–3 Dampak) *:** centang 2 kotak: **`Target & Tenggat Waktu`** dan **`Kepuasan & Hubungan Klien`** *(counter berubah jadi `2 / 3 dipilih`)*.
+   - **Tingkat Keparahan (Severity) *:** biarkan **`High`**.
+   - **Deskripsi Kendala & Upaya Mandiri *:**
+```text
+Pengujian akhir halaman checkout portal klien PRJ-PORTAL gagal karena respons API pembayaran di server staging selalu error 502. Tampilan formulir di komputer lokal sudah berjalan normal.
+```
+   - **Bantuan Konkret yang Diharapkan *(opsional)*:**
+```text
+Koordinasi pengecekan jalur API pembayaran staging agar pengujian checkout klien dapat dilanjutkan
+```
+2. Di **Bagian 2 dari 2 (`Penanggung Jawab Awal & Jalur Kewenangan`)**:
+   - Biarkan default **`Organizational Authority (Struktural)`** & **`Penanggung Jawab Khusus`** default (`Otomatis`).
+   - Tunjuk sebentar kotak biru **`Jalur Penanganan Otomatis`**: sistem otomatis mengarahkan kategori `Teknis & Kode Program` ke **`Bambang Pratama (Technical Lead 1)`**!
+3. **INTI ESENSI — Buka Panel 3: `Keterkaitan dengan Kendala Lain (Opsional)`:**
+   - Klik tombol **`+ Tautkan Kendala (0)`** di pojok kanan panel.
+   - **Tautan 1 *(Prasyarat Wajib — `BLOCKS`)*:**
+     - Dropdown kiri (`-- Pilih kendala yang ingin ditautkan --`): pilih **`API Pembayaran Staging Gagal Merespons (Dijeda Sementara)`**.
+     - Dropdown kanan: biarkan **`Menunggu Prasyarat (Wajib selesai dulu)`**.
+     - Kotak catatan singkat:
+```text
+Halaman checkout baru bisa diuji setelah API pembayaran staging kembali normal
+```
+     - Klik tombol **`+ Tambahkan`**.
+   - **Tautan 2 *(Referensi Lintas Tim — `RELATED`)*:**
+     - Dropdown kiri: pilih **`Skenario Uji Transaksi QA Portal Pembayaran (Menunggu Respons)`**.
+     - Dropdown kanan: ubah ke **`Terkait Lintas Tim (Referensi saja)`**.
+     - Klik tombol **`+ Tambahkan`**.
+4. Klik tombol hijau **`Kirim Laporan Blocker`** → di layar sukses klik **`Lihat di Blocker Saya`**.
+5. Pada kartu paling atas **`Halaman Checkout Klien Gagal Uji`**, klik pil hijau **`2 Keterkaitan Blocker ▾`**.
+   - **✅ Yang Terlihat:** Keterkaitan yang baru dibuat Aditya langsung tampil rapi di dalam `Blocker Saya`:
+     - **`Sedang Menunggu Kendala Lain (1)`** *(kuning)*: `API Pembayaran Staging Gagal Merespons` (`Dijeda Sementara`, `Pelapor: Siti Rahma · Penanggung Jawab: Bambang Pratama`).
+     - **`Terkait Lintas Tim (1)`**: `Skenario Uji Transaksi QA Portal Pembayaran` (`Menunggu Respons`).
+- **💬 Ucapkan:** *"Begitu staf melapor dan menautkan kendala terkait, di halaman Blocker Saya mereka langsung bisa memantau kendala mana yang menahan pekerjaannya dan siapa penanggung jawabnya."*
 
-**B. Penelusuran & Uji Tolak Saling Menunggu (PIC Teknis):**
+**B. Bambang Menerima Tiket Baru, Telusuri Rantai 3 Tingkat (`A → B → C`), & Uji Tolak Saling Menunggu:**
 🪟 **Jendela Aktif:** Jendela 4 (`Bambang Pratama — lead.tech@dutamedia.com`)  
 📍 **Menu Sidebar:** Management → **`Antrean Blocker`** (`/blockers`)
 
-1. Di daftar kiri, klik tiket **`Halaman Checkout Klien Gagal Uji`** (**Tiket A**).
-2. Di panel kanan bagian **`Keterkaitan & Dependensi Kendala`**, **klik langsung kartu `API Pembayaran Staging Gagal Merespons`** → layar otomatis melompat ke **Tiket B**!
-3. Di **Tiket B**, tunjuk ke atasan tampilan **2 arah sekaligus**:
+1. Tekan **`F5`** (refresh) → klik tiket paling atas yang baru masuk: **`Halaman Checkout Klien Gagal Uji`** (**Tiket A**).
+2. Klik **`Terima & Tangani`** di kanan atas.
+   - *(Tunjuk sebentar 5 detik ke deretan tombol bahasa kantor yang baru muncul di kanan atas: **`Beri Bantuan`** dan **`Lanjut dengan Mitigasi`** pengganti istilah lama `Terima Risiko`!)*
+3. Gulir ke panel **`Keterkaitan & Dependensi Kendala`**, lalu **klik langsung kartu `API Pembayaran Staging Gagal Merespons`** → layar otomatis melompat ke **Tiket B**!
+4. Di **Tiket B**, tunjuk ke atasan tampilan **2 arah sekaligus**:
    - **`Sedang Menunggu Kendala Lain (1)`** *(kuning)* → `Server Gateway Staging Error 502` (`Penanggung Jawab: Reza Mahendra`).
-   - **`Sedang Ditunggu oleh Kendala Lain (1)`** *(oranye prioritas)* → `Halaman Checkout Klien Gagal Uji` (`Pelapor: Aditya Nugroho`).
-4. **Tes spontan anti-saling menunggu (15 detik):**
+   - **`Sedang Ditunggu oleh Kendala Lain (1)`** *(oranye prioritas)* → `Halaman Checkout Klien Gagal Uji` (`Pelapor: Aditya Nugroho`) — tiket yang baru dibuat Aditya!
+5. **Tes LIVE Anti-Saling Menunggu (15 detik):**
    - Masih di **Tiket B**, klik **`+ Tambah Keterkaitan`**.
    - Biarkan **`Menunggu Prasyarat (Tergantung pada)`** → pilih **`Halaman Checkout Klien Gagal Uji`** → klik **`Simpan Keterkaitan`**.
    - **✅ Yang Terlihat:** Sistem **otomatis menolak** dengan pesan jelas: *`Tidak bisa ditautkan sebagai "Menunggu Prasyarat" karena kedua kendala ini akan saling menunggu...`*
@@ -129,7 +177,7 @@ https://docs.dutamedia.co.id/frontend/panduan-checkout-v1
 
 ---
 
-### Langkah 4 — 3 Pilihan Jeda & Uji Jeda `Kondisi Internal` yang Ketat *(1,5 menit)*
+### Langkah 4 — LIVE: 3 Pilihan Jeda Sejajar & Uji Jeda `Kondisi Internal` yang Ketat *(1,5 menit)*
 🪟 **Jendela Aktif:** Jendela 4 (`Bambang Pratama — lead.tech@dutamedia.com`)  
 📍 **Menu Sidebar:** Management → **`Antrean Blocker`** (`/blockers`)
 
@@ -155,7 +203,7 @@ Validasi formulir dan tampilan tombol sudah diuji terpisah di lokal sehingga tin
 
 ---
 
-### Langkah 5 — Momen Puncak: *Auto-Resume* Lintas Divisi & Batas Waktu Adaptif *(2 menit)*
+### Langkah 5 — LIVE (Momen Puncak): *Auto-Resume* Lintas Divisi & Batas Waktu Adaptif *(1,5 menit)*
 
 **A. Tim Infrastruktur Menyelesaikan Akar Masalah (Tiket C):**
 🪟 **Jendela Aktif:** Jendela 5 (`Reza Mahendra — network.infra@dutamedia.com`)  
@@ -184,14 +232,14 @@ Vendor Midtrans telah mendaftarkan IP server staging dan pengujian gateway kemba
 
 ---
 
-### Langkah 6 — Pengawasan dari Kacamata Atasan *(1,5 menit)*
+### Langkah 6 — LIVE: Pengawasan dari Kacamata Atasan *(1,5 menit)*
 🪟 **Jendela Aktif:** Jendela 5 (Klik **`Keluar`** di pojok kiri bawah dari akun Reza → Login **Arif Budiman — Head of Engineering**: Email `head.eng@dutamedia.com` / Kata Sandi `Password123!`)
 
 **A. Radar Keterlambatan & Pengaman Jeda Molor:**
 📍 **Menu Sidebar:** Management → **`Penuaan & Eskalasi`** (`/blockers/aging`)
 1. Klik kartu KPI baru **`Dijeda Sementara`** untuk memfilter daftar.
 2. **✅ Yang Terlihat:**
-   - **Tiket A (`Halaman Checkout`)** berstatus **`Dijeda (Kondisi Internal)`** — **tidak dihitung `Terlewat`**.
+   - **Tiket A (`Halaman Checkout Klien Gagal Uji`)** berstatus **`Dijeda (Kondisi Internal)`** — **tidak dihitung `Terlewat`**.
    - **Tiket E (`Migrasi Indeks Laporan Transaksi Lambat`)** menampilkan badge kuning **`Estimasi Jeda Lewat`** → atasan langsung tahu jika ada jeda yang melewati jadwal janjinya!
 
 **B. Notifikasi Pengawasan Jeda Internal:**
@@ -201,7 +249,7 @@ Vendor Midtrans telah mendaftarkan IP server staging dan pengujian gateway kemba
    - Judul langsung menyebut kendalanya: **`Tiket Kendala Dijeda (Kondisi Internal): Halaman Checkout Klien Gagal Uji`** *(tidak pakai kode `#BLK-...`)*.
    - Isi lengkap & jelas: **`Pelapor: Aditya Nugroho`**, **`Dijeda Oleh: Bambang Pratama`**, **`Alasan`**, **`Langkah Sementara Selama Menunggu`**, dan **`Estimasi Lanjut`** format **`WIB`**.
 3. Tutup popup.
-- **💬 Penutup Singkat:** *"Seluruh masukan operasional dari demo pertama sudah berjalan utuh — bahasa ramah, bukti kerja before-after, kategori dinamis, sampai rantai dependensi & jeda yang adil sekaligus tetap diawasi atasan. Tahap berikutnya (Gelombang 4) tinggal menyepakati aturan Sistem Poin & Bobot Kerja bersama Bapak/Ibu."*
+- **💬 Penutup Singkat:** *"Seluruh masukan operasional dari demo pertama sudah berjalan utuh — bahasa ramah, bukti kerja before-after, kategori dinamis, sampai pembuatan blocker berantai, jeda yang adil, auto-resume lintas divisi, dan pengawasan atasan. Tahap berikutnya (Gelombang 4) tinggal menyepakati aturan Sistem Poin & Bobot Kerja bersama Bapak/Ibu."*
 
 ---
 
@@ -229,4 +277,4 @@ Kembalikan jam cut-off pagi ke jadwal normal kantor setelah demo selesai
    - 🪟 **Jendela 3 (`Aditya`)** → **`Lapor Blocker` → `Blocker Saya`** → tekan **`F5`** → tunjuk 3 tombol baru di bawah bantuan (`Tutup Tiket`, `Terima Bantuan`, `Kembalikan Tiket`) → klik **`Tutup Tiket`**.
    - 🪟 **Jendela 5 (`Arif`)** → **`Pulse Dashboard`** → gulir ke **`Feed Dukungan Lintas Fungsi`** → bantuan Bambang tampil bersih tanpa kebocoran log jeda!
 3. **Atasan minta lihat keputusan `Lanjut dengan Mitigasi` (pengganti *Terima Risiko*):**
-   - 🪟 **Jendela 4 (`Bambang`)** → klik **Tiket A** → **`Lanjutkan Penanganan`** → klik tombol oranye **`Lanjut dengan Mitigasi`** → isi alasan & solusi sementara → simpan *(tunjuk hasil tampil 1 kali rapi di Riwayat tanpa kotak dobel)*.
+   - 🪟 **Jendela 4 (`Bambang`)** → klik **Tiket A** → klik **`Lanjutkan Penanganan`** *(jika statusnya masih `Menunggu Respons`, klik **`Terima & Tangani`** dulu)* → klik tombol oranye **`Lanjut dengan Mitigasi`** → isi alasan & rencana mitigasi → simpan *(tunjuk hasil tampil 1 kali rapi di Riwayat tanpa kotak dobel)*.

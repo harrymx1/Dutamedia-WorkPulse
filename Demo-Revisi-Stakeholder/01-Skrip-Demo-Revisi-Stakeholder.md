@@ -27,17 +27,17 @@ Agar demo mengalir logis seperti hari kerja sungguhan (bukan lompat-lompat fitur
 
 ```mermaid
 flowchart LR
-  A["Tiket A: Halaman Checkout Klien Gagal Uji\n(Pelapor: Aditya | PIC: Bambang)\nStatus: Sedang Ditangani"]
-  B["Tiket B: API Pembayaran Staging Gagal Merespons\n(Pelapor: Siti | PIC: Bambang)\nStatus: Dijeda (Menunggu Blocker Lain)"]
-  C["Tiket C: Server Gateway Staging Error 502\n(Pelapor: Siti | PIC: Reza Infra)\nStatus: Dijeda (Vendor Midtrans)"]
-  D["Tiket D: Skenario Uji QA Portal\n(Pelapor: Nadia QA | PIC: Bambang)\nStatus: Menunggu Respons"]
+  A["Tiket A: Halaman Checkout Klien Gagal Uji\n(DIBUAT LIVE saat Demo oleh Aditya | PIC: Bambang)\nDitautkan langsung saat melapor!"]
+  B["Tiket B: API Pembayaran Staging Gagal Merespons\n(Latar Belakang Seed | PIC: Bambang)\nStatus: Dijeda (Menunggu Blocker Lain)"]
+  C["Tiket C: Server Gateway Staging Error 502\n(Latar Belakang Seed | PIC: Reza Infra)\nStatus: Dijeda 65 mnt (Vendor Midtrans)"]
+  D["Tiket D: Skenario Uji QA Portal\n(Latar Belakang Seed | PIC: Bambang)\nStatus: Menunggu Respons"]
 
-  A -- "Menunggu Prasyarat" --> B
+  A -- "Menunggu Prasyarat (ditautkan LIVE)" --> B
   B -- "Menunggu Prasyarat" --> C
-  A -. "Terkait Lintas Tim" .- D
+  A -. "Terkait Lintas Tim (ditautkan LIVE)" .- D
 ```
 
-Selain 4 tiket inti di atas, seeder demo juga menyiapkan **2 tiket pendukung** agar seluruh skenario pinggiran (*edge case*) langsung terbukti tanpa menunggu berjam-jam:
+Seeder demo sengaja hanya menanam **5 tiket latar belakang** (`Tiket B`, `Tiket C`, `Tiket D`, `Tiket E`, dan `Tiket F`) yang membutuhkan konteks berjalan sebelumnya — sementara **Tiket A dibuat LIVE di depan stakeholder** agar audiens menyaksikan langsung pengalaman pelapor membuat blocker sekaligus menautkan keterkaitannya:
 - **Tiket E (`Migrasi Indeks Laporan Transaksi Lambat`):** Tiket jeda `Kondisi Internal` yang estimasi lanjutnya **sudah lewat 1 jam** → membuktikan badge **`ESTIMASI JEDA LEWAT`** di radar atasan.
 - **Tiket F (`Optimasi Memori Ekspor Laporan Excel`):** Tiket aktif milik Aditya → siap langsung untuk demo **`Beri Bantuan`** → **`Tutup Tiket` / `Kembalikan Tiket`** dan bukti kebersihan **`Feed Dukungan Lintas Fungsi`** di Pulse Dashboard.
 
@@ -46,7 +46,7 @@ Selain 4 tiket inti di atas, seeder demo juga menyiapkan **2 tiket pendukung** a
 ## 3. Susunan 6 Babak Presentasi & Kalimat Kunci Presenter
 
 ### Babak 0 — Persiapan Awal (Sebelum Presentasi Dimulai, 1 Menit)
-- Pastikan perintah `npm run demo:seed` sudah dijalankan (database bersih dari tiket uji coba lama & 6 tiket demo aktif dengan waktu relatif terhadap jam saat ini).
+- Pastikan perintah `npm run demo:seed` sudah dijalankan (database bersih dari tiket uji coba lama & 5 tiket latar belakang aktif dengan waktu relatif terhadap jam saat ini; Tiket A siap dibuat LIVE di Babak 3).
 - Jika presentasi dilakukan lewat pukul **09:30 WIB**, Direktur melonggarkan sementara jam cut-off pagi di `/admin/policies` agar demo Morning Commitment di Babak 1 bisa berjalan mulus (nanti dikembalikan ke `09:00 / 09:30` di Babak 6).
 
 ---
@@ -75,14 +75,15 @@ Selain 4 tiket inti di atas, seeder demo juga menyiapkan **2 tiket pendukung** a
 
 ---
 
-### Babak 3 — Rantai Dependensi 3 Tingkat (`A → B → C`), Akses Pelapor, & Anti-Saling Menunggu (3 Menit)
+### Babak 3 — Buat Blocker Berantai (`A → B → C`) Secara LIVE, Akses Pelapor, & Anti-Saling Menunggu (3 Menit)
 - **Aktor:** Aditya (`dev.frontend`) → Bambang (`lead.tech`) → Reza (`network.infra`).
 - **Yang Ditunjukkan:**
-  1. **Sudut Pandang Staf Biasa (`Blocker Saya`):** Aditya mengklik pil **`2 Keterkaitan Blocker ▾`** pada **Tiket A (`Halaman Checkout Klien Gagal Uji`)** → rincian terbuka rapi di dalam kartu menampilkan **`Sedang Menunggu Kendala Lain`** (warna kuning) dan **`Terkait Lintas Tim`**, lengkap dengan nama **`Pelapor · Penanggung Jawab`**.
-  2. **Penelusuran 3 Tingkat di `Antrean Blocker` (Bambang):**
-     - Buka **Tiket A** → klik **`API Pembayaran Staging Gagal Merespons`** → melompat ke **Tiket B** (terlihat dua arah sekaligus: *Sedang Menunggu* Tiket C & *Sedang Ditunggu oleh* Tiket A berwarna oranye prioritas!).
-     - Klik **`Server Gateway Staging Error 502`** → melompat ke **Tiket C** (akar masalah di Reza Infra).
-  3. **Bukti Anti-Saling Menunggu (2-Tingkat & 3-Tingkat):**
+  1. **Pembuatan Blocker Baru + Tautan Keterkaitan LIVE (`/raise-blockers`):** Aditya membuat **Tiket A (`Halaman Checkout Klien Gagal Uji`)** secara langsung, memilih kategori `Teknis & Kode Program` (otomatis diarahkan ke `Bambang Pratama`), mencentang 2 dampak, lalu membuka panel **`Keterkaitan dengan Kendala Lain (Opsional)`** dan menautkannya ke **Tiket B (`Menunggu Prasyarat`)** dan **Tiket D (`Terkait Lintas Tim`)**.
+  2. **Sudut Pandang Staf Biasa (`Blocker Saya`):** Setelah kirim, Aditya membuka **`Blocker Saya`** dan mengklik pil **`2 Keterkaitan Blocker ▾`** pada Tiket A yang barusan dibuat → rincian terbuka rapi di dalam kartu menampilkan **`Sedang Menunggu Kendala Lain`** (kuning) dan **`Terkait Lintas Tim`**, lengkap dengan nama **`Pelapor · Penanggung Jawab`**.
+  3. **Penelusuran 3 Tingkat di `Antrean Blocker` (Bambang):**
+     - Refresh antrean → terima **Tiket A** (`Terima & Tangani`) → klik **`API Pembayaran Staging Gagal Merespons`** → melompat ke **Tiket B** (terlihat dua arah sekaligus: *Sedang Menunggu* Tiket C & *Sedang Ditunggu oleh* Tiket A berwarna oranye prioritas!).
+     - Tunjuk akar masalah **Tiket C** (`Server Gateway Staging Error 502`) di Reza Infra.
+  4. **Bukti Anti-Saling Menunggu (2-Tingkat & 3-Tingkat):**
      - Di **Tiket B** (Bambang), coba tautkan menunggu **Tiket A** → sistem menolak dengan pesan bahasa Indonesia jelas menyebut judul asli kedua tiket (*"kedua kendala ini akan saling menunggu..."*).
      - Di **Tiket C** (Reza), coba tautkan menunggu **Tiket A** → sistem juga mendeteksi dan menolak **rantai memutar 3 tingkat (`C → A → B → C`)**!
 - **Kalimat Kunci Presenter:**
