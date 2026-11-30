@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import {
   GitBranch,
   Link2,
@@ -146,6 +146,14 @@ function closeAddForm() {
   linkNote.value = '';
   localError.value = null;
 }
+
+watch(
+  () => props.ticketId,
+  () => {
+    closeAddForm();
+    candidates.value = [];
+  },
+);
 
 async function submitLink() {
   if (!selectedTargetId.value) {

@@ -141,4 +141,31 @@ describe('BlockerDependencyPanel.vue (Pilar 3A — Keterkaitan & Dependensi DAG)
 
     expect(wrapper.find('[data-testid="blocker-dependency-panel"]').exists()).toBe(false);
   });
+
+  it('closes the inline add form and clears error when switching to a different ticketId', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ success: true, data: [] }),
+      }),
+    );
+
+    const wrapper = mount(BlockerDependencyPanel, {
+      props: {
+        ticketId: 'blk-2',
+        dependencies: [],
+        dependents: [],
+      },
+    });
+
+    await wrapper.find('[data-testid="btn-open-add-dependency"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="select-dependency-target"]').exists()).toBe(true);
+
+    await wrapper.setProps({ ticketId: 'blk-1' });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="select-dependency-target"]').exists()).toBe(false);
+  });
 });

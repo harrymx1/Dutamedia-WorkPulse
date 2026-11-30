@@ -1482,6 +1482,7 @@ onMounted(() => {
 
               <!-- Panel Keterkaitan & Dependensi Antar-Blocker (Pilar 3A) -->
               <BlockerDependencyPanel
+                :key="selectedTicket.id"
                 :ticket-id="selectedTicket.id"
                 :dependencies="selectedTicket.dependencies || []"
                 :dependents="selectedTicket.dependents || []"
