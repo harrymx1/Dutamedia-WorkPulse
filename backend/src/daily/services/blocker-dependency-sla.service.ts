@@ -58,6 +58,22 @@ export function formatShortBlockerCode(id?: string | null): string {
   return `#BLK-${String(id || '').slice(0, 6).toUpperCase()}`;
 }
 
+export function extractBlockerTitle(
+  rawDescription?: string | null,
+  fallbackId?: string | null,
+): string {
+  const raw = String(rawDescription || '').trim();
+  if (raw) {
+    const withoutExp = raw.replace(/\s*\(Ekspektasi:\s*[^)]*\)\s*$/i, '').trim();
+    const match = withoutExp.match(/^\[(.+?)\]\s*(.*)$/s);
+    if (match && match[1]?.trim()) {
+      return match[1].trim();
+    }
+    return withoutExp.length > 80 ? `${withoutExp.slice(0, 77)}...` : withoutExp;
+  }
+  return formatShortBlockerCode(fallbackId);
+}
+
 const ID_MONTHS_SHORT = [
   'Jan',
   'Feb',
@@ -577,6 +593,20 @@ export class BlockerDependencySlaService {
       },
     });
 
+    const ticketTitle = extractBlockerTitle(ticket.description, blockerId);
+    let actorName = 'Penanggung Jawab';
+    if (actorUserId === ticket.assignedOwnerId && ticket.assignedOwner?.fullName) {
+      actorName = ticket.assignedOwner.fullName;
+    } else if (actorUserId === ticket.raisedByUserId && ticket.raisedBy?.fullName) {
+      actorName = ticket.raisedBy.fullName;
+    } else if ((this.prisma as any).user?.findUnique) {
+      const actor = await this.prisma.user.findUnique({
+        where: { id: actorUserId },
+        select: { fullName: true },
+      });
+      if (actor?.fullName) actorName = actor.fullName;
+    }
+
     const categoryLabel = BLOCKER_PAUSE_CATEGORY_LABELS[dto.category];
     const detailLines = [
       ...(cleanExternalParty ? [`Pihak Eksternal: ${cleanExternalParty}`] : []),
@@ -586,7 +616,12 @@ export class BlockerDependencySlaService {
         ? [`Estimasi Lanjut: ${formatWibDateTime(parsedExpectedResumeAt)}`]
         : []),
     ];
-    const notificationLines = [`Kategori Jeda: ${categoryLabel}`, ...detailLines];
+    const notificationLines = [
+      `Judul Kendala: ${ticketTitle}`,
+      `Dijeda Oleh: ${actorName}`,
+      `Penyebab Jeda: ${categoryLabel}`,
+      ...detailLines,
+    ];
 
     if ((this.prisma as any).supportContribution?.create) {
       await this.prisma.supportContribution.create({
@@ -644,12 +679,11 @@ export class BlockerDependencySlaService {
       }
     }
 
-    const code = formatShortBlockerCode(blockerId);
     await this.sendNotifications(
       Array.from(recipients),
       'BLOCKER_PAUSED',
-      `Tiket Kendala Dijeda (${categoryLabel}): ${code}`,
-      `${code} dijeda sementara (jam SLA dibekukan).\n${notificationLines.join('\n')}`,
+      `Tiket Kendala Dijeda (${categoryLabel}): ${ticketTitle}`,
+      `Kendala "${ticketTitle}" dijeda sementara oleh ${actorName} (hitungan batas waktu dihentikan sementara).\n${notificationLines.join('\n')}`,
       `/blockers?ticketId=${blockerId}`,
       blockerId,
       now,
@@ -796,14 +830,14 @@ export class BlockerDependencySlaService {
       recipients.add(ticket.assignedOwnerId);
     }
 
-    const code = formatShortBlockerCode(blockerId);
+    const ticketTitle = extractBlockerTitle(ticket.description, blockerId);
     await this.sendNotifications(
       Array.from(recipients),
       'BLOCKER_RESUMED',
       options?.isAutoResumed
-        ? `Tiket Dilanjutkan Otomatis (Prasyarat Selesai): ${code}`
-        : `Penanganan Tiket Dilanjutkan: ${code}`,
-      `${code} kembali aktif ditangani setelah jeda ${durationLabel}. Target SLA telah diperpanjang otomatis.\nCatatan: ${cleanNote}`,
+        ? `Kendala Dilanjutkan Otomatis (Prasyarat Selesai): ${ticketTitle}`
+        : `Penanganan Kendala Dilanjutkan: ${ticketTitle}`,
+      `Kendala "${ticketTitle}" kembali aktif ditangani setelah jeda ${durationLabel}. Target batas penanganan telah disesuaikan otomatis.\nJudul Kendala: ${ticketTitle}\nDurasi Jeda: ${durationLabel}\nCatatan: ${cleanNote}`,
       `/blockers?ticketId=${blockerId}`,
       blockerId,
       now,
@@ -853,7 +887,16 @@ export class BlockerDependencySlaService {
       },
     });
 
-    const completedCode = formatShortBlockerCode(completedBlockerId);
+    let completedTitle = formatShortBlockerCode(completedBlockerId);
+    if ((this.prisma as any).blockerTicket?.findUnique) {
+      const completedTicket = await this.prisma.blockerTicket.findUnique({
+        where: { id: completedBlockerId },
+        select: { description: true },
+      });
+      if (completedTicket?.description) {
+        completedTitle = extractBlockerTitle(completedTicket.description, completedBlockerId);
+      }
+    }
     const now = this.clockService.now();
 
     for (const link of waitingLinks || []) {
@@ -871,7 +914,7 @@ export class BlockerDependencySlaService {
         continue;
       }
 
-      const depCode = formatShortBlockerCode(dependentTicket.id);
+      const dependentTitle = extractBlockerTitle(dependentTicket.description, dependentTicket.id);
       if (
         dependentTicket.status === BlockerStatus.PAUSED &&
         dependentTicket.pauseCategory === BlockerPauseCategory.DEPENDENCY_WAIT
@@ -882,7 +925,7 @@ export class BlockerDependencySlaService {
           {},
           {
             isAutoResumed: true,
-            systemReason: `Seluruh tiket prasyarat (termasuk ${completedCode}) telah selesai. Penanganan ${depCode} dilanjutkan otomatis.`,
+            systemReason: `Seluruh kendala prasyarat (termasuk "${completedTitle}") telah selesai. Penanganan "${dependentTitle}" dilanjutkan otomatis.`,
           },
         );
         autoResumedIds.push(dependentTicket.id);
@@ -895,8 +938,8 @@ export class BlockerDependencySlaService {
         await this.sendNotifications(
           recipients,
           'BLOCKER_DEPENDENCY_UNBLOCKED',
-          `Prasyarat Selesai — Tiket Siap Dilanjutkan: ${depCode}`,
-          `Tiket prasyarat ${completedCode} telah selesai ditangani. Seluruh ketergantungan untuk ${depCode} kini sudah terbuka dan siap dituntaskan.`,
+          `Prasyarat Selesai — Kendala Siap Dilanjutkan: ${dependentTitle}`,
+          `Kendala prasyarat "${completedTitle}" telah selesai ditangani. Seluruh ketergantungan untuk "${dependentTitle}" kini sudah terbuka dan siap dituntaskan.\nJudul Kendala: ${dependentTitle}\nPrasyarat Selesai: ${completedTitle}`,
           `/blockers?ticketId=${dependentTicket.id}`,
           dependentTicket.id,
           now,
