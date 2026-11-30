@@ -70,7 +70,12 @@ export async function apiClient<T = any>(
       try {
         responseBody = JSON.parse(rawText);
       } catch {
-        responseBody = rawText ? { message: rawText } : null;
+        const trimmed = rawText.trim();
+        const looksLikeHtml =
+          /^<!doctype\s+html/i.test(trimmed) ||
+          /^<html[\s>]/i.test(trimmed) ||
+          /<(head|body|style)\b/i.test(trimmed);
+        responseBody = trimmed && !looksLikeHtml ? { message: trimmed } : null;
       }
     } catch {
       responseBody = null;
@@ -107,6 +112,16 @@ export async function apiClient<T = any>(
           'Terlalu banyak percobaan masuk atau permintaan dalam waktu singkat. Demi keamanan sistem, silakan tunggu 1 menit sebelum mencoba kembali.',
         details: [],
         statusCode: 429,
+      });
+    }
+
+    if (response.status === 502 || response.status === 503 || response.status === 504) {
+      throw new ApiError({
+        code: 'SERVER_UNAVAILABLE',
+        message:
+          'Server sedang memuat ulang atau sementara tidak dapat dijangkau. Tunggu beberapa detik lalu coba klik lagi.',
+        details: [],
+        statusCode: response.status,
       });
     }
 
