@@ -640,20 +640,14 @@ async function removeLink(edgeId: string) {
   gap: 6px;
   font-size: 0.78rem;
   font-weight: 700;
-  color: #1E293B;
+  color: #334155;
   margin-top: 2px;
 }
 
-.dep-group-label.is-wait {
-  color: #92400E;
-}
-
-.dep-group-label.is-downstream {
-  color: #00674D;
-}
-
+.dep-group-label.is-wait,
+.dep-group-label.is-downstream,
 .dep-group-label.is-related {
-  color: #475569;
+  color: #334155;
 }
 
 .dep-list {
