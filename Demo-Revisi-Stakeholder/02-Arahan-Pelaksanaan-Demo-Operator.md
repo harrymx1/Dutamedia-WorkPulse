@@ -89,7 +89,7 @@ Menyusun dokumentasi panduan komponen formulir checkout baru untuk tim frontend
 ```text
 Menyesuaikan label tombol pembayaran sesuai revisi mendadak tim produk untuk demo klien
 ```
-   - **Alasan Penambahan:** pilih **`Permintaan Mendesak Klien / Proyek`** *(atau `Instruksi Langsung Atasan`)*.
+   - **Alasan Pekerjaan Tambahan *:** pilih **`Pengalihan Prioritas Kerja`** *(atau jika pilih **`Penugasan Baru dari Atasan`**, pilih atasan yang menugaskan di kolom bawahnya)*.
    - Pada kotak **`SEBELUM`**, tempel tautan di kotak URL lalu klik **`+ Tautan`**:
 ```text
 https://docs.dutamedia.co.id/prj-portal/revisi-label-checkout
