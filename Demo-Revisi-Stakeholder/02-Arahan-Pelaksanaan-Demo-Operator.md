@@ -42,10 +42,10 @@ Buka **`https://dutamedia-workpulse.vercel.app/login`** pada 5 profil/jendela br
 1. Di sidebar kiri bagian **Administration**, klik **`Kebijakan & Cut-off`** (`/admin/policies`).
 2. Klik tombol **`+ Buat Versi Kebijakan Baru`**.
 3. Isi formulir:
-   - **Kategori Kebijakan *:** `1. Jam Kerja & Batas Waktu Check-In (Check-In Timing)`
-   - **Batas Tepat Waktu Pagi *:** `16:30` · **Batas Kunci Pagi (Cut-Off) *:** `17:00` *(atau 2 jam di atas jam demo saat ini)*
-   - **Batas Tepat Waktu Sore (EOD) *:** `17:00` · **Batas Kunci Sore (Cut-Off) *:** `21:00`
-   - **Tanggal Mulai Berlaku *:** *(biarkan tanggal hari ini)* · **Tanggal Berakhir:** *(kosongkan)*
+   - **Kategori Kebijakan *:** `Jam Kerja & Batas Pengiriman (Cut-Off)`
+   - **Batas Tepat Waktu Pagi *:** `16:30` · **Batas Kunci Pengisian Pagi (Cut-Off) *:** `17:00` *(atau 2 jam di atas jam demo saat ini)*
+   - **Batas Tepat Waktu Sore (EOD) *:** `17:00` · **Batas Kunci Pengisian Sore (Cut-Off) *:** `21:00`
+   - **Tanggal Mulai Berlaku *:** *(biarkan tanggal hari ini)* · **Tanggal Berakhir (Opsional):** *(kosongkan)*
    - **Alasan Perubahan Kebijakan *:**
 ```text
 Penyesuaian sementara batas waktu pagi untuk pelaksanaan demo revisi stakeholder
@@ -60,32 +60,36 @@ Penyesuaian sementara batas waktu pagi untuk pelaksanaan demo revisi stakeholder
 ### 1A — Komitmen Pagi: Status `YELLOW`, Upload Bukti *Before*, & Opsi Tugas Baru Tanpa Kondisi Awal
 🪟 **Jendela Aktif:** Jendela 2 (`Aditya Nugroho — Frontend Dev`)
 1. Di sidebar kiri, klik **`My Today`** (`/daily/morning`).
-2. Pada **Slot #1**, isi komitmen perbaikan bug (memakai upload gambar *Before* + status **`YELLOW`**):
-   - **Deskripsi Komitmen:**
+2. Pada **Komitmen #1**, isi komitmen perbaikan bug (memakai upload gambar *Before* + status **`YELLOW`**):
+   - **Teks Komitmen Terukur *:**
 ```text
 Menyelesaikan perbaikan tampilan dan integrasi halaman checkout portal klien PRJ-PORTAL
 ```
-   - **Proyek Terkait:** pilih `PRJ-PORTAL` *(jika tersedia di dropdown)*.
-   - Pada kotak **`SEBELUM — Bukti Kondisi Awal`**, klik tombol **`Unggah Gambar / File (0/3)`** → pilih file **`bukti-before-error-checkout.png`** dari folder `Demo-Revisi-Stakeholder\assets\`.
+   - **Proyek Terkait (Opsional):** pilih `[PRJ-PORTAL] Dutamedia Client Portal v2.4`.
+   - Pada kotak **`SEBELUM`**, klik tombol **`Unggah Gambar / File (0/3)`** → pilih file **`bukti-before-error-checkout.png`** dari folder `Demo-Revisi-Stakeholder\assets\`.
    - **✅ Cek Hasil:** Thumbnail gambar muncul dan badge kanan atas berubah hijau **`Terpenuhi`**. Klik sebentar thumbnail gambarnya agar audiens melihat preview *Before (HTTP 502 Error)*, lalu tutup preview.
-   - Pada **Tingkat Risiko Awal**, klik kartu kuning **`YELLOW`** *(tunjukkan ke audiens istilahnya sudah bukan `AMBER`)*.
-3. Klik **`+ Tambah Komitmen`** untuk mengisi **Slot #2** (tugas baru dari nol — membuktikan *Smart Mandatory* tidak menyulitkan):
-   - **Deskripsi Komitmen:**
+   - Pada **Tingkat Risiko Tugas Hari Ini ***, klik kartu kuning **`YELLOW`** *(tunjukkan ke audiens istilahnya sudah bukan `AMBER`)*.
+   - Karena memilih `YELLOW`, muncul kolom wajib **`Uraian Resiko atau Potensi Kendala *`** — isi dengan:
+```text
+Menunggu kestabilan respons API pembayaran di server staging untuk uji checkout penuh
+```
+3. Klik **`+ Tambah Slot Komitmen (1/3)`** untuk mengisi **Komitmen #2** (tugas baru dari nol — membuktikan *Smart Mandatory* tidak menyulitkan):
+   - **Teks Komitmen Terukur *:**
 ```text
 Menyusun dokumentasi panduan komponen formulir checkout baru untuk tim frontend
 ```
-   - Pada kotak **`SEBELUM`**, **jangan upload file**, cukup centang kotak **`Belum ada berkas/tautan awal (tugas baru dari nol)`**.
+   - Pada kotak **`SEBELUM`**, **jangan upload file**, cukup centang kotak **`Belum ada berkas/tautan awal (tugas baru dari nol atau koordinasi lisan)`**.
    - **✅ Cek Hasil:** Badge langsung berubah hijau **`Terpenuhi`**.
-   - Biarkan **Tingkat Risiko Awal** di **`GREEN`**.
-4. Klik tombol hijau **`Kirim Komitmen Pagi`** (atau `Simpan Komitmen Pagi`).
+   - Biarkan **Tingkat Risiko Tugas Hari Ini *** di **`GREEN`**.
+4. Klik tombol hijau **`Kirim Morning Commitment`**.
 5. **✅ Cek Hasil:** Status komitmen hari ini tersimpan dan menampilkan badge **`YELLOW — Berisiko`**.
 - **💬 Kalimat Singkat ke Audiens:** *"Sekarang istilahnya sudah pakai YELLOW (Kuning), dan bukti pagi memakai Wajib Cerdas: tugas perbaikan melampirkan screenshot error awal, sementara tugas baru dari nol cukup centang pernyataan."*
 
 ### 1B — Tugas Tambahan (*Additional Work*) dengan Bukti Tautan Awal
 🪟 **Jendela Aktif:** Jendela 2 (`Aditya Nugroho`)
-1. Di bagian atas halaman `My Today`, klik tab **`Tugas Tambahan`** (`/daily/additional-work`).
+1. Di bilah langkah bagian atas halaman `My Today`, klik tab **`2 Additional Work`** (`/daily/additional-work`).
 2. Isi formulir tugas mendadak:
-   - **Deskripsi Pekerjaan Tambahan:**
+   - **Deskripsi Pekerjaan Tambahan *:**
 ```text
 Menyesuaikan label tombol pembayaran sesuai revisi mendadak tim produk untuk demo klien
 ```
@@ -94,19 +98,19 @@ Menyesuaikan label tombol pembayaran sesuai revisi mendadak tim produk untuk dem
 ```text
 https://docs.dutamedia.co.id/prj-portal/revisi-label-checkout
 ```
-3. Klik **`Simpan Tugas Tambahan`**.
+3. Klik **`+ Tambahkan Pekerjaan`**.
 4. **✅ Cek Hasil:** Tugas tambahan muncul di daftar dengan tautan bukti awal terlampir.
 
 ### 1C — Evaluasi Sore (EOD): Uji Pemblokiran Wajib Bukti *Sesudah* & Upload Hasil
 🪟 **Jendela Aktif:** Jendela 2 (`Aditya Nugroho`)
-1. Klik tab **`Evaluasi Sore (EOD)`** (`/daily/eod`).
+1. Di bilah langkah bagian atas halaman `My Today`, klik tab **`3 EOD Outcome`** (`/daily/eod`).
 2. **Uji Pemblokiran Otomatis (Smart Mandatory):**
-   - Pada **Komitmen #1** (`checkout portal klien`), pilih status hasil **`Selesai (Completed)`**, biarkan bukti **`SESUDAH`** kosong.
-   - Pada **Komitmen #2** & **Tugas Tambahan**, pilih **`Selesai (Completed)`** (biarkan bukti **`SESUDAH`** kosong dulu).
-   - Pilih status akhir hari **`GREEN`**, lalu klik **`Kirim Evaluasi Sore`**.
-   - **✅ Cek Hasil:** Sistem **menolak pengiriman** dengan peringatan merah: *`Wajib melampirkan minimal 1 bukti penyelesaian (file, gambar, atau tautan) pada tahap Sesudah untuk status Selesai / Sebagian.`*
+   - Pada **Komitmen #1** (`checkout portal klien`), pilih hasil **`Selesai`**, biarkan bukti **`SESUDAH`** kosong.
+   - Pada **Komitmen #2** & **Tugas Tambahan**, pilih **`Selesai`** (biarkan bukti **`SESUDAH`** kosong dulu).
+   - Pilih status akhir hari **`GREEN`**, lalu klik **`Kirim Evaluasi EOD`**.
+   - **✅ Cek Hasil:** Sistem **menolak pengiriman** dengan peringatan merah wajib melampirkan minimal 1 bukti penyelesaian pada tahap Sesudah.
 3. **Sekarang lengkapi bukti *Sesudah* lalu kirim:**
-   - Pada **Komitmen #1**, klik **`Unggah Gambar / File`** di kotak **`SESUDAH`** → pilih **`bukti-after-checkout-berhasil.png`**.
+   - Pada **Komitmen #1**, klik **`Unggah Gambar / File (0/3)`** di kotak **`SESUDAH`** → pilih **`bukti-after-checkout-berhasil.png`**.
    - Pada **Komitmen #2**, tempel tautan lalu klik **`+ Tautan`**:
 ```text
 https://docs.dutamedia.co.id/frontend/panduan-checkout-v1
@@ -115,7 +119,7 @@ https://docs.dutamedia.co.id/frontend/panduan-checkout-v1
 ```text
 https://staging-portal.dutamedia.co.id/checkout/preview
 ```
-   - Klik **`Kirim Evaluasi Sore`**.
+   - Klik **`Kirim Evaluasi EOD`**.
 4. **✅ Cek Hasil:** Evaluasi sore berhasil disimpan! Klik thumbnail **`bukti-after-checkout-berhasil.png`** sebentar agar audiens melihat bukti hasil **`HTTP 200 OK`** bersanding dengan bukti *Before* tadi.
 - **💬 Kalimat Singkat ke Audiens:** *"Di sore hari, karyawan tidak bisa sekadar klik Selesai tanpa bukti — sistem otomatis menahan sampai bukti hasil dilampirkan."*
 
@@ -138,7 +142,7 @@ Keamanan Data & Privasi
 ```text
 Permintaan penghapusan data pribadi klien, audit enkripsi berkas rahasia, atau verifikasi izin akses data sensitif
 ```
-   - **Divisi Tujuan Cadangan:** pilih `HRGA`
+   - **Divisi Tujuan Cadangan (Opsional):** pilih `HRGA & Legal`
 4. Klik **`Tambah Kategori`**.
 5. **✅ Cek Hasil:** Kategori **`Keamanan Data & Privasi`** muncul di daftar aktif.
 
@@ -259,11 +263,11 @@ Validasi formulir dan tampilan tombol sudah diuji terpisah di komputer lokal seh
    - Klik tombol hijau **`Lanjutkan Penanganan`** di kanan atas.
    - **✅ Cek Hasil:** Status kembali aktif dan **`Target Batas Penanganan`** otomatis **bergeser maju ±1 jam** (`batas waktu disesuaikan`).
    - Klik **`Terima & Tangani`**, lalu klik **`Selesaikan`**.
-   - Isi **Catatan Solusi / Penyelesaian *:**
+   - Isi **Catatan Resolusi / Tindakan Perbaikan *:**
 ```text
 Vendor Midtrans telah mengonfirmasi pendaftaran IP server staging dan pengujian jalur gateway kini merespons 200 OK normal.
 ```
-   - Klik **`Selesaikan Kendala`**.
+   - Klik **`Kirim Solusi`**.
 2. **Sekarang pindah ke Jendela 4 (Bambang) → tekan `F5` (refresh) → klik Tiket B (`API Pembayaran Staging Gagal Merespons`):**
    - **✅ Cek Hasil (MOMEN WOW DEMO!):**
      - **Tanpa Bambang menekan tombol apa pun**, status Tiket B **sudah bukan `Dijeda Sementara` lagi** — otomatis kembali **`Sedang Ditangani`**!
@@ -272,7 +276,7 @@ Vendor Midtrans telah mengonfirmasi pendaftaran IP server staging dan pengujian 
 - **💬 Kalimat Singkat ke Audiens:** *"Lihat — begitu tim Infrastruktur menyelesaikan akar masalahnya, tiket di tim Engineering yang tadi dijeda menunggu prasyarat langsung bangkit otomatis, batas waktunya disesuaikan persis sesuai lama jeda, dan notifikasinya langsung terkirim."*
 
 ### 4C — Cek Radar `Penuaan & Eskalasi` (Kartu `Dijeda Sementara` & Pengaman `Estimasi Jeda Lewat`)
-🪟 **Jendela Aktif:** Jendela 5 (Klik **`Keluar`** dari Reza → Login **Arif Budiman — Head of Engineering**: `head.eng@dutamedia.com` / `Password123!`)
+🪟 **Jendela Aktif:** Jendela 5 (Klik ikon **`Keluar dari Aplikasi`** di pojok kiri bawah dari akun Reza → Login **Arif Budiman — Head of Engineering**: `head.eng@dutamedia.com` / `Password123!`)
 1. Di sidebar kiri bagian **Management**, klik **`Penuaan & Eskalasi`** (`/blockers/aging`).
 2. Tunjukkan **kartu KPI baru `Dijeda Sementara`** (menampilkan `2` tiket dijeda: **Tiket A** & **Tiket E**) — klik kartunya untuk memfilter daftar.
 3. **✅ Cek Hasil (2 hal penting di tabel):**
@@ -289,15 +293,15 @@ Vendor Midtrans telah mengonfirmasi pendaftaran IP server staging dan pengujian 
 1. **Di Jendela 4 (Bambang):**
    - Klik **Tiket F** (`Optimasi Memori Ekspor Laporan Excel`).
    - Klik tombol **`Beri Bantuan`**, isi:
-     - **Tindakan Bantuan yang Dilakukan *:**
+     - **Aksi Bantuan yang Diberikan *:**
 ```text
 Mengubah mekanisme ekspor Excel dari pemuatan penuh di memori menjadi mode streaming per seribu baris
 ```
-     - **Hasil / Progres Bantuan *:**
+     - **Hasil / Progres yang Dicapai *:**
 ```text
 Uji coba ekspor dua puluh ribu baris selesai dalam 4 detik dengan penggunaan memori stabil di bawah 150 MB
 ```
-   - Klik **`Simpan Bantuan`** (atau `Kirim Bantuan`).
+   - Klik **`Simpan Kontribusi`**.
 2. **Di Jendela 2 (Aditya — `Lapor Blocker` → tab `Blocker Saya`):**
    - Tekan **`F5`** (refresh) → buka kartu **`Optimasi Memori Ekspor Laporan Excel`**.
    - Tunjukkan ke audiens **3 tombol bahasa manusiawi** tepat di bawah catatan bantuan Bambang: **`Tutup Tiket`**, **`Terima Bantuan (Membantu Sebagian)`**, dan **`Kembalikan Tiket`**.
@@ -345,10 +349,10 @@ Demo siang memakai akun sandbox cadangan yang sudah terverifikasi normal dan tim
 🪟 **Jendela Aktif:** Jendela 1 (`Hendra Wijaya — Direktur — /admin/policies`)
 1. Klik **`Kebijakan & Cut-off`** → klik **`+ Buat Versi Kebijakan Baru`**.
 2. Isi kembali standar kantor:
-   - **Kategori Kebijakan *:** `1. Jam Kerja & Batas Waktu Check-In (Check-In Timing)`
-   - **Batas Tepat Waktu Pagi *:** `09:00` · **Batas Kunci Pagi (Cut-Off) *:** `09:30`
-   - **Batas Tepat Waktu Sore (EOD) *:** `17:00` · **Batas Kunci Sore (Cut-Off) *:** `21:00`
-   - **Tanggal Mulai Berlaku *:** *(biarkan tanggal hari ini)* · **Tanggal Berakhir:** *(kosongkan)*
+   - **Kategori Kebijakan *:** `Jam Kerja & Batas Pengiriman (Cut-Off)`
+   - **Batas Tepat Waktu Pagi *:** `09:00` · **Batas Kunci Pengisian Pagi (Cut-Off) *:** `09:30`
+   - **Batas Tepat Waktu Sore (EOD) *:** `17:00` · **Batas Kunci Pengisian Sore (Cut-Off) *:** `21:00`
+   - **Tanggal Mulai Berlaku *:** *(biarkan tanggal hari ini)* · **Tanggal Berakhir (Opsional):** *(kosongkan)*
    - **Alasan Perubahan Kebijakan *:**
 ```text
 Kembalikan jam cut-off pagi ke jadwal normal kantor setelah demo revisi stakeholder selesai

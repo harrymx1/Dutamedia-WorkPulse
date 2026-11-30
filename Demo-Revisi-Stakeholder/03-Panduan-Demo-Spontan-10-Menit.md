@@ -46,8 +46,8 @@ Buka **`https://dutamedia-workpulse.vercel.app/login`** di 5 jendela/profil terp
 📍 **Menu Sidebar:** Administration → **`Kebijakan & Cut-off`** (`/admin/policies`)
 
 1. Klik **`+ Buat Versi Kebijakan Baru`**.
-2. Pilih **Kategori Kebijakan *:** `1. Jam Kerja & Batas Waktu Check-In (Check-In Timing)`.
-3. Ubah **Batas Tepat Waktu Pagi *:** `16:30` · **Batas Kunci Pagi (Cut-Off) *:** `17:00` *(atau 2 jam di atas jam demo sekarang)*.
+2. Pilih **Kategori Kebijakan *:** `Jam Kerja & Batas Pengiriman (Cut-Off)`.
+3. Ubah **Batas Tepat Waktu Pagi *:** `16:30` · **Batas Kunci Pengisian Pagi (Cut-Off) *:** `17:00` *(atau 2 jam di atas jam demo sekarang)*.
 4. Isi **Alasan Perubahan Kebijakan *:**
 ```text
 Penyesuaian sementara jam cut-off pagi untuk keperluan demo revisi stakeholder
@@ -73,34 +73,38 @@ Penyesuaian sementara jam cut-off pagi untuk keperluan demo revisi stakeholder
 📍 **Menu Sidebar:** Workspace → **`My Today`** (`/daily/morning`)
 
 **A. Komitmen Pagi (Morning):**
-1. **Slot #1 (tugas perbaikan bug — unggah bukti *Before* + pilih `YELLOW`):**
-   - **Deskripsi Komitmen:**
+1. **Komitmen #1 (tugas perbaikan bug — unggah bukti *Before* + pilih `YELLOW`):**
+   - **Teks Komitmen Terukur *:**
 ```text
 Menyelesaikan perbaikan tampilan dan integrasi halaman checkout portal klien PRJ-PORTAL
 ```
    - Di kotak **`SEBELUM`**, klik **`Unggah Gambar / File (0/3)`** → pilih **`bukti-before-error-checkout.png`** *(dari `Demo-Revisi-Stakeholder\assets\`)*.
    - Klik sebentar thumbnail gambarnya agar atasan melihat bukti error **`HTTP 502`**, lalu tutup preview.
-   - Klik kartu kuning **`YELLOW`** *(tunjuk bahwa istilah `AMBER` sudah berubah jadi `YELLOW`)*.
-2. **Slot #2 (tugas baru dari nol — cukup centang tanpa berkas awal):**
-   - Klik **`+ Tambah Komitmen`**, isi deskripsi:
+   - Pada **Tingkat Risiko Tugas Hari Ini ***, klik kartu kuning **`YELLOW`** *(tunjuk bahwa istilah `AMBER` sudah berubah jadi `YELLOW`)*.
+   - Isi kolom wajib **`Uraian Resiko atau Potensi Kendala *`** yang muncul di bawahnya:
+```text
+Menunggu kestabilan respons API pembayaran di server staging untuk uji checkout penuh
+```
+2. **Komitmen #2 (tugas baru dari nol — cukup centang tanpa berkas awal):**
+   - Klik **`+ Tambah Slot Komitmen (1/3)`**, isi **Teks Komitmen Terukur *:**
 ```text
 Menyusun dokumentasi panduan komponen formulir checkout baru
 ```
-   - Di kotak **`SEBELUM`**, centang **`Belum ada berkas/tautan awal (tugas baru dari nol)`** → biarkan risiko **`GREEN`**.
-3. Klik **`Kirim Komitmen Pagi`**.
+   - Di kotak **`SEBELUM`**, centang **`Belum ada berkas/tautan awal (tugas baru dari nol atau koordinasi lisan)`** → biarkan risiko **`GREEN`**.
+3. Klik **`Kirim Morning Commitment`**.
 - **✅ Yang Terlihat:** Badge **`YELLOW — Berisiko`** tampil rapi.
 
 **B. Evaluasi Sore (EOD) — Uji Pemblokiran Wajib Bukti *Sesudah*:**
-1. Klik tab **`Evaluasi Sore (EOD)`** (`/daily/eod`) di bagian atas halaman `My Today`.
-2. Pilih hasil **`Selesai (Completed)`** pada Slot #1 & Slot #2, pilih status akhir **`GREEN`**, lalu klik **`Kirim Evaluasi Sore`** **tanpa mengisi bukti Sesudah**.
+1. Di bilah langkah atas halaman `My Today`, klik tab **`3 EOD Outcome`** (`/daily/eod`).
+2. Pilih hasil **`Selesai`** pada Komitmen #1 & Komitmen #2, pilih status akhir **`GREEN`**, lalu klik **`Kirim Evaluasi EOD`** **tanpa mengisi bukti Sesudah**.
    - **✅ Yang Terlihat:** Sistem **otomatis memblokir** dengan peringatan wajib melampirkan bukti penyelesaian!
 3. Sekarang lengkapi bukti **`SESUDAH`**:
-   - Slot #1: klik **`Unggah Gambar / File`** → pilih **`bukti-after-checkout-berhasil.png`**.
-   - Slot #2: tempel tautan di kotak URL lalu klik **`+ Tautan`**:
+   - Komitmen #1: klik **`Unggah Gambar / File (0/3)`** → pilih **`bukti-after-checkout-berhasil.png`**.
+   - Komitmen #2: tempel tautan di kotak URL lalu klik **`+ Tautan`**:
 ```text
 https://docs.dutamedia.co.id/frontend/panduan-checkout-v1
 ```
-4. Klik **`Kirim Evaluasi Sore`** → klik sebentar thumbnail **`bukti-after-checkout-berhasil.png`** (tunjuk bukti **`HTTP 200 OK`**).
+4. Klik **`Kirim Evaluasi EOD`** → klik sebentar thumbnail **`bukti-after-checkout-berhasil.png`** (tunjuk bukti **`HTTP 200 OK`**).
 - **💬 Ucapkan:** *"Pagi fleksibel — tugas baru boleh centang tanpa kondisi awal. Tapi sore saat melapor selesai, wajib melampirkan bukti hasilnya sebelum bisa dikirim."*
 
 ---
@@ -213,11 +217,11 @@ Validasi formulir dan tampilan tombol sudah diuji terpisah di lokal sehingga tin
 2. Catat sekilas jam di **`Target Batas Penanganan`**, lalu klik tombol hijau **`Lanjutkan Penanganan`** di kanan atas.
    - **✅ Yang Terlihat:** Target batas waktu **otomatis bergeser maju ±1 jam** sesuai lama jeda!
 3. Klik **`Terima & Tangani`**, lalu klik **`Selesaikan`**.
-4. Isi **Catatan Solusi / Penyelesaian *:**
+4. Isi **Catatan Resolusi / Tindakan Perbaikan *:**
 ```text
 Vendor Midtrans telah mendaftarkan IP server staging dan pengujian gateway kembali normal 200 OK.
 ```
-5. Klik **`Selesaikan Kendala`**.
+5. Klik **`Kirim Solusi`**.
 
 **B. Saksikan Tiket B Otomatis Bangun di Tim Engineering!**
 🪟 **Jendela Aktif:** Jendela 4 (`Bambang Pratama — lead.tech@dutamedia.com`)  
@@ -233,7 +237,7 @@ Vendor Midtrans telah mendaftarkan IP server staging dan pengujian gateway kemba
 ---
 
 ### Langkah 6 — LIVE: Pengawasan dari Kacamata Atasan *(1,5 menit)*
-🪟 **Jendela Aktif:** Jendela 5 (Klik **`Keluar`** di pojok kiri bawah dari akun Reza → Login **Arif Budiman — Head of Engineering**: Email `head.eng@dutamedia.com` / Kata Sandi `Password123!`)
+🪟 **Jendela Aktif:** Jendela 5 (Klik ikon **`Keluar dari Aplikasi`** di pojok kiri bawah dari akun Reza → Login **Arif Budiman — Head of Engineering**: Email `head.eng@dutamedia.com` / Kata Sandi `Password123!`)
 
 **A. Radar Keterlambatan & Pengaman Jeda Molor:**
 📍 **Menu Sidebar:** Management → **`Penuaan & Eskalasi`** (`/blockers/aging`)
@@ -257,8 +261,8 @@ Vendor Midtrans telah mendaftarkan IP server staging dan pengujian gateway kemba
 🪟 **Jendela Aktif:** Jendela 1 (`Hendra Wijaya — direktur@dutamedia.com`)  
 📍 **Menu Sidebar:** Administration → **`Kebijakan & Cut-off`** (`/admin/policies`)
 
-1. Klik **`+ Buat Versi Kebijakan Baru`** → kategori `1. Jam Kerja & Batas Waktu Check-In`.
-2. Kembalikan ke standar kantor: **Pagi `09:00` / `09:30`**, **Sore `17:00` / `21:00`**.
+1. Klik **`+ Buat Versi Kebijakan Baru`** → kategori `Jam Kerja & Batas Pengiriman (Cut-Off)`.
+2. Kembalikan ke standar kantor: **Batas Tepat Waktu Pagi `09:00`** / **Batas Kunci Pengisian Pagi `09:30`**, **Batas Tepat Waktu Sore `17:00`** / **Batas Kunci Pengisian Sore `21:00`**.
 3. Isi **Alasan Perubahan Kebijakan *:**
 ```text
 Kembalikan jam cut-off pagi ke jadwal normal kantor setelah demo selesai
@@ -273,7 +277,7 @@ Kembalikan jam cut-off pagi ke jadwal normal kantor setelah demo selesai
    - 🪟 **Jendela 2 (`Dewi — hrga@dutamedia.com`)** → **`Kategori & Dampak Blocker`** → klik **`+ Tambah Kategori`** → Nama: `Keamanan Data & Privasi`, Kelompok: `4. Pihak Luar, Uang & Hukum`, Contoh: `Audit enkripsi data klien & izin akses data sensitif` → klik **`Tambah Kategori`**.
    - 🪟 **Jendela 3 (`Aditya`)** → **`Lapor Blocker`** → tekan **`F5`** → buka dropdown **`Kategori Kendala`** → langsung muncul! *(Setelah selesai, klik `Nonaktifkan` di Jendela 2.)*
 2. **Atasan minta uji istilah baru `Beri Bantuan` → `Tutup Tiket` / `Kembalikan Tiket` & `Pulse Dashboard`:**
-   - 🪟 **Jendela 4 (`Bambang`)** → **`Antrean Blocker`** → klik **Tiket F (`Optimasi Memori Ekspor Laporan Excel`)** → klik **`Beri Bantuan`** → isi tindakan `Ganti ekspor Excel ke mode streaming per 1000 baris` & hasil `Ekspor 20 ribu baris selesai 4 detik` → simpan.
+   - 🪟 **Jendela 4 (`Bambang`)** → **`Antrean Blocker`** → klik **Tiket F (`Optimasi Memori Ekspor Laporan Excel`)** → klik **`Beri Bantuan`** → isi **Aksi Bantuan yang Diberikan ***: `Ganti ekspor Excel ke mode streaming per 1000 baris` & **Hasil / Progres yang Dicapai ***: `Ekspor 20 ribu baris selesai 4 detik` → klik **`Simpan Kontribusi`**.
    - 🪟 **Jendela 3 (`Aditya`)** → **`Lapor Blocker` → `Blocker Saya`** → tekan **`F5`** → tunjuk 3 tombol baru di bawah bantuan (`Tutup Tiket`, `Terima Bantuan`, `Kembalikan Tiket`) → klik **`Tutup Tiket`**.
    - 🪟 **Jendela 5 (`Arif`)** → **`Pulse Dashboard`** → gulir ke **`Feed Dukungan Lintas Fungsi`** → bantuan Bambang tampil bersih tanpa kebocoran log jeda!
 3. **Atasan minta lihat keputusan `Lanjut dengan Mitigasi` (pengganti *Terima Risiko*):**
