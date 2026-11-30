@@ -1813,7 +1813,7 @@ onBeforeUnmount(() => {
 
           <!-- Panel 3 (Opsional): Keterkaitan dengan Kendala Lain (Pilar 3A) -->
           <section ref="depSectionRef" class="panel dep-optional-card" data-testid="initial-dependencies-section">
-            <div class="panel-head dep-optional-head">
+            <div class="panel-head dep-optional-head" :class="{ 'is-collapsed': !showDependencySection }">
               <div class="dep-optional-title">
                 <GitBranch :size="18" class="dep-head-icon" />
                 <div>
@@ -4458,6 +4458,12 @@ textarea:focus {
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+  transition: background-color 0.15s ease;
+}
+
+.dep-optional-head.is-collapsed {
+  background: #ffffff;
+  border-bottom: none;
 }
 
 .dep-optional-title {
