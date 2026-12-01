@@ -221,6 +221,22 @@ async function loadData() {
   }
 }
 
+function computeNextCategorySortOrder(): number {
+  const regularOrders = categories.value
+    .filter((c) => c.code !== 'OTHER' && c.sortOrder < 900)
+    .map((c) => c.sortOrder);
+  const maxOrder = regularOrders.length > 0 ? Math.max(...regularOrders) : 0;
+  return maxOrder + 10;
+}
+
+function computeNextImpactSortOrder(): number {
+  const regularOrders = impacts.value
+    .filter((i) => i.sortOrder < 900)
+    .map((i) => i.sortOrder);
+  const maxOrder = regularOrders.length > 0 ? Math.max(...regularOrders) : 0;
+  return maxOrder + 10;
+}
+
 function openCreateCategoryModal() {
   editingCategory.value = null;
   const defaultGroup = existingGroups.value[0] || '1. Teknis & Sistem';
@@ -232,7 +248,7 @@ function openCreateCategoryModal() {
     groupName: defaultGroup,
     examples: '',
     defaultDivision: '',
-    sortOrder: (categories.value.length + 1) * 10,
+    sortOrder: computeNextCategorySortOrder(),
   };
   showCategoryModal.value = true;
 }
@@ -348,7 +364,7 @@ function openCreateImpactModal() {
     code: '',
     meaning: '',
     examples: '',
-    sortOrder: (impacts.value.length + 1) * 10,
+    sortOrder: computeNextImpactSortOrder(),
   };
   showImpactModal.value = true;
 }
