@@ -256,7 +256,7 @@ Halaman checkout baru bisa diuji setelah API pembayaran staging kembali normal
 🪟 **Jendela Aktif:** Jendela 4 (`Bambang Pratama`)
 1. Klik **Tiket A** (`Halaman Checkout Klien Gagal Uji`), lalu di kanan atas klik **`Jeda Tiket`**.
 2. Tunjukkan ke audiens **3 kartu penyebab jeda yang sejajar** (`Menunggu Pihak Eksternal`, `Menunggu Blocker Lain`, `Kondisi Internal`) dengan warna hijau khas WorkPulse.
-3. Klik kartu ke-3: **`Kondisi Internal`** *(Jadwal perbaikan, stok barang, atau persetujuan atasan)*.
+3. Klik kartu ke-3: **`Kondisi Internal`** *(Bukan tiket lain: menunggu jam maintenance, jadwal rapat, atau barang datang)*.
 4. **Uji cepat validasi 20 karakter:**
    - Ketik singkat di **Alasan Penundaan *:** `Tunggu malam dulu` *(17 karakter)*
    - Isi **Langkah Sementara Selama Menunggu *:** `Uji lokal berjalan`

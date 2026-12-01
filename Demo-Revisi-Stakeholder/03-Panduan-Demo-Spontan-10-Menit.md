@@ -188,9 +188,9 @@ Halaman checkout baru bisa diuji setelah API pembayaran staging kembali normal
 1. Di daftar kiri, klik kembali **Tiket A** (`Halaman Checkout Klien Gagal Uji`).
 2. Di pojok kanan atas detail tiket, klik tombol **`Jeda Tiket`**.
 3. Tunjuk sebentar **3 pilihan penyebab jeda yang sejajar**:
-   - **`Menunggu Pihak Eksternal`** *(Klien, vendor, bank, atau pihak luar)*
-   - **`Menunggu Blocker Lain`** *(otomatis aktif lagi saat prasyarat selesai)*
-   - **`Kondisi Internal`** *(Jadwal perbaikan, stok barang, atau persetujuan atasan)*
+   - **`Menunggu Pihak Eksternal`** *(Menunggu respons di luar perusahaan: klien, vendor, bank)*
+   - **`Menunggu Blocker Lain`** *(Tertahan tiket kendala lain di sistem — otomatis aktif lagi saat tiket itu selesai)*
+   - **`Kondisi Internal`** *(Bukan tiket lain: menunggu jam maintenance, jadwal rapat, atau barang datang)*
 4. Klik kartu ke-3: **`Kondisi Internal`**, lalu isi:
    - **Alasan Penundaan *:** *(minimal 20 karakter)*
 ```text

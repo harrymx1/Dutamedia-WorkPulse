@@ -194,7 +194,7 @@ async function submitPause() {
               <Globe :size="17" class="cat-ic" />
               <div>
                 <strong>Menunggu Pihak Eksternal</strong>
-                <span>Klien, vendor, bank, atau pihak luar</span>
+                <span>Menunggu respons di luar perusahaan (klien, vendor, bank)</span>
               </div>
             </label>
 
@@ -207,7 +207,7 @@ async function submitPause() {
               <GitBranch :size="17" class="cat-ic" />
               <div>
                 <strong>Menunggu Blocker Lain</strong>
-                <span>Tiket kendala lain yang harus selesai dulu</span>
+                <span>Tertahan tiket kendala lain di sistem — otomatis aktif lagi saat tiket itu selesai</span>
               </div>
             </label>
 
@@ -220,7 +220,7 @@ async function submitPause() {
               <ShieldAlert :size="17" class="cat-ic" />
               <div>
                 <strong>Kondisi Internal</strong>
-                <span>Jadwal perbaikan, stok barang, atau persetujuan atasan</span>
+                <span>Bukan tiket lain: menunggu jam maintenance, jadwal rapat, atau barang datang</span>
               </div>
             </label>
           </div>
@@ -277,8 +277,10 @@ async function submitPause() {
             rows="3"
             :placeholder="
               isInternal
-                ? 'Jelaskan kondisi internal yang membuat penanganan perlu ditunda dulu (min. 20 karakter)...'
-                : 'Jelaskan apa yang sedang ditunggu dan perkembangan terakhir (min. 10 karakter)...'
+                ? 'Misal: Perbaikan database baru aman dijalankan di jam maintenance malam pukul 22:00 agar sistem operasional siang ini tidak terganggu (min. 20 karakter)...'
+                : isDependency
+                  ? 'Misal: Pengujian API belum bisa lanjut sebelum tiket Server Gateway Error 502 selesai diperbaiki tim Infra (min. 10 karakter)...'
+                  : 'Misal: Menunggu tim teknis Vendor Midtrans mendaftarkan IP server staging ke daftar izin akses (min. 10 karakter)...'
             "
             required
           ></textarea>
@@ -336,7 +338,7 @@ async function submitPause() {
         <div v-else class="pm-transparency-box" data-testid="pause-transparency-notice">
           <Info :size="15" />
           <span>
-            <strong>Pengawasan Jeda Internal:</strong> Pelapor dan <strong>Atasan Langsung Anda</strong> otomatis menerima notifikasi berisi alasan penundaan, langkah sementara, dan estimasi tanggal lanjut.
+            <strong>Pengawasan Jeda Internal:</strong> Gunakan opsi ini hanya jika bukan menunggu tiket tim lain (kalau menunggu kendala tim lain, pilih <strong>Menunggu Blocker Lain</strong>). Pelapor dan <strong>Atasan Langsung Anda</strong> otomatis menerima notifikasi berisi alasan penundaan, langkah sementara, dan estimasi tanggal lanjut.
           </span>
         </div>
 
