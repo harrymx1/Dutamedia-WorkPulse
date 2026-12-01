@@ -355,7 +355,7 @@ Demo siang memakai akun sandbox cadangan yang sudah terverifikasi normal dan tim
      - Isi mencantumkan **`Judul Kendala`**, **`Pelapor: Aditya Nugroho`**, **`Dijeda Oleh: Bambang Pratama`**, **`Penyebab Jeda: Kondisi Internal`**, **`Langkah Sementara Selama Menunggu`**, dan **`Estimasi Lanjut`** berformat **`WIB`**.
    - Tutup popup notifikasi.
 2. **Cek `Pulse Dashboard` Bersih:**
-   - Klik **`Pulse Dashboard`** (`/dashboard`) → gulir ke **`Feed Dukungan Lintas Fungsi`**.
+   - Klik **`Pulse Dashboard`** (`/dashboard`) → gulir ke **`Riwayat Bantuan Tim`**.
    - **✅ Cek Hasil:** Menampilkan bantuan nyata dari **Bambang Pratama** pada **`Optimasi Memori Ekspor Laporan Excel`**, dan **100% bersih** tanpa bocoran tag teknis `[TICKET_PAUSED]` / `[TICKET_RESUMED]`!
 
 ---

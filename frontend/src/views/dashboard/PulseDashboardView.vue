@@ -582,12 +582,12 @@ onMounted(() => {
           </div>
         </section>
 
-        <!-- Kolom Kanan: Feed Bantuan Lintas Fungsi -->
+        <!-- Kolom Kanan: Riwayat Bantuan Tim -->
         <section class="panel">
           <div class="panel-head">
             <div>
-              <h2>Feed Dukungan Lintas Fungsi</h2>
-              <p class="panel-subtitle">Jejak kontribusi bantuan rekan tim dalam menyelesaikan hambatan bersama.</p>
+              <h2>Riwayat Bantuan Tim</h2>
+              <p class="panel-subtitle">Catatan bantuan nyata dari rekan atau pimpinan dalam menyelesaikan kendala bersama.</p>
             </div>
           </div>
           <div class="panel-body">

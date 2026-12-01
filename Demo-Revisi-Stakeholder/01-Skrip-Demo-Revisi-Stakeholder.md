@@ -39,7 +39,7 @@ flowchart LR
 
 Seeder demo sengaja hanya menanam **5 tiket latar belakang** (`Tiket B`, `Tiket C`, `Tiket D`, `Tiket E`, dan `Tiket F`) yang membutuhkan konteks berjalan sebelumnya — sementara **Tiket A dibuat LIVE di depan stakeholder** agar audiens menyaksikan langsung pengalaman pelapor membuat blocker sekaligus menautkan keterkaitannya:
 - **Tiket E (`Migrasi Indeks Laporan Transaksi Lambat`):** Tiket jeda `Kondisi Internal` yang estimasi lanjutnya **sudah lewat 1 jam** → membuktikan badge **`ESTIMASI JEDA LEWAT`** di radar atasan.
-- **Tiket F (`Optimasi Memori Ekspor Laporan Excel`):** Tiket aktif milik Aditya → siap langsung untuk demo **`Beri Bantuan`** → **`Tutup Tiket` / `Kembalikan Tiket`** dan bukti kebersihan **`Feed Dukungan Lintas Fungsi`** di Pulse Dashboard.
+- **Tiket F (`Optimasi Memori Ekspor Laporan Excel`):** Tiket aktif milik Aditya → siap langsung untuk demo **`Beri Bantuan`** → **`Tutup Tiket` / `Kembalikan Tiket`** dan bukti kebersihan **`Riwayat Bantuan Tim`** di Pulse Dashboard.
 
 ---
 
@@ -121,7 +121,7 @@ Seeder demo sengaja hanya menanam **5 tiket latar belakang** (`Tiket B`, `Tiket 
      - Bambang melanjutkan **Tiket A** lalu klik **`Lanjut dengan Mitigasi`** → tunjukkan catatan mitigasi tampil rapi 1 kali di Riwayat (tidak lagi dobel atas-bawah).
   3. **Pengawasan Atasan — Notifikasi & Pulse Dashboard (Arif):**
      - Buka **`Notifikasi`** → klik notifikasi **`Jeda Tiket Kendala`** dari Babak 4A: judul menampilkan judul kendala asli (tanpa kode `#BLK-...`), mencantumkan **`Dijeda Oleh: Bambang Pratama`**, **`Pelapor: Aditya Nugroho`**, **`Langkah Sementara Selama Menunggu`**, dan tanggal **`WIB`**.
-     - Buka **`Pulse Dashboard`** → gulir ke **`Feed Dukungan Lintas Fungsi`**: menampilkan bantuan nyata dari Bambang pada Tiket F, dan **bersih 100%** dari log teknis jeda/lanjut!
+     - Buka **`Pulse Dashboard`** → gulir ke **`Riwayat Bantuan Tim`**: menampilkan bantuan nyata dari Bambang pada Tiket F, dan **bersih 100%** dari log teknis jeda/lanjut!
 - **Kalimat Kunci Presenter:**
   > *"Seluruh istilah kini konsisten memakai bahasa sehari-hari, tampilan detail tiket jauh lebih bersih tanpa pengulangan informasi, notifikasi atasan langsung menyebut judul kendala dan siapa yang menjeda, serta dashboard hanya menampilkan kolaborasi bantuan nyata tim."*
 

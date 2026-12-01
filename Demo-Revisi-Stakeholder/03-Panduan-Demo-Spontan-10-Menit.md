@@ -281,6 +281,6 @@ Kembalikan jam cut-off pagi ke jadwal normal kantor setelah demo selesai
 2. **Atasan minta uji istilah baru `Beri Bantuan` → `Tutup Tiket` / `Kembalikan Tiket` & `Pulse Dashboard`:**
    - 🪟 **Jendela 4 (`Bambang`)** → **`Antrean Blocker`** → klik **Tiket F (`Optimasi Memori Ekspor Laporan Excel`)** → klik **`Beri Bantuan`** → isi **Aksi Bantuan yang Diberikan ***: `Ganti ekspor Excel ke mode streaming per 1000 baris` & **Hasil / Progres yang Dicapai ***: `Ekspor 20 ribu baris selesai 4 detik` → klik **`Simpan Kontribusi`**.
    - 🪟 **Jendela 3 (`Aditya`)** → **`Lapor Blocker` → `Blocker Saya`** → tekan **`F5`** → tunjuk 3 tombol baru di bawah bantuan (`Tutup Tiket`, `Terima Bantuan`, `Kembalikan Tiket`) → klik **`Tutup Tiket`**.
-   - 🪟 **Jendela 5 (`Arif`)** → **`Pulse Dashboard`** → gulir ke **`Feed Dukungan Lintas Fungsi`** → bantuan Bambang tampil bersih tanpa kebocoran log jeda!
+   - 🪟 **Jendela 5 (`Arif`)** → **`Pulse Dashboard`** → gulir ke **`Riwayat Bantuan Tim`** → bantuan Bambang tampil bersih tanpa kebocoran log jeda!
 3. **Atasan minta lihat keputusan `Lanjut dengan Mitigasi` (pengganti *Terima Risiko*):**
    - 🪟 **Jendela 4 (`Bambang`)** → klik **Tiket A** → klik **`Lanjutkan Penanganan`** *(jika statusnya masih `Menunggu Respons`, klik **`Terima & Tangani`** dulu)* → klik tombol oranye **`Lanjut dengan Mitigasi`** → isi alasan & rencana mitigasi → simpan *(tunjuk hasil tampil 1 kali rapi di Riwayat tanpa kotak dobel)*.
