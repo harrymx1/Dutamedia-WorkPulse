@@ -120,14 +120,31 @@ async function main() {
     console.log(`- Membersihkan ${idsToDelete.length} tiket uji/demo lama.`);
   }
 
-  // 3. Reset kategori/dampak kustom sisa demo Babak 2 (jika sempat dibuat saat gladi resik)
+  // 3. Reset kategori & dampak kustom sisa demo Babak 2 (jika sempat dibuat saat gladi resik)
   const deletedCustomCats = await prisma.blockerCategory.deleteMany({
     where: {
-      code: { in: ['KEAMANAN_DATA_PRIVASI', 'PRIVASI_DATA_KLIEN', 'KEAMANAN_DATA_KLIEN'] },
+      isSystemDefault: false,
+      OR: [
+        { code: { in: ['KEAMANAN_DATA_PRIVASI', 'PRIVASI_DATA_KLIEN', 'KEAMANAN_DATA_KLIEN', 'SMOKE_TEST_LOGISTIK'] } },
+        { name: { equals: 'Keamanan Data & Privasi', mode: 'insensitive' } },
+      ],
     },
   });
   if (deletedCustomCats.count > 0) {
     console.log(`- Membersihkan ${deletedCustomCats.count} kategori kustom sisa gladi resik.`);
+  }
+
+  const deletedCustomImpacts = await prisma.blockerImpactConfig.deleteMany({
+    where: {
+      isSystemDefault: false,
+      OR: [
+        { code: { in: ['REPUTASI_PUBLIKASI_MEDIA', 'REPUTASI_DAN_PUBLIKASI_MEDIA', 'REPUTASI_PUBLIK'] } },
+        { name: { equals: 'Reputasi & Publikasi Media', mode: 'insensitive' } },
+      ],
+    },
+  });
+  if (deletedCustomImpacts.count > 0) {
+    console.log(`- Membersihkan ${deletedCustomImpacts.count} dampak kustom sisa gladi resik.`);
   }
 
   // 4. Kosongkan catatan harian HARI INI khusus Aditya agar Babak 1 (Morning/Before-After/EOD) siap live
@@ -139,6 +156,17 @@ async function main() {
   });
   if (deletedToday.count > 0) {
     console.log('- Mengosongkan catatan harian hari ini milik Aditya (siap demo Babak 1).');
+  }
+
+  const deletedOrphanEvidences = await prisma.workEvidence.deleteMany({
+    where: {
+      uploadedByUserId: aditya.id,
+      commitmentId: null,
+      additionalWorkId: null,
+    },
+  });
+  if (deletedOrphanEvidences.count > 0) {
+    console.log(`- Membersihkan ${deletedOrphanEvidences.count} berkas draf bukti sisa latihan Aditya.`);
   }
 
   // Helper waktu relatif terhadap waktu saat ini
