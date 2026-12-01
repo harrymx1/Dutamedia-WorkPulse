@@ -68,10 +68,10 @@ Seeder demo sengaja hanya menanam **5 tiket latar belakang** (`Tiket B`, `Tiket 
 - **Aktor:** Dewi Lestari (`hrga@dutamedia.com` — HRGA) → dicek langsung di layar Aditya.
 - **Yang Ditunjukkan:**
   1. Dewi membuka **`Kategori & Dampak Blocker`** (`/admin/blocker-taxonomy`), memperlihatkan 16 kategori & 9 dampak bawaan yang kini tersimpan dinamis di database.
-  2. Dewi menambah 1 kategori baru secara *live*: **`Keamanan Data & Privasi`** (kelompok *4. Pihak Luar, Uang & Hukum*).
-  3. Pindah ke layar Aditya di **`Lapor Blocker`** → refresh → kategori **`Keamanan Data & Privasi`** **langsung muncul** di dropdown pilihan karyawan!
+  2. Dewi menambah 1 kategori baru secara *live*: **`Keamanan Data & Privasi`** (kelompok *4. Pihak Luar, Uang & Hukum*) dan 1 dampak baru di tab **`Dampak Kendala`**: **`Reputasi & Publikasi Media`**.
+  3. Pindah ke layar Aditya di **`Lapor Blocker`** → refresh → kategori **`Keamanan Data & Privasi`** dan kotak centang dampak **`Reputasi & Publikasi Media`** **langsung muncul** di formulir karyawan!
 - **Kalimat Kunci Presenter:**
-  > *"Ke depan, kalau divisi atau jenis kendala di Dutamedia bertambah, HRGA atau Admin cukup menambahkan langsung dari halaman ini dalam 10 detik — langsung muncul di form karyawan tanpa perlu mengubah kode atau menunggu developer."*
+  > *"Ke depan, kalau divisi, jenis kendala, atau jenis dampak di Dutamedia bertambah, HRGA atau Admin cukup menambahkan langsung dari halaman ini dalam hitungan detik — langsung muncul di form karyawan tanpa perlu mengubah kode atau menunggu developer."*
 
 ---
 
@@ -128,7 +128,7 @@ Seeder demo sengaja hanya menanam **5 tiket latar belakang** (`Tiket B`, `Tiket 
 ---
 
 ### Babak 6 — Penutupan & Pemulihan Standar Kantor (1 Menit)
-- **Dewi (HRGA):** Menonaktifkan kategori uji coba **`Keamanan Data & Privasi`** di `/admin/blocker-taxonomy` *(sekaligus membuktikan kategori bisa dinonaktifkan tanpa merusak riwayat lama)*.
+- **Dewi (HRGA):** Menonaktifkan kategori uji coba **`Keamanan Data & Privasi`** dan dampak uji coba **`Reputasi & Publikasi Media`** di `/admin/blocker-taxonomy` *(sekaligus membuktikan keduanya bisa diarsipkan tanpa merusak riwayat lama)*.
 - **Hendra (Direktur):** Mengembalikan jam cut-off pagi ke jadwal standar kantor (`09:00 / 09:30`, `17:00 / 21:00`) bila sempat diubah di Babak 0.
 - **Pesan Penutup Presenter:**
   > *"Seluruh masukan operasional dari demo sebelumnya sudah berjalan penuh dan teruji. Untuk tahap lanjutan berikutnya (Gelombang 4), kita tinggal menyepakati aturan rubrik Sistem Poin & Bobot Kerja agar selaras dengan kebijakan evaluasi performa Dutamedia."*

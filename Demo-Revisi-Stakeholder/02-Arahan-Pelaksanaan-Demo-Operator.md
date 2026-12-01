@@ -127,31 +127,53 @@ https://staging-portal.dutamedia.co.id/checkout/preview
 
 ## BABAK 2 — Master Data Kategori & Dampak Blocker Dinamis (2 Menit)
 
-### 2A — HRGA Menambah Kategori Kendala Baru Tanpa Developer
+### 2A — HRGA Menambah Kategori & Jenis Dampak Baru Tanpa Developer
 🪟 **Jendela Aktif:** Jendela 3 (`Dewi Lestari — HRGA`)
 1. Di sidebar kiri bagian **Administration**, klik **`Kategori & Dampak Blocker`** (`/admin/blocker-taxonomy`).
 2. Tunjukkan sebentar bahwa 16 kategori & 9 dampak resmi kini dikelola langsung dari halaman ini.
-3. Klik tombol **`+ Tambah Kategori`**, lalu isi:
-   - **Nama Kategori *:**
+3. **Tambah 1 Kategori Baru (pastikan di tab `Kategori Kendala`):**
+   - Klik tombol **`+ Tambah Kategori`**, lalu isi:
+     - **Nama Kategori *:**
 ```text
 Keamanan Data & Privasi
 ```
-   - **Kode Sistem:** *(biarkan kosong agar terisi otomatis)*
-   - **Kelompok Kategori *:** pilih / ketik `4. Pihak Luar, Uang & Hukum`
-   - **Contoh Nyata Lintas Divisi *:**
+     - **Kode Sistem (Opsional...):** *(biarkan kosong agar terisi otomatis)*
+     - **Kelompok Kategori *:** pilih **`4. Pihak Luar, Uang & Hukum`**
+     - **Contoh Nyata Lintas Divisi *:**
 ```text
 Permintaan penghapusan data pribadi klien, audit enkripsi berkas rahasia, atau verifikasi izin akses data sensitif
 ```
-   - **Divisi Tujuan Cadangan (Opsional):** pilih `HRGA & Legal`
-4. Klik **`Tambah Kategori`**.
-5. **✅ Cek Hasil:** Kategori **`Keamanan Data & Privasi`** muncul di daftar aktif.
+     - **Divisi Tujuan Cadangan (Opsional):** pilih **`HRGA & Legal`**
+     - **Urutan Tampil:** *(biarkan angka bawaan)*
+   - Klik **`Tambah Kategori`**.
+   - **✅ Cek Hasil:** Kategori **`Keamanan Data & Privasi`** muncul di daftar aktif.
+4. **Tambah 1 Jenis Dampak Baru:**
+   - Klik tab **`Dampak Kendala (9)`** → klik tombol kanan atas **`+ Tambah Dampak`**, lalu isi:
+     - **Nama Jenis Dampak *:**
+```text
+Reputasi & Publikasi Media
+```
+     - **Kode Sistem (Opsional...):** *(biarkan kosong agar terisi otomatis)*
+     - **Artinya Apa? (Bahasa Sehari-hari) *:**
+```text
+Berisiko memengaruhi citra publik, pemberitaan media, atau kepercayaan calon klien terhadap perusahaan.
+```
+     - **Contoh Nyata Sehari-hari *:**
+```text
+Halaman website publik bermasalah saat acara peluncuran produk atau promo resmi sedang berlangsung.
+```
+     - **Urutan Tampil:** *(biarkan angka bawaan)*
+   - Klik **`Tambah Dampak`**.
+   - **✅ Cek Hasil:** Dampak **`Reputasi & Publikasi Media`** muncul di daftar aktif.
 
-### 2B — Buktikan Kategori Baru Langsung Muncul di Formulir Karyawan
+### 2B — Buktikan Kategori & Dampak Baru Langsung Muncul di Formulir Karyawan
 🪟 **Jendela Aktif:** Jendela 2 (`Aditya Nugroho`)
 1. Di sidebar kiri, klik **`Lapor Blocker`** (`/raise-blockers`), lalu tekan **`F5`** (refresh) satu kali.
 2. Buka dropdown **`Kategori Kendala *`** → gulir ke kelompok **`4. Pihak Luar, Uang & Hukum`**.
-3. **✅ Cek Hasil:** Pilihan **`Keamanan Data & Privasi`** langsung muncul dan siap dipilih karyawan!
-- **💬 Kalimat Singkat ke Audiens:** *"HRGA cukup menambahkan kategori dari dashboard admin, dan detik itu juga langsung muncul di formulir seluruh karyawan tanpa perlu bantuan developer."*
+   - **✅ Cek Hasil 1:** Pilihan **`Keamanan Data & Privasi`** langsung muncul!
+3. Gulir ke bagian **`Dampak Kendala (Pilih 1–3 Dampak) *`** paling bawah.
+   - **✅ Cek Hasil 2:** Kotak centang **`Reputasi & Publikasi Media`** lengkap dengan arti bahasa sehari-harinya langsung muncul!
+- **💬 Kalimat Singkat ke Audiens:** *"HRGA cukup menambahkan kategori maupun dampak baru dari dashboard admin, dan detik itu juga keduanya langsung muncul di formulir seluruh karyawan tanpa perlu bantuan developer."*
 
 ---
 
@@ -340,10 +362,11 @@ Demo siang memakai akun sandbox cadangan yang sudah terverifikasi normal dan tim
 
 ## BABAK 6 — Penutupan: Arsip Kategori Uji & Kembalikan Cut-Off Standar (1 Menit)
 
-### 6A — HRGA Menonaktifkan Kategori Uji Coba (Bukti Arsip Aman)
+### 6A — HRGA Menonaktifkan Kategori & Dampak Uji Coba (Bukti Arsip Aman)
 🪟 **Jendela Aktif:** Jendela 3 (`Dewi Lestari — HRGA — /admin/blocker-taxonomy`)
-1. Pada baris kategori **`Keamanan Data & Privasi`** yang dibuat di Babak 2A, klik tombol **`Nonaktifkan`**.
-2. **✅ Cek Hasil:** Status berubah menjadi nonaktif/arsip sehingga tidak muncul lagi pada laporan baru, namun riwayat lama tetap terjaga.
+1. Di tab **`Kategori Kendala`**, pada baris **`Keamanan Data & Privasi`** yang dibuat di Babak 2A, klik **`Nonaktifkan`**.
+2. Pindah ke tab **`Dampak Kendala`**, pada baris **`Reputasi & Publikasi Media`**, klik **`Nonaktifkan`**.
+3. **✅ Cek Hasil:** Keduanya berubah menjadi nonaktif/arsip sehingga tidak muncul lagi pada laporan baru, namun riwayat tiket lama tetap terjaga.
 
 ### 6B — Kembalikan Jam Cut-Off ke Jadwal Standar Kantor *(Jika tadi diubah di Babak 0)*
 🪟 **Jendela Aktif:** Jendela 1 (`Hendra Wijaya — Direktur — /admin/policies`)

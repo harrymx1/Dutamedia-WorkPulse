@@ -273,9 +273,11 @@ Kembalikan jam cut-off pagi ke jadwal normal kantor setelah demo selesai
 
 ## 3 AKSI CADANGAN (JIKA ATASAN MINTA TES DADAKAN DI TEMPAT)
 
-1. **Atasan minta bukti HRGA benar-benar bisa menambah kategori baru:**
-   - 🪟 **Jendela 2 (`Dewi — hrga@dutamedia.com`)** → **`Kategori & Dampak Blocker`** → klik **`+ Tambah Kategori`** → Nama: `Keamanan Data & Privasi`, Kelompok: `4. Pihak Luar, Uang & Hukum`, Contoh: `Audit enkripsi data klien & izin akses data sensitif` → klik **`Tambah Kategori`**.
-   - 🪟 **Jendela 3 (`Aditya`)** → **`Lapor Blocker`** → tekan **`F5`** → buka dropdown **`Kategori Kendala`** → langsung muncul! *(Setelah selesai, klik `Nonaktifkan` di Jendela 2.)*
+1. **Atasan minta bukti HRGA benar-benar bisa menambah kategori & dampak baru:**
+   - 🪟 **Jendela 2 (`Dewi — hrga@dutamedia.com`)** → **`Kategori & Dampak Blocker`**:
+     - Di tab **`Kategori Kendala`** → **`+ Tambah Kategori`** → Nama: `Keamanan Data & Privasi`, Kelompok: `4. Pihak Luar, Uang & Hukum`, Contoh: `Audit enkripsi data klien & izin akses data sensitif` → klik **`Tambah Kategori`**.
+     - *(Opsional)* Di tab **`Dampak Kendala`** → **`+ Tambah Dampak`** → Nama: `Reputasi & Publikasi Media`, Artinya: `Berisiko memengaruhi citra publik atau kepercayaan calon klien`, Contoh: `Website publik bermasalah saat acara peluncuran resmi` → klik **`Tambah Dampak`**.
+   - 🪟 **Jendela 3 (`Aditya`)** → **`Lapor Blocker`** → tekan **`F5`** → buka dropdown **`Kategori Kendala`** & gulir ke **`Dampak Kendala`** → langsung muncul! *(Setelah selesai, klik `Nonaktifkan` di Jendela 2.)*
 2. **Atasan minta uji istilah baru `Beri Bantuan` → `Tutup Tiket` / `Kembalikan Tiket` & `Pulse Dashboard`:**
    - 🪟 **Jendela 4 (`Bambang`)** → **`Antrean Blocker`** → klik **Tiket F (`Optimasi Memori Ekspor Laporan Excel`)** → klik **`Beri Bantuan`** → isi **Aksi Bantuan yang Diberikan ***: `Ganti ekspor Excel ke mode streaming per 1000 baris` & **Hasil / Progres yang Dicapai ***: `Ekspor 20 ribu baris selesai 4 detik` → klik **`Simpan Kontribusi`**.
    - 🪟 **Jendela 3 (`Aditya`)** → **`Lapor Blocker` → `Blocker Saya`** → tekan **`F5`** → tunjuk 3 tombol baru di bawah bantuan (`Tutup Tiket`, `Terima Bantuan`, `Kembalikan Tiket`) → klik **`Tutup Tiket`**.
