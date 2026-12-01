@@ -43,7 +43,7 @@ Buka **`https://dutamedia-workpulse.vercel.app/login`** pada 5 profil/jendela br
 2. Klik tombol **`+ Buat Versi Kebijakan Baru`**.
 3. Isi formulir:
    - **Kategori Kebijakan *:** `Jam Kerja & Batas Pengiriman (Cut-Off)`
-   - **Batas Tepat Waktu Pagi *:** `16:30` · **Batas Kunci Pengisian Pagi (Cut-Off) *:** `17:00` *(atau 2 jam di atas jam demo saat ini)*
+   - **Batas Tepat Waktu Pagi *:** `16:00` · **Batas Kunci Pengisian Pagi (Cut-Off) *:** `16:30` *(harus lebih awal daripada Batas Tepat Waktu Sore)*
    - **Batas Tepat Waktu Sore (EOD) *:** `17:00` · **Batas Kunci Pengisian Sore (Cut-Off) *:** `21:00`
    - **Tanggal Mulai Berlaku *:** *(biarkan tanggal hari ini)* · **Tanggal Berakhir (Opsional):** *(kosongkan)*
    - **Alasan Perubahan Kebijakan *:**

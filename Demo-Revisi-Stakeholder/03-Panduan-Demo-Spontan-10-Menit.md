@@ -47,7 +47,7 @@ Buka **`https://dutamedia-workpulse.vercel.app/login`** di 5 jendela/profil terp
 
 1. Klik **`+ Buat Versi Kebijakan Baru`**.
 2. Pilih **Kategori Kebijakan *:** `Jam Kerja & Batas Pengiriman (Cut-Off)`.
-3. Ubah **Batas Tepat Waktu Pagi *:** `16:30` · **Batas Kunci Pengisian Pagi (Cut-Off) *:** `17:00` *(atau 2 jam di atas jam demo sekarang)*.
+3. Ubah **Batas Tepat Waktu Pagi *:** `16:00` · **Batas Kunci Pengisian Pagi (Cut-Off) *:** `16:30` *(pastikan selalu lebih awal daripada Batas Tepat Waktu Sore `17:00`)*.
 4. Isi **Alasan Perubahan Kebijakan *:**
 ```text
 Penyesuaian sementara jam cut-off pagi untuk keperluan demo revisi stakeholder
