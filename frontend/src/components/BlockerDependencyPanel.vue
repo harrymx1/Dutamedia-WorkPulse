@@ -240,11 +240,11 @@ async function removeLink(edgeId: string) {
       <div class="dep-relation-row">
         <label class="dep-radio-pill" :class="{ selected: selectedRelationType === 'BLOCKS' }">
           <input v-model="selectedRelationType" type="radio" value="BLOCKS" />
-          <span>Menunggu Prasyarat (Tergantung pada)</span>
+          <span>Menunggu kendala tersebut selesai dulu</span>
         </label>
         <label class="dep-radio-pill" :class="{ selected: selectedRelationType === 'RELATED' }">
           <input v-model="selectedRelationType" type="radio" value="RELATED" />
-          <span>Terkait (Referensi Lintas Tim)</span>
+          <span>Hanya saling terkait (tidak saling menahan)</span>
         </label>
       </div>
 

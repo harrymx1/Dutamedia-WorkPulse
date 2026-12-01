@@ -203,17 +203,17 @@ Koordinasi pengecekan jalur API pembayaran staging agar pengujian checkout klien
    - **✅ Cek Hasil:** Kotak biru **`Jalur Penanganan Otomatis`** langsung menampilkan **`Bambang Pratama (Technical Lead 1)`** sebagai Penanggung Jawab Kategori `Teknis & Kode Program`.
 3. **Panel 3 (`Keterkaitan dengan Kendala Lain (Opsional)`) — ESENSI UTAMA:**
    - Klik tombol **`+ Tautkan Kendala (0)`** di pojok kanan panel.
-   - **Tautan 1 *(Menunggu Prasyarat — `BLOCKS`)*:**
+   - **Tautan 1 *(Menunggu selesai dulu — `BLOCKS`)*:**
      - Dropdown kiri: pilih **`API Pembayaran Staging Gagal Merespons (Dijeda Sementara)`**.
-     - Dropdown kanan: biarkan **`Menunggu Prasyarat (Wajib selesai dulu)`**.
+     - Dropdown kanan: biarkan **`Menunggu kendala tersebut selesai dulu`**.
      - Kotak catatan singkat:
 ```text
 Halaman checkout baru bisa diuji setelah API pembayaran staging kembali normal
 ```
      - Klik tombol **`+ Tambahkan`**.
-   - **Tautan 2 *(Terkait Lintas Tim — `RELATED`)*:**
+   - **Tautan 2 *(Saling terkait — `RELATED`)*:**
      - Dropdown kiri: pilih **`Skenario Uji Transaksi QA Portal Pembayaran (Menunggu Respons)`**.
-     - Dropdown kanan: ganti ke **`Terkait Lintas Tim (Referensi saja)`**.
+     - Dropdown kanan: ganti ke **`Hanya saling terkait (tidak saling menahan)`**.
      - Klik tombol **`+ Tambahkan`**.
 4. Klik tombol hijau **`Kirim Laporan Blocker`**, lalu pada kartu sukses klik **`Lihat di Blocker Saya`**.
 5. Pada kartu paling atas **`Halaman Checkout Klien Gagal Uji`**, klik pil hijau **`2 Keterkaitan Blocker ▾`**.
@@ -237,13 +237,13 @@ Halaman checkout baru bisa diuji setelah API pembayaran staging kembali normal
 🪟 **Jendela Aktif:** Jendela 4 (`Bambang`) lalu Jendela 5 (`Reza — network.infra@dutamedia.com`)
 1. **Uji Anti-Siklus 2 Tingkat (`B → A`) di Jendela 4 (Bambang):**
    - Masih pada **Tiket B** (`API Pembayaran Staging Gagal Merespons`), klik tombol **`+ Tambah Keterkaitan`**.
-   - Biarkan pilihan **`Menunggu Prasyarat (Tergantung pada)`**.
+   - Biarkan pilihan **`Menunggu kendala tersebut selesai dulu`**.
    - Di dropdown, pilih **`Halaman Checkout Klien Gagal Uji`** → klik **`Simpan Keterkaitan`**.
    - **✅ Cek Hasil:** Muncul peringatan merah dalam bahasa manusiawi: *`Tidak bisa ditautkan sebagai "Menunggu Prasyarat" karena kedua kendala ini akan saling menunggu: "Halaman Checkout Klien Gagal Uji" sudah menunggu "API Pembayaran Staging Gagal Merespons"...`*
    - Klik **`Batal`**.
 2. **Uji Anti-Siklus 3 Tingkat (`C → A`) di Jendela 5 (Reza — `network.infra@dutamedia.com`):**
    - Di Jendela 5 (sudah login `network.infra@dutamedia.com`), buka **`Antrean Blocker`** → klik **Tiket C** (`Server Gateway Staging Error 502`).
-   - Klik **`+ Tambah Keterkaitan`** → pilih **`Menunggu Prasyarat`** → pilih **`Halaman Checkout Klien Gagal Uji`** → klik **`Simpan Keterkaitan`**.
+   - Klik **`+ Tambah Keterkaitan`** → biarkan **`Menunggu kendala tersebut selesai dulu`** → pilih **`Halaman Checkout Klien Gagal Uji`** → klik **`Simpan Keterkaitan`**.
    - **✅ Cek Hasil:** Sistem menolak dengan pesan **rantai saling menunggu 3 tingkat** (`Server Gateway → Halaman Checkout → API Pembayaran → Server Gateway`)!
    - Klik **`Batal`**.
 - **💬 Kalimat Singkat ke Audiens:** *"Sistem membaca seluruh rantai secara menyeluruh — baik putaran langsung 2 tiket maupun memutar 3 tiket lintas divisi langsung dicegah otomatis."*

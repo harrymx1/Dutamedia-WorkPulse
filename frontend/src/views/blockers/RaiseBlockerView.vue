@@ -1883,8 +1883,8 @@ onBeforeUnmount(() => {
                   </option>
                 </select>
                 <select v-model="draftDepType" class="dep-select-type" aria-label="Jenis keterkaitan" data-testid="initial-dep-type-select">
-                  <option value="BLOCKS">Menunggu Prasyarat (Wajib selesai dulu)</option>
-                  <option value="RELATED">Terkait Lintas Tim (Referensi saja)</option>
+                  <option value="BLOCKS">Menunggu kendala tersebut selesai dulu</option>
+                  <option value="RELATED">Hanya saling terkait (tidak saling menahan)</option>
                 </select>
                 <button
                   type="button"
@@ -1909,7 +1909,7 @@ onBeforeUnmount(() => {
                 <li v-for="dep in initialDependencies" :key="dep.dependsOnBlockerId" class="dep-draft-item">
                   <div class="dep-draft-info">
                     <span class="dep-draft-type" :class="dep.relationType.toLowerCase()">
-                      {{ dep.relationType === 'BLOCKS' ? 'Menunggu Prasyarat' : 'Terkait' }}
+                      {{ dep.relationType === 'BLOCKS' ? 'Menunggu selesai dulu' : 'Saling terkait' }}
                     </span>
                     <strong>{{ dep.targetCode }}</strong>
                     <span>{{ dep.targetTitle }}</span>

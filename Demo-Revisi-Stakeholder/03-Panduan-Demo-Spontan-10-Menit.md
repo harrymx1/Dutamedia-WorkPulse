@@ -143,17 +143,17 @@ Koordinasi pengecekan jalur API pembayaran staging agar pengujian checkout klien
    - Tunjuk sebentar kotak biru **`Jalur Penanganan Otomatis`**: sistem otomatis mengarahkan kategori `Teknis & Kode Program` ke **`Bambang Pratama (Technical Lead 1)`**!
 3. **INTI ESENSI — Buka Panel 3: `Keterkaitan dengan Kendala Lain (Opsional)`:**
    - Klik tombol **`+ Tautkan Kendala (0)`** di pojok kanan panel.
-   - **Tautan 1 *(Prasyarat Wajib — `BLOCKS`)*:**
+   - **Tautan 1 *(Menunggu selesai dulu — `BLOCKS`)*:**
      - Dropdown kiri (`-- Pilih kendala yang ingin ditautkan --`): pilih **`API Pembayaran Staging Gagal Merespons (Dijeda Sementara)`**.
-     - Dropdown kanan: biarkan **`Menunggu Prasyarat (Wajib selesai dulu)`**.
+     - Dropdown kanan: biarkan **`Menunggu kendala tersebut selesai dulu`**.
      - Kotak catatan singkat:
 ```text
 Halaman checkout baru bisa diuji setelah API pembayaran staging kembali normal
 ```
      - Klik tombol **`+ Tambahkan`**.
-   - **Tautan 2 *(Referensi Lintas Tim — `RELATED`)*:**
+   - **Tautan 2 *(Saling terkait — `RELATED`)*:**
      - Dropdown kiri: pilih **`Skenario Uji Transaksi QA Portal Pembayaran (Menunggu Respons)`**.
-     - Dropdown kanan: ubah ke **`Terkait Lintas Tim (Referensi saja)`**.
+     - Dropdown kanan: ubah ke **`Hanya saling terkait (tidak saling menahan)`**.
      - Klik tombol **`+ Tambahkan`**.
 4. Klik tombol hijau **`Kirim Laporan Blocker`** → di layar sukses klik **`Lihat di Blocker Saya`**.
 5. Pada kartu paling atas **`Halaman Checkout Klien Gagal Uji`**, klik pil hijau **`2 Keterkaitan Blocker ▾`**.
@@ -175,7 +175,7 @@ Halaman checkout baru bisa diuji setelah API pembayaran staging kembali normal
    - **`Sedang Ditunggu oleh Kendala Lain (1)`** *(oranye prioritas)* → `Halaman Checkout Klien Gagal Uji` (`Pelapor: Aditya Nugroho`) — tiket yang baru dibuat Aditya!
 5. **Tes LIVE Anti-Saling Menunggu (15 detik):**
    - Masih di **Tiket B**, klik **`+ Tambah Keterkaitan`**.
-   - Biarkan **`Menunggu Prasyarat (Tergantung pada)`** → pilih **`Halaman Checkout Klien Gagal Uji`** → klik **`Simpan Keterkaitan`**.
+   - Biarkan **`Menunggu kendala tersebut selesai dulu`** → pilih **`Halaman Checkout Klien Gagal Uji`** → klik **`Simpan Keterkaitan`**.
    - **✅ Yang Terlihat:** Sistem **otomatis menolak** dengan pesan jelas: *`Tidak bisa ditautkan sebagai "Menunggu Prasyarat" karena kedua kendala ini akan saling menunggu...`*
    - Klik **`Batal`**.
 
