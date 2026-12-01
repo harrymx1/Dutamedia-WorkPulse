@@ -1843,7 +1843,7 @@ onBeforeUnmount(() => {
 
           <!-- Panel 3 (Opsional): Keterkaitan dengan Kendala Lain (Pilar 3A) -->
           <section ref="depSectionRef" class="panel dep-optional-card" data-testid="initial-dependencies-section">
-            <div class="panel-head dep-optional-head" :class="{ 'is-collapsed': !showDependencySection }">
+            <div class="panel-head dep-optional-head" :class="{ 'is-collapsed': !showDependencySection && initialDependencies.length === 0 }">
               <div class="dep-optional-title">
                 <GitBranch :size="18" class="dep-head-icon" />
                 <div>
@@ -1857,53 +1857,55 @@ onBeforeUnmount(() => {
                 data-testid="toggle-initial-dependencies-btn"
                 @click="toggleDependencySection"
               >
-                {{ showDependencySection ? 'Sembunyikan' : `+ Tautkan Kendala (${initialDependencies.length})` }}
+                {{ showDependencySection ? 'Tutup Form' : `+ Tautkan Kendala (${initialDependencies.length})` }}
               </button>
             </div>
 
-            <div v-if="showDependencySection" class="panel-body dep-optional-body">
-              <div class="dep-add-grid">
-                <select
-                  v-model="draftDepTargetId"
-                  class="dep-select"
-                  :disabled="loadingCandidateBlockers"
-                  aria-label="Pilih tiket kendala terkait"
-                  data-testid="initial-dep-target-select"
-                >
-                  <option value="">
-                    {{ loadingCandidateBlockers ? 'Memuat daftar kendala...' : '-- Pilih kendala yang ingin ditautkan --' }}
-                  </option>
-                  <option
-                    v-for="cand in candidateBlockers"
-                    :key="cand.id"
-                    :value="cand.id"
-                    :disabled="initialDependencies.some((d) => d.dependsOnBlockerId === cand.id)"
+            <div v-if="showDependencySection || initialDependencies.length > 0" class="panel-body dep-optional-body">
+              <template v-if="showDependencySection">
+                <div class="dep-add-grid">
+                  <select
+                    v-model="draftDepTargetId"
+                    class="dep-select"
+                    :disabled="loadingCandidateBlockers"
+                    aria-label="Pilih tiket kendala terkait"
+                    data-testid="initial-dep-target-select"
                   >
-                    {{ cand.code }} — {{ parseBlockerTextParts(cand.description).title }} ({{ getStatusLabel(cand.status) }})
-                  </option>
-                </select>
-                <select v-model="draftDepType" class="dep-select-type" aria-label="Jenis keterkaitan" data-testid="initial-dep-type-select">
-                  <option value="BLOCKS">Menunggu kendala tersebut selesai dulu</option>
-                  <option value="RELATED">Hanya saling terkait (tidak saling menahan)</option>
-                </select>
-                <button
-                  type="button"
-                  class="btn-dep-add"
-                  :disabled="!draftDepTargetId || initialDependencies.length >= 5"
-                  data-testid="add-initial-dep-btn"
-                  @click="addInitialDependency"
-                >
-                  <Plus :size="14" />
-                  <span>Tambahkan</span>
-                </button>
-              </div>
-              <input
-                v-model="draftDepNote"
-                type="text"
-                maxlength="200"
-                class="dep-note-input"
-                placeholder="Catatan singkat hubungan (opsional, mis. Menunggu server staging selesai diperbaiki)"
-              />
+                    <option value="">
+                      {{ loadingCandidateBlockers ? 'Memuat daftar kendala...' : '-- Pilih kendala yang ingin ditautkan --' }}
+                    </option>
+                    <option
+                      v-for="cand in candidateBlockers"
+                      :key="cand.id"
+                      :value="cand.id"
+                      :disabled="initialDependencies.some((d) => d.dependsOnBlockerId === cand.id)"
+                    >
+                      {{ parseBlockerTextParts(cand.description).title }} ({{ getStatusLabel(cand.status) }})
+                    </option>
+                  </select>
+                  <select v-model="draftDepType" class="dep-select-type" aria-label="Jenis keterkaitan" data-testid="initial-dep-type-select">
+                    <option value="BLOCKS">Menunggu kendala tersebut selesai dulu</option>
+                    <option value="RELATED">Hanya saling terkait (tidak saling menahan)</option>
+                  </select>
+                  <button
+                    type="button"
+                    class="btn-dep-add"
+                    :disabled="!draftDepTargetId || initialDependencies.length >= 5"
+                    data-testid="add-initial-dep-btn"
+                    @click="addInitialDependency"
+                  >
+                    <Plus :size="14" />
+                    <span>Tambahkan</span>
+                  </button>
+                </div>
+                <input
+                  v-model="draftDepNote"
+                  type="text"
+                  maxlength="200"
+                  class="dep-note-input"
+                  placeholder="Catatan singkat hubungan (opsional, mis. Menunggu server staging selesai diperbaiki)"
+                />
+              </template>
 
               <ul v-if="initialDependencies.length > 0" class="dep-draft-list" data-testid="initial-dep-list">
                 <li v-for="dep in initialDependencies" :key="dep.dependsOnBlockerId" class="dep-draft-item">
@@ -1911,8 +1913,7 @@ onBeforeUnmount(() => {
                     <span class="dep-draft-type" :class="dep.relationType.toLowerCase()">
                       {{ dep.relationType === 'BLOCKS' ? 'Menunggu selesai dulu' : 'Saling terkait' }}
                     </span>
-                    <strong>{{ dep.targetCode }}</strong>
-                    <span>{{ dep.targetTitle }}</span>
+                    <strong>{{ dep.targetTitle }}</strong>
                     <small v-if="dep.note">· {{ dep.note }}</small>
                   </div>
                   <button
