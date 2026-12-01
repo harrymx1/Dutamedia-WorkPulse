@@ -151,6 +151,36 @@ const filteredCategories = computed(() => {
   });
 });
 
+const groupedFilteredCategories = computed(() => {
+  const groupOrder = new Map<string, number>();
+  existingGroups.value.forEach((g, idx) => groupOrder.set(g, idx));
+
+  const map = new Map<string, AdminCategoryItem[]>();
+  for (const cat of filteredCategories.value) {
+    const key = cat.groupName || 'Lainnya';
+    if (!map.has(key)) map.set(key, []);
+    map.get(key)!.push(cat);
+  }
+
+  const orderedEntries = Array.from(map.entries()).sort(([a], [b]) => {
+    const idxA = groupOrder.has(a) ? groupOrder.get(a)! : 9999;
+    const idxB = groupOrder.has(b) ? groupOrder.get(b)! : 9999;
+    if (idxA !== idxB) return idxA - idxB;
+    return a.localeCompare(b);
+  });
+
+  let seq = 0;
+  return orderedEntries.map(([groupName, items]) => ({
+    groupName,
+    items: [...items]
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+      .map((cat) => {
+        seq += 1;
+        return { ...cat, displayIndex: seq };
+      }),
+  }));
+});
+
 const filteredImpacts = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
   return impacts.value.filter((i) => {
@@ -582,77 +612,89 @@ onMounted(() => {
         <div v-else-if="filteredCategories.length === 0" class="empty-box">
           Tidak ada kategori kendala yang cocok dengan filter pencarian.
         </div>
-        <div v-else class="card-list">
-          <article
-            v-for="cat in filteredCategories"
-            :key="cat.id"
-            class="master-card"
-            :class="{ 'is-inactive': !cat.isActive }"
+        <div v-else class="category-groups-stack">
+          <div
+            v-for="group in groupedFilteredCategories"
+            :key="group.groupName"
+            class="category-group-section"
           >
-            <div class="mc-top">
-              <div class="mc-title-group">
-                <span class="group-pill">{{ cat.groupName }}</span>
-                <h3>{{ cat.name }}</h3>
-                <code class="code-pill">{{ cat.code }}</code>
-                <span class="status-pill" :class="cat.isActive ? 'st-active' : 'st-inactive'">
-                  {{ cat.isActive ? 'Aktif' : 'Nonaktif' }}
-                </span>
-                <span v-if="!cat.isSystemDefault" class="custom-pill">Kustom</span>
-              </div>
-              <div class="mc-actions">
-                <button
-                  type="button"
-                  class="btn-sm btn-outline"
-                  @click="openOwnerModal(cat)"
-                >
-                  <UserCheck :size="14" /> {{ cat.activeOwner ? 'Ganti PIC' : 'Atur PIC' }}
-                </button>
-                <button
-                  v-if="cat.activeOwner"
-                  type="button"
-                  class="btn-sm btn-outline-danger"
-                  title="Cabut PIC Kategori"
-                  @click="revokeOwner(cat)"
-                >
-                  <UserMinus :size="14" />
-                </button>
-                <button
-                  type="button"
-                  class="btn-sm btn-outline"
-                  @click="openEditCategoryModal(cat)"
-                >
-                  <Pencil :size="14" /> Edit
-                </button>
-                <button
-                  type="button"
-                  class="btn-sm"
-                  :class="cat.isActive ? 'btn-outline-warn' : 'btn-outline-ok'"
-                  :disabled="cat.code === 'OTHER' && cat.isActive"
-                  @click="toggleCategoryActive(cat)"
-                >
-                  <Power :size="14" /> {{ cat.isActive ? 'Nonaktifkan' : 'Aktifkan' }}
-                </button>
-              </div>
+            <div class="category-group-head">
+              <h2 class="category-group-title">{{ group.groupName }}</h2>
+              <span class="category-group-count">{{ group.items.length }} kategori</span>
             </div>
+            <div class="card-list">
+              <article
+                v-for="cat in group.items"
+                :key="cat.id"
+                class="master-card"
+                :class="{ 'is-inactive': !cat.isActive }"
+              >
+                <div class="mc-top">
+                  <div class="mc-title-group">
+                    <span class="seq-pill">#{{ cat.displayIndex }}</span>
+                    <h3>{{ cat.name }}</h3>
+                    <code class="code-pill">{{ cat.code }}</code>
+                    <span class="status-pill" :class="cat.isActive ? 'st-active' : 'st-inactive'">
+                      {{ cat.isActive ? 'Aktif' : 'Nonaktif' }}
+                    </span>
+                    <span v-if="!cat.isSystemDefault" class="custom-pill">Kustom</span>
+                  </div>
+                  <div class="mc-actions">
+                    <button
+                      type="button"
+                      class="btn-sm btn-outline"
+                      @click="openOwnerModal(cat)"
+                    >
+                      <UserCheck :size="14" /> {{ cat.activeOwner ? 'Ganti PIC' : 'Atur PIC' }}
+                    </button>
+                    <button
+                      v-if="cat.activeOwner"
+                      type="button"
+                      class="btn-sm btn-outline-danger"
+                      title="Cabut PIC Kategori"
+                      @click="revokeOwner(cat)"
+                    >
+                      <UserMinus :size="14" />
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-sm btn-outline"
+                      @click="openEditCategoryModal(cat)"
+                    >
+                      <Pencil :size="14" /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-sm"
+                      :class="cat.isActive ? 'btn-outline-warn' : 'btn-outline-ok'"
+                      :disabled="cat.code === 'OTHER' && cat.isActive"
+                      @click="toggleCategoryActive(cat)"
+                    >
+                      <Power :size="14" /> {{ cat.isActive ? 'Nonaktifkan' : 'Aktifkan' }}
+                    </button>
+                  </div>
+                </div>
 
-            <p class="mc-desc"><strong>Contoh nyata:</strong> {{ cat.examples }}</p>
+                <p class="mc-desc"><strong>Contoh nyata:</strong> {{ cat.examples }}</p>
 
-            <div class="mc-meta-row">
-              <span>
-                <strong>Divisi Cadangan:</strong>
-                {{ cat.defaultDivisionLabel || 'Mengikuti Atasan Langsung Pelapor' }}
-              </span>
-              <span>
-                <strong>PIC Kategori:</strong>
-                <template v-if="cat.activeOwner">
-                  {{ cat.activeOwner.fullName }} ({{ cat.activeOwner.email }})
-                </template>
-                <template v-else>Belum ditetapkan</template>
-              </span>
-              <span><strong>Urutan:</strong> #{{ cat.sortOrder }}</span>
-              <span><strong>Dipakai di Tiket:</strong> {{ cat.ticketCount }} tiket</span>
+                <div class="mc-meta-row">
+                  <span>
+                    <strong>Divisi Cadangan:</strong>
+                    {{ cat.defaultDivisionLabel || 'Mengikuti Atasan Langsung Pelapor' }}
+                  </span>
+                  <span>
+                    <strong>PIC Kategori:</strong>
+                    <template v-if="cat.activeOwner">
+                      {{ cat.activeOwner.fullName }} ({{ cat.activeOwner.email }})
+                    </template>
+                    <template v-else>Belum ditetapkan</template>
+                  </span>
+                  <span><strong>Urutan Tampil:</strong> {{ cat.sortOrder }}</span>
+                  <span><strong>Dipakai di Tiket:</strong> {{ cat.ticketCount }} tiket</span>
+                </div>
+              </article>
             </div>
-          </article>
+          </div>
         </div>
       </section>
 
@@ -664,14 +706,14 @@ onMounted(() => {
         </div>
         <div v-else class="card-list">
           <article
-            v-for="imp in filteredImpacts"
+            v-for="(imp, idx) in filteredImpacts"
             :key="imp.id"
             class="master-card"
             :class="{ 'is-inactive': !imp.isActive }"
           >
             <div class="mc-top">
               <div class="mc-title-group">
-                <span class="group-pill">Urutan #{{ imp.sortOrder }}</span>
+                <span class="seq-pill">#{{ idx + 1 }}</span>
                 <h3>{{ imp.name }}</h3>
                 <code class="code-pill">{{ imp.code }}</code>
                 <span class="status-pill" :class="imp.isActive ? 'st-active' : 'st-inactive'">
@@ -702,6 +744,7 @@ onMounted(() => {
             <p class="mc-desc"><strong>Contoh sehari-hari:</strong> {{ imp.examples }}</p>
 
             <div class="mc-meta-row">
+              <span><strong>Urutan Tampil:</strong> {{ imp.sortOrder }}</span>
               <span><strong>Dipakai di Tiket:</strong> {{ imp.ticketCount }} tiket</span>
             </div>
           </article>
@@ -1063,6 +1106,53 @@ onMounted(() => {
   border-radius: 8px;
   font-size: 0.85rem;
   background: #ffffff;
+}
+
+.category-groups-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.category-group-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.category-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 2px 6px 10px;
+  border-left: 3px solid var(--color-brand-primary, #00674D);
+}
+
+.category-group-title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--color-text-primary, #0E211B);
+}
+
+.category-group-count {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-brand-primary, #00674D);
+  background: var(--color-brand-tint, #E6F4EE);
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.seq-pill {
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--color-brand-tint, #E6F4EE);
+  color: var(--color-brand-primary, #00674D);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
 }
 
 .card-list {
