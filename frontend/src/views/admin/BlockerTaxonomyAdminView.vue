@@ -932,7 +932,7 @@ onMounted(() => {
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: #059669;
+  color: var(--color-brand-primary, #00674D);
 }
 
 .page-header h1 {
@@ -1025,8 +1025,8 @@ onMounted(() => {
 }
 
 .tab-btn.active {
-  background: #059669;
-  border-color: #059669;
+  background: var(--color-brand-primary, #00674D);
+  border-color: var(--color-brand-primary, #00674D);
   color: #ffffff;
 }
 
@@ -1110,8 +1110,8 @@ onMounted(() => {
 .group-pill {
   font-size: 0.72rem;
   font-weight: 700;
-  background: #ecfdf5;
-  color: #065f46;
+  background: var(--color-brand-primary-light, #E6F4EE);
+  color: var(--color-brand-primary, #00674D);
   padding: 2px 8px;
   border-radius: 999px;
 }
@@ -1186,12 +1186,12 @@ onMounted(() => {
 }
 
 .btn-primary {
-  background: #059669;
+  background: var(--color-brand-primary, #00674D);
   color: #ffffff;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #047857;
+  background: var(--color-brand-primary-hover, #00523D);
 }
 
 .btn-secondary {
@@ -1227,8 +1227,8 @@ onMounted(() => {
 }
 
 .btn-outline-ok {
-  border: 1px solid #10b981;
-  color: #047857;
+  border: 1px solid var(--color-brand-primary, #00674D);
+  color: var(--color-brand-primary, #00674D);
 }
 
 .btn-outline-danger {
