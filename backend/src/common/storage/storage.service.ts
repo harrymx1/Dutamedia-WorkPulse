@@ -15,7 +15,11 @@ export const WORK_EVIDENCE_ALLOWED_MIME_TYPES: readonly string[] = [
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'text/plain',
+  'text/markdown',
+  'text/x-markdown',
 ];
+
+const MARKDOWN_FILE_EXT_REGEX = /\.(md|markdown)$/i;
 
 @Injectable()
 export class StorageService {
@@ -47,9 +51,15 @@ export class StorageService {
       );
     }
 
-    if (!WORK_EVIDENCE_ALLOWED_MIME_TYPES.includes(file.mimetype)) {
+    const isAllowedMime = WORK_EVIDENCE_ALLOWED_MIME_TYPES.includes(file.mimetype);
+    // Browser Windows sering mengirim file .md sebagai application/octet-stream atau kosong
+    const isMarkdownByExt =
+      MARKDOWN_FILE_EXT_REGEX.test(file.originalname || '') &&
+      (!file.mimetype || file.mimetype === 'application/octet-stream' || file.mimetype.startsWith('text/'));
+
+    if (!isAllowedMime && !isMarkdownByExt) {
       throw new BadRequestException(
-        `Format berkas (${file.mimetype}) tidak didukung. Gunakan JPG, PNG, WEBP, PDF, DOCX, XLSX, atau TXT.`,
+        `Format berkas (${file.mimetype || 'tidak dikenal'}) tidak didukung. Gunakan JPG, PNG, WEBP, PDF, DOCX, XLSX, MD, atau TXT.`,
       );
     }
   }

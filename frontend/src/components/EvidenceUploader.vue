@@ -63,8 +63,8 @@ let dragDepth = 0;
 const MAX_FILES = 3;
 const MAX_LINKS = 3;
 const MAX_BYTES = 5 * 1024 * 1024;
-const ALLOWED_ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx,.txt';
-const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.pdf', '.docx', '.xlsx', '.txt'];
+const ALLOWED_ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx,.md,.markdown,.txt';
+const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.pdf', '.docx', '.xlsx', '.md', '.markdown', '.txt'];
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
   'image/png',
@@ -73,6 +73,8 @@ const ALLOWED_MIME_TYPES = new Set([
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'text/plain',
+  'text/markdown',
+  'text/x-markdown',
 ]);
 
 const hasAnyEvidence = computed(
@@ -99,8 +101,8 @@ const resolvedTitle = computed(() => {
 const resolvedHint = computed(() => {
   if (props.hint) return props.hint;
   return props.stage === 'BEFORE'
-    ? 'Pilih file, seret gambar/berkas ke kotak ini, atau tempel screenshot (Ctrl+V) — JPG/PNG/WEBP/PDF/DOCX/XLSX maks. 5 MB, atau tempel tautan tiket/PR.'
-    : 'Pilih file, seret gambar/berkas ke kotak ini, atau tempel screenshot hasil (Ctrl+V) — maks. 5 MB, atau tempel tautan PR/dokumen.';
+    ? 'Pilih file, seret gambar/berkas ke kotak ini, atau tempel screenshot (Ctrl+V) — JPG/PNG/WEBP/PDF/DOCX/XLSX/MD/TXT maks. 5 MB, atau tempel tautan tiket/PR.'
+    : 'Pilih file, seret gambar/berkas ke kotak ini, atau tempel screenshot hasil (Ctrl+V) — JPG/PNG/WEBP/PDF/DOCX/XLSX/MD/TXT maks. 5 MB, atau tempel tautan PR/dokumen.';
 });
 
 async function hydrateThumbnails(items: WorkEvidenceItem[]) {
@@ -184,7 +186,7 @@ async function uploadFiles(selected: File[], options: { fromClipboard?: boolean 
       const file = options.fromClipboard ? normalizeClipboardFile(rawFile) : rawFile;
 
       if (!isSupportedEvidenceFile(file)) {
-        localError.value = `Format "${file.name || 'berkas'}" tidak didukung. Gunakan JPG, PNG, WEBP, PDF, DOCX, XLSX, atau TXT.`;
+        localError.value = `Format "${file.name || 'berkas'}" tidak didukung. Gunakan JPG, PNG, WEBP, PDF, DOCX, XLSX, MD, atau TXT.`;
         continue;
       }
 

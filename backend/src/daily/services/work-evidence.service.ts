@@ -274,6 +274,11 @@ export class WorkEvidenceService {
     });
 
     const safeFileName = this.storageService.sanitizeFileName(file.originalname);
+    const normalizedMimeType =
+      /\.(md|markdown)$/i.test(safeFileName) &&
+      (!file.mimetype || file.mimetype === 'application/octet-stream')
+        ? 'text/markdown'
+        : file.mimetype;
 
     const created = await (this.prisma as any).workEvidence.create({
       data: {
@@ -281,7 +286,7 @@ export class WorkEvidenceService {
         stage,
         evidenceType: EvidenceType.FILE,
         fileName: safeFileName,
-        mimeType: file.mimetype,
+        mimeType: normalizedMimeType,
         fileSize: file.size,
         fileData: file.buffer,
         caption: caption && caption.trim() ? caption.trim().slice(0, 300) : null,
