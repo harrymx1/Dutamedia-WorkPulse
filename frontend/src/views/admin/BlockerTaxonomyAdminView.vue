@@ -895,7 +895,7 @@ onMounted(() => {
 <style scoped>
 .taxonomy-admin-page {
   min-height: 100vh;
-  background: var(--color-bg-canvas, #f8fafc);
+  background: var(--color-canvas, #F7FAF9);
 }
 
 .page-content {
@@ -967,8 +967,8 @@ onMounted(() => {
 }
 
 .kpi-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border-subtle, #DCE7E2);
   border-radius: 12px;
   padding: 16px;
   display: flex;
@@ -993,8 +993,8 @@ onMounted(() => {
 }
 
 .toolbar-panel {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border-subtle, #DCE7E2);
   border-radius: 12px;
   padding: 12px 16px;
   display: flex;
@@ -1072,8 +1072,8 @@ onMounted(() => {
 }
 
 .master-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border-subtle, #DCE7E2);
   border-radius: 12px;
   padding: 16px 18px;
   display: flex;
@@ -1083,7 +1083,7 @@ onMounted(() => {
 
 .master-card.is-inactive {
   opacity: 0.72;
-  background: #f8fafc;
+  background: var(--color-surface-subtle, #EFF5F2);
 }
 
 .mc-top {
@@ -1110,7 +1110,7 @@ onMounted(() => {
 .group-pill {
   font-size: 0.72rem;
   font-weight: 700;
-  background: var(--color-brand-primary-light, #E6F4EE);
+  background: var(--color-brand-tint, #E6F4EE);
   color: var(--color-brand-primary, #00674D);
   padding: 2px 8px;
   border-radius: 999px;
@@ -1191,7 +1191,7 @@ onMounted(() => {
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--color-brand-primary-hover, #00523D);
+  background: var(--color-brand-hover, #00523E);
 }
 
 .btn-secondary {
