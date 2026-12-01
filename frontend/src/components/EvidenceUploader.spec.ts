@@ -20,7 +20,8 @@ describe('EvidenceUploader.vue (Gelombang 2A — Bukti Sebelum & Sesudah)', () =
       },
     });
 
-    expect(wrapper.text()).toContain('SEBELUM');
+    expect(wrapper.text()).toContain('Bukti Kondisi Sebelum (Before)');
+    expect(wrapper.find('.eu-stage-pill').exists()).toBe(false);
     expect(wrapper.text()).toContain('Wajib min. 1 bukti');
 
     const linkInput = wrapper.find('.eu-link-input');
@@ -97,6 +98,73 @@ describe('EvidenceUploader.vue (Gelombang 2A — Bukti Sebelum & Sesudah)', () =
     const file = new File(['png-bytes'], 'hasil.png', { type: 'image/png' });
     Object.defineProperty(fileInput.element, 'files', { value: [file] });
     await fileInput.trigger('change');
+
+    expect(spy).toHaveBeenCalledWith(
+      '/daily/evidences/upload',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(wrapper.emitted('update:files')?.[0]?.[0]).toHaveLength(1);
+  });
+
+  it('mendukung seret & lepas (drag & drop) gambar langsung ke kotak bukti', async () => {
+    const spy = vi.spyOn(clientModule, 'apiClient').mockResolvedValue({
+      data: {
+        id: 'ev-dropped-1',
+        stage: 'BEFORE',
+        evidenceType: 'FILE',
+        fileName: 'before-drag.png',
+        mimeType: 'image/png',
+        fileSize: 1024,
+        externalUrl: null,
+        isImage: true,
+        isPdf: false,
+        downloadUrl: '/api/daily/evidences/ev-dropped-1/file',
+      },
+    });
+
+    const wrapper = mount(EvidenceUploader, {
+      props: { stage: 'BEFORE', files: [], links: [], required: true },
+    });
+
+    const file = new File(['png-bytes'], 'before-drag.png', { type: 'image/png' });
+    await wrapper.find('[data-testid="evidence-uploader-dropzone"]').trigger('drop', {
+      dataTransfer: { files: [file], types: ['Files'] },
+    });
+
+    expect(spy).toHaveBeenCalledWith(
+      '/daily/evidences/upload',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(wrapper.emitted('update:files')?.[0]?.[0]).toHaveLength(1);
+  });
+
+  it('mendukung tempel screenshot (Ctrl+V) langsung ke kotak bukti tanpa mengganggu paste teks biasa', async () => {
+    const spy = vi.spyOn(clientModule, 'apiClient').mockResolvedValue({
+      data: {
+        id: 'ev-pasted-1',
+        stage: 'BEFORE',
+        evidenceType: 'FILE',
+        fileName: 'screenshot-20261201.png',
+        mimeType: 'image/png',
+        fileSize: 1500,
+        externalUrl: null,
+        isImage: true,
+        isPdf: false,
+        downloadUrl: '/api/daily/evidences/ev-pasted-1/file',
+      },
+    });
+
+    const wrapper = mount(EvidenceUploader, {
+      props: { stage: 'BEFORE', files: [], links: [], required: true },
+    });
+
+    const pastedImg = new File(['png-bytes'], 'image.png', { type: 'image/png' });
+    await wrapper.find('[data-testid="evidence-uploader-dropzone"]').trigger('paste', {
+      clipboardData: {
+        items: [{ kind: 'file', getAsFile: () => pastedImg }],
+        files: [pastedImg],
+      },
+    });
 
     expect(spy).toHaveBeenCalledWith(
       '/daily/evidences/upload',

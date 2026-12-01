@@ -57,11 +57,23 @@ const uploading = ref(false);
 const localError = ref<string | null>(null);
 const previewMap = ref<Record<string, string>>({});
 const lightboxItem = ref<{ title: string; url: string } | null>(null);
+const isDragOver = ref(false);
+let dragDepth = 0;
 
 const MAX_FILES = 3;
 const MAX_LINKS = 3;
 const MAX_BYTES = 5 * 1024 * 1024;
 const ALLOWED_ACCEPT = '.jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx,.txt';
+const ALLOWED_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.pdf', '.docx', '.xlsx', '.txt'];
+const ALLOWED_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/plain',
+]);
 
 const hasAnyEvidence = computed(
   () =>
@@ -87,8 +99,8 @@ const resolvedTitle = computed(() => {
 const resolvedHint = computed(() => {
   if (props.hint) return props.hint;
   return props.stage === 'BEFORE'
-    ? 'Lampirkan screenshot kondisi awal, foto, dokumen draft (JPG/PNG/WEBP/PDF/DOCX/XLSX, maks 5 MB), atau tautan tiket/PR.'
-    : 'Lampirkan screenshot hasil akhir, foto pekerjaan selesai, laporan final (maks 5 MB), atau tautan PR/dokumen.';
+    ? 'Pilih file, seret gambar/berkas ke kotak ini, atau tempel screenshot (Ctrl+V) — JPG/PNG/WEBP/PDF/DOCX/XLSX maks. 5 MB, atau tempel tautan tiket/PR.'
+    : 'Pilih file, seret gambar/berkas ke kotak ini, atau tempel screenshot hasil (Ctrl+V) — maks. 5 MB, atau tempel tautan PR/dokumen.';
 });
 
 async function hydrateThumbnails(items: WorkEvidenceItem[]) {
@@ -119,11 +131,42 @@ function triggerFileDialog() {
   fileInputRef.value?.click();
 }
 
-async function handleFileSelection(event: Event) {
-  const input = event.target as HTMLInputElement;
-  const selected = Array.from(input.files || []);
-  input.value = '';
-  if (selected.length === 0) return;
+function isSupportedEvidenceFile(file: File): boolean {
+  const mime = (file.type || '').toLowerCase();
+  if (mime && ALLOWED_MIME_TYPES.has(mime)) return true;
+  const lowerName = (file.name || '').toLowerCase();
+  return ALLOWED_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+}
+
+function normalizeClipboardFile(file: File): File {
+  const genericNames = new Set(['', 'image.png', 'image.jpg', 'image.jpeg', 'image.webp', 'blob']);
+  const lower = (file.name || '').trim().toLowerCase();
+  if (!genericNames.has(lower)) return file;
+  const extByMime: Record<string, string> = {
+    'image/png': 'png',
+    'image/jpeg': 'jpg',
+    'image/webp': 'webp',
+    'application/pdf': 'pdf',
+  };
+  const ext = extByMime[(file.type || '').toLowerCase()] || 'png';
+  const now = new Date();
+  const stamp = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0'),
+    '-',
+    String(now.getHours()).padStart(2, '0'),
+    String(now.getMinutes()).padStart(2, '0'),
+    String(now.getSeconds()).padStart(2, '0'),
+  ].join('');
+  return new File([file], `screenshot-${stamp}.${ext}`, {
+    type: file.type || 'image/png',
+    lastModified: Date.now(),
+  });
+}
+
+async function uploadFiles(selected: File[], options: { fromClipboard?: boolean } = {}) {
+  if (props.disabled || uploading.value || selected.length === 0) return;
 
   localError.value = null;
   const remainingSlots = MAX_FILES - props.files.length;
@@ -137,7 +180,14 @@ async function handleFileSelection(event: Event) {
   const nextFiles = [...props.files];
 
   try {
-    for (const file of toUpload) {
+    for (const rawFile of toUpload) {
+      const file = options.fromClipboard ? normalizeClipboardFile(rawFile) : rawFile;
+
+      if (!isSupportedEvidenceFile(file)) {
+        localError.value = `Format "${file.name || 'berkas'}" tidak didukung. Gunakan JPG, PNG, WEBP, PDF, DOCX, XLSX, atau TXT.`;
+        continue;
+      }
+
       if (file.size > MAX_BYTES) {
         localError.value = `Ukuran "${file.name}" melebihi batas 5 MB.`;
         continue;
@@ -159,7 +209,9 @@ async function handleFileSelection(event: Event) {
         }
       }
     }
-    emit('update:files', nextFiles);
+    if (nextFiles.length !== props.files.length) {
+      emit('update:files', nextFiles);
+    }
   } catch (err: any) {
     localError.value =
       err instanceof ApiError
@@ -168,6 +220,68 @@ async function handleFileSelection(event: Event) {
   } finally {
     uploading.value = false;
   }
+}
+
+async function handleFileSelection(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const selected = Array.from(input.files || []);
+  input.value = '';
+  if (selected.length === 0) return;
+  await uploadFiles(selected);
+}
+
+function handleDragEnter(event: DragEvent) {
+  if (props.disabled || uploading.value || props.files.length >= MAX_FILES) return;
+  const hasFiles = Array.from(event.dataTransfer?.types || []).includes('Files');
+  if (!hasFiles && !(event.dataTransfer?.files && event.dataTransfer.files.length > 0)) return;
+  dragDepth += 1;
+  isDragOver.value = true;
+}
+
+function handleDragOver(event: DragEvent) {
+  if (props.disabled || uploading.value || props.files.length >= MAX_FILES) return;
+  if (event.dataTransfer) {
+    event.dataTransfer.dropEffect = 'copy';
+  }
+}
+
+function handleDragLeave() {
+  if (dragDepth > 0) dragDepth -= 1;
+  if (dragDepth === 0) {
+    isDragOver.value = false;
+  }
+}
+
+async function handleDrop(event: DragEvent) {
+  dragDepth = 0;
+  isDragOver.value = false;
+  if (props.disabled || uploading.value) return;
+  const dropped = Array.from(event.dataTransfer?.files || []);
+  if (dropped.length === 0) return;
+  await uploadFiles(dropped);
+}
+
+async function handlePaste(event: ClipboardEvent) {
+  if (props.disabled || uploading.value) return;
+  const clipboard = event.clipboardData;
+  if (!clipboard) return;
+
+  const pastedFiles: File[] = [];
+  if (clipboard.items && clipboard.items.length > 0) {
+    for (const item of Array.from(clipboard.items)) {
+      if (item.kind === 'file') {
+        const file = item.getAsFile();
+        if (file) pastedFiles.push(file);
+      }
+    }
+  } else if (clipboard.files && clipboard.files.length > 0) {
+    pastedFiles.push(...Array.from(clipboard.files));
+  }
+
+  // Biarkan paste teks/URL berjalan normal jika clipboard tidak berisi file/gambar
+  if (pastedFiles.length === 0) return;
+  event.preventDefault();
+  await uploadFiles(pastedFiles, { fromClipboard: true });
 }
 
 async function removeFile(item: WorkEvidenceItem) {
@@ -241,13 +355,18 @@ async function openPreview(item: WorkEvidenceItem) {
       'is-before': stage === 'BEFORE',
       'is-after': stage === 'AFTER',
       'is-needs-attention': required && !isSatisfied,
+      'is-drag-over': isDragOver,
     }"
+    :tabindex="disabled ? undefined : 0"
+    data-testid="evidence-uploader-dropzone"
+    @dragenter.prevent="handleDragEnter"
+    @dragover.prevent="handleDragOver"
+    @dragleave.prevent="handleDragLeave"
+    @drop.prevent="handleDrop"
+    @paste="handlePaste"
   >
     <div class="eu-header">
       <div class="eu-title-row">
-        <span class="eu-stage-pill" :class="stage === 'BEFORE' ? 'pill-before' : 'pill-after'">
-          {{ stage === 'BEFORE' ? 'SEBELUM' : 'SESUDAH' }}
-        </span>
         <strong class="eu-title">{{ resolvedTitle }}</strong>
       </div>
       <span v-if="required && isSatisfied" class="eu-status-badge badge-ok">
@@ -257,6 +376,11 @@ async function openPreview(item: WorkEvidenceItem) {
         <AlertCircle :size="13" /> Wajib min. 1 bukti
       </span>
       <span v-else class="eu-status-badge badge-opt">Opsional</span>
+    </div>
+
+    <div v-if="isDragOver" class="eu-drop-banner" data-testid="evidence-drop-banner">
+      <Upload :size="15" />
+      <span>Lepaskan gambar atau berkas di sini untuk mengunggah...</span>
     </div>
 
     <p class="eu-hint">{{ resolvedHint }}</p>
@@ -401,11 +525,35 @@ async function openPreview(item: WorkEvidenceItem) {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.evidence-uploader:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.18);
 }
 
 .evidence-uploader.is-needs-attention {
   border-color: #f59e0b;
   background: #fffbeb;
+}
+
+.evidence-uploader.is-drag-over {
+  border: 2px dashed #059669;
+  background: #ecfdf5;
+}
+
+.eu-drop-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #d1fae5;
+  color: #065f46;
+  font-size: 0.8rem;
+  font-weight: 600;
 }
 
 .eu-header {
