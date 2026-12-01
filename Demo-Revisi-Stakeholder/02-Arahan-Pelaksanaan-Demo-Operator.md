@@ -130,30 +130,30 @@ https://staging-portal.dutamedia.co.id/checkout/preview
 ### 2A — HRGA Menambah Kategori & Jenis Dampak Baru Tanpa Developer
 🪟 **Jendela Aktif:** Jendela 3 (`Dewi Lestari — HRGA`)
 1. Di sidebar kiri bagian **Administration**, klik **`Kategori & Dampak Blocker`** (`/admin/blocker-taxonomy`).
-2. Tunjukkan sebentar bahwa 16 kategori & 9 dampak resmi kini dikelola langsung dari halaman ini.
-3. **Tambah 1 Kategori Baru (pastikan di tab `Kategori Kendala`):**
-   - Klik tombol **`+ Tambah Kategori`**, lalu isi:
+2. Tunjukkan sebentar bahwa **16 kategori** (tersusun rapi per 5 seksi kelompok bernomor `#1`–`#16`) & **9 dampak** resmi kini dikelola langsung dari halaman ini.
+3. **Tambah 1 Kategori Baru *(pastikan di tab `Kategori Kendala (16)`)*:**
+   - Klik tombol hijau **`+ Tambah Kategori`** di pojok kanan atas, lalu isi:
      - **Nama Kategori *:**
 ```text
 Keamanan Data & Privasi
 ```
-     - **Kode Sistem (Opsional...):** *(biarkan kosong agar terisi otomatis)*
-     - **Kelompok Kategori *:** pilih **`4. Pihak Luar, Uang & Hukum`**
+     - **Kode Sistem (Opsional...):** *(biarkan kosong agar otomatis dibuat dari nama)*
+     - **Kelompok Kategori *:** buka dropdown → pilih **`4. Pihak Luar, Uang & Hukum`** *(tunjukkan sekilas di paling bawah juga tersedia **`+ Buat Kelompok Baru...`**)*
      - **Contoh Nyata Lintas Divisi *:**
 ```text
 Permintaan penghapusan data pribadi klien, audit enkripsi berkas rahasia, atau verifikasi izin akses data sensitif
 ```
      - **Divisi Tujuan Cadangan (Opsional):** pilih **`HRGA & Legal`**
-     - **Urutan Tampil:** *(biarkan angka bawaan)*
+     - **Urutan Tampil:** *(otomatis terisi **`160`**, tepat setelah `150` — biarkan saja)*
    - Klik **`Tambah Kategori`**.
-   - **✅ Cek Hasil:** Kategori **`Keamanan Data & Privasi`** muncul di daftar aktif.
+   - **✅ Cek Hasil:** Kategori **`Keamanan Data & Privasi`** langsung masuk rapi di dalam seksi **`4. Pihak Luar, Uang & Hukum`** sebagai **`#16`** *(sebelum seksi `5. Lainnya`)*.
 4. **Tambah 1 Jenis Dampak Baru:**
    - Klik tab **`Dampak Kendala (9)`** → klik tombol kanan atas **`+ Tambah Dampak`**, lalu isi:
      - **Nama Jenis Dampak *:**
 ```text
 Reputasi & Publikasi Media
 ```
-     - **Kode Sistem (Opsional...):** *(biarkan kosong agar terisi otomatis)*
+     - **Kode Sistem (Opsional...):** *(biarkan kosong agar otomatis dibuat dari nama)*
      - **Artinya Apa? (Bahasa Sehari-hari) *:**
 ```text
 Berisiko memengaruhi citra publik, pemberitaan media, atau kepercayaan calon klien terhadap perusahaan.
@@ -162,18 +162,18 @@ Berisiko memengaruhi citra publik, pemberitaan media, atau kepercayaan calon kli
 ```text
 Halaman website publik bermasalah saat acara peluncuran produk atau promo resmi sedang berlangsung.
 ```
-     - **Urutan Tampil:** *(biarkan angka bawaan)*
+     - **Urutan Tampil:** *(otomatis terisi **`100`** — biarkan saja)*
    - Klik **`Tambah Dampak`**.
-   - **✅ Cek Hasil:** Dampak **`Reputasi & Publikasi Media`** muncul di daftar aktif.
+   - **✅ Cek Hasil:** Dampak **`Reputasi & Publikasi Media`** muncul sebagai **`#10`** di daftar aktif.
 
 ### 2B — Buktikan Kategori & Dampak Baru Langsung Muncul di Formulir Karyawan
 🪟 **Jendela Aktif:** Jendela 2 (`Aditya Nugroho`)
 1. Di sidebar kiri, klik **`Lapor Blocker`** (`/raise-blockers`), lalu tekan **`F5`** (refresh) satu kali.
 2. Buka dropdown **`Kategori Kendala *`** → gulir ke kelompok **`4. Pihak Luar, Uang & Hukum`**.
-   - **✅ Cek Hasil 1:** Pilihan **`Keamanan Data & Privasi`** langsung muncul!
+   - **✅ Cek Hasil 1:** Pilihan **`Keamanan Data & Privasi`** langsung muncul di bawah `Hukum, Kontrak & Perizinan`!
 3. Gulir ke bagian **`Dampak Kendala (Pilih 1–3 Dampak) *`** paling bawah.
-   - **✅ Cek Hasil 2:** Kotak centang **`Reputasi & Publikasi Media`** lengkap dengan arti bahasa sehari-harinya langsung muncul!
-- **💬 Kalimat Singkat ke Audiens:** *"HRGA cukup menambahkan kategori maupun dampak baru dari dashboard admin, dan detik itu juga keduanya langsung muncul di formulir seluruh karyawan tanpa perlu bantuan developer."*
+   - **✅ Cek Hasil 2:** Kotak centang **`Reputasi & Publikasi Media`** lengkap dengan penjelasan bahasa sehari-harinya langsung muncul!
+- **💬 Kalimat Singkat ke Audiens:** *"HRGA cukup menambahkan kategori maupun dampak baru dari dashboard admin, dan detik itu juga keduanya langsung muncul rapi di formulir seluruh karyawan tanpa perlu bantuan developer."*
 
 ---
 
