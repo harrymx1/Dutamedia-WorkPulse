@@ -13,7 +13,7 @@
 |---|---|---|---|---|
 | **Gelombang 1** | Perapihan Cepat UI, Master Kategori 2 Tingkat, & Sorotan Carry-Over Dasar | Pres #2: `#1`, `#2`, `#3`, `#10` (dasar) | `SELESAI & TERUJI` | `b985fed` + `43fe1aa` · Migrasi `20261203000000` diterapkan; backend 37/37 & frontend 41/41 lulus; Smoke test Chrome live **LULUS 100%** (HTTP 200 reorder + sinkron instan ke `/raise-blockers`, 0 error) |
 | **Gelombang 2A** | Daily Team Pulse & Ringkasan Output Tim Lengkap + Deteksi Risiko Disembunyikan | Pres #2: `#4`, `#10` (penuh), `#11` (non-poin) | `SELESAI & TERUJI` | `76ad925` · Backend 37/37 & frontend 41/41 lulus; Smoke test Chrome live **LULUS 100%** (Head Eng & Direktur, filter `month` HTTP 200, modal Detail Output + 3 gambar bukti Before–After HTTP 200, RBAC & pengecualian CEO/Admin terverifikasi, 0 error) |
-| **Gelombang 2B** | Laporan Bantuan Lintas Tim + Laporan Kategori Kendala & Beban Kerja Tim | Pres #2: `#5`, `#6` | `SIAP UJI LIVE (Build & Unit Test Lulus)` | Backend 37/37 (325 passed) & `nest build` lulus; Frontend 41/41 (288 passed) & `vue-tsc + vite build` lulus; siap deploy & smoke test Chrome |
+| **Gelombang 2B** | Laporan Bantuan Lintas Tim + Laporan Kategori Kendala & Beban Kerja Tim | Pres #2: `#5`, `#6` | `SELESAI & TERUJI` | `54e1082` + `45326fc` · Backend 37/37 (325 passed) & Frontend 41/41 (288 passed) lulus; Smoke test Chrome live **LULUS 100%** (4 tab `/reports` HTTP 200, 3 ekspor CSV HTTP 200, filter 5 grup / 17 kategori, rincian beban kerja Padat/Normal/Longgar + ekspansi anggota, isolasi `HEAD` Engineering ketat, 0 `NaN`, 0 error, 0 overflow) |
 | **Gelombang 3** | Mesin Waktu Kerja Adil (`Jam Kerja` vs `Darurat 24/7`) & Eskalasi Otomatis Tiket Macet | `IMP-065` + penyesuaian Darurat 24/7 | `BELUM DIMULAI` | — |
 | **Gelombang 4** | Notifikasi Status Kritis Nyata ke Atasan via Telegram Bot *(+ Slot Email SMTP)* | Pres #2: `#8` | `BELUM DIMULAI` | — |
 | **Gelombang 5** | Data Karyawan & Divisi Asli Dutamedia + Skenario Nyata Lintas Tim | Pres #2: `#12`, `#7` | `BELUM DIMULAI` | — |
@@ -366,3 +366,4 @@ Begitu Lembar Persetujuan (10 poin) dikembalikan oleh stakeholder, seluruh angka
 |---|---|---|
 | 03/12/2026 | v1.0 | Penyusunan awal Rencana Master 6 Gelombang, Matriks Pelacakan Penuh, Penyesuaian `Jam Kerja` vs `Darurat 24/7` (Gelombang 3), Penghapusan `IMP-070`, serta SOP & 5 Pagar Pengaman Pengerjaan. |
 | 03/12/2026 | v1.1 | Penutupan Gelombang 1 (`b985fed`, `43fe1aa`) dan Gelombang 2A (`76ad925`, `af4e5ae`) setelah teruji live 100%, serta penyelesaian kode & uji unit Gelombang 2B (`SIAP UJI LIVE`). |
+| 03/12/2026 | v1.2 | Penutupan Gelombang 2B (`54e1082`, `45326fc`) sebagai `SELESAI & TERUJI` setelah uji live Chrome lulus 100% di seluruh 4 tab laporan & 3 ekspor CSV untuk Direktur dan Head Divisi. |
