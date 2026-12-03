@@ -209,5 +209,375 @@ describe('ReportsService (WP-EP13 - Laporan Eksekutif & Analitik Organisasi)', (
     expect(res.summary.avgBlockerMttrHours).toBe(0);
     expect(res.departmentBreakdown[0].mttrHours).toBe(0);
   });
+
+  it('aggregates cross-team support report, filters out system lifecycle logs, enforces HEAD scope, and exports safe CSV', async () => {
+    const orgPrisma: any = {
+      organizationalAssignment: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            userId: 'u-head-eng',
+            function: 'Engineering',
+            employmentStatus: 'PERMANENT',
+            role: CanonicalRole.HEAD,
+            user: { fullName: 'Hendra Wijaya', jobTitle: 'Head of Engineering' },
+          },
+          {
+            userId: 'u-dev',
+            function: 'Engineering',
+            employmentStatus: 'PERMANENT',
+            role: CanonicalRole.EMPLOYEE,
+            user: { fullName: 'Aditya Nugroho', jobTitle: 'Frontend Engineer' },
+          },
+          {
+            userId: 'u-net',
+            function: 'OperationsInfrastructure',
+            employmentStatus: 'PERMANENT',
+            role: CanonicalRole.EMPLOYEE,
+            user: { fullName: '=Reza Mahendra', jobTitle: 'Network Engineer' },
+          },
+          {
+            userId: 'u-fin',
+            function: 'Finance',
+            employmentStatus: 'PERMANENT',
+            role: CanonicalRole.EMPLOYEE,
+            user: { fullName: 'Siti Rahma', jobTitle: 'Finance Officer' },
+          },
+        ]),
+      },
+      companyHoliday: { findMany: vi.fn().mockResolvedValue([]) },
+      supportContribution: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'sc-1',
+            blockerId: 'b-1',
+            supporterUserId: 'u-net',
+            actionTaken: 'Reset VPN gateway & whitelist IP staging',
+            resultNote: 'Koneksi tim developer kembali normal',
+            createdAt: new Date('2026-11-23T02:00:00.000Z'),
+            supporter: { id: 'u-net', fullName: '=Reza Mahendra', jobTitle: 'Network Engineer' },
+            blocker: {
+              id: 'b-1',
+              type: 'NETWORK',
+              severity: 'HIGH',
+              status: 'RESOLVED',
+              description: 'VPN staging tidak dapat diakses dari kantor',
+              raisedByUserId: 'u-dev',
+              assignedOwnerId: 'u-net',
+              raisedBy: { id: 'u-dev', fullName: 'Aditya Nugroho' },
+            },
+          },
+          {
+            id: 'sc-system',
+            blockerId: 'b-1',
+            supporterUserId: 'u-net',
+            actionTaken: 'Solusi Diberikan oleh Penanggung Jawab',
+            resultNote: 'System lifecycle note',
+            createdAt: new Date('2026-11-23T02:10:00.000Z'),
+            supporter: { id: 'u-net', fullName: '=Reza Mahendra', jobTitle: 'Network Engineer' },
+            blocker: {
+              id: 'b-1',
+              type: 'NETWORK',
+              severity: 'HIGH',
+              status: 'RESOLVED',
+              description: 'VPN staging tidak dapat diakses dari kantor',
+              raisedByUserId: 'u-dev',
+              assignedOwnerId: 'u-net',
+              raisedBy: { id: 'u-dev', fullName: 'Aditya Nugroho' },
+            },
+          },
+          {
+            id: 'sc-2',
+            blockerId: 'b-2',
+            supporterUserId: 'u-dev',
+            actionTaken: 'Bantu cek log integrasi faktur Finance',
+            resultNote: 'Menunggu approval vendor pajak',
+            createdAt: new Date('2026-11-22T04:00:00.000Z'),
+            supporter: { id: 'u-dev', fullName: 'Aditya Nugroho', jobTitle: 'Frontend Engineer' },
+            blocker: {
+              id: 'b-2',
+              type: 'FINANCE',
+              severity: 'MEDIUM',
+              status: 'IN_PROGRESS',
+              description: 'Sync data invoice gagal timeout',
+              raisedByUserId: 'u-fin',
+              assignedOwnerId: 'u-fin',
+              raisedBy: { id: 'u-fin', fullName: 'Siti Rahma' },
+            },
+          },
+          {
+            id: 'sc-3',
+            blockerId: 'b-3',
+            supporterUserId: 'u-net',
+            actionTaken: '[TICKET_PAUSED] Menunggu ISP',
+            resultNote: 'Paused',
+            createdAt: new Date('2026-11-21T03:00:00.000Z'),
+            supporter: { id: 'u-net', fullName: '=Reza Mahendra', jobTitle: 'Network Engineer' },
+            blocker: {
+              id: 'b-3',
+              type: 'NETWORK',
+              severity: 'LOW',
+              status: 'PAUSED',
+              description: 'Router cadangan lambat',
+              raisedByUserId: 'u-fin',
+              assignedOwnerId: 'u-net',
+              raisedBy: { id: 'u-fin', fullName: 'Siti Rahma' },
+            },
+          },
+        ]),
+      },
+    };
+
+    const s = new ReportsService(orgPrisma);
+    const report = await s.getCrossTeamSupportReport('month', {
+      userId: 'u-ceo',
+      userRole: CanonicalRole.CEO_MANAGEMENT,
+    });
+
+    // Sistem log sc-system & [TICKET_PAUSED] sc-3 wajib tersaring
+    expect(report.summary.totalSupportActions).toBe(2);
+    expect(report.summary.crossDivisionActions).toBe(2);
+    expect(report.summary.resolvedTicketsAssisted).toBe(1);
+    expect(report.summary.activeHelpersCount).toBe(2);
+    expect(report.divisionMatrix).toHaveLength(2);
+    expect(report.contributorSummary[0].totalHelps).toBe(1);
+
+    // HEAD Finance hanya melihat support yg melibatkan divisi Finance (sc-2) dan ditolak bila filter ke divisi lain
+    const headFinReport = await s.getCrossTeamSupportReport('month', {
+      userId: 'u-fin',
+      userRole: CanonicalRole.HEAD,
+      userFunction: 'Finance',
+    });
+    expect(headFinReport.scope).toBe('DIVISION');
+    expect(headFinReport.summary.totalSupportActions).toBe(1);
+    expect(headFinReport.logs[0].blockerId).toBe('b-2');
+
+    await expect(
+      s.getCrossTeamSupportReport('month', {
+        userId: 'u-head-eng',
+        userRole: CanonicalRole.HEAD,
+        filterFunction: 'Finance',
+      }),
+    ).rejects.toMatchObject({ code: ErrorCode.AUTH_FORBIDDEN_SCOPE });
+
+    const csv = await s.exportCrossTeamSupportCsv('month', {
+      userRole: CanonicalRole.CEO_MANAGEMENT,
+    });
+    expect(csv.data.startsWith('\uFEFF')).toBe(true);
+    expect(csv.filename).toContain('workpulse-bantuan-lintas-tim-month-2026-11-23');
+    expect(csv.data).toContain(`"'=Reza Mahendra"`);
+  });
+
+  it('computes category analysis, detects recurring & breached escalation cases, and filters by categoryCode', async () => {
+    const orgPrisma: any = {
+      organizationalAssignment: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            userId: 'u-dev',
+            function: 'Engineering',
+            employmentStatus: 'PERMANENT',
+            role: CanonicalRole.EMPLOYEE,
+            user: { fullName: 'Aditya Nugroho', jobTitle: 'Frontend Engineer' },
+          },
+          {
+            userId: 'u-net',
+            function: 'OperationsInfrastructure',
+            employmentStatus: 'PERMANENT',
+            role: CanonicalRole.EMPLOYEE,
+            user: { fullName: 'Reza Mahendra', jobTitle: 'Network Engineer' },
+          },
+        ]),
+      },
+      companyHoliday: { findMany: vi.fn().mockResolvedValue([]) },
+      blockerCategory: {
+        findMany: vi.fn().mockResolvedValue([
+          { code: 'NETWORK', name: 'Jaringan & Koneksi', groupName: '2. Kantor & Perangkat' },
+          { code: 'TECHNICAL', name: 'Teknis & Kode Program', groupName: '1. Teknis & Sistem' },
+        ]),
+      },
+      blockerTicket: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 't-1',
+            type: 'NETWORK',
+            severity: 'CRITICAL',
+            status: 'IN_PROGRESS',
+            description: 'Internet utama down di lantai 2',
+            raisedAt: new Date('2026-11-21T01:00:00.000Z'), // > 48 jam lalu
+            createdAt: new Date('2026-11-21T01:00:00.000Z'),
+            resolvedAt: null,
+            targetResolutionAt: new Date('2026-11-22T01:00:00.000Z'), // SLA breached!
+            isPaused: false,
+            autoEscalationLevel: 1,
+            raisedByUserId: 'u-dev',
+            assignedOwnerId: 'u-net',
+            raisedBy: { id: 'u-dev', fullName: 'Aditya Nugroho' },
+            assignedOwner: { id: 'u-net', fullName: 'Reza Mahendra' },
+          },
+          {
+            id: 't-2',
+            type: 'NETWORK',
+            severity: 'HIGH',
+            status: 'RESOLVED',
+            description: 'WiFi ruang rapat lambat',
+            raisedAt: new Date('2026-11-20T01:00:00.000Z'),
+            createdAt: new Date('2026-11-20T01:00:00.000Z'),
+            resolvedAt: new Date('2026-11-20T05:00:00.000Z'), // 4 jam
+            targetResolutionAt: new Date('2026-11-20T09:00:00.000Z'),
+            isPaused: false,
+            autoEscalationLevel: 0,
+            raisedByUserId: 'u-dev',
+            assignedOwnerId: 'u-net',
+            raisedBy: { id: 'u-dev', fullName: 'Aditya Nugroho' },
+            assignedOwner: { id: 'u-net', fullName: 'Reza Mahendra' },
+          },
+        ]),
+      },
+    };
+
+    const s = new ReportsService(orgPrisma);
+    const report = await s.getCategoryAnalysisReport('month', 'NETWORK', {
+      userRole: CanonicalRole.CEO_MANAGEMENT,
+    });
+
+    expect(report.categoryFilter).toBe('NETWORK');
+    expect(report.summary.totalTickets).toBe(2);
+    expect(report.summary.openTickets).toBe(1);
+    expect(report.summary.resolvedTickets).toBe(1);
+    expect(report.summary.slaBreachedTickets).toBe(1);
+    expect(report.summary.recurringCategoriesCount).toBe(1);
+    expect(report.summary.avgMttrHours).toBe(4);
+    expect(report.categoryBreakdown[0].categoryName).toBe('Jaringan & Koneksi');
+    expect(report.categoryBreakdown[0].isRecurring).toBe(true);
+    expect(report.escalationCases).toHaveLength(2);
+    expect(report.escalationCases[0].ticketId).toBe('t-1');
+    expect(report.escalationCases[0].isSlaBreached).toBe(true);
+    expect(report.escalationCases[0].escalationReasons).toEqual(
+      expect.arrayContaining([
+        'Melewati batas waktu SLA',
+        'Eskalasi otomatis Level 1',
+        expect.stringContaining('Berulang 2x di Engineering'),
+      ]),
+    );
+
+    const csv = await s.exportCategoryAnalysisCsv('month', 'NETWORK', {
+      userRole: CanonicalRole.CEO_MANAGEMENT,
+    });
+    expect(csv.data.startsWith('\uFEFF')).toBe(true);
+    expect(csv.data).toContain('"Jaringan & Koneksi"');
+  });
+
+  it('maps team workload transparently, excludes CEO/Admin & leave days, handles zero commitments safely, and locks HEAD division', async () => {
+    const orgPrisma: any = {
+      organizationalAssignment: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            userId: 'u-ceo',
+            function: 'Management',
+            employmentStatus: 'PERMANENT',
+            role: CanonicalRole.CEO_MANAGEMENT,
+            user: { fullName: 'Direktur Utama', jobTitle: 'CEO' },
+          },
+          {
+            userId: 'u-dev1',
+            function: 'Engineering',
+            employmentStatus: 'PERMANENT',
+            role: CanonicalRole.EMPLOYEE,
+            user: { fullName: 'Aditya Nugroho', jobTitle: 'Frontend Engineer' },
+          },
+          {
+            userId: 'u-dev2',
+            function: 'Engineering',
+            employmentStatus: 'PERMANENT',
+            role: CanonicalRole.EMPLOYEE,
+            user: { fullName: 'Dewi Lestari', jobTitle: 'Backend Engineer' },
+          },
+          {
+            userId: 'u-sales',
+            function: 'Sales',
+            employmentStatus: 'PERMANENT',
+            role: CanonicalRole.EMPLOYEE,
+            user: { fullName: 'Nadia Putri', jobTitle: 'Account Executive' },
+          },
+        ]),
+      },
+      companyHoliday: { findMany: vi.fn().mockResolvedValue([]) },
+      // Today only -> 1 workday (2026-11-23)
+      dailyAccountabilityRecord: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            userId: 'u-dev1',
+            workDate: new Date('2026-11-23T00:00:00.000Z'),
+            commitments: [
+              { id: 'c1', isCarryOver: true, carryOverDaysCount: 3 },
+              { id: 'c2', isCarryOver: true, carryOverDaysCount: 2 },
+              { id: 'c3', isCarryOver: false, carryOverDaysCount: 0 },
+              { id: 'c4', isCarryOver: false, carryOverDaysCount: 0 },
+            ],
+            additionalWorks: [{ id: 'a1' }],
+          },
+          {
+            userId: 'u-sales',
+            workDate: new Date('2026-11-23T00:00:00.000Z'),
+            commitments: [],
+            additionalWorks: [],
+          },
+        ]),
+      },
+      leaveRequest: {
+        findMany: vi.fn().mockResolvedValue([
+          // Dewi Lestari cuti resmi hari ini -> harus ditandai EXEMPT
+          {
+            userId: 'u-dev2',
+            startDate: new Date('2026-11-23T00:00:00.000Z'),
+            endDate: new Date('2026-11-23T00:00:00.000Z'),
+          },
+        ]),
+      },
+      boundedExemption: { findMany: vi.fn().mockResolvedValue([]) },
+      blockerTicket: {
+        findMany: vi.fn().mockResolvedValue([
+          { assignedOwnerId: 'u-dev1' },
+          { assignedOwnerId: 'u-dev1' },
+        ]),
+      },
+    };
+
+    const s = new ReportsService(orgPrisma);
+    const report = await s.getWorkloadReport('today', 'ALL', {
+      userRole: CanonicalRole.CEO_MANAGEMENT,
+    });
+
+    // CEO excluded -> hanya 3 personil operasional (u-dev1, u-dev2, u-sales)
+    expect(report.summary.totalOperationalMembers).toBe(3);
+    expect(report.summary.activeMembers).toBe(2);
+    expect(report.summary.exemptMembers).toBe(1);
+
+    const engDiv = report.divisionWorkloads.find((d) => d.functionCode === 'Engineering');
+    const salesDiv = report.divisionWorkloads.find((d) => d.functionCode === 'Sales');
+    expect(engDiv).toBeDefined();
+    expect(engDiv!.workloadLevel).toBe('HIGH');
+    expect(engDiv!.exemptMembers).toBe(1);
+    expect(engDiv!.members.find((m) => m.userId === 'u-dev2')?.workloadLevel).toBe('EXEMPT');
+    expect(salesDiv).toBeDefined();
+    expect(salesDiv!.workloadLevel).toBe('LOW');
+    expect(salesDiv!.avgCommitmentsPerMemberPerDay).toBe(0);
+
+    // HEAD Engineering ditolak jika meminta Sales
+    await expect(
+      s.getWorkloadReport('today', 'ALL', {
+        userId: 'u-head',
+        userRole: CanonicalRole.HEAD,
+        userFunction: 'Engineering',
+        filterFunction: 'Sales',
+      }),
+    ).rejects.toMatchObject({ code: ErrorCode.AUTH_FORBIDDEN_SCOPE });
+
+    const csv = await s.exportWorkloadCsv('today', 'ALL', {
+      userRole: CanonicalRole.CEO_MANAGEMENT,
+    });
+    expect(csv.data.startsWith('\uFEFF')).toBe(true);
+    expect(csv.data).toContain('"Tinggi / Padat"');
+    expect(csv.data).toContain('"Rendah / Longgar"');
+  });
 });
 

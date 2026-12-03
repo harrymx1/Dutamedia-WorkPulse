@@ -212,5 +212,332 @@ describe('ExecutiveReportsView.vue (Prototipe 23 / EP13 - Laporan Eksekutif & An
     expect((wrapper.find('[data-testid="btn-export-csv"]').element as HTMLButtonElement).disabled).toBe(false);
     expect(wrapper.text()).toContain('Engineering');
   });
+
+  it('switches to Bantuan Lintas Tim tab, renders matrix & contributor summary, and exports matching CSV', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes('/reports/cross-team-support/export')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({
+            'content-disposition': 'attachment; filename="workpulse-bantuan-lintas-tim.csv"',
+          }),
+          text: async () => 'Tanggal,Penolong\n',
+        });
+      }
+      if (url.includes('/reports/cross-team-support')) {
+        return makeOkResponse({
+          period: 'month',
+          scope: 'COMPANY',
+          lockedFunction: null,
+          functionFilter: 'ALL',
+          availableFunctions: baseCompanyPayload.availableFunctions,
+          periodRange: { startDate: '2026-11-01', endDate: '2026-11-23', workingDaysCount: 16 },
+          summary: {
+            totalSupportActions: 3,
+            crossDivisionActions: 2,
+            resolvedTicketsAssisted: 2,
+            activeHelpersCount: 2,
+            topHelperDivision: { division: 'Operations & Infrastructure', count: 2 },
+            topAssistedDivision: { division: 'Engineering', count: 2 },
+          },
+          divisionMatrix: [
+            {
+              helperFunction: 'OperationsInfrastructure',
+              helperDivision: 'Operations & Infrastructure',
+              assistedFunction: 'Engineering',
+              assistedDivision: 'Engineering',
+              totalHelps: 2,
+              resolvedHelps: 2,
+              partialHelps: 0,
+              isCrossDivision: true,
+            },
+          ],
+          contributorSummary: [
+            {
+              userId: 'u-net',
+              fullName: 'Reza Mahendra',
+              jobTitle: 'Network Engineer',
+              functionCode: 'OperationsInfrastructure',
+              division: 'Operations & Infrastructure',
+              totalHelps: 2,
+              crossDivisionHelps: 2,
+              resolvedHelps: 2,
+              partialHelps: 0,
+            },
+          ],
+          logs: [
+            {
+              id: 'sc-1',
+              createdAt: '2026-11-23T02:00:00.000Z',
+              blockerId: 'b-1',
+              blockerTitle: 'VPN staging mati',
+              blockerType: 'NETWORK',
+              severity: 'HIGH',
+              blockerStatus: 'RESOLVED',
+              supporterUserId: 'u-net',
+              supporterName: 'Reza Mahendra',
+              supporterDivision: 'Operations & Infrastructure',
+              requesterUserId: 'u-dev',
+              requesterName: 'Aditya Nugroho',
+              requesterDivision: 'Engineering',
+              supportKind: 'CROSS_DIVISION',
+              outcomeStatus: 'RESOLVED',
+              actionTaken: 'Reset VPN gateway',
+              resultNote: 'Berhasil normal kembali',
+            },
+          ],
+        });
+      }
+      if (url.includes('/reports/executive')) {
+        return makeOkResponse(baseCompanyPayload);
+      }
+      return makeOkResponse({});
+    });
+
+    const wrapper = mount(ExecutiveReportsView, {
+      global: {
+        plugins: [router],
+        stubs: { RouterLink: true },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.find('[data-testid="report-tab-cross-team"]').trigger('click');
+    await flushPromises();
+
+    expect(
+      fetchMock.mock.calls.some(([u]: [string]) =>
+        u.includes('/v1/reports/cross-team-support?period=month'),
+      ),
+    ).toBe(true);
+    expect(wrapper.find('[data-testid="cross-team-total-helps"]').text()).toBe('3');
+    expect(wrapper.find('[data-testid="cross-team-cross-div"]').text()).toBe('2');
+    expect(wrapper.text()).toContain('Reza Mahendra');
+    expect(wrapper.text()).toContain('VPN staging mati');
+
+    await wrapper.find('[data-testid="btn-export-csv"]').trigger('click');
+    await flushPromises();
+    expect(
+      fetchMock.mock.calls.some(([u]: [string]) =>
+        u.includes('/v1/reports/cross-team-support/export'),
+      ),
+    ).toBe(true);
+  });
+
+  it('switches to Kategori & Eskalasi tab, renders escalation cases, and filters by categoryCode', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes('/reports/category-analysis')) {
+        const isFiltered = url.includes('categoryCode=NETWORK');
+        return makeOkResponse({
+          period: 'month',
+          scope: 'COMPANY',
+          lockedFunction: null,
+          functionFilter: 'ALL',
+          categoryFilter: isFiltered ? 'NETWORK' : 'ALL',
+          availableFunctions: baseCompanyPayload.availableFunctions,
+          availableCategories: [
+            { code: 'NETWORK', name: 'Jaringan & Koneksi', groupName: '2. Kantor & Perangkat' },
+            { code: 'TECHNICAL', name: 'Teknis & Kode Program', groupName: '1. Teknis & Sistem' },
+          ],
+          periodRange: { startDate: '2026-11-01', endDate: '2026-11-23', workingDaysCount: 16 },
+          summary: {
+            totalTickets: isFiltered ? 2 : 4,
+            openTickets: 1,
+            resolvedTickets: isFiltered ? 1 : 3,
+            slaBreachedTickets: 1,
+            recurringCategoriesCount: 1,
+            escalationCasesCount: 1,
+            avgMttrHours: 4.5,
+          },
+          categoryBreakdown: [
+            {
+              categoryCode: 'NETWORK',
+              categoryName: 'Jaringan & Koneksi',
+              groupName: '2. Kantor & Perangkat',
+              totalTickets: 2,
+              openCount: 1,
+              resolvedCount: 1,
+              slaBreachedCount: 1,
+              avgMttrHours: 4.5,
+              isRecurring: true,
+              recurringDivisions: [{ division: 'Engineering', count: 2 }],
+            },
+          ],
+          escalationCases: [
+            {
+              ticketId: 't-esc-1',
+              description: 'Internet utama down berulang di lantai 2',
+              categoryCode: 'NETWORK',
+              categoryName: 'Jaringan & Koneksi',
+              groupName: '2. Kantor & Perangkat',
+              severity: 'CRITICAL',
+              status: 'IN_PROGRESS',
+              isPaused: false,
+              raisedByName: 'Aditya Nugroho',
+              raisedByDivision: 'Engineering',
+              assignedOwnerName: 'Reza Mahendra',
+              assignedOwnerDivision: 'Operations & Infrastructure',
+              raisedAt: '2026-11-21T01:00:00.000Z',
+              ageHours: 50,
+              isSlaBreached: true,
+              autoEscalationLevel: 1,
+              recurrenceCount: 2,
+              escalationReasons: ['Melewati batas waktu SLA', 'Berulang 2x di Engineering pada periode ini'],
+              recommendedAction: 'Segera eskalasikan ke atasan Operations & Infrastructure.',
+              ticketUrl: '/blockers?ticketId=t-esc-1',
+            },
+          ],
+        });
+      }
+      if (url.includes('/reports/executive')) {
+        return makeOkResponse(baseCompanyPayload);
+      }
+      return makeOkResponse({});
+    });
+
+    const wrapper = mount(ExecutiveReportsView, {
+      global: {
+        plugins: [router],
+        stubs: { RouterLink: true },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.find('[data-testid="report-tab-category"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="category-total-tickets"]').text()).toBe('4');
+    expect(wrapper.find('[data-testid="escalation-case-t-esc-1"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('Internet utama down berulang di lantai 2');
+
+    await wrapper.find('[data-testid="reports-category-filter"]').setValue('NETWORK');
+    await flushPromises();
+
+    expect(
+      fetchMock.mock.calls.some(([u]: [string]) =>
+        u.includes('/v1/reports/category-analysis') && u.includes('categoryCode=NETWORK'),
+      ),
+    ).toBe(true);
+    expect(wrapper.find('[data-testid="category-total-tickets"]').text()).toBe('2');
+  });
+
+  it('switches to Beban Kerja Tim tab, displays High/Low badges, and expands member breakdown', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes('/reports/workload')) {
+        return makeOkResponse({
+          period: 'week',
+          employmentStatusFilter: 'ALL',
+          scope: 'COMPANY',
+          lockedFunction: null,
+          functionFilter: 'ALL',
+          availableFunctions: baseCompanyPayload.availableFunctions,
+          periodRange: { startDate: '2026-11-17', endDate: '2026-11-23', workingDaysCount: 5 },
+          scoringNote: 'Rumus indeks beban kerja transparan.',
+          summary: {
+            totalOperationalMembers: 10,
+            activeMembers: 9,
+            exemptMembers: 1,
+            totalCommitments: 42,
+            avgCommitmentsPerMemberPerDay: 2.8,
+            totalAdditionalWorks: 4,
+            totalActiveBlockerPicCount: 3,
+            totalCarryOvers: 5,
+            highLoadDivisionsCount: 1,
+            normalLoadDivisionsCount: 0,
+            lowLoadDivisionsCount: 1,
+          },
+          divisionWorkloads: [
+            {
+              functionCode: 'Engineering',
+              division: 'Engineering',
+              activeMembers: 5,
+              exemptMembers: 1,
+              totalCommitments: 34,
+              avgCommitmentsPerMemberPerDay: 3.4,
+              totalAdditionalWorks: 4,
+              activeBlockerPicCount: 3,
+              totalCarryOvers: 5,
+              recurringCarryOvers: 2,
+              carryOverRatioPercent: 14.7,
+              avgWorkloadIndex: 4.5,
+              workloadLevel: 'HIGH',
+              workloadLabel: 'Tinggi / Padat',
+              workloadExplanation: 'Beban tinggi: indeks rata-rata 4.5.',
+              highLoadMembersCount: 3,
+              normalLoadMembersCount: 2,
+              lowLoadMembersCount: 0,
+              members: [
+                {
+                  userId: 'u-dev1',
+                  fullName: 'Aditya Nugroho',
+                  jobTitle: 'Frontend Engineer',
+                  functionCode: 'Engineering',
+                  division: 'Engineering',
+                  employmentStatus: 'Karyawan Tetap',
+                  effectiveWorkingDays: 5,
+                  totalCommitments: 18,
+                  avgCommitmentsPerDay: 3.6,
+                  additionalWorksCount: 2,
+                  activeBlockerPicCount: 2,
+                  carryOverCount: 2,
+                  recurringCarryOverCount: 1,
+                  carryOverRatioPercent: 11.1,
+                  workloadIndex: 4.9,
+                  workloadLevel: 'HIGH',
+                  workloadLabel: 'Tinggi / Padat',
+                  workloadReason: 'Indeks 4.9 (3.6 komitmen/hari, 2 PIC blocker aktif).',
+                },
+              ],
+            },
+            {
+              functionCode: 'Sales',
+              division: 'Sales',
+              activeMembers: 4,
+              exemptMembers: 0,
+              totalCommitments: 8,
+              avgCommitmentsPerMemberPerDay: 1.0,
+              totalAdditionalWorks: 0,
+              activeBlockerPicCount: 0,
+              totalCarryOvers: 0,
+              recurringCarryOvers: 0,
+              carryOverRatioPercent: 0,
+              avgWorkloadIndex: 1.0,
+              workloadLevel: 'LOW',
+              workloadLabel: 'Rendah / Longgar',
+              workloadExplanation: 'Kapasitas longgar: indeks rata-rata 1.0.',
+              highLoadMembersCount: 0,
+              normalLoadMembersCount: 0,
+              lowLoadMembersCount: 4,
+              members: [],
+            },
+          ],
+        });
+      }
+      if (url.includes('/reports/executive')) {
+        return makeOkResponse(baseCompanyPayload);
+      }
+      return makeOkResponse({});
+    });
+
+    const wrapper = mount(ExecutiveReportsView, {
+      global: {
+        plugins: [router],
+        stubs: { RouterLink: true },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.find('[data-testid="report-tab-workload"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="workload-active-members"]').text()).toBe('9');
+    expect(wrapper.find('[data-testid="workload-badge-Engineering"]').text()).toBe('Tinggi / Padat');
+    expect(wrapper.find('[data-testid="workload-badge-Sales"]').text()).toBe('Rendah / Longgar');
+    expect(wrapper.text()).not.toContain('Frontend Engineer');
+
+    await wrapper.find('[data-testid="btn-toggle-workload-members-Engineering"]').trigger('click');
+    expect(wrapper.text()).toContain('Aditya Nugroho');
+    expect(wrapper.text()).toContain('Frontend Engineer');
+  });
 });
 
