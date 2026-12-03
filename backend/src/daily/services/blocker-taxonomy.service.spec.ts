@@ -285,8 +285,9 @@ describe('BlockerTaxonomyService (Gelombang 2B — Master Kategori & Dampak Dina
     ]);
   });
 
-  it('reorders category groups while keeping 5. Lainnya / OTHER pinned at 999', async () => {
-    await service.reorderCategoryGroups('admin-1', {
+  it('reorders category groups while keeping 5. Lainnya / OTHER pinned at 999 and logs a valid UUID to AuditLog', async () => {
+    const actorUuid = '11111111-1111-4111-8111-111111111111';
+    await service.reorderCategoryGroups(actorUuid, {
       groups: [
         { groupName: '2. Kantor & Perangkat', groupOrder: 10 },
         { groupName: '1. Teknis & Sistem', groupOrder: 20 },
@@ -296,15 +297,25 @@ describe('BlockerTaxonomyService (Gelombang 2B — Master Kategori & Dampak Dina
 
     expect(mockPrisma.blockerCategory.updateMany).toHaveBeenCalledWith({
       where: { groupName: '2. Kantor & Perangkat' },
-      data: { groupOrder: 10, updatedByUserId: 'admin-1' },
+      data: { groupOrder: 10, updatedByUserId: actorUuid },
     });
     expect(mockPrisma.blockerCategory.updateMany).toHaveBeenCalledWith({
       where: { groupName: '5. Lainnya' },
-      data: { groupOrder: 999, updatedByUserId: 'admin-1' },
+      data: { groupOrder: 999, updatedByUserId: actorUuid },
     });
     expect(mockPrisma.blockerCategory.updateMany).toHaveBeenCalledWith({
       where: { code: 'OTHER' },
       data: { groupOrder: 999, sortOrder: 999 },
     });
+    expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          actionCode: 'BLOCKER_CATEGORY_GROUPS_REORDERED',
+          relatedEntityId: expect.stringMatching(
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+          ),
+        }),
+      }),
+    );
   });
 });

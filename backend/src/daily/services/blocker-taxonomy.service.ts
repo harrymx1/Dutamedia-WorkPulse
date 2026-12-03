@@ -666,10 +666,19 @@ export class BlockerTaxonomyService {
       });
     }
 
+    const adminTaxonomy = await this.getAdminTaxonomy();
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const firstValidCategoryUuid = adminTaxonomy.categories.find(
+      (c: any) => typeof c.id === 'string' && uuidPattern.test(c.id),
+    )?.id;
+    const auditEntityId =
+      firstValidCategoryUuid ||
+      (uuidPattern.test(actorUserId) ? actorUserId : '00000000-0000-0000-0000-000000000000');
+
     await this.writeAuditLog(
       actorUserId,
       'BLOCKER_CATEGORY_GROUPS_REORDERED',
-      'GROUPS',
+      auditEntityId,
       null,
       dto.groups.map((g) => ({
         groupName: g.groupName.trim(),
@@ -677,7 +686,7 @@ export class BlockerTaxonomyService {
       })),
     );
 
-    return this.getAdminTaxonomy();
+    return adminTaxonomy;
   }
 
   async createImpact(actorUserId: string, dto: CreateBlockerImpactDto) {
