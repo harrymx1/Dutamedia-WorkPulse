@@ -1,7 +1,7 @@
 # Proposal Metode & Aturan Sistem Poin Performa — Dutamedia WorkPulse
 
 **Disusun untuk:** Evaluasi & Persetujuan Pimpinan / Stakeholder PT Dutamedia Mandiri Pratama  
-**Status Dokumen:** Draf Usulan v2 *(siap ditinjau — belum diterapkan ke sistem sebelum seluruh aturan & angka disepakati)*  
+**Status Dokumen:** Draf Usulan v1.0 *(Untuk Evaluasi Stakeholder — belum diterapkan ke sistem sebelum seluruh aturan & angka disepakati)*  
 **Tanggal:** 3 Desember 2026  
 
 ---
@@ -118,7 +118,9 @@ Pekerjaan besar kadang belum tuntas dalam 1 hari — atau terpotong karena ada t
 | **Bonus Cepat Tanggap** *(mencegah masalah membesar)* | • `Low / Medium`: **+5 ekstra**<br>• `High / Critical`: **+10 ekstra** | Diberikan jika PIC merespons cepat dan tiket tuntas dalam **≤ 50% batas waktu aktif SLA**. |
 | **PIC Tetap Menuntaskan Blocker Meski Sudah Lewat SLA** | **50% poin dasar:**<br>`Low +4` · `Medium +6` · `High +10` · `Critical +15` | Penalti keterlambatan SLA tetap tercatat terpisah di kolom Pengurangan, tetapi PIC tetap terdorong menuntaskan kendala secepatnya sampai beres. |
 | **PIC Menyelesaikan Sementara via `Lanjut dengan Mitigasi`** | **50% poin dasar:**<br>`Low +4` · `Medium +6` · `High +10` · `Critical +15` | Berlaku setelah dikonfirmasi/`Tutup Tiket` oleh pelapor *(penghargaan atas pengaman sementara agar pekerjaan tetap jalan)*. |
-| **Bantuan Lintas Tim (`Beri Bantuan`)** | • Menuntaskan (`Tutup Tiket`): **`Low/Medium +15`** · **`High/Critical +25`**<br>• Membantu sebagian (`Terima Bantuan`): **+5**<br>• Belum membantu (`Kembalikan Tiket`): **0** | Menghargai rekan/divisi lain yang sigap turun tangan membantu kendala di luar antrean utamanya. |
+| **Bantuan Lintas Tim (`Beri Bantuan`)** | • Menuntaskan (`Tutup Tiket`): **`Low/Medium +15`** · **`High/Critical +25`**<br>• Membantu sebagian (`Terima Bantuan`): **+5**<br>• Belum membantu (`Kembalikan Tiket`): **0** | • Menghargai rekan/divisi lain yang sigap turun tangan di luar antrean utamanya.<br>• Jika tiket dituntaskan oleh rekan lintas tim, poin penuntasan diberikan kepada **rekan yang menuntaskan** (PIC utama tidak mendapat poin penuntasan ganda, namun tetap bebas dari penalti SLA karena tiket tuntas). |
+
+> **Anti-Poin Dobel (Komitmen Pagi ↔ Blocker):** Jika PIC menautkan tiket Blocker yang sedang ia tangani ke dalam **Komitmen Pagi / Tugas Tambahan**, poin dari 1 pekerjaan yang sama **tidak dihitung dua kali** — sistem otomatis mengambil nilai yang lebih tinggi *(mis. poin penyelesaian Blocker + Bonus Cepat Tanggap)*.
 
 ---
 
@@ -134,7 +136,7 @@ Pekerjaan besar kadang belum tuntas dalam 1 hari — atau terpotong karena ada t
 
 | Kejadian | Usulan Poin | Syarat & Pengaman |
 |---|---|---|
-| Menangani **`Additional Work`** kategori **`Perbaikan Error / Bug Kritis`** atau **Lembur / Tugas Mendesak di luar jam kerja** | **Tambahan +50% dari poin dasar** *(dibulatkan ke atas: `S +3`, `M +5`, `L +10`, `XL +15`)* — atau penyesuaian manual atasan | • Masuk daftar sorotan atasan agar terverifikasi faktanya.<br>• **Tidak ditumpuk dengan Bonus Prioritas Tinggi** (diambil yang lebih besar). |
+| Menangani **`Additional Work`** kategori **`Perbaikan Error / Bug Kritis`** atau **Lembur / Tugas Mendesak di luar jam kerja** | **Tambahan Lembur / Urgen:** `S +5` · `M +8` · `L +12` · `XL +15` *(atau penyesuaian manual atasan)* | • Masuk daftar sorotan atasan agar terverifikasi faktanya.<br>• **Tidak ditumpuk dengan Bonus Prioritas Tinggi** (diambil yang lebih besar). |
 
 ---
 
@@ -160,8 +162,8 @@ Agar pengisian tetap cepat (**≤ 3 menit**) dan atasan **tidak terbebani klik A
    Karyawan memilih skala `S / M / L / XL` & Prioritas (`Normal / Prioritas Tinggi`) berdasarkan contoh divisinya — **atau klik `Sarankan Bobot (AI)`** untuk mendapatkan rekomendasi skala + 1 kalimat alasan secara instan.
 2. **Saat EOD Sore (Poin Sementara Tercatat):**  
    Begitu karyawan mengirim EOD (`Selesai` atau `Sebagian`) lengkap dengan bukti *After*, poin sementara langsung dihitung sistem.
-3. **Otomatis Sah (*Default-Approve*) dalam 2–3 Hari Kerja (Hemat Waktu Atasan!):**  
-   - **Semua skala (`S, M, L, XL`) otomatis sah** dalam 2–3 hari kerja tanpa atasan perlu mengklik ACC satu per satu (**0 klik untuk 95% pekerjaan normal!**).
+3. **Otomatis Sah (*Default-Approve*) dalam 2 Hari Kerja (Hemat Waktu Atasan!):**  
+   - **Semua skala (`S, M, L, XL`) otomatis sah** dalam **2 hari kerja** tanpa atasan perlu mengklik ACC satu per satu (**0 klik untuk 95% pekerjaan normal!**).
    - Sistem cukup menampilkan **penanda sorotan (*flag*)** di layar atasan khusus untuk item yang perlu dicek sekilas:
      1. Tugas berkategori **`Sangat Berat (XL)`**,
      2. Pilihan bobot karyawan **lebih tinggi dari perkiraan AI**,
@@ -237,11 +239,11 @@ Mohon Bapak/Ibu menandai keputusan pada tabel berikut agar tim pengembang dapat 
 | **2** | Poin Dasar Output Harian *(S / M / L / XL)* | **+5 / +10 / +20 / +30** | `[ ] Setuju`  `[ ] Ubah` | ............................ |
 | **3** | Bonus Prioritas Tinggi / Mendesak *(tuntas tepat waktu, tidak ditumpuk lembur)* | **+5** *(S/M)* · **+10** *(L/XL)*, maks. 2/hari | `[ ] Setuju`  `[ ] Ubah` | ............................ |
 | **4** | Aturan Status `Sebagian` *(Pagu Tunggal — Angka Bulat)* | `S`: **2 + 3** · `M`: **3 + 3 + 4** · `L`: **6 + 6 + 8** · `XL`: **9 + 9 + 12** | `[ ] Setuju`  `[ ] Ubah` | ............................ |
-| **5** | Poin Blocker *(cair saat `Tutup Tiket` / otomatis 2 hari kerja)* | PIC: **+8/+12/+20/+30** (+ Bonus Cepat **+5/+10**; selesai telat / mitigasi: **50%**)<br>Beri Bantuan: **+15** *(Low/Med)* · **+25** *(High/Crit)* · **+5** *(sebagian)* | `[ ] Setuju`  `[ ] Ubah` | ............................ |
-| **6** | Bonus Disiplin Check-In & Lembur/Urgen | Disiplin `ON-TIME`: **+2/hari** · Lembur/Urgen: **+50%** *(S +3, M +5, L +10, XL +15)* | `[ ] Setuju`  `[ ] Ubah` | ............................ |
+| **5** | Poin Blocker *(anti-dobel dengan Komitmen; cair saat `Tutup Tiket` / otomatis 2 hari kerja)* | PIC: **+8/+12/+20/+30** (+ Bonus Cepat **+5/+10**; selesai telat / mitigasi: **50%**)<br>Beri Bantuan: **+15** *(Low/Med)* · **+25** *(High/Crit)* · **+5** *(sebagian)* | `[ ] Setuju`  `[ ] Ubah` | ............................ |
+| **6** | Bonus Disiplin Check-In & Lembur/Urgen | Disiplin `ON-TIME`: **+2/hari** · Lembur/Urgen: **`S +5 · M +8 · L +12 · XL +15`** | `[ ] Setuju`  `[ ] Ubah` | ............................ |
 | **7** | Penalti Kepatuhan, *Carry-Over*, & *SLA Breach* | `No Submission` ke-2 dst.: **-5** *(1 sesi)* / **-10** *(seharian)* · *Carry-Over*: **-5/hari** *(bedakan `Belum Selesai` vs `Sebagian`)* · *SLA Breach*: **-5/-10/-15/-25** · Jeda Lewat >24j: **-10** | `[ ] Setuju`  `[ ] Ubah` | ............................ |
 | **8** | Penalti Integritas *(Menyembunyikan Risiko/Blocker)* | **-25** *(Head Divisi)* atau **-50** *(Head + persetujuan Direktur)* | `[ ] Setuju`  `[ ] Ubah` | ............................ |
-| **9** | Mekanisme Persetujuan & AI Estimator | *Default-Approve* **2–3 hari kerja** untuk semua skala + AI **Gemini 2.5 Flash** sebagai saran & penanda anomali | `[ ] Setuju`  `[ ] Ubah` | ............................ |
+| **9** | Mekanisme Persetujuan & AI Estimator | *Default-Approve* **2 hari kerja** untuk semua skala + AI **Gemini 2.5 Flash** sebagai saran & penanda anomali | `[ ] Setuju`  `[ ] Ubah` | ............................ |
 | **10** | Plafon Koreksi Manual, Banding, & Masa Kalibrasi | Head/N+1 **±30** · PM **±20** · Direktur **penuh** · Klarifikasi **2 hari kerja** *(penengah N+2/HRGA)* · **1 bulan kalibrasi** | `[ ] Setuju`  `[ ] Ubah` | ............................ |
 
 **Catatan Tambahan Stakeholder:**  
