@@ -1048,13 +1048,13 @@ export class ReportsService {
         orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }],
         select: {
           userId: true,
+          jobTitle: true,
           function: true,
           employmentStatus: true,
           role: true,
           user: {
             select: {
               fullName: true,
-              jobTitle: true,
             },
           },
         },
@@ -1065,7 +1065,7 @@ export class ReportsService {
           uniqueAllUsers.set(a.userId, {
             userId: a.userId,
             fullName: String(a.user?.fullName || a.fullName || 'Tanpa Nama'),
-            jobTitle: String(a.user?.jobTitle || a.jobTitle || ''),
+            jobTitle: String(a.jobTitle || a.user?.jobTitle || ''),
             function: String(a.function || 'Umum'),
             employmentStatus: String(a.employmentStatus || 'PERMANENT'),
             role: a.role ? String(a.role) : null,
@@ -1204,7 +1204,7 @@ export class ReportsService {
           orderBy: { createdAt: 'desc' },
           include: {
             supporter: {
-              select: { id: true, fullName: true, jobTitle: true },
+              select: { id: true, fullName: true },
             },
             blocker: {
               select: {
@@ -1267,8 +1267,7 @@ export class ReportsService {
 
       const supporterName =
         c.supporter?.fullName || supporterMeta?.fullName || 'Anggota Tim';
-      const supporterJobTitle =
-        c.supporter?.jobTitle || supporterMeta?.jobTitle || '';
+      const supporterJobTitle = supporterMeta?.jobTitle || '';
       const requesterName =
         blocker.raisedBy?.fullName || requesterMeta?.fullName || 'Pelapor';
 

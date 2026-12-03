@@ -216,31 +216,35 @@ describe('ReportsService (WP-EP13 - Laporan Eksekutif & Analitik Organisasi)', (
         findMany: vi.fn().mockResolvedValue([
           {
             userId: 'u-head-eng',
+            jobTitle: 'Head of Engineering',
             function: 'Engineering',
             employmentStatus: 'PERMANENT',
             role: CanonicalRole.HEAD,
-            user: { fullName: 'Hendra Wijaya', jobTitle: 'Head of Engineering' },
+            user: { fullName: 'Hendra Wijaya' },
           },
           {
             userId: 'u-dev',
+            jobTitle: 'Frontend Engineer',
             function: 'Engineering',
             employmentStatus: 'PERMANENT',
             role: CanonicalRole.EMPLOYEE,
-            user: { fullName: 'Aditya Nugroho', jobTitle: 'Frontend Engineer' },
+            user: { fullName: 'Aditya Nugroho' },
           },
           {
             userId: 'u-net',
+            jobTitle: 'Network Engineer',
             function: 'OperationsInfrastructure',
             employmentStatus: 'PERMANENT',
             role: CanonicalRole.EMPLOYEE,
-            user: { fullName: '=Reza Mahendra', jobTitle: 'Network Engineer' },
+            user: { fullName: '=Reza Mahendra' },
           },
           {
             userId: 'u-fin',
+            jobTitle: 'Finance Officer',
             function: 'Finance',
             employmentStatus: 'PERMANENT',
             role: CanonicalRole.EMPLOYEE,
-            user: { fullName: 'Siti Rahma', jobTitle: 'Finance Officer' },
+            user: { fullName: 'Siti Rahma' },
           },
         ]),
       },
@@ -254,7 +258,7 @@ describe('ReportsService (WP-EP13 - Laporan Eksekutif & Analitik Organisasi)', (
             actionTaken: 'Reset VPN gateway & whitelist IP staging',
             resultNote: 'Koneksi tim developer kembali normal',
             createdAt: new Date('2026-11-23T02:00:00.000Z'),
-            supporter: { id: 'u-net', fullName: '=Reza Mahendra', jobTitle: 'Network Engineer' },
+            supporter: { id: 'u-net', fullName: '=Reza Mahendra' },
             blocker: {
               id: 'b-1',
               type: 'NETWORK',
@@ -273,7 +277,7 @@ describe('ReportsService (WP-EP13 - Laporan Eksekutif & Analitik Organisasi)', (
             actionTaken: 'Solusi Diberikan oleh Penanggung Jawab',
             resultNote: 'System lifecycle note',
             createdAt: new Date('2026-11-23T02:10:00.000Z'),
-            supporter: { id: 'u-net', fullName: '=Reza Mahendra', jobTitle: 'Network Engineer' },
+            supporter: { id: 'u-net', fullName: '=Reza Mahendra' },
             blocker: {
               id: 'b-1',
               type: 'NETWORK',
@@ -292,7 +296,7 @@ describe('ReportsService (WP-EP13 - Laporan Eksekutif & Analitik Organisasi)', (
             actionTaken: 'Bantu cek log integrasi faktur Finance',
             resultNote: 'Menunggu approval vendor pajak',
             createdAt: new Date('2026-11-22T04:00:00.000Z'),
-            supporter: { id: 'u-dev', fullName: 'Aditya Nugroho', jobTitle: 'Frontend Engineer' },
+            supporter: { id: 'u-dev', fullName: 'Aditya Nugroho' },
             blocker: {
               id: 'b-2',
               type: 'FINANCE',
@@ -311,7 +315,7 @@ describe('ReportsService (WP-EP13 - Laporan Eksekutif & Analitik Organisasi)', (
             actionTaken: '[TICKET_PAUSED] Menunggu ISP',
             resultNote: 'Paused',
             createdAt: new Date('2026-11-21T03:00:00.000Z'),
-            supporter: { id: 'u-net', fullName: '=Reza Mahendra', jobTitle: 'Network Engineer' },
+            supporter: { id: 'u-net', fullName: '=Reza Mahendra' },
             blocker: {
               id: 'b-3',
               type: 'NETWORK',
@@ -333,6 +337,13 @@ describe('ReportsService (WP-EP13 - Laporan Eksekutif & Analitik Organisasi)', (
       userRole: CanonicalRole.CEO_MANAGEMENT,
     });
 
+    // Regression guard: jobTitle wajib diambil dari OrganizationalAssignment, bukan dari User
+    const orgQueryArg = orgPrisma.organizationalAssignment.findMany.mock.calls[0][0];
+    expect(orgQueryArg.select.jobTitle).toBe(true);
+    expect(orgQueryArg.select.user.select.jobTitle).toBeUndefined();
+    const supportQueryArg = orgPrisma.supportContribution.findMany.mock.calls[0][0];
+    expect(supportQueryArg.include.supporter.select.jobTitle).toBeUndefined();
+
     // Sistem log sc-system & [TICKET_PAUSED] sc-3 wajib tersaring
     expect(report.summary.totalSupportActions).toBe(2);
     expect(report.summary.crossDivisionActions).toBe(2);
@@ -340,6 +351,7 @@ describe('ReportsService (WP-EP13 - Laporan Eksekutif & Analitik Organisasi)', (
     expect(report.summary.activeHelpersCount).toBe(2);
     expect(report.divisionMatrix).toHaveLength(2);
     expect(report.contributorSummary[0].totalHelps).toBe(1);
+    expect(report.contributorSummary.find((c) => c.userId === 'u-net')?.jobTitle).toBe('Network Engineer');
 
     // HEAD Finance hanya melihat support yg melibatkan divisi Finance (sc-2) dan ditolak bila filter ke divisi lain
     const headFinReport = await s.getCrossTeamSupportReport('month', {
@@ -373,17 +385,19 @@ describe('ReportsService (WP-EP13 - Laporan Eksekutif & Analitik Organisasi)', (
         findMany: vi.fn().mockResolvedValue([
           {
             userId: 'u-dev',
+            jobTitle: 'Frontend Engineer',
             function: 'Engineering',
             employmentStatus: 'PERMANENT',
             role: CanonicalRole.EMPLOYEE,
-            user: { fullName: 'Aditya Nugroho', jobTitle: 'Frontend Engineer' },
+            user: { fullName: 'Aditya Nugroho' },
           },
           {
             userId: 'u-net',
+            jobTitle: 'Network Engineer',
             function: 'OperationsInfrastructure',
             employmentStatus: 'PERMANENT',
             role: CanonicalRole.EMPLOYEE,
-            user: { fullName: 'Reza Mahendra', jobTitle: 'Network Engineer' },
+            user: { fullName: 'Reza Mahendra' },
           },
         ]),
       },
@@ -472,31 +486,35 @@ describe('ReportsService (WP-EP13 - Laporan Eksekutif & Analitik Organisasi)', (
         findMany: vi.fn().mockResolvedValue([
           {
             userId: 'u-ceo',
+            jobTitle: 'CEO',
             function: 'Management',
             employmentStatus: 'PERMANENT',
             role: CanonicalRole.CEO_MANAGEMENT,
-            user: { fullName: 'Direktur Utama', jobTitle: 'CEO' },
+            user: { fullName: 'Direktur Utama' },
           },
           {
             userId: 'u-dev1',
+            jobTitle: 'Frontend Engineer',
             function: 'Engineering',
             employmentStatus: 'PERMANENT',
             role: CanonicalRole.EMPLOYEE,
-            user: { fullName: 'Aditya Nugroho', jobTitle: 'Frontend Engineer' },
+            user: { fullName: 'Aditya Nugroho' },
           },
           {
             userId: 'u-dev2',
+            jobTitle: 'Backend Engineer',
             function: 'Engineering',
             employmentStatus: 'PERMANENT',
             role: CanonicalRole.EMPLOYEE,
-            user: { fullName: 'Dewi Lestari', jobTitle: 'Backend Engineer' },
+            user: { fullName: 'Dewi Lestari' },
           },
           {
             userId: 'u-sales',
+            jobTitle: 'Account Executive',
             function: 'Sales',
             employmentStatus: 'PERMANENT',
             role: CanonicalRole.EMPLOYEE,
-            user: { fullName: 'Nadia Putri', jobTitle: 'Account Executive' },
+            user: { fullName: 'Nadia Putri' },
           },
         ]),
       },
