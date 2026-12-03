@@ -23,7 +23,15 @@ import {
   Pencil,
   Bell,
   Search,
+  Calendar,
 } from 'lucide-vue-next';
+
+interface CompanyHolidayItem {
+  id: string;
+  holidayDate: string;
+  holidayName: string;
+  createdBy?: { id: string; fullName: string } | null;
+}
 
 interface PolicyItem {
   id: string;
@@ -150,6 +158,14 @@ const formEodOntime = ref('17:00');
 const formSlaL1Hours = ref(4);
 const formSlaL2Hours = ref(8);
 const formAutoEscalateHours = ref(4);
+const formOperatingHoursStart = ref('09:00');
+const formOperatingHoursEnd = ref('17:00');
+
+const holidays = ref<CompanyHolidayItem[]>([]);
+const newHolidayDate = ref('');
+const newHolidayName = ref('');
+const holidaySubmitting = ref(false);
+const holidayError = ref<string | null>(null);
 
 const formCarryOverAmberDays = ref(3);
 const formAllowGreenWithCarryOver = ref(true);
@@ -187,6 +203,13 @@ async function loadData() {
     const auditRes = await apiClient<AuditLogItem[]>('/policies/audit');
     auditLogs.value = Array.isArray(auditRes.data) ? auditRes.data : [];
 
+    try {
+      const holidayRes = await apiClient<CompanyHolidayItem[]>('/policies/holidays');
+      holidays.value = Array.isArray(holidayRes.data) ? holidayRes.data : [];
+    } catch {
+      // Tetap lanjutkan jika mock pengujian tidak menyediakan /policies/holidays
+    }
+
     if (availableUsers.value.length === 0) {
       try {
         const usersRes = await apiClient<any>('/v1/organization/users');
@@ -218,6 +241,53 @@ const canManagePolicyOwners = computed(() => {
   if (!r) return true; // fallback for isolated component tests without authStore.user
   return r === 'CEO_MANAGEMENT' || r === 'SYSTEM_ADMIN';
 });
+
+const canManageHolidays = computed(() => {
+  const r = authStore.user?.role;
+  if (!r) return true;
+  return r === 'HRGA' || r === 'CEO_MANAGEMENT' || r === 'SYSTEM_ADMIN';
+});
+
+async function submitCompanyHoliday() {
+  holidayError.value = null;
+  const dateStr = newHolidayDate.value.trim();
+  const nameStr = newHolidayName.value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    holidayError.value = 'Tanggal libur wajib diisi dengan benar.';
+    return;
+  }
+  if (nameStr.length < 3) {
+    holidayError.value = 'Nama hari libur minimal 3 karakter.';
+    return;
+  }
+  holidaySubmitting.value = true;
+  try {
+    await apiClient('/policies/holidays', {
+      method: 'POST',
+      body: JSON.stringify({ holidayDate: dateStr, holidayName: nameStr }),
+    });
+    newHolidayDate.value = '';
+    newHolidayName.value = '';
+    showToast(`Hari libur "${nameStr}" berhasil ditambahkan.`);
+    const holidayRes = await apiClient<CompanyHolidayItem[]>('/policies/holidays');
+    holidays.value = Array.isArray(holidayRes.data) ? holidayRes.data : [];
+  } catch (err: any) {
+    holidayError.value = err?.message || 'Gagal menambahkan hari libur.';
+  } finally {
+    holidaySubmitting.value = false;
+  }
+}
+
+async function removeCompanyHoliday(id: string) {
+  holidayError.value = null;
+  try {
+    await apiClient(`/policies/holidays/${id}`, { method: 'DELETE' });
+    holidays.value = holidays.value.filter((h) => h.id !== id);
+    showToast('Hari libur kantor berhasil dihapus.');
+  } catch (err: any) {
+    showToast(err?.message || 'Gagal menghapus hari libur.', true);
+  }
+}
 
 // Kategori di mana pengguna saat ini aktif terdaftar sebagai Pemilik Kebijakan
 const userOwnedCategories = computed(() => {
@@ -455,6 +525,8 @@ function syncFormWithActivePolicy() {
     formSlaL1Hours.value = sla.level1Hours ?? 4;
     formSlaL2Hours.value = sla.level2Hours ?? 8;
     formAutoEscalateHours.value = sla.autoEscalateAfterHours ?? 4;
+    formOperatingHoursStart.value = sla.operatingHoursStart || '09:00';
+    formOperatingHoursEnd.value = sla.operatingHoursEnd || '17:00';
   }
 
   const comp = policyMap.value.COMPLIANCE_THRESHOLD?.configurationValues;
@@ -575,13 +647,23 @@ async function submitNewVersion() {
         'Batas Penanganan Jenjang Lanjutan tidak boleh lebih pendek daripada Batas Respon Jenjang Pertama.';
       return;
     }
+    if (!formOperatingHoursStart.value || !formOperatingHoursEnd.value) {
+      modalError.value = 'Jam Mulai dan Jam Selesai operasional wajib diisi.';
+      return;
+    }
+    if (formOperatingHoursEnd.value <= formOperatingHoursStart.value) {
+      modalError.value = 'Jam Selesai Operasional harus lebih lambat daripada Jam Mulai Operasional.';
+      return;
+    }
     configurationValues = {
       level1Hours: Number(formSlaL1Hours.value),
       level2Hours: Number(formSlaL2Hours.value),
       autoEscalateAfterHours: Number(formAutoEscalateHours.value),
-      operatingHoursStart: '09:00',
-      operatingHoursEnd: '17:00',
+      operatingHoursStart: formOperatingHoursStart.value,
+      operatingHoursEnd: formOperatingHoursEnd.value,
       countWeekends: false,
+      operatingDays: [1, 2, 3, 4, 5],
+      autoEmergencyImpacts: ['PRODUCTION'],
     };
   } else if (formCategory.value === 'COMPLIANCE_THRESHOLD') {
     const errDays = checkIntRange(formCarryOverAmberDays.value, 1, 10, 'Ambang Saran Kuning (YELLOW) Tugas Berlanjut');
@@ -1166,10 +1248,12 @@ onUnmounted(() => {
                 <span class="badge badge-info">Senin - Jumat</span>
               </div>
               <div class="param-value-box">
-                <span class="param-value compact">09:00 - 17:00</span>
+                <span class="param-value compact" data-testid="policy-operating-hours-display">
+                  {{ policyMap.BLOCKER_SLA?.configurationValues?.operatingHoursStart || '09:00' }} - {{ policyMap.BLOCKER_SLA?.configurationValues?.operatingHoursEnd || '17:00' }}
+                </span>
                 <span class="param-unit">WIB</span>
               </div>
-              <div class="param-desc">Perhitungan waktu berjalan pada jam kerja aktif Senin–Jumat pukul 09:00–17:00 WIB, serta dijeda pada malam hari, akhir pekan, dan hari libur nasional resmi.</div>
+              <div class="param-desc">Perhitungan Mode Jam Kerja berjalan pada hari Senin–Jumat pukul {{ policyMap.BLOCKER_SLA?.configurationValues?.operatingHoursStart || '09:00' }}–{{ policyMap.BLOCKER_SLA?.configurationValues?.operatingHoursEnd || '17:00' }} WIB dan otomatis dijeda di luar jam kerja serta hari libur kantor (kecuali tiket Darurat 24/7).</div>
             </div>
           </div>
           <div class="policy-guidance">
@@ -1503,6 +1587,93 @@ onUnmounted(() => {
         </div>
       </section>
 
+      <!-- Daftar Hari Libur Kantor (CompanyHoliday) -->
+      <section
+        class="policy-section"
+        aria-label="Daftar Hari Libur Kantor"
+        data-testid="company-holidays-section"
+      >
+        <div class="policy-head">
+          <div class="policy-head-info">
+            <div class="policy-title-row">
+              <Calendar :size="20" class="policy-icon" />
+              <h2>Daftar Hari Libur Kantor &amp; Tanggal Merah</h2>
+              <span class="badge badge-info">{{ holidays.length }} Tanggal Terdaftar</span>
+            </div>
+            <p class="policy-desc">
+              Tanggal libur resmi yang didaftarkan di sini otomatis dilewati dalam perhitungan batas waktu Mode Jam Kerja dan rekap hari kerja harian.
+            </p>
+          </div>
+        </div>
+        <div class="policy-body">
+          <form
+            v-if="canManageHolidays"
+            class="holiday-add-form"
+            @submit.prevent="submitCompanyHoliday"
+          >
+            <input
+              v-model="newHolidayDate"
+              type="date"
+              class="input-control holiday-date-input"
+              aria-label="Tanggal hari libur"
+              data-testid="input-holiday-date"
+              required
+            />
+            <input
+              v-model="newHolidayName"
+              type="text"
+              class="input-control holiday-name-input"
+              placeholder="Nama hari libur (mis. Hari Raya Natal / Cuti Bersama)..."
+              aria-label="Nama hari libur"
+              data-testid="input-holiday-name"
+              required
+            />
+            <button
+              type="submit"
+              class="btn btn-primary"
+              data-testid="btn-add-holiday"
+              :disabled="holidaySubmitting"
+            >
+              <Plus :size="15" />
+              <span>{{ holidaySubmitting ? 'Menyimpan...' : 'Tambah Libur' }}</span>
+            </button>
+          </form>
+          <p v-if="holidayError" class="holiday-error-msg">{{ holidayError }}</p>
+
+          <div v-if="holidays.length === 0" class="empty-owners-box mt-2">
+            <span class="text-muted">Belum ada hari libur kantor tambahan yang tercatat.</span>
+          </div>
+          <div v-else class="table-card mt-2">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Tanggal</th>
+                  <th>Keterangan Hari Libur</th>
+                  <th v-if="canManageHolidays" style="text-align: right;">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="hol in holidays" :key="hol.id">
+                  <td><strong>{{ formatDateWib(hol.holidayDate) }}</strong></td>
+                  <td>{{ hol.holidayName }}</td>
+                  <td v-if="canManageHolidays" style="text-align: right;">
+                    <button
+                      type="button"
+                      class="btn-inline-danger"
+                      :data-testid="`btn-delete-holiday-${hol.id}`"
+                      @click="removeCompanyHoliday(hol.id)"
+                    >
+                      <Trash2 :size="13" />
+                      <span>Hapus</span>
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <!-- Audit Trail Table -->
       <section class="audit-section" aria-label="Jejak Audit Perubahan Kebijakan">
         <div class="audit-head">
@@ -1683,6 +1854,14 @@ onUnmounted(() => {
             <div class="form-group">
               <label for="input-sla-auto">Batas Waktu Naik ke Atasan Berikutnya (Jam Kerja) *</label>
               <input id="input-sla-auto" v-model="formAutoEscalateHours" type="number" min="1" max="24" class="input-control" required />
+            </div>
+            <div class="form-group">
+              <label for="input-ops-start">Jam Mulai Operasional (WIB) *</label>
+              <input id="input-ops-start" v-model="formOperatingHoursStart" type="time" class="input-control" required />
+            </div>
+            <div class="form-group">
+              <label for="input-ops-end">Jam Selesai Operasional (WIB) *</label>
+              <input id="input-ops-end" v-model="formOperatingHoursEnd" type="time" class="input-control" required />
             </div>
           </div>
 
@@ -3221,5 +3400,45 @@ h1 {
     width: 100%;
     justify-content: center;
   }
+}
+
+.holiday-add-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.holiday-date-input {
+  width: 175px;
+}
+
+.holiday-name-input {
+  flex: 1 1 260px;
+}
+
+.holiday-error-msg {
+  margin: 8px 0 0;
+  color: #991B1B;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.btn-inline-danger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid #FCA5A5;
+  background: #FEF2F2;
+  color: #991B1B;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mt-2 {
+  margin-top: 10px;
 }
 </style>

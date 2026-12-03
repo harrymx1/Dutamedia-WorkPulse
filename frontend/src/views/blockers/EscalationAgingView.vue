@@ -34,6 +34,11 @@ interface AgingBlockerItem {
   status: string;
   raisedAt: string;
   targetResolutionAt?: string;
+  slaClockMode?: 'BUSINESS_HOURS' | 'EMERGENCY_24_7';
+  slaClockModeNote?: string | null;
+  isOutsideOperatingHours?: boolean;
+  operatingHoursLabel?: string;
+  autoEscalationLevel?: number;
   elapsedHours: number;
   hoursRemaining: number | null;
   isBreached: boolean;
@@ -450,6 +455,29 @@ onMounted(() => {
                   </div>
                   <div v-else class="sla-pill neutral">
                     <span>Tanpa Batas Waktu</span>
+                  </div>
+                  <div class="aging-mode-row">
+                    <span
+                      v-if="item.slaClockMode === 'EMERGENCY_24_7'"
+                      class="aging-mode-pill emergency"
+                    >
+                      Darurat 24/7
+                    </span>
+                    <span v-else class="aging-mode-pill business">
+                      Jam Kerja
+                    </span>
+                    <span
+                      v-if="item.isOutsideOperatingHours && !(item.isPaused || item.status === 'PAUSED')"
+                      class="aging-mode-pill offhours"
+                    >
+                      Luar Jam Kantor
+                    </span>
+                    <span
+                      v-if="(item.autoEscalationLevel || 0) > 0"
+                      class="aging-mode-pill escalated"
+                    >
+                      Eskalasi Lv. {{ item.autoEscalationLevel }}
+                    </span>
                   </div>
                 </td>
 
@@ -1078,5 +1106,46 @@ h1 {
     right: 12px;
     top: 64px;
   }
+}
+
+.aging-mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.aging-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.aging-mode-pill.emergency {
+  background: #FEE2E2;
+  color: #991B1B;
+  border: 1px solid #FCA5A5;
+}
+
+.aging-mode-pill.business {
+  background: #EFF6FF;
+  color: #1E40AF;
+  border: 1px solid #BFDBFE;
+}
+
+.aging-mode-pill.offhours {
+  background: #F1F5F9;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+}
+
+.aging-mode-pill.escalated {
+  background: #FFEDD5;
+  color: #9A3412;
+  border: 1px solid #FDBA74;
 }
 </style>

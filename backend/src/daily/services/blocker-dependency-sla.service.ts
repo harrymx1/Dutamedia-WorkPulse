@@ -1,15 +1,24 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import {
   BlockerDependencyType,
   BlockerPauseCategory,
   BlockerStatus,
   NotificationChannel,
   NotificationStatus,
+  PolicyCategory,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClockService } from '../../common/time/clock.service';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
+import { PolicyService } from '../../policy/services/policy.service';
+import { CANONICAL_POLICY_FALLBACKS, BlockerSlaConfig } from '../../policy/policy.constants';
+import {
+  OperatingHoursCalculator,
+  OperatingHoursPolicyConfig,
+  PauseInterval,
+  SlaClockModeLike,
+} from './operating-hours.calculator';
 import {
   AddBlockerDependencyDto,
   PauseBlockerDto,
@@ -36,22 +45,35 @@ export const BLOCKER_PAUSE_CATEGORY_LABELS: Record<BlockerPauseCategory, string>
 
 export const TICKET_PAUSED_ACTION_PREFIX = '[TICKET_PAUSED]';
 export const TICKET_RESUMED_ACTION_PREFIX = '[TICKET_RESUMED]';
+export const SLA_MODE_CHANGED_ACTION_PREFIX = '[SLA_MODE_CHANGED]';
 
 const MAX_INTERNAL_PAUSE_DAYS = 14;
 const MIN_INTERNAL_PAUSE_REASON_LEN = 20;
 const MIN_INTERNAL_EVIDENCE_LEN = 10;
 
 export interface AdaptiveSlaMetrics {
+  slaClockMode: SlaClockModeLike;
+  isOutsideOperatingHours: boolean;
+  nextOperatingWindowStart: string | null;
+  operatingHoursLabel: string;
   isPaused: boolean;
   isBreached: boolean;
   isPauseOverdue: boolean;
   totalPausedSeconds: number;
   totalPausedMinutes: number;
+  activeElapsedSeconds: number;
   activeElapsedMinutes: number;
   activeElapsedHours: number;
   totalElapsedHours: number;
   hoursRemaining: number | null;
   effectiveTargetResolutionAt: string | null;
+}
+
+export interface AdaptiveSlaOperatingContext {
+  calculator: OperatingHoursCalculator;
+  holidays: Set<string>;
+  policy: OperatingHoursPolicyConfig;
+  pauseLogs?: PauseInterval[];
 }
 
 export function formatShortBlockerCode(id?: string | null): string {
@@ -121,16 +143,22 @@ export function formatPauseDurationLabel(totalSeconds: number): string {
 export function computeAdaptiveSlaMetrics(
   ticket: {
     status?: BlockerStatus | string;
+    slaClockMode?: SlaClockModeLike | string | null;
     raisedAt: Date | string;
     targetResolutionAt?: Date | string | null;
     isPaused?: boolean;
     pausedAt?: Date | string | null;
     pauseExpectedResumeAt?: Date | string | null;
     totalPausedSeconds?: number | null;
+    pauseLogs?: PauseInterval[];
   },
   now: Date,
+  operatingContext?: AdaptiveSlaOperatingContext,
 ): AdaptiveSlaMetrics {
-  const raisedAtMs = new Date(ticket.raisedAt).getTime();
+  const slaClockMode: SlaClockModeLike =
+    ticket.slaClockMode === 'EMERGENCY_24_7' ? 'EMERGENCY_24_7' : 'BUSINESS_HOURS';
+  const raisedAtDate = new Date(ticket.raisedAt);
+  const raisedAtMs = raisedAtDate.getTime();
   const nowMs = now.getTime();
   const isPaused = Boolean(ticket.isPaused || ticket.status === BlockerStatus.PAUSED);
   const pausedAtMs = ticket.pausedAt ? new Date(ticket.pausedAt).getTime() : null;
@@ -141,30 +169,114 @@ export function computeAdaptiveSlaMetrics(
     ? new Date(ticket.targetResolutionAt).getTime()
     : null;
 
+  const operatingHoursLabel = operatingContext
+    ? `${operatingContext.policy.operatingHoursStart}–${operatingContext.policy.operatingHoursEnd} WIB`
+    : '09:00–17:00 WIB';
+  const isOutsideOperatingHours =
+    operatingContext && slaClockMode === 'BUSINESS_HOURS'
+      ? !operatingContext.calculator.isWithinOperatingHours(
+          now,
+          operatingContext.holidays,
+          operatingContext.policy,
+        )
+      : false;
+  const nextOperatingWindowStart =
+    isOutsideOperatingHours && operatingContext
+      ? operatingContext.calculator
+          .getNextOperatingWindowStart(now, operatingContext.holidays, operatingContext.policy)
+          .toISOString()
+      : null;
+
   const currentPauseSessionSeconds =
     isPaused && pausedAtMs ? Math.max(0, Math.round((nowMs - pausedAtMs) / 1000)) : 0;
-  const totalPausedSeconds = Math.max(0, Number(ticket.totalPausedSeconds || 0)) + currentPauseSessionSeconds;
+  const totalPausedSeconds =
+    Math.max(0, Number(ticket.totalPausedSeconds || 0)) + currentPauseSessionSeconds;
   const totalPausedMinutes = Math.round(totalPausedSeconds / 60);
 
   const totalElapsedSeconds = Math.max(0, Math.round((nowMs - raisedAtMs) / 1000));
-  const activeElapsedSeconds = Math.max(0, totalElapsedSeconds - totalPausedSeconds);
+  let activeElapsedSeconds = Math.max(0, totalElapsedSeconds - totalPausedSeconds);
+
+  if (operatingContext) {
+    const logs: PauseInterval[] = [
+      ...(operatingContext.pauseLogs || ticket.pauseLogs || []),
+    ];
+    if (isPaused && ticket.pausedAt && !logs.some((l) => !l.resumedAt)) {
+      logs.push({ pausedAt: ticket.pausedAt, resumedAt: now });
+    }
+    activeElapsedSeconds = operatingContext.calculator.calculateActiveElapsedSeconds(
+      raisedAtDate,
+      now,
+      slaClockMode,
+      logs,
+      operatingContext.holidays,
+      operatingContext.policy,
+    );
+  }
+
   const activeElapsedMinutes = Math.round(activeElapsedSeconds / 60);
   const activeElapsedHours = Math.max(0, Math.round(activeElapsedSeconds / 3600));
   const totalElapsedHours = Math.max(0, Math.round(totalElapsedSeconds / 3600));
 
   if (isPaused) {
     const frozenRefMs = pausedAtMs ?? nowMs;
-    const hoursRemaining =
-      targetMs !== null ? Math.round((targetMs - frozenRefMs) / (1000 * 3600)) : null;
-    const projectedTargetMs =
+    let projectedTargetMs =
       targetMs !== null ? targetMs + currentPauseSessionSeconds * 1000 : null;
+    if (operatingContext && slaClockMode === 'BUSINESS_HOURS' && targetMs !== null) {
+      const frozenDate = new Date(frozenRefMs);
+      const targetDate = new Date(targetMs);
+      const remMins =
+        targetMs > frozenRefMs
+          ? Math.round(
+              operatingContext.calculator.calculateActiveElapsedSeconds(
+                frozenDate,
+                targetDate,
+                'BUSINESS_HOURS',
+                [],
+                operatingContext.holidays,
+                operatingContext.policy,
+              ) / 60,
+            )
+          : 0;
+      projectedTargetMs =
+        remMins > 0
+          ? operatingContext.calculator
+              .calculateTargetTime(
+                now,
+                remMins,
+                'BUSINESS_HOURS',
+                operatingContext.holidays,
+                operatingContext.policy,
+              )
+              .getTime()
+          : targetMs + currentPauseSessionSeconds * 1000;
+    }
+
+    const hoursRemaining =
+      targetMs !== null
+        ? operatingContext && slaClockMode === 'BUSINESS_HOURS'
+          ? Math.round(
+              operatingContext.calculator.calculateRemainingWorkingMinutes(
+                new Date(frozenRefMs),
+                new Date(targetMs),
+                'BUSINESS_HOURS',
+                operatingContext.holidays,
+                operatingContext.policy,
+              ) / 60,
+            )
+          : Math.round((targetMs - frozenRefMs) / (1000 * 3600))
+        : null;
 
     return {
+      slaClockMode,
+      isOutsideOperatingHours,
+      nextOperatingWindowStart,
+      operatingHoursLabel,
       isPaused: true,
       isBreached: false,
       isPauseOverdue: expectedResumeMs !== null ? nowMs > expectedResumeMs : false,
       totalPausedSeconds,
       totalPausedMinutes,
+      activeElapsedSeconds,
       activeElapsedMinutes,
       activeElapsedHours,
       totalElapsedHours,
@@ -179,14 +291,31 @@ export function computeAdaptiveSlaMetrics(
   );
   const isBreached = !isDoneStatus && targetMs !== null ? nowMs > targetMs : false;
   const hoursRemaining =
-    !isDoneStatus && targetMs !== null ? Math.round((targetMs - nowMs) / (1000 * 3600)) : null;
+    !isDoneStatus && targetMs !== null
+      ? operatingContext && slaClockMode === 'BUSINESS_HOURS'
+        ? Math.round(
+            operatingContext.calculator.calculateRemainingWorkingMinutes(
+              now,
+              new Date(targetMs),
+              'BUSINESS_HOURS',
+              operatingContext.holidays,
+              operatingContext.policy,
+            ) / 60,
+          )
+        : Math.round((targetMs - nowMs) / (1000 * 3600))
+      : null;
 
   return {
+    slaClockMode,
+    isOutsideOperatingHours,
+    nextOperatingWindowStart,
+    operatingHoursLabel,
     isPaused: false,
     isBreached,
     isPauseOverdue: false,
     totalPausedSeconds,
     totalPausedMinutes,
+    activeElapsedSeconds,
     activeElapsedMinutes,
     activeElapsedHours,
     totalElapsedHours,
@@ -281,6 +410,8 @@ export class BlockerDependencySlaService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly clockService: ClockService,
+    @Optional() private readonly operatingHoursCalculator?: OperatingHoursCalculator,
+    @Optional() private readonly policyService?: PolicyService,
   ) {}
 
   async listCandidateBlockersForLinking(excludeBlockerId?: string) {
@@ -756,10 +887,48 @@ export class BlockerDependencySlaService {
         ? ticket.previousStatusBeforePause
         : BlockerStatus.ACKNOWLEDGED;
 
-    // SLA Adaptif: perpanjang targetResolutionAt persis sebesar durasi sesi jeda
-    const nextTargetResolutionAt = ticket.targetResolutionAt
+    // SLA Adaptif: perpanjang targetResolutionAt secara adil (menghormati Mode Jam Kerja bila tersedia)
+    let nextTargetResolutionAt = ticket.targetResolutionAt
       ? new Date(new Date(ticket.targetResolutionAt).getTime() + sessionSeconds * 1000)
       : null;
+
+    let operatingContext: AdaptiveSlaOperatingContext | undefined;
+    if (this.operatingHoursCalculator) {
+      const pausedAtDate = ticket.pausedAt ? new Date(ticket.pausedAt) : now;
+      const holidays = await this.loadHolidaysSet(pausedAtDate);
+      const policyCfg = await this.loadNormalizedSlaPolicy();
+      const ticketMode: SlaClockModeLike =
+        (ticket as any).slaClockMode === 'EMERGENCY_24_7'
+          ? 'EMERGENCY_24_7'
+          : 'BUSINESS_HOURS';
+
+      if (ticket.targetResolutionAt && ticketMode === 'BUSINESS_HOURS') {
+        const oldTarget = new Date(ticket.targetResolutionAt);
+        if (oldTarget.getTime() > pausedAtDate.getTime()) {
+          const remainingWorkingSecs =
+            this.operatingHoursCalculator.calculateActiveElapsedSeconds(
+              pausedAtDate,
+              oldTarget,
+              'BUSINESS_HOURS',
+              [],
+              holidays,
+              policyCfg,
+            );
+          nextTargetResolutionAt = this.operatingHoursCalculator.calculateTargetTime(
+            now,
+            remainingWorkingSecs / 60,
+            'BUSINESS_HOURS',
+            holidays,
+            policyCfg,
+          );
+        }
+      }
+      operatingContext = {
+        calculator: this.operatingHoursCalculator,
+        holidays,
+        policy: policyCfg,
+      };
+    }
 
     const cleanNote =
       options?.systemReason ||
@@ -866,7 +1035,7 @@ export class BlockerDependencySlaService {
     return {
       ...updated,
       sessionPausedSeconds: sessionSeconds,
-      slaMetrics: computeAdaptiveSlaMetrics(updated, now),
+      slaMetrics: computeAdaptiveSlaMetrics(updated, now, operatingContext),
     };
   }
 
@@ -1026,6 +1195,37 @@ export class BlockerDependencySlaService {
       } catch {
         // Abaikan kegagalan notifikasi agar mutasi utama tetap aman
       }
+    }
+  }
+
+  private async loadNormalizedSlaPolicy(): Promise<OperatingHoursPolicyConfig> {
+    const calc = this.operatingHoursCalculator || new OperatingHoursCalculator();
+    const fallback = CANONICAL_POLICY_FALLBACKS[PolicyCategory.BLOCKER_SLA] as BlockerSlaConfig;
+    try {
+      const policy = await this.policyService?.getActivePolicy(PolicyCategory.BLOCKER_SLA);
+      const configured = (policy?.configurationValues as Partial<BlockerSlaConfig> | undefined) || {};
+      return calc.normalizePolicy({ ...fallback, ...configured });
+    } catch {
+      return calc.normalizePolicy(fallback);
+    }
+  }
+
+  private async loadHolidaysSet(baseDate: Date): Promise<Set<string>> {
+    if (!(this.prisma as any).companyHoliday?.findMany) {
+      return new Set<string>();
+    }
+    try {
+      const from = new Date(baseDate.getTime() - 14 * 86_400_000);
+      const to = new Date(baseDate.getTime() + 60 * 86_400_000);
+      const rows = await (this.prisma as any).companyHoliday.findMany({
+        where: { holidayDate: { gte: from, lte: to } },
+        select: { holidayDate: true },
+      });
+      return new Set<string>(
+        (rows || []).map((r: any) => new Date(r.holidayDate).toISOString().slice(0, 10)),
+      );
+    } catch {
+      return new Set<string>();
     }
   }
 }

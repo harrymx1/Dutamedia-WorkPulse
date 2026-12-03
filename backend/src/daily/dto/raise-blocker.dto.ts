@@ -17,6 +17,7 @@ import {
   BlockerSeverity,
   AuthorityContext,
   CanonicalFunction,
+  SlaClockMode,
 } from '@prisma/client';
 import { AddBlockerDependencyDto } from './blocker-dependency-pause.dto';
 
@@ -73,6 +74,10 @@ export class RaiseBlockerDto {
   @ValidateNested({ each: true })
   @Type(() => AddBlockerDependencyDto)
   initialDependencies?: AddBlockerDependencyDto[];
+
+  @IsOptional()
+  @IsEnum(SlaClockMode, { message: 'Mode waktu SLA tidak valid' })
+  slaClockMode?: SlaClockMode;
 }
 
 export class AcknowledgeBlockerDto {
@@ -148,6 +153,19 @@ export class UpdateBlockerDto {
   @IsString({ message: 'Deskripsi kendala wajib diisi' })
   @MinLength(10, { message: 'Deskripsi kendala minimal 10 karakter' })
   description!: string;
+
+  @IsOptional()
+  @IsEnum(SlaClockMode, { message: 'Mode waktu SLA tidak valid' })
+  slaClockMode?: SlaClockMode;
+}
+
+export class UpdateBlockerSlaModeDto {
+  @IsEnum(SlaClockMode, { message: 'Mode waktu SLA wajib BUSINESS_HOURS atau EMERGENCY_24_7' })
+  slaClockMode!: SlaClockMode;
+
+  @IsString({ message: 'Alasan perubahan mode waktu wajib diisi' })
+  @MinLength(10, { message: 'Alasan perubahan mode waktu minimal 10 karakter' })
+  reason!: string;
 }
 
 export type BlockerDeleteReasonCategory =

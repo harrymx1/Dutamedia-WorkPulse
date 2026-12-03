@@ -15,6 +15,8 @@ export interface BlockerSlaConfig {
   operatingHoursStart: string;   // "09:00"
   operatingHoursEnd: string;     // "17:00"
   countWeekends: boolean;        // false
+  operatingDays?: number[];      // [1, 2, 3, 4, 5] (Senin-Jumat, 0=Minggu)
+  autoEmergencyImpacts?: string[]; // ["PRODUCTION"]
   severityMinutes?: Record<'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW', number>; // Target respons per severity (menit)
 }
 
@@ -55,6 +57,8 @@ export const CANONICAL_POLICY_FALLBACKS: Record<PolicyCategory, any> = {
     operatingHoursStart: '09:00',
     operatingHoursEnd: '17:00',
     countWeekends: false,
+    operatingDays: [1, 2, 3, 4, 5],
+    autoEmergencyImpacts: ['PRODUCTION'],
     severityMinutes: { CRITICAL: 120, HIGH: 240, MEDIUM: 480, LOW: 1440 },
   } as BlockerSlaConfig,
 

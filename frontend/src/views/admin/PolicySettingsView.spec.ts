@@ -732,5 +732,99 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
       'Tanggal mulai berlaku penugasan tidak boleh di masa lampau',
     );
   });
+
+  it('displays dynamic operating hours and supports adding & deleting CompanyHoliday entries (Gelombang 3)', async () => {
+    const authStore = useAuthStore();
+    authStore.user = {
+      id: 'u-hrga',
+      email: 'hrga@dutamedia.com',
+      fullName: 'Dewi Lestari',
+      role: 'HRGA',
+      status: 'ACTIVE',
+    };
+
+    const holidayRows = [
+      { id: 'hol-1', holidayDate: '2026-12-25', holidayName: 'Hari Raya Natal' },
+    ];
+
+    const fetchMock = vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
+      const u = String(url);
+      if (u.includes('/policies/holidays') && opts?.method === 'POST') {
+        holidayRows.push({
+          id: 'hol-2',
+          holidayDate: '2026-12-31',
+          holidayName: 'Cuti Bersama Akhir Tahun',
+        });
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ success: true, data: holidayRows[1] }),
+        });
+      }
+      if (u.includes('/policies/holidays') && opts?.method === 'DELETE') {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ success: true, data: { deleted: true } }),
+        });
+      }
+      if (u.includes('/policies/holidays')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ success: true, data: [...holidayRows] }),
+        });
+      }
+      if (u.includes('/policies/audit')) {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: [] }) });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: {
+            policies: [
+              {
+                id: 'pol-sla',
+                category: 'BLOCKER_SLA',
+                configurationValues: {
+                  level1Hours: 4,
+                  level2Hours: 8,
+                  autoEscalateAfterHours: 4,
+                  operatingHoursStart: '08:30',
+                  operatingHoursEnd: '16:30',
+                },
+                isIllustrative: false,
+                isFallback: false,
+                effectiveDate: '2026-12-01',
+                endDate: null,
+                createdBy: { id: 'u1', fullName: 'Direktur', email: 'dir@dutamedia.com' },
+                createdAt: '2026-12-01',
+              },
+            ],
+            owners: [],
+          },
+        }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(PolicySettingsView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(wrapper.find('[data-testid="policy-operating-hours-display"]').text()).toBe('08:30 - 16:30');
+    const holidaySection = wrapper.find('[data-testid="company-holidays-section"]');
+    expect(holidaySection.exists()).toBe(true);
+    expect(holidaySection.text()).toContain('Hari Raya Natal');
+
+    await wrapper.find('[data-testid="input-holiday-date"]').setValue('2026-12-31');
+    await wrapper.find('[data-testid="input-holiday-name"]').setValue('Cuti Bersama Akhir Tahun');
+    await wrapper.find('.holiday-add-form').trigger('submit');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(
+      fetchMock.mock.calls.some(([u, o]) => String(u).includes('/policies/holidays') && o?.method === 'POST'),
+    ).toBe(true);
+    expect(holidaySection.text()).toContain('Cuti Bersama Akhir Tahun');
+  });
 });
 

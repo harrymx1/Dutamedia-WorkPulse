@@ -214,6 +214,8 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     });
     vi.stubGlobal('fetch', fetchMock);
 
+    await router.push('/raise-blockers');
+    await router.isReady();
     const wrapper = mount(RaiseBlockerView, {
       global: { plugins: [pinia, router] },
     });
@@ -510,6 +512,8 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     });
     vi.stubGlobal('fetch', fetchMock);
 
+    await router.push('/raise-blockers');
+    await router.isReady();
     const wrapper = mount(RaiseBlockerView, {
       global: { plugins: [pinia, router] },
     });
@@ -621,6 +625,8 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     });
     vi.stubGlobal('fetch', fetchMock);
 
+    await router.push('/raise-blockers');
+    await router.isReady();
     const wrapper = mount(RaiseBlockerView, {
       global: { plugins: [pinia, router] },
     });
@@ -700,6 +706,8 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     });
     vi.stubGlobal('fetch', fetchMock);
 
+    await router.push('/raise-blockers');
+    await router.isReady();
     const wrapper = mount(RaiseBlockerView, {
       global: { plugins: [pinia, router] },
     });
@@ -833,6 +841,8 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     });
     vi.stubGlobal('fetch', fetchMock);
 
+    await router.push('/raise-blockers');
+    await router.isReady();
     const wrapper = mount(RaiseBlockerView, {
       global: { plugins: [pinia, router] },
     });
@@ -960,6 +970,8 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     });
     vi.stubGlobal('fetch', fetchMock);
 
+    await router.push('/raise-blockers');
+    await router.isReady();
     const wrapper = mount(RaiseBlockerView, {
       global: { plugins: [pinia, router] },
     });
@@ -1039,6 +1051,8 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     });
     vi.stubGlobal('fetch', fetchMock);
 
+    await router.push('/raise-blockers');
+    await router.isReady();
     const wrapper = mount(RaiseBlockerView, {
       global: { plugins: [pinia, router] },
     });
@@ -1105,6 +1119,8 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     });
     vi.stubGlobal('fetch', fetchMock);
 
+    await router.push('/raise-blockers');
+    await router.isReady();
     const wrapper = mount(RaiseBlockerView, {
       global: { plugins: [pinia, router] },
     });
@@ -1170,6 +1186,8 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     });
     vi.stubGlobal('fetch', fetchMock);
 
+    await router.push('/raise-blockers');
+    await router.isReady();
     const wrapper = mount(RaiseBlockerView, {
       global: { plugins: [pinia, router] },
     });
@@ -1439,6 +1457,62 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     // Klik lagi -> tertutup kembali
     await toggleBtn.trigger('click');
     expect(wrapper.find('[data-testid="my-blocker-deps-panel-blk-child-dep"]').exists()).toBe(false);
+
+    vi.unstubAllGlobals();
+  });
+
+  it('auto-checks Darurat 24/7 when CRITICAL + PRODUCTION impact is selected and submits slaClockMode (Gelombang 3)', async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.endsWith('/blockers') && init?.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ success: true, data: { id: 'blk-crit-247', status: 'OPEN' } }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ success: true, data: [] }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await router.push('/raise-blockers');
+    await router.isReady();
+    const wrapper = mount(RaiseBlockerView, {
+      global: { plugins: [pinia, router] },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="critical-emergency-247-toggle"]').exists()).toBe(false);
+
+    // Pilih CRITICAL -> toggle muncul (default BUSINESS_HOURS bila belum pilih PRODUCTION)
+    await wrapper.find('input[type="radio"][value="CRITICAL"]').setValue(true);
+    await flushPromises();
+    const toggle = wrapper.find('[data-testid="critical-emergency-247-toggle"] input');
+    expect(toggle.exists()).toBe(true);
+    expect((toggle.element as HTMLInputElement).checked).toBe(false);
+
+    // Pilih dampak PRODUCTION -> otomatis tercentang EMERGENCY_24_7
+    await wrapper.find('[data-testid="impact-checkbox-PRODUCTION"]').setValue(true);
+    await flushPromises();
+    expect((toggle.element as HTMLInputElement).checked).toBe(true);
+
+    await wrapper.find('#blockerType').setValue('INFRA');
+    await wrapper.find('#blockerTitle').setValue('Server API Produksi Mati Total');
+    await wrapper.find('#blockerDesc').setValue('Seluruh request aplikasi klien gagal 502 sejak pukul 17:15 WIB.');
+    await wrapper.find('form.blocker-form').trigger('submit');
+    await flushPromises();
+
+    const postCall = fetchMock.mock.calls.find(
+      ([u, opts]) => String(u).endsWith('/blockers') && opts?.method === 'POST',
+    );
+    expect(postCall).toBeTruthy();
+    const submittedBody = JSON.parse(String(postCall![1]?.body));
+    expect(submittedBody.severity).toBe('CRITICAL');
+    expect(submittedBody.slaClockMode).toBe('EMERGENCY_24_7');
 
     vi.unstubAllGlobals();
   });

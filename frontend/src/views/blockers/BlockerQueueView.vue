@@ -57,6 +57,10 @@ import {
 export type { BlockerTicketStatus };
 
 interface BlockerSlaMetrics {
+  slaClockMode?: 'BUSINESS_HOURS' | 'EMERGENCY_24_7';
+  isOutsideOperatingHours?: boolean;
+  nextOperatingWindowStart?: string | null;
+  operatingHoursLabel?: string;
   isPaused: boolean;
   isBreached: boolean;
   isPauseOverdue: boolean;
@@ -95,6 +99,10 @@ interface BlockerTicketItem {
   resolvedAt?: string;
   closedAt?: string;
   targetResolutionAt?: string;
+  slaClockMode?: 'BUSINESS_HOURS' | 'EMERGENCY_24_7';
+  slaClockModeNote?: string | null;
+  autoEscalationLevel?: number;
+  lastEscalatedAt?: string | null;
   ownerNeededType: string;
   projectCodeReference?: string;
   resolutionNote?: string;
@@ -198,6 +206,11 @@ const isQueueDeleteModalOpen = ref(false);
 const queueDeleteReasonCategory = ref<BlockerDeleteReasonCategory | ''>('');
 const queueDeleteReason = ref('');
 const submittingQueueDelete = ref(false);
+
+const isSlaModeModalOpen = ref(false);
+const targetSlaClockMode = ref<'BUSINESS_HOURS' | 'EMERGENCY_24_7'>('BUSINESS_HOURS');
+const slaModeChangeReason = ref('');
+const submittingSlaModeChange = ref(false);
 
 const submittingClose = ref(false);
 const isCloseConfirmModalOpen = ref(false);
@@ -376,6 +389,66 @@ const canManageDependencies = computed(() => {
   if (!selectedTicket.value || !isActiveTicket(selectedTicket.value.status)) return false;
   return Boolean(isSelectedTicketReporter.value || canPauseOrResumeSelectedTicket.value);
 });
+
+const canChangeSlaModeSelectedTicket = computed(() => {
+  if (!selectedTicket.value || !isActiveTicket(selectedTicket.value.status)) return false;
+  if (isSelectedTicketAssignedOwner.value) return true;
+  const role = String(authStore.user?.role || '');
+  return (
+    role === 'CEO_MANAGEMENT' ||
+    role === 'SYSTEM_ADMIN' ||
+    role === 'HEAD' ||
+    role === 'PROJECT_MANAGER' ||
+    role === 'CEO' ||
+    role === 'DIRECTOR' ||
+    role === 'HEAD_OF_FUNCTION'
+  );
+});
+
+function openSlaModeModal() {
+  if (!selectedTicket.value) return;
+  modalError.value = null;
+  const cur =
+    selectedTicket.value.slaClockMode === 'EMERGENCY_24_7'
+      ? 'EMERGENCY_24_7'
+      : 'BUSINESS_HOURS';
+  targetSlaClockMode.value = cur === 'EMERGENCY_24_7' ? 'BUSINESS_HOURS' : 'EMERGENCY_24_7';
+  slaModeChangeReason.value = '';
+  isSlaModeModalOpen.value = true;
+}
+
+async function submitSlaModeChange() {
+  if (!selectedTicket.value) return;
+  modalError.value = null;
+  const reason = slaModeChangeReason.value.trim();
+  if (reason.length < 10) {
+    modalError.value = 'Alasan perubahan mode waktu wajib diisi minimal 10 karakter.';
+    return;
+  }
+  submittingSlaModeChange.value = true;
+  try {
+    await apiClient(`/blockers/${selectedTicket.value.id}/sla-mode`, {
+      method: 'POST',
+      body: JSON.stringify({
+        slaClockMode: targetSlaClockMode.value,
+        reason,
+      }),
+    });
+    isSlaModeModalOpen.value = false;
+    await loadBlockers();
+    showToast(
+      `Mode waktu SLA diubah menjadi ${
+        targetSlaClockMode.value === 'EMERGENCY_24_7'
+          ? 'Darurat 24/7 (Non-Stop)'
+          : 'Jam Kerja Kantor'
+      } dan tenggat telah dihitung ulang.`,
+    );
+  } catch (err: any) {
+    modalError.value = err?.message || 'Gagal mengubah mode waktu SLA.';
+  } finally {
+    submittingSlaModeChange.value = false;
+  }
+}
 
 const activeBlockingPrerequisites = computed(() => {
   const deps = selectedTicket.value?.dependencies || [];
@@ -1268,6 +1341,17 @@ onMounted(() => {
                 </button>
 
                 <button
+                  v-if="canChangeSlaModeSelectedTicket"
+                  type="button"
+                  class="btn-action sla-mode"
+                  data-testid="btn-change-sla-mode"
+                  @click="openSlaModeModal"
+                >
+                  <Clock :size="15" />
+                  <span>Ubah Mode Waktu</span>
+                </button>
+
+                <button
                   v-if="
                     isSelectedTicketReporter &&
                     isActiveTicket(selectedTicket.status)
@@ -1448,6 +1532,41 @@ onMounted(() => {
                         <strong>{{ formatPauseDurationLabel(selectedTicket.slaMetrics.totalPausedSeconds) }}</strong>
                         <span class="sla-adjusted-note">(batas waktu disesuaikan)</span>
                       </template>
+                    </small>
+                    <div class="sla-mode-badges-row">
+                      <span
+                        v-if="
+                          (selectedTicket.slaMetrics?.slaClockMode || selectedTicket.slaClockMode) ===
+                          'EMERGENCY_24_7'
+                        "
+                        class="sla-mode-chip emergency"
+                        data-testid="sla-mode-badge-emergency"
+                      >
+                        Darurat 24/7 (Non-Stop)
+                      </span>
+                      <span
+                        v-else
+                        class="sla-mode-chip business"
+                        data-testid="sla-mode-badge-business"
+                      >
+                        Jam Kerja ({{ selectedTicket.slaMetrics?.operatingHoursLabel || '09:00–17:00 WIB' }})
+                      </span>
+                      <span
+                        v-if="selectedTicket.slaMetrics?.isOutsideOperatingHours && !selectedTicket.slaMetrics?.isPaused"
+                        class="sla-mode-chip offhours"
+                        data-testid="sla-mode-offhours-badge"
+                      >
+                        Jeda Luar Jam Kantor
+                      </span>
+                      <span
+                        v-if="(selectedTicket.autoEscalationLevel || 0) > 0"
+                        class="sla-mode-chip escalated"
+                      >
+                        Eskalasi Otomatis Lv. {{ selectedTicket.autoEscalationLevel }}
+                      </span>
+                    </div>
+                    <small v-if="selectedTicket.slaClockModeNote" class="sla-mode-note">
+                      Catatan penyesuaian mode: {{ selectedTicket.slaClockModeNote }}
                     </small>
                   </div>
                 </div>
@@ -2192,6 +2311,85 @@ onMounted(() => {
       @close="isPauseModalOpen = false"
       @paused="handlePausedSuccess"
     />
+
+    <!-- Modal Ubah Mode Waktu SLA (Jam Kerja <-> Darurat 24/7) -->
+    <div
+      v-if="isSlaModeModalOpen && selectedTicket"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      data-testid="sla-mode-modal"
+      @click.self="isSlaModeModalOpen = false"
+    >
+      <div class="modal-card modal-card-sm">
+        <div class="modal-head">
+          <h3>Ubah Mode Waktu SLA</h3>
+          <button
+            type="button"
+            class="btn-close"
+            aria-label="Tutup"
+            :disabled="submittingSlaModeChange"
+            @click="isSlaModeModalOpen = false"
+          >
+            <X :size="18" />
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-hint">
+            Sesuaikan apakah perhitungan target SLA tiket <strong>"{{ parsedSelectedTicket.title }}"</strong> menggunakan <strong>Mode Jam Kerja (09:00–17:00 WIB &amp; hari kerja)</strong> atau <strong>Darurat 24/7 (Non-Stop)</strong>. Sisa tenggat akan dihitung ulang otomatis.
+          </p>
+          <div class="form-group">
+            <label for="slaModeSelect">Mode Waktu Baru</label>
+            <select
+              id="slaModeSelect"
+              v-model="targetSlaClockMode"
+              data-testid="sla-mode-select"
+            >
+              <option value="BUSINESS_HOURS">Jam Kerja Kantor (09:00–17:00 WIB, melompati malam &amp; hari libur)</option>
+              <option value="EMERGENCY_24_7">Darurat 24/7 (Berjalan terus-menerus tanpa jeda jam kantor)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <div class="label-row">
+              <label for="slaModeReason">Alasan Perubahan Mode <span class="req">*</span></label>
+              <span class="char-count" :class="{ ok: slaModeChangeReason.trim().length >= 10 }">
+                {{ slaModeChangeReason.trim().length }} / 10 min
+              </span>
+            </div>
+            <textarea
+              id="slaModeReason"
+              v-model="slaModeChangeReason"
+              data-testid="sla-mode-reason-input"
+              rows="3"
+              placeholder="Jelaskan alasan operasional perubahan mode SLA (minimal 10 karakter)..."
+            ></textarea>
+          </div>
+          <div v-if="modalError" class="modal-inline-error" role="alert" data-testid="modal-inline-error">
+            <AlertCircle :size="15" />
+            <span>{{ modalError }}</span>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button
+            type="button"
+            class="btn-secondary"
+            :disabled="submittingSlaModeChange"
+            @click="isSlaModeModalOpen = false"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            class="btn-primary"
+            data-testid="confirm-sla-mode-change"
+            :disabled="submittingSlaModeChange"
+            @click="submitSlaModeChange"
+          >
+            {{ submittingSlaModeChange ? 'Menyimpan...' : 'Simpan Mode Waktu' }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -3781,5 +3979,59 @@ h1 {
   display: flex;
   align-items: flex-start;
   gap: 10px;
+}
+
+.sla-mode-badges-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.sla-mode-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sla-mode-chip.emergency {
+  background: #FEE2E2;
+  color: #991B1B;
+  border: 1px solid #FCA5A5;
+}
+
+.sla-mode-chip.business {
+  background: #EFF6FF;
+  color: #1E40AF;
+  border: 1px solid #BFDBFE;
+}
+
+.sla-mode-chip.offhours {
+  background: #F1F5F9;
+  color: #475569;
+  border: 1px solid #CBD5E1;
+}
+
+.sla-mode-chip.escalated {
+  background: #FFEDD5;
+  color: #9A3412;
+  border: 1px solid #FDBA74;
+}
+
+.sla-mode-note {
+  display: block;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: #5C6E68;
+}
+
+.btn-action.sla-mode {
+  background: #EFF6FF;
+  color: #1E40AF;
+  border: 1px solid #BFDBFE;
 }
 </style>

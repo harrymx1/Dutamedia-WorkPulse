@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { BlockerService } from '../services/blocker.service';
 import { BlockerDependencySlaService } from '../services/blocker-dependency-sla.service';
+import { BlockerEscalationWorkerService } from '../services/blocker-escalation.worker';
 import {
   AcceptRiskBlockerDto,
   DeleteBlockerDto,
@@ -21,6 +22,7 @@ import {
   ResolveBlockerDto,
   RespondSupportContributionDto,
   UpdateBlockerDto,
+  UpdateBlockerSlaModeDto,
 } from '../dto/raise-blocker.dto';
 import {
   AddBlockerDependencyDto,
@@ -29,7 +31,9 @@ import {
 } from '../dto/blocker-dependency-pause.dto';
 import { AuthGuard } from '../../auth/guards/auth.guard';
 import { CsrfGuard } from '../../auth/guards/csrf.guard';
-import { AuthorityContext, BlockerStatus, CanonicalFunction } from '@prisma/client';
+import { RolesGuard } from '../../auth/guards/roles.guard';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { AuthorityContext, BlockerStatus, CanonicalFunction, CanonicalRole } from '@prisma/client';
 
 @Controller(['blockers', 'api/blockers'])
 @UseGuards(AuthGuard, CsrfGuard)
@@ -37,6 +41,7 @@ export class BlockerController {
   constructor(
     private readonly blockerService: BlockerService,
     @Optional() private readonly dependencySlaService?: BlockerDependencySlaService,
+    @Optional() private readonly escalationWorker?: BlockerEscalationWorkerService,
   ) {}
 
   @Get('link-candidates')
@@ -221,6 +226,31 @@ export class BlockerController {
     @Body() dto: DeleteBlockerDto,
   ) {
     return this.blockerService.deleteBlocker(req.user.id, id, dto);
+  }
+
+  @Post('escalation/evaluate')
+  @UseGuards(RolesGuard)
+  @Roles(CanonicalRole.SYSTEM_ADMIN, CanonicalRole.CEO_MANAGEMENT)
+  async evaluateEscalationsNow() {
+    return this.escalationWorker!.evaluateAndEscalateStalledBlockers();
+  }
+
+  @Patch(':id/sla-mode')
+  async updateBlockerSlaModePatch(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: UpdateBlockerSlaModeDto,
+  ) {
+    return this.blockerService.changeSlaClockMode(req.user.id, id, dto);
+  }
+
+  @Post(':id/sla-mode')
+  async updateBlockerSlaModePost(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: UpdateBlockerSlaModeDto,
+  ) {
+    return this.blockerService.changeSlaClockMode(req.user.id, id, dto);
   }
 
   @Delete(':id')

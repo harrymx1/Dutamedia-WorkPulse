@@ -7,6 +7,7 @@ import {
   BlockerStatus,
   BlockerType,
   CanonicalFunction,
+  SlaClockMode,
 } from '@prisma/client';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
@@ -2253,6 +2254,89 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
       expect(caughtError.getStatus()).toBe(422);
       expect(caughtError.message).toContain('sedang dalam masa cuti resmi hari ini');
       expect(mockPrisma.blockerTicket.create).not.toHaveBeenCalled();
+    });
+
+    it('menghitung Mode Jam Kerja vs Mode Darurat 24/7 saat raiseBlocker serta mengizinkan changeSlaClockMode oleh Head Divisi', async () => {
+      // Jumat 27 Nov 2026 pukul 16:30 WIB (09:30 UTC)
+      const friAfternoon = new Date('2026-11-27T09:30:00.000Z');
+      mockClock.now.mockReturnValue(friAfternoon);
+      mockPrisma.companyHoliday = { findMany: vi.fn().mockResolvedValue([]) };
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'head-eng',
+        fullName: 'Arif Budiman',
+        email: 'head.eng@dutamedia.com',
+        status: 'ACTIVE',
+      });
+      mockPrisma.organizationalAssignment = {
+        findFirst: vi.fn().mockResolvedValue({ employmentStatus: 'PERMANENT', role: 'HEAD' }),
+      };
+
+      // 1) CRITICAL non-PRODUCTION -> default BUSINESS_HOURS (Jumat 16:30 + 2 jam = Senin 10:30 WIB / 03:30 UTC)
+      mockPrisma.blockerTicket.create.mockImplementationOnce(async ({ data }: any) => ({
+        id: 'blk-biz-crit',
+        ...data,
+        raisedBy: { id: 'usr-1', fullName: 'Aditya' },
+        assignedOwner: { id: 'head-eng', fullName: 'Arif Budiman' },
+      }));
+
+      const bizCrit = await service.raiseBlocker('usr-1', {
+        type: BlockerType.APPROVAL,
+        severity: BlockerSeverity.CRITICAL,
+        impacts: [BlockerImpact.TASK],
+        description: 'Menunggu persetujuan dokumen pengadaan kantor',
+        ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY,
+        assignedOwnerId: 'head-eng',
+      });
+      expect(bizCrit.slaClockMode).toBe(SlaClockMode.BUSINESS_HOURS);
+      expect(new Date(bizCrit.targetResolutionAt!).toISOString()).toBe('2026-11-30T03:30:00.000Z');
+
+      // 2) CRITICAL + PRODUCTION -> otomatis EMERGENCY_24_7 (Jumat 16:30 + 2 jam = Jumat 18:30 WIB / 11:30 UTC)
+      mockPrisma.blockerTicket.create.mockImplementationOnce(async ({ data }: any) => ({
+        id: 'blk-emg-crit',
+        ...data,
+        raisedBy: { id: 'usr-1', fullName: 'Aditya' },
+        assignedOwner: { id: 'head-eng', fullName: 'Arif Budiman' },
+      }));
+
+      const emgCrit = await service.raiseBlocker('usr-1', {
+        type: BlockerType.INFRA,
+        severity: BlockerSeverity.CRITICAL,
+        impacts: [BlockerImpact.PRODUCTION],
+        description: 'Server produksi utama down tidak bisa diakses klien',
+        ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY,
+        assignedOwnerId: 'head-eng',
+      });
+      expect(emgCrit.slaClockMode).toBe(SlaClockMode.EMERGENCY_24_7);
+      expect(new Date(emgCrit.targetResolutionAt!).toISOString()).toBe('2026-11-27T11:30:00.000Z');
+
+      // 3) Ubah mode BUSINESS_HOURS -> EMERGENCY_24_7 oleh HEAD wajib menyertakan alasan >= 10 karakter
+      mockPrisma.blockerTicket.findUnique.mockResolvedValue({
+        id: 'blk-biz-crit',
+        status: BlockerStatus.OPEN,
+        severity: BlockerSeverity.CRITICAL,
+        slaClockMode: SlaClockMode.BUSINESS_HOURS,
+        raisedAt: friAfternoon,
+        targetResolutionAt: new Date('2026-11-30T03:30:00.000Z'),
+        raisedByUserId: 'usr-1',
+        assignedOwnerId: 'head-eng',
+        description: '[Dokumen Mendesak] Harus dikirim malam ini ke klien',
+        pauseLogs: [],
+      });
+      mockPrisma.blockerTicket.update.mockImplementationOnce(async ({ data }: any) => ({
+        id: 'blk-biz-crit',
+        raisedAt: friAfternoon,
+        status: BlockerStatus.OPEN,
+        severity: BlockerSeverity.CRITICAL,
+        ...data,
+      }));
+      mockPrisma.supportContribution = { create: vi.fn().mockResolvedValue({ id: 'sc-mode' }) };
+
+      const changed = await service.changeSlaClockMode('head-eng', 'blk-biz-crit', {
+        slaClockMode: SlaClockMode.EMERGENCY_24_7,
+        reason: 'Klien meminta dokumen harus ditandatangani malam ini juga',
+      });
+      expect(changed.slaClockMode).toBe(SlaClockMode.EMERGENCY_24_7);
+      expect(new Date(changed.targetResolutionAt!).toISOString()).toBe('2026-11-27T11:30:00.000Z');
     });
   });
 });

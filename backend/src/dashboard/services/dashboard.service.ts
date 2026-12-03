@@ -1534,7 +1534,12 @@ export class DashboardService {
       if (!act) return false;
       if (SYSTEM_ACTION_LABELS.has(act)) return false;
       if (act.startsWith('[PIC_ACCEPTED_RISK]')) return false;
-      if (act.startsWith('[TICKET_PAUSED]') || act.startsWith('[TICKET_RESUMED]')) return false;
+      if (
+        act.startsWith('[TICKET_PAUSED]') ||
+        act.startsWith('[TICKET_RESUMED]') ||
+        act.startsWith('[SLA_MODE_CHANGED]')
+      )
+        return false;
       return true;
     });
 

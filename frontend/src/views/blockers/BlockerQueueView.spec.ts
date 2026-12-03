@@ -1056,4 +1056,93 @@ describe('BlockerQueueView.vue (WP-EP06 / Prototipe 09 - Antrean Eskalasi Blocke
 
     vi.unstubAllGlobals();
   });
+
+  it('displays SLA clock mode chips (Jam Kerja + Jeda Luar Jam Kantor / Darurat 24/7) and submits mode override via modal (Gelombang 3)', async () => {
+    const authStore = useAuthStore();
+    authStore.user = {
+      id: 'u-head',
+      email: 'head.eng@dutamedia.com',
+      fullName: 'Arif Budiman',
+      role: 'HEAD',
+      status: 'ACTIVE',
+    } as any;
+
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, opts?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes('/sla-mode') && opts?.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: { id: 'blk-sla-1', slaClockMode: 'EMERGENCY_24_7' },
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({
+          success: true,
+          data: [
+            {
+              id: 'blk-sla-1',
+              description: '[Timeout Server Staging] Butuh pengecekan segera',
+              type: 'INFRA',
+              severity: 'CRITICAL',
+              impact: 'PRODUCTION',
+              impacts: ['PRODUCTION'],
+              status: 'OPEN',
+              slaClockMode: 'BUSINESS_HOURS',
+              raisedAt: '2026-11-27T09:30:00.000Z',
+              targetResolutionAt: '2026-11-30T03:30:00.000Z',
+              ownerNeededType: 'ORGANIZATIONAL_AUTHORITY',
+              slaMetrics: {
+                slaClockMode: 'BUSINESS_HOURS',
+                isOutsideOperatingHours: true,
+                operatingHoursLabel: '09:00–17:00 WIB',
+                isPaused: false,
+                isBreached: false,
+                isPauseOverdue: false,
+                activeElapsedSeconds: 1800,
+                activeElapsedHours: 1,
+                totalPausedSeconds: 0,
+                currentPauseSessionSeconds: 0,
+                effectiveTargetResolutionAt: '2026-11-30T03:30:00.000Z',
+              },
+              raisedBy: { id: 'u1', fullName: 'Aditya', email: 'dev@dutamedia.com' },
+              assignedOwner: { id: 'u-head', fullName: 'Arif Budiman', email: 'head.eng@dutamedia.com' },
+              supportContributions: [],
+            },
+          ],
+        }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await router.push('/blockers');
+    await router.isReady();
+    const wrapper = mount(BlockerQueueView, {
+      global: { plugins: [router] },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="sla-mode-badge-business"]').text()).toContain('09:00–17:00 WIB');
+    expect(wrapper.find('[data-testid="sla-mode-offhours-badge"]').text()).toContain('Jeda Luar Jam Kantor');
+
+    await wrapper.find('[data-testid="btn-change-sla-mode"]').trigger('click');
+    expect(wrapper.find('[data-testid="sla-mode-modal"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="sla-mode-reason-input"]').setValue('Layanan produksi klien harus segera pulih malam ini juga.');
+    await wrapper.find('[data-testid="confirm-sla-mode-change"]').trigger('click');
+    await flushPromises();
+
+    const modeCall = fetchMock.mock.calls.find(([u]) => String(u).includes('/blockers/blk-sla-1/sla-mode'));
+    expect(modeCall).toBeTruthy();
+    expect(JSON.parse(String(modeCall![1]?.body))).toEqual({
+      slaClockMode: 'EMERGENCY_24_7',
+      reason: 'Layanan produksi klien harus segera pulih malam ini juga.',
+    });
+
+    vi.unstubAllGlobals();
+  });
 });

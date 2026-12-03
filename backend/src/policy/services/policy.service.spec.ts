@@ -47,6 +47,12 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
       notification: {
         createMany: vi.fn().mockResolvedValue({ count: 2 }),
       },
+      companyHoliday: {
+        findMany: vi.fn().mockResolvedValue([]),
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: vi.fn(),
+        delete: vi.fn(),
+      },
       $transaction: vi.fn(async (cb) => cb(mockPrisma)),
     };
 
@@ -760,6 +766,64 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
       await expect(
         service.assertCanViewPolicies({ id: 'usr-emp', role: 'EMPLOYEE' }),
       ).rejects.toMatchObject({ status: 403, code: ErrorCode.AUTH_FORBIDDEN_ROLE });
+    });
+
+    it('validates operatingHoursStart/End on BLOCKER_SLA and manages CompanyHoliday CRUD cleanly', async () => {
+      await expect(
+        service.createPolicyVersion('usr-1', {
+          category: PolicyCategory.BLOCKER_SLA,
+          configurationValues: {
+            level1Hours: 4,
+            level2Hours: 8,
+            autoEscalateAfterHours: 4,
+            operatingHoursStart: '17:00',
+            operatingHoursEnd: '09:00',
+          },
+          effectiveDate: '2026-10-28',
+          changeJustification: 'Uji jam selesai lebih awal daripada jam mulai',
+        }),
+      ).rejects.toMatchObject({ status: 400, code: ErrorCode.VALIDATION_FAILED });
+
+      mockPrisma.companyHoliday.findUnique.mockResolvedValueOnce(null);
+      mockPrisma.companyHoliday.create.mockResolvedValueOnce({
+        id: 'hol-1',
+        holidayDate: new Date('2026-12-25T00:00:00.000Z'),
+        holidayName: 'Hari Raya Natal',
+      });
+      const created = await service.createCompanyHoliday('usr-1', {
+        holidayDate: '2026-12-25',
+        holidayName: 'Hari Raya Natal',
+      });
+      expect(created.id).toBe('hol-1');
+      expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            actionCode: 'COMPANY_HOLIDAY_CREATED',
+            relatedEntityId: 'hol-1',
+          }),
+        }),
+      );
+
+      // Duplikat tanggal ditolak
+      mockPrisma.companyHoliday.findUnique.mockResolvedValueOnce({
+        id: 'hol-1',
+        holidayName: 'Hari Raya Natal',
+      });
+      await expect(
+        service.createCompanyHoliday('usr-1', {
+          holidayDate: '2026-12-25',
+          holidayName: 'Libur Tambahan',
+        }),
+      ).rejects.toMatchObject({ status: 400, code: ErrorCode.VALIDATION_FAILED });
+
+      // Delete sukses
+      mockPrisma.companyHoliday.findUnique.mockResolvedValueOnce({
+        id: 'hol-1',
+        holidayDate: new Date('2026-12-25T00:00:00.000Z'),
+        holidayName: 'Hari Raya Natal',
+      });
+      const deleted = await service.deleteCompanyHoliday('usr-1', 'hol-1');
+      expect(deleted).toEqual({ deleted: true, id: 'hol-1' });
     });
   });
 });

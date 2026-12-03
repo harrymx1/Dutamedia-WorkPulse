@@ -73,6 +73,8 @@ const blockerType = ref<string>('');
 const blockerImpacts = ref<string[]>([]);
 const waitingForFunction = ref<string>('');
 const blockerSeverity = ref<'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'>('HIGH');
+const slaClockMode = ref<'BUSINESS_HOURS' | 'EMERGENCY_24_7'>('BUSINESS_HOURS');
+const slaModeManuallyTouched = ref(false);
 const description = ref('');
 const expectedHelp = ref('');
 const authorityContext = ref<'ORGANIZATIONAL_AUTHORITY' | 'PROJECT_AUTHORITY'>('ORGANIZATIONAL_AUTHORITY');
@@ -552,6 +554,7 @@ const editType = ref('');
 const editImpacts = ref<string[]>([]);
 const editWaitingForFunction = ref('');
 const editSeverity = ref<'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'>('HIGH');
+const editSlaClockMode = ref<'BUSINESS_HOURS' | 'EMERGENCY_24_7'>('BUSINESS_HOURS');
 const editDescription = ref('');
 const editExpectedHelp = ref('');
 const submittingEdit = ref(false);
@@ -663,6 +666,8 @@ function clearFormFields() {
   impactTouched.value = false;
   waitingForFunction.value = '';
   blockerSeverity.value = 'HIGH';
+  slaClockMode.value = 'BUSINESS_HOURS';
+  slaModeManuallyTouched.value = false;
   description.value = '';
   showTemplateConfirm.value = false;
   expectedHelp.value = '';
@@ -819,6 +824,7 @@ async function submitBlocker() {
     const payload = {
       type: blockerType.value,
       severity: blockerSeverity.value,
+      ...(blockerSeverity.value === 'CRITICAL' ? { slaClockMode: slaClockMode.value } : {}),
       impact: blockerImpacts.value[0],
       impacts: [...blockerImpacts.value],
       ...(blockerType.value === 'CROSS_TEAM' && waitingForFunction.value
@@ -1053,6 +1059,23 @@ async function respondToSupport(
 const modalError = ref<string | null>(null);
 
 watch(
+  [blockerSeverity, blockerImpacts],
+  ([sev, impacts]) => {
+    if (sev !== 'CRITICAL') {
+      slaClockMode.value = 'BUSINESS_HOURS';
+      slaModeManuallyTouched.value = false;
+      return;
+    }
+    if (!slaModeManuallyTouched.value) {
+      slaClockMode.value = impacts.includes('PRODUCTION')
+        ? 'EMERGENCY_24_7'
+        : 'BUSINESS_HOURS';
+    }
+  },
+  { deep: true },
+);
+
+watch(
   [
     editTitle,
     editType,
@@ -1111,6 +1134,10 @@ function openEditModal(ticket: any) {
   editImpacts.value = parsedImpacts.length > 0 ? parsedImpacts.slice(0, 3) : ['TASK'];
   editWaitingForFunction.value = ticket?.waitingForFunction || '';
   editSeverity.value = ticket?.severity || 'HIGH';
+  editSlaClockMode.value =
+    ticket?.severity === 'CRITICAL' && ticket?.slaClockMode === 'EMERGENCY_24_7'
+      ? 'EMERGENCY_24_7'
+      : 'BUSINESS_HOURS';
   editDescription.value = parts.body;
   editExpectedHelp.value = parts.expectedHelp || '';
 }
@@ -1157,6 +1184,7 @@ async function submitEditTicket() {
       body: JSON.stringify({
         type: editType.value,
         severity: editSeverity.value,
+        ...(editSeverity.value === 'CRITICAL' ? { slaClockMode: editSlaClockMode.value } : {}),
         impact: editImpacts.value[0],
         impacts: [...editImpacts.value],
         ...(editType.value === 'CROSS_TEAM' && editWaitingForFunction.value
@@ -1567,12 +1595,34 @@ onBeforeUnmount(() => {
                   </label>
                 </div>
 
-                <!-- Critical Alert Box -->
-                <div v-if="blockerSeverity === 'CRITICAL'" class="critical-notice">
-                  <AlertTriangle :size="18" />
-                  <span>
-                    <strong>Perhatian Skala Critical:</strong> Opsi ini mengaktifkan timer darurat (target respons {{ formatSla(slaMinutes.CRITICAL) }}) dan memicu eskalasi prioritas ke pimpinan divisi.
-                  </span>
+                <!-- Critical Alert & Mode Jam Kerja vs Darurat 24/7 -->
+                <div v-if="blockerSeverity === 'CRITICAL'" class="critical-notice-stack">
+                  <div class="critical-notice">
+                    <AlertTriangle :size="18" />
+                    <span>
+                      <strong>Perhatian Skala Critical:</strong> Opsi ini mengaktifkan target penyelesaian cepat ({{ formatSla(slaMinutes.CRITICAL) }}) dan memicu eskalasi prioritas ke pimpinan divisi.
+                    </span>
+                  </div>
+                  <label class="emergency-mode-toggle" data-testid="critical-emergency-247-toggle">
+                    <input
+                      type="checkbox"
+                      :checked="slaClockMode === 'EMERGENCY_24_7'"
+                      @change="
+                        slaModeManuallyTouched = true;
+                        slaClockMode = ($event.target as HTMLInputElement).checked
+                          ? 'EMERGENCY_24_7'
+                          : 'BUSINESS_HOURS';
+                      "
+                    />
+                    <div class="emergency-mode-copy">
+                      <strong>
+                        Darurat 24/7 (Non-Stop) — Harus segera ditangani walau di luar jam kantor / hari libur
+                      </strong>
+                      <span>
+                        Centang <strong>hanya jika</strong> gangguan harus diselesaikan malam ini atau hari libur (mis. server produksi mati / sistem klien down). Jika dibiarkan tidak tercentang, hitungan SLA memakai <strong>Mode Jam Kerja (09:00–17:00 WIB)</strong> dan dilanjutkan di hari kerja berikutnya saat kantor tutup.
+                      </span>
+                    </div>
+                  </label>
                 </div>
               </div>
 
@@ -2060,6 +2110,18 @@ onBeforeUnmount(() => {
                   <span>Menunggu Konfirmasi Anda</span>
                 </span>
                 <span class="pill" :class="getSeverityClass(b.severity)">Tingkat {{ b.severity }}</span>
+                <span
+                  v-if="b.slaClockMode === 'EMERGENCY_24_7'"
+                  class="pill sla-mode-pill emergency"
+                >
+                  Darurat 24/7
+                </span>
+                <span
+                  v-else
+                  class="pill sla-mode-pill business"
+                >
+                  Jam Kerja
+                </span>
                 <span class="date-sep"></span>
                 <span class="blocker-date wp-datetime">{{ formatDate(b.raisedAt) }}</span>
               </div>
@@ -2570,6 +2632,24 @@ onBeforeUnmount(() => {
                 {{ opt.label }}
               </option>
             </select>
+          </div>
+
+          <div v-if="editSeverity === 'CRITICAL'" class="form-group">
+            <label class="emergency-mode-toggle compact" data-testid="edit-critical-emergency-247-toggle">
+              <input
+                type="checkbox"
+                :checked="editSlaClockMode === 'EMERGENCY_24_7'"
+                @change="
+                  editSlaClockMode = ($event.target as HTMLInputElement).checked
+                    ? 'EMERGENCY_24_7'
+                    : 'BUSINESS_HOURS';
+                "
+              />
+              <div class="emergency-mode-copy">
+                <strong>Darurat 24/7 (Non-Stop)</strong>
+                <span>Tetap berjalan di luar jam kantor &amp; hari libur.</span>
+              </div>
+            </label>
           </div>
 
           <div class="form-group">
@@ -3148,6 +3228,53 @@ textarea:focus {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.critical-notice-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.emergency-mode-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #FFF7ED;
+  border: 1px solid #FDBA74;
+  cursor: pointer;
+}
+
+.emergency-mode-toggle.compact {
+  padding: 8px 10px;
+}
+
+.emergency-mode-toggle input {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+.emergency-mode-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: #431407;
+  line-height: 1.45;
+}
+
+.sla-mode-pill.emergency {
+  background: #FEE2E2;
+  color: #991B1B;
+  border: 1px solid #FCA5A5;
+}
+
+.sla-mode-pill.business {
+  background: #EFF6FF;
+  color: #1E40AF;
+  border: 1px solid #BFDBFE;
 }
 
 .btn-text-action {

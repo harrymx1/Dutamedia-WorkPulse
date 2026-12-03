@@ -6,6 +6,8 @@ import { DailyService } from './services/daily.service';
 import { BlockerService } from './services/blocker.service';
 import { BlockerTaxonomyService } from './services/blocker-taxonomy.service';
 import { BlockerDependencySlaService } from './services/blocker-dependency-sla.service';
+import { OperatingHoursCalculator } from './services/operating-hours.calculator';
+import { BlockerEscalationWorkerService } from './services/blocker-escalation.worker';
 import { WorkdayService } from './services/workday.service';
 import { WorkEvidenceService } from './services/work-evidence.service';
 import { ClockService } from '../common/time/clock.service';
@@ -22,6 +24,8 @@ import { OrganizationModule } from '../organization/organization.module';
     BlockerService,
     BlockerTaxonomyService,
     BlockerDependencySlaService,
+    OperatingHoursCalculator,
+    BlockerEscalationWorkerService,
     WorkdayService,
     WorkEvidenceService,
     ClockService,
@@ -31,6 +35,8 @@ import { OrganizationModule } from '../organization/organization.module';
     BlockerService,
     BlockerTaxonomyService,
     BlockerDependencySlaService,
+    OperatingHoursCalculator,
+    BlockerEscalationWorkerService,
     WorkdayService,
     WorkEvidenceService,
   ],

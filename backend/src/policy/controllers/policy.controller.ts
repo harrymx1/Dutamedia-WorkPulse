@@ -148,5 +148,46 @@ export class PolicyController {
     const actorUserId = req.user.id;
     return this.policyService.seedIllustrativePolicies(actorUserId);
   }
+
+  @Get('holidays')
+  async listCompanyHolidays(@Req() req: any) {
+    await this.policyService.assertCanViewPolicies(req.user);
+    return this.policyService.listCompanyHolidays();
+  }
+
+  @Post('holidays')
+  @UseGuards(RolesGuard)
+  @Roles(
+    CanonicalRole.SYSTEM_ADMIN,
+    CanonicalRole.CEO_MANAGEMENT,
+    CanonicalRole.HRGA,
+  )
+  async createCompanyHoliday(
+    @Body() dto: { holidayDate: string; holidayName: string },
+    @Req() req: any,
+  ) {
+    const actorUserId = req.user.id;
+    const meta = {
+      ipAddress: req.ip || req.connection?.remoteAddress,
+      userAgent: req.headers['user-agent'],
+    };
+    return this.policyService.createCompanyHoliday(actorUserId, dto, meta);
+  }
+
+  @Delete('holidays/:id')
+  @UseGuards(RolesGuard)
+  @Roles(
+    CanonicalRole.SYSTEM_ADMIN,
+    CanonicalRole.CEO_MANAGEMENT,
+    CanonicalRole.HRGA,
+  )
+  async deleteCompanyHoliday(@Param('id') id: string, @Req() req: any) {
+    const actorUserId = req.user.id;
+    const meta = {
+      ipAddress: req.ip || req.connection?.remoteAddress,
+      userAgent: req.headers['user-agent'],
+    };
+    return this.policyService.deleteCompanyHoliday(actorUserId, id, meta);
+  }
 }
 

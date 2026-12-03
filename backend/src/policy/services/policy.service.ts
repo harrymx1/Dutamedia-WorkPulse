@@ -193,6 +193,62 @@ export class PolicyService {
           statusCode: HttpStatus.BAD_REQUEST,
         });
       }
+
+      const hhmmRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+      if (cfg.operatingHoursStart !== undefined && cfg.operatingHoursStart !== null) {
+        if (typeof cfg.operatingHoursStart !== 'string' || !hhmmRegex.test(cfg.operatingHoursStart)) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Jam Mulai Operasional harus berformat HH:mm yang valid.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+      }
+      if (cfg.operatingHoursEnd !== undefined && cfg.operatingHoursEnd !== null) {
+        if (typeof cfg.operatingHoursEnd !== 'string' || !hhmmRegex.test(cfg.operatingHoursEnd)) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Jam Selesai Operasional harus berformat HH:mm yang valid.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+      }
+      if (
+        cfg.operatingHoursStart &&
+        cfg.operatingHoursEnd &&
+        cfg.operatingHoursEnd <= cfg.operatingHoursStart
+      ) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Jam Selesai Operasional harus lebih lambat daripada Jam Mulai Operasional.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      if (cfg.operatingDays !== undefined) {
+        if (
+          !Array.isArray(cfg.operatingDays) ||
+          cfg.operatingDays.length === 0 ||
+          cfg.operatingDays.some((d: any) => !Number.isInteger(Number(d)) || Number(d) < 0 || Number(d) > 6)
+        ) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Hari kerja operasional harus berisi minimal 1 hari kerja (0-6).',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+      }
+      if (cfg.autoEmergencyImpacts !== undefined) {
+        if (
+          !Array.isArray(cfg.autoEmergencyImpacts) ||
+          cfg.autoEmergencyImpacts.some((v: any) => typeof v !== 'string' || !v.trim())
+        ) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Daftar dampak otomatis Darurat 24/7 harus berupa teks kode dampak yang valid.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+      }
       return;
     }
 
@@ -1732,5 +1788,141 @@ export class PolicyService {
     await ensurePolicyOwnersBaselineSynced(this.prisma, today);
 
     return { seeded: true, count: createdPolicies.length };
+  }
+
+  /**
+   * Mengambil seluruh daftar Hari Libur Kantor (CompanyHoliday) urut tanggal terlama ke terbaru.
+   */
+  async listCompanyHolidays() {
+    if (!(this.prisma as any).companyHoliday?.findMany) {
+      return [];
+    }
+    return this.prisma.companyHoliday.findMany({
+      orderBy: { holidayDate: 'asc' },
+      include: {
+        createdBy: {
+          select: { id: true, fullName: true },
+        },
+      },
+    });
+  }
+
+  /**
+   * Menambahkan tanggal Hari Libur Kantor resmi agar perhitungan SLA Mode Jam Kerja & hari kerja akurat.
+   */
+  async createCompanyHoliday(
+    actorUserId: string,
+    dto: { holidayDate: string; holidayName: string },
+    meta?: { ipAddress?: string; userAgent?: string },
+  ) {
+    const rawDate = String(dto?.holidayDate || '').trim();
+    const rawName = String(dto?.holidayName || '').trim();
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Tanggal hari libur wajib berformat YYYY-MM-DD.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+    if (rawName.length < 3) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Nama hari libur minimal 3 karakter.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const parsedDate = new Date(`${rawDate}T00:00:00.000Z`);
+    if (Number.isNaN(parsedDate.getTime())) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Tanggal hari libur tidak valid.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const existing = await this.prisma.companyHoliday.findUnique({
+      where: { holidayDate: parsedDate },
+    });
+    if (existing) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `Tanggal ${rawDate} sudah terdaftar sebagai hari libur (${existing.holidayName}).`,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const created = await this.prisma.companyHoliday.create({
+      data: {
+        holidayDate: parsedDate,
+        holidayName: rawName,
+        createdByUserId: actorUserId,
+      },
+      include: {
+        createdBy: {
+          select: { id: true, fullName: true },
+        },
+      },
+    });
+
+    if (this.prisma.auditLog?.create) {
+      await this.prisma.auditLog.create({
+        data: {
+          actorUserId,
+          actionCode: 'COMPANY_HOLIDAY_CREATED',
+          relatedEntityType: 'company_holidays',
+          relatedEntityId: created.id,
+          valueAfter: { holidayDate: rawDate, holidayName: rawName },
+          ipAddress: meta?.ipAddress,
+          userAgent: meta?.userAgent,
+        },
+      });
+    }
+
+    return created;
+  }
+
+  /**
+   * Menghapus entri Hari Libur Kantor berdasarkan ID.
+   */
+  async deleteCompanyHoliday(
+    actorUserId: string,
+    id: string,
+    meta?: { ipAddress?: string; userAgent?: string },
+  ) {
+    const existing = await this.prisma.companyHoliday.findUnique({
+      where: { id },
+    });
+    if (!existing) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Data hari libur tidak ditemukan.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    await this.prisma.companyHoliday.delete({
+      where: { id },
+    });
+
+    if (this.prisma.auditLog?.create) {
+      await this.prisma.auditLog.create({
+        data: {
+          actorUserId,
+          actionCode: 'COMPANY_HOLIDAY_DELETED',
+          relatedEntityType: 'company_holidays',
+          relatedEntityId: existing.id,
+          valueBefore: {
+            holidayDate: existing.holidayDate.toISOString().slice(0, 10),
+            holidayName: existing.holidayName,
+          },
+          ipAddress: meta?.ipAddress,
+          userAgent: meta?.userAgent,
+        },
+      });
+    }
+
+    return { deleted: true, id };
   }
 }

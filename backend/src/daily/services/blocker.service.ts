@@ -14,6 +14,7 @@ import {
   CanonicalRole,
   NotificationChannel,
   PolicyCategory,
+  SlaClockMode,
 } from '@prisma/client';
 import {
   AcceptRiskBlockerDto,
@@ -24,6 +25,7 @@ import {
   ResolveBlockerDto,
   RespondSupportContributionDto,
   UpdateBlockerDto,
+  UpdateBlockerSlaModeDto,
 } from '../dto/raise-blocker.dto';
 import { BlockerSlaConfig, CANONICAL_POLICY_FALLBACKS } from '../../policy/policy.constants';
 import { toJakartaDateOnly } from '../../common/time/date-only.util';
@@ -36,11 +38,16 @@ import {
 import { BlockerTaxonomyService } from './blocker-taxonomy.service';
 import {
   BlockerDependencySlaService,
+  SLA_MODE_CHANGED_ACTION_PREFIX,
   TERMINAL_OR_DONE_BLOCKER_STATUSES,
   TICKET_PAUSED_ACTION_PREFIX,
   TICKET_RESUMED_ACTION_PREFIX,
   computeAdaptiveSlaMetrics,
 } from './blocker-dependency-sla.service';
+import {
+  OperatingHoursCalculator,
+  OperatingHoursPolicyConfig,
+} from './operating-hours.calculator';
 
 // Kategori kendala yang membutuhkan keahlian divisi tertentu (sinkron otomatis dengan Master Kategori Blocker)
 const BLOCKER_TYPE_DIVISION_ROUTING = DYNAMIC_BLOCKER_DIVISION_ROUTING;
@@ -119,7 +126,8 @@ export type BlockerHistoryEntryType =
   | 'PIC_ACCEPTED_RISK'
   | 'REPORTER_CLOSED'
   | 'TICKET_PAUSED'
-  | 'TICKET_RESUMED';
+  | 'TICKET_RESUMED'
+  | 'SLA_MODE_CHANGED';
 
 function resolveContributionEntryType(actionTaken?: string | null): BlockerHistoryEntryType {
   const normalized = actionTaken?.trim();
@@ -129,6 +137,7 @@ function resolveContributionEntryType(actionTaken?: string | null): BlockerHisto
   if (normalized === REPORTER_CLOSED_ACTION_LABEL) return 'REPORTER_CLOSED';
   if (normalized?.startsWith(TICKET_PAUSED_ACTION_PREFIX)) return 'TICKET_PAUSED';
   if (normalized?.startsWith(TICKET_RESUMED_ACTION_PREFIX)) return 'TICKET_RESUMED';
+  if (normalized?.startsWith(SLA_MODE_CHANGED_ACTION_PREFIX)) return 'SLA_MODE_CHANGED';
   return 'PEER_SUPPORT';
 }
 
@@ -615,7 +624,93 @@ export class BlockerService {
     private readonly policyService: PolicyService,
     @Optional() private readonly taxonomyService?: BlockerTaxonomyService,
     @Optional() private readonly dependencySlaService?: BlockerDependencySlaService,
+    @Optional() private readonly operatingHoursCalculator?: OperatingHoursCalculator,
   ) {}
+
+  private getCalculator(): OperatingHoursCalculator {
+    return this.operatingHoursCalculator || new OperatingHoursCalculator();
+  }
+
+  async getBlockerSlaPolicyConfig(): Promise<
+    OperatingHoursPolicyConfig & {
+      level1Hours: number;
+      level2Hours: number;
+      autoEscalateAfterHours: number;
+      severityMinutes: Record<'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW', number>;
+    }
+  > {
+    const fallback = CANONICAL_POLICY_FALLBACKS[PolicyCategory.BLOCKER_SLA] as BlockerSlaConfig;
+    let configured: Partial<BlockerSlaConfig> = {};
+    try {
+      const policy = await this.policyService.getActivePolicy(PolicyCategory.BLOCKER_SLA);
+      configured = (policy?.configurationValues as Partial<BlockerSlaConfig> | undefined) || {};
+    } catch {
+      configured = {};
+    }
+    const merged: BlockerSlaConfig = {
+      ...fallback,
+      ...configured,
+      severityMinutes: {
+        ...fallback.severityMinutes!,
+        ...(configured.severityMinutes || {}),
+      },
+    };
+    const normalizedOps = this.getCalculator().normalizePolicy(merged);
+    return {
+      ...normalizedOps,
+      level1Hours: Number(merged.level1Hours || fallback.level1Hours || 4),
+      level2Hours: Number(merged.level2Hours || fallback.level2Hours || 8),
+      autoEscalateAfterHours: Number(
+        merged.autoEscalateAfterHours || fallback.autoEscalateAfterHours || 4,
+      ),
+      severityMinutes: merged.severityMinutes as Record<
+        'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW',
+        number
+      >,
+    };
+  }
+
+  async loadHolidaysSet(baseDate: Date, lookbackDays = 14, lookaheadDays = 60): Promise<Set<string>> {
+    if (!(this.prisma as any).companyHoliday?.findMany) {
+      return new Set<string>();
+    }
+    try {
+      const from = new Date(baseDate.getTime() - lookbackDays * 86_400_000);
+      const to = new Date(baseDate.getTime() + lookaheadDays * 86_400_000);
+      const rows = await (this.prisma as any).companyHoliday.findMany({
+        where: { holidayDate: { gte: from, lte: to } },
+        select: { holidayDate: true },
+      });
+      return new Set<string>(
+        (rows || []).map((r: any) => new Date(r.holidayDate).toISOString().slice(0, 10)),
+      );
+    } catch {
+      return new Set<string>();
+    }
+  }
+
+  resolveEffectiveSlaClockMode(
+    severity: string,
+    impacts: string[],
+    requestedMode: SlaClockMode | undefined,
+    policy: OperatingHoursPolicyConfig,
+  ): SlaClockMode {
+    if (severity !== 'CRITICAL') {
+      return SlaClockMode.BUSINESS_HOURS;
+    }
+    if (
+      requestedMode === SlaClockMode.EMERGENCY_24_7 ||
+      requestedMode === SlaClockMode.BUSINESS_HOURS
+    ) {
+      return requestedMode;
+    }
+    const hasAutoEmergencyImpact = impacts.some((imp) =>
+      policy.autoEmergencyImpacts.includes(String(imp).toUpperCase()),
+    );
+    return hasAutoEmergencyImpact
+      ? SlaClockMode.EMERGENCY_24_7
+      : SlaClockMode.BUSINESS_HOURS;
+  }
 
   private async resolveAndValidateCategory(
     categoryCode: string,
@@ -783,13 +878,26 @@ export class BlockerService {
       }
     }
 
-    // Target batas waktu respons kendala ditentukan oleh tingkat keparahan (satu sumber kebijakan)
-    const slaMinutesMap = await this.getSlaMinutesMap();
-    const slaMinutes = slaMinutesMap[dto.severity as keyof typeof slaMinutesMap];
+    // Target batas waktu respons kendala ditentukan oleh tingkat keparahan + Mode Jam Kerja vs Darurat 24/7
+    const policyCfg = await this.getBlockerSlaPolicyConfig();
+    const slaMinutes = policyCfg.severityMinutes[dto.severity as keyof typeof policyCfg.severityMinutes];
     const slaLabel = slaMinutes % 60 === 0 ? `${slaMinutes / 60} jam` : `${slaMinutes} menit`;
+    const effectiveSlaClockMode = this.resolveEffectiveSlaClockMode(
+      dto.severity,
+      normalizedImpacts,
+      dto.slaClockMode,
+      policyCfg,
+    );
 
     const raisedAt = this.clockService.now();
-    const targetResolutionAt = new Date(raisedAt.getTime() + slaMinutes * 60 * 1000);
+    const holidays = await this.loadHolidaysSet(raisedAt);
+    const targetResolutionAt = this.getCalculator().calculateTargetTime(
+      raisedAt,
+      slaMinutes,
+      effectiveSlaClockMode,
+      holidays,
+      policyCfg,
+    );
     return this.prisma.$transaction(async (tx) => {
       const ticket = await tx.blockerTicket.create({
         data: {
@@ -808,6 +916,7 @@ export class BlockerService {
           status: BlockerStatus.OPEN,
           raisedAt,
           targetResolutionAt,
+          slaClockMode: effectiveSlaClockMode,
         },
         include: {
           raisedBy: { select: { id: true, fullName: true, email: true } },
@@ -989,7 +1098,7 @@ export class BlockerService {
    * Menentukan pejabat eskalasi satu tingkat di atas penanggung jawab saat ini (N+1 -> N+2 -> Direksi),
    * serta otomatis melewati pejabat yang sedang cuti resmi.
    */
-  private async resolveNextEscalationAuthority(
+  public async resolveNextEscalationAuthority(
     currentOwnerId: string,
     ownerNeededType?: AuthorityContext,
     projectCode?: string | null,
@@ -2525,14 +2634,30 @@ export class BlockerService {
     }
 
     const now = this.clockService.now();
+    const [policyCfg, holidays] = await Promise.all([
+      this.getBlockerSlaPolicyConfig(),
+      this.loadHolidaysSet(now),
+    ]);
+    const operatingContext = {
+      calculator: this.getCalculator(),
+      holidays,
+      policy: policyCfg,
+    };
+
     return Promise.all(
       tickets.map(async (ticket: any) => ({
         ...ticket,
+        slaClockMode:
+          ticket.slaClockMode === SlaClockMode.EMERGENCY_24_7
+            ? SlaClockMode.EMERGENCY_24_7
+            : SlaClockMode.BUSINESS_HOURS,
         impacts: normalizeBlockerImpacts(ticket.impacts, ticket.impact),
         dependencies: Array.isArray(ticket.dependencies) ? ticket.dependencies : [],
         dependents: Array.isArray(ticket.dependents) ? ticket.dependents : [],
         pauseLogs: Array.isArray(ticket.pauseLogs) ? ticket.pauseLogs : [],
-        slaMetrics: ticket.raisedAt ? computeAdaptiveSlaMetrics(ticket, now) : null,
+        slaMetrics: ticket.raisedAt
+          ? computeAdaptiveSlaMetrics(ticket, now, operatingContext)
+          : null,
         supportContributions: await this.syncAndBuildHistoryEntries(
           ticket,
           notificationsByTicket.get(ticket.id) || [],
@@ -3576,14 +3701,30 @@ export class BlockerService {
       }
     }
 
+    const currentSlaMode: SlaClockMode =
+      (ticket as any).slaClockMode === SlaClockMode.EMERGENCY_24_7
+        ? SlaClockMode.EMERGENCY_24_7
+        : SlaClockMode.BUSINESS_HOURS;
+    const policyCfg = await this.getBlockerSlaPolicyConfig();
+    const nextSlaMode = this.resolveEffectiveSlaClockMode(
+      dto.severity,
+      normalizedImpacts,
+      dto.slaClockMode,
+      policyCfg,
+    );
+
     let targetResolutionAt = ticket!.targetResolutionAt;
-    if (dto.severity !== ticket!.severity) {
-      const slaMinutesMap = await this.getSlaMinutesMap();
-      const slaMinutes = slaMinutesMap[dto.severity as keyof typeof slaMinutesMap];
-      const baseMs = ticket!.raisedAt
-        ? new Date(ticket!.raisedAt).getTime()
-        : this.clockService.now().getTime();
-      targetResolutionAt = new Date(baseMs + slaMinutes * 60 * 1000);
+    if (dto.severity !== ticket!.severity || nextSlaMode !== currentSlaMode) {
+      const slaMinutes = policyCfg.severityMinutes[dto.severity as keyof typeof policyCfg.severityMinutes];
+      const baseDate = ticket!.raisedAt ? new Date(ticket!.raisedAt) : this.clockService.now();
+      const holidays = await this.loadHolidaysSet(baseDate);
+      targetResolutionAt = this.getCalculator().calculateTargetTime(
+        baseDate,
+        slaMinutes,
+        nextSlaMode,
+        holidays,
+        policyCfg,
+      );
     }
 
     const updated = await this.prisma.blockerTicket.update({
@@ -3596,6 +3737,7 @@ export class BlockerService {
         waitingForFunction: nextWaitingForFunction,
         assignedOwnerId: nextAssignedOwnerId,
         description: trimmedDescription,
+        slaClockMode: nextSlaMode,
         ...(targetResolutionAt !== undefined ? { targetResolutionAt } : {}),
       },
       include: {
@@ -3809,39 +3951,251 @@ export class BlockerService {
   }
 
   /**
+   * Mengubah mode perhitungan waktu SLA tiket aktif (BUSINESS_HOURS <-> EMERGENCY_24_7) oleh atasan/PIC
+   * berwenang dengan alasan tertulis (min 10 karakter) serta menghitung ulang tenggat secara presisi.
+   */
+  async changeSlaClockMode(
+    actorUserId: string,
+    blockerId: string,
+    dto: UpdateBlockerSlaModeDto,
+  ) {
+    const ticket = await this.prisma.blockerTicket.findUnique({
+      where: { id: blockerId },
+      include: {
+        raisedBy: { select: { id: true, fullName: true, email: true } },
+        assignedOwner: { select: { id: true, fullName: true, email: true } },
+        pauseLogs: { select: { pausedAt: true, resumedAt: true } },
+      },
+    });
+
+    if (!ticket) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Tiket kendala tidak ditemukan.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    if (TERMINAL_OR_DONE_BLOCKER_STATUSES.includes(ticket.status)) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Tiket kendala yang sudah selesai atau ditutup tidak dapat diubah mode waktunya.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const reason = String(dto?.reason || '').trim();
+    if (reason.length < 10) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Alasan perubahan mode waktu wajib diisi minimal 10 karakter.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const now = this.clockService.now();
+    const today = toJakartaDateOnly(now);
+
+    let isAuthorized = actorUserId === ticket.assignedOwnerId;
+    if (!isAuthorized && this.prisma.organizationalAssignment?.findFirst) {
+      const assign = await this.prisma.organizationalAssignment.findFirst({
+        where: { userId: actorUserId, ...this.activeDateWhere(today) },
+        orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }],
+        select: { role: true },
+      });
+      if (
+        assign &&
+        (
+          [
+            CanonicalRole.CEO_MANAGEMENT,
+            CanonicalRole.SYSTEM_ADMIN,
+            CanonicalRole.HEAD,
+            CanonicalRole.PROJECT_MANAGER,
+          ] as string[]
+        ).includes(String(assign.role))
+      ) {
+        isAuthorized = true;
+      }
+    }
+    if (
+      !isAuthorized &&
+      ticket.projectCodeReference &&
+      (this.prisma as any).projectAuthorityMapping?.findFirst
+    ) {
+      const pm = await (this.prisma as any).projectAuthorityMapping.findFirst({
+        where: {
+          projectCode: ticket.projectCodeReference,
+          ...this.activeProjectAuthorityWhere(today),
+          OR: [{ projectManagerId: actorUserId }, { escalationReviewerId: actorUserId }],
+        },
+        select: { id: true },
+      });
+      if (pm) isAuthorized = true;
+    }
+
+    if (!isAuthorized) {
+      throw new AppException({
+        code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+        message:
+          'Hanya PIC tiket, Project Manager, Head Divisi, atau Direksi yang berwenang mengubah mode waktu SLA.',
+        statusCode: HttpStatus.FORBIDDEN,
+      });
+    }
+
+    const currentMode: SlaClockMode =
+      (ticket as any).slaClockMode === SlaClockMode.EMERGENCY_24_7
+        ? SlaClockMode.EMERGENCY_24_7
+        : SlaClockMode.BUSINESS_HOURS;
+    if (dto.slaClockMode === currentMode) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `Tiket ini sudah menggunakan mode ${
+          currentMode === SlaClockMode.EMERGENCY_24_7
+            ? 'Darurat 24/7 (Non-Stop)'
+            : 'Jam Kerja Kantor'
+        }.`,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const policyCfg = await this.getBlockerSlaPolicyConfig();
+    const holidays = await this.loadHolidaysSet(now);
+    const calc = this.getCalculator();
+    const totalSlaMinutes =
+      policyCfg.severityMinutes[ticket.severity as keyof typeof policyCfg.severityMinutes] || 240;
+
+    const pauseLogs = Array.isArray((ticket as any).pauseLogs) ? (ticket as any).pauseLogs : [];
+    const evalNow = ticket.isPaused && ticket.pausedAt ? new Date(ticket.pausedAt) : now;
+    const elapsedSeconds = calc.calculateActiveElapsedSeconds(
+      new Date(ticket.raisedAt),
+      evalNow,
+      currentMode,
+      pauseLogs,
+      holidays,
+      policyCfg,
+    );
+    const remainingMinutes = Math.max(0, totalSlaMinutes - elapsedSeconds / 60);
+
+    const newTargetResolutionAt =
+      remainingMinutes > 0
+        ? calc.calculateTargetTime(
+            evalNow,
+            remainingMinutes,
+            dto.slaClockMode,
+            holidays,
+            policyCfg,
+          )
+        : evalNow;
+
+    const updated = await this.prisma.blockerTicket.update({
+      where: { id: blockerId },
+      data: {
+        slaClockMode: dto.slaClockMode,
+        slaClockModeNote: reason,
+        targetResolutionAt: newTargetResolutionAt,
+      },
+      include: {
+        raisedBy: { select: { id: true, fullName: true, email: true } },
+        assignedOwner: { select: { id: true, fullName: true, email: true } },
+      },
+    });
+
+    await this.recordBlockerAuditLog(
+      actorUserId,
+      'BLOCKER_SLA_MODE_CHANGED',
+      blockerId,
+      {
+        slaClockMode: currentMode,
+        targetResolutionAt: ticket.targetResolutionAt,
+      },
+      {
+        slaClockMode: dto.slaClockMode,
+        slaClockModeNote: reason,
+        targetResolutionAt: newTargetResolutionAt,
+      },
+    );
+
+    const modeLabel =
+      dto.slaClockMode === SlaClockMode.EMERGENCY_24_7
+        ? 'Darurat 24/7 (Non-Stop)'
+        : `Jam Kerja (${policyCfg.operatingHoursStart}–${policyCfg.operatingHoursEnd} WIB)`;
+
+    await this.recordLifecycleContribution(
+      blockerId,
+      actorUserId,
+      `${SLA_MODE_CHANGED_ACTION_PREFIX} Diubah ke ${modeLabel}`,
+      `Alasan: ${reason}`,
+      now,
+    );
+
+    const parsed = parseBlockerDescription(ticket.description);
+    const recipients = await this.resolveBlockerStakeholderRecipientIds(ticket, actorUserId);
+    await this.notifyBlockerRecipients(recipients, actorUserId, {
+      triggerType: 'BLOCKER_SLA_MODE_CHANGED',
+      title: formatBlockerNotificationTitle(`Mode Waktu SLA Diubah (${modeLabel})`, parsed.title),
+      message: [
+        `Mode perhitungan SLA kendala "${flattenInlineNotificationText(parsed.title)}" telah disesuaikan menjadi ${modeLabel}.`,
+        `Alasan Perubahan: ${reason}`,
+      ].join('\n'),
+      actionUrl: `/blockers?ticketId=${blockerId}`,
+      relatedEntityId: blockerId,
+    });
+
+    return {
+      ...updated,
+      slaMetrics: computeAdaptiveSlaMetrics(updated, now, {
+        calculator: calc,
+        holidays,
+        policy: policyCfg,
+        pauseLogs,
+      }),
+    };
+  }
+
+  /**
    * Mengambil metrik aging eskalasi kendala sesuai batasan cakupan wewenang pemirsa (Prototipe 14).
    */
   async getEscalationAgingMetrics(viewerUserId?: string) {
     const now = this.clockService.now();
-    const rawOpenBlockers = await this.prisma.blockerTicket.findMany({
-      where: {
-        status: {
-          in: [
-            BlockerStatus.OPEN,
-            BlockerStatus.ACKNOWLEDGED,
-            BlockerStatus.IN_PROGRESS,
-            BlockerStatus.PAUSED,
-          ],
-        },
-      },
-      include: {
-        raisedBy: { select: { id: true, fullName: true } },
-        assignedOwner: { select: { id: true, fullName: true } },
-        supportContributions: { select: { supporterUserId: true } },
-        dependencies: {
-          where: { relationType: 'BLOCKS' },
-          include: {
-            dependsOnBlocker: { select: { id: true, status: true } },
+    const [policyCfg, holidays, rawOpenBlockers] = await Promise.all([
+      this.getBlockerSlaPolicyConfig(),
+      this.loadHolidaysSet(now),
+      this.prisma.blockerTicket.findMany({
+        where: {
+          status: {
+            in: [
+              BlockerStatus.OPEN,
+              BlockerStatus.ACKNOWLEDGED,
+              BlockerStatus.IN_PROGRESS,
+              BlockerStatus.PAUSED,
+            ],
           },
         },
-      },
-      orderBy: { raisedAt: 'asc' },
-    });
+        include: {
+          raisedBy: { select: { id: true, fullName: true } },
+          assignedOwner: { select: { id: true, fullName: true } },
+          supportContributions: { select: { supporterUserId: true } },
+          pauseLogs: { select: { pausedAt: true, resumedAt: true } },
+          dependencies: {
+            where: { relationType: 'BLOCKS' },
+            include: {
+              dependsOnBlocker: { select: { id: true, status: true } },
+            },
+          },
+        },
+        orderBy: { raisedAt: 'asc' },
+      }),
+    ]);
 
     const openBlockers = await this.filterBlockersByViewerScope(rawOpenBlockers, viewerUserId);
+    const operatingContext = {
+      calculator: this.getCalculator(),
+      holidays,
+      policy: policyCfg,
+    };
 
     const items = openBlockers.map((b: any) => {
-      const sla = computeAdaptiveSlaMetrics(b, now);
+      const sla = computeAdaptiveSlaMetrics(b, now, operatingContext);
       const activePrerequisiteCount = (b.dependencies || []).filter(
         (d: any) => !TERMINAL_OR_DONE_BLOCKER_STATUSES.includes(d.dependsOnBlocker?.status),
       ).length;
@@ -3857,6 +4211,12 @@ export class BlockerService {
         status: b.status,
         raisedAt: b.raisedAt,
         targetResolutionAt: b.targetResolutionAt,
+        slaClockMode: sla.slaClockMode,
+        slaClockModeNote: b.slaClockModeNote || null,
+        isOutsideOperatingHours: sla.isOutsideOperatingHours,
+        operatingHoursLabel: sla.operatingHoursLabel,
+        autoEscalationLevel: Number(b.autoEscalationLevel || 0),
+        lastEscalatedAt: b.lastEscalatedAt || null,
         elapsedHours: sla.activeElapsedHours,
         totalElapsedHours: sla.totalElapsedHours,
         totalPausedMinutes: sla.totalPausedMinutes,

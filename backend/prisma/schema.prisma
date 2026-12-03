@@ -491,6 +491,13 @@ enum BlockerPauseCategory {
   @@map("blocker_pause_category_enum")
 }
 
+enum SlaClockMode {
+  BUSINESS_HOURS
+  EMERGENCY_24_7
+
+  @@map("sla_clock_mode_enum")
+}
+
 enum LeaveStatus {
   PENDING
   APPROVED
@@ -638,9 +645,11 @@ model BlockerTicket {
   assignedOwnerId               String           @map("assigned_owner_id") @db.Uuid
   projectCodeReference          String?          @map("project_code_reference") @db.VarChar(50)
   status                        BlockerStatus    @default(OPEN)
-  raisedAt                      DateTime         @default(now()) @map("raised_at") @db.Timestamptz()
-  targetResolutionAt            DateTime?        @map("target_resolution_at") @db.Timestamptz()
-  acknowledgedAt                DateTime?        @map("acknowledged_at") @db.Timestamptz()
+  raisedAt                      DateTime           @default(now()) @map("raised_at") @db.Timestamptz()
+  targetResolutionAt            DateTime?          @map("target_resolution_at") @db.Timestamptz()
+  slaClockMode                  SlaClockMode       @default(BUSINESS_HOURS) @map("sla_clock_mode")
+  slaClockModeNote              String?            @map("sla_clock_mode_note") @db.Text
+  acknowledgedAt                DateTime?          @map("acknowledged_at") @db.Timestamptz()
   resolvedAt                    DateTime?        @map("resolved_at") @db.Timestamptz()
   closedAt                      DateTime?        @map("closed_at") @db.Timestamptz()
   resolutionNote                String?          @map("resolution_note") @db.Text
