@@ -46,15 +46,21 @@ Target tidak dibuat 1 angka sama rata karena beban kerja Magang, Staf, dan Pimpi
 | **Staf / Senior / Spesialis** | **500 poin / bulan** *(±25 poin/hari)* | Output harian (Sedang–Berat) + bantuan rekan + disiplin |
 | **Lead / Manager / Head / PM** | **500 poin / bulan** *(±25 poin/hari)* | Keseimbangan antara output pribadi + **kecepatan tangani blocker tim & bantuan lintas divisi** |
 
-- **Perhitungan *Pro-Rata* Otomatis:**  
+- **Perhitungan *Pro-Rata* Otomatis (Khusus Cuti & Dispensasi Resmi):**  
   `Target Bulan Ini = (Hari Kerja Aktif Karyawan ÷ Total Hari Kerja Bulan Itu) × Target Standar` *(dibulatkan ke angka bulat terdekat)*.  
   *Contoh:* Bulan berjalan memiliki **20 hari kerja** (target standar 500 poin = 25 poin/hari). Jika seorang staf mengambil **cuti resmi 4 hari**, hari kerja aktifnya 16 hari → targetnya otomatis menjadi **`16 × 25 = 400 poin`**.
-- **Aturan Tutup Buku Akhir Bulan (*Anti-Ubah Mundur*):**  
-  Jika sebuah tugas dimulai akhir bulan (mis. tgl 30) dan baru tuntas awal bulan depan (mis. tgl 2), **poin dicatat pada bulan saat poin itu cair** (progres tgl 30 masuk bulan ini, sisa tuntas tgl 2 masuk bulan depan). Dengan demikian, rapor bulan lalu yang sudah dikunci tidak pernah berubah-ubah mundur.
+- **Bagaimana dengan Kasus `0 Komitmen`?**  
+  Memilih **`0 Komitmen`** di formulir pagi **tidak otomatis memotong target bulanan** *(untuk mencegah celah mengurangi target sendiri, sekaligus agar atasan langsung melihat bila ada anggota tim yang sedang menunggu tugas / beban kerja rendah)*. Jika pada hari tersebut karyawan memang mengikuti **pelatihan resmi / dinas luar**, HRGA/Admin mencatatnya sebagai **Dispensasi Resmi** sehingga target otomatis dipotong *pro-rata* secara sah.
+- **Aturan Tutup Buku Akhir Bulan (*Tepat Bulan & Anti-Ubah Mundur*):**  
+  - Poin selalu dicatat pada **bulan sesuai tanggal kerja / tanggal EOD atau tanggal `Tutup Tiket`**, **bukan** tanggal *auto-approve*. Jadi pekerjaan yang tuntas pada **30–31 Desember** dan otomatis sah pada **2 Januari** tetap masuk ke **Rapor Bulan Desember**.
+  - Rapor bulanan resmi **dikunci permanen pada Hari Kerja ke-3 bulan berikutnya** *(setelah masa Default-Approve 2 hari kerja untuk tanggal 30–31 tuntas)*. Setelah dikunci, rapor bulan lalu tidak pernah berubah mundur; bila ada klarifikasi/banding yang baru putus setelah tanggal kunci, selisih poinnya dicatat sebagai penyesuaian di bulan berjalan.
+  - Khusus tugas multi-hari yang melewati ganti bulan *(mis. tgl 31 baru `Sebagian`, lalu `Selesai` tgl 2)*: poin `Sebagian` tgl 31 masuk **bulan lama**, sedangkan sisa poin `Selesai` tgl 2 masuk **bulan baru**.
 - **Pengecualian Peran:** **Direktur (`CEO`)**, **System Admin**, dan karyawan berstatus **Dispensasi Permanen** dikecualikan dari target poin bulanan (tetap memiliki akses penuh memantau rapor & memberi penyesuaian poin tim).
 
-### B. Cara Membaca Rapor Poin Bulanan
-Di akhir bulan, Rapor Poin **tidak hanya menampilkan 1 angka akhir**, melainkan **3 angka terpisah** agar manajemen langsung memahami konteksnya:
+### B. Cara Membaca Rapor Poin Bulanan *(Individu & Rekap Tim untuk Manajemen)*
+
+#### 1. Rapor Per Individu *(Untuk Karyawan & Atasan)*
+Di akhir bulan, rapor **tidak hanya menampilkan 1 angka akhir**, melainkan **3 angka terpisah** agar manajemen langsung memahami konteksnya:
 - **Poin Kinerja (+):** total poin dari output, blocker, bantuan lintas tim, disiplin, & tugas mendesak.
 - **Pengurangan (-):** total penalti dari ketidakpatuhan, keterlambatan blocker, atau menyembunyikan risiko.
 - **Skor Bersih & Persentase Target:** `Skor Bersih = Poin Kinerja (+) - Pengurangan (-)`, lalu dibandingkan dengan Target *Pro-Rata*:
@@ -65,6 +71,9 @@ Di akhir bulan, Rapor Poin **tidak hanya menampilkan 1 angka akhir**, melainkan 
 | **95% – 109%** | **Baik *(Memenuhi Target)*** | Kinerja sehat & sesuai standar perusahaan |
 | **75% – 94%** | **Perlu Pembinaan *(Coaching)*** | Perlu diskusi 1-on-1 untuk cek hambatan atau beban kerja |
 | **< 75%** | **Di Bawah Standar** | Perlu evaluasi khusus oleh Head & HRGA |
+
+#### 2. Tabel Rekap Tim & Beban Kerja *(Khusus Head Divisi, HRGA, & Direktur)*
+Selain melihat rapor per individu, **Head Divisi** *(khusus anggota divisinya)* serta **Direktur & HRGA** *(lintas seluruh divisi)* memiliki **Tabel Rekap Poin Tim** dalam 1 layar yang menampilkan: `Nama`, `Divisi`, `Poin Kinerja (+)`, `Pengurangan (-)`, `Skor Bersih`, `Target Pro-Rata`, `% Pencapaian`, **`Komposisi Bobot Tugas (S / M / L / XL)`**, dan `Status Performa` — lengkap dengan filter periode (bulanan/kuartalan) serta tombol ekspor laporan.
 
 ---
 
@@ -85,7 +94,8 @@ Agar adil untuk semua divisi sekaligus mencegah karyawan hanya memilih tugas mud
 | **Berat (L)** | **+20** | Kompleks, menyentuh beberapa bagian/data, berdampak besar pada target proyek/divisi | • *IT:* Integrasi API pihak ketiga + pengujian alur penuh<br>• *Finance:* Rekonsiliasi & tutup buku bulanan, penyusunan laporan pajak<br>• *HRGA/Admin:* Penyusunan kontrak/NDA kompleks, audit kepatuhan bulanan<br>• *Sales/Konten:* Presentasi & negosiasi proposal tender besar klien |
 | **Sangat Berat (XL)** | **+30** | Risiko tinggi, lintas divisi, atau deliverable krusial bagi perusahaan/klien | • *IT:* Arsitektur modul inti baru, rilis besar produksi / penanganan insiden kritis<br>• *Finance/Legal:* Audit keuangan tahunan, penyelesaian sengketa kontrak besar<br>• *Delivery/Sales:* Penyelamatan proyek klien berisiko tinggi lintas tim |
 
-> **Penting:** Skala ditentukan oleh **kompleksitas & dampak hasilnya**, bukan lama waktu mengerjakan. Karyawan senior yang menyelesaikan tugas **Berat** lebih cepat tetap menerima **+20 poin penuh**.
+> **Penting:** Skala ditentukan oleh **kompleksitas & dampak hasilnya**, bukan lama waktu mengerjakan. Karyawan senior yang menyelesaikan tugas **Berat** lebih cepat tetap menerima **+20 poin penuh**.  
+> **Manfaat Tambahan bagi Manajemen (*Pengukur Beban Kerja / Workload*):** Selain menghitung poin, sebaran skala **`S / M / L / XL`** juga langsung menjadi data objektif untuk melihat **tim atau karyawan mana yang beban kerjanya terlalu padat (`L/XL` menumpuk) vs yang masih longgar**, sehingga pimpinan mudah menyeimbangkan pembagian tugas.
 
 #### 2. Bonus Prioritas *(Memisahkan Kesulitan dengan Urgensi)*
 Tugas yang **Ringan** belum tentu prioritas terakhir, dan tugas yang **Berat** belum tentu prioritas pertama. Karyawan dapat menandai tugas sebagai **Normal** atau **Prioritas Tinggi / Mendesak** *(tenggat klien dekat, instruksi mendesak atasan, atau menahan tim lain)*:
@@ -235,7 +245,7 @@ Mohon Bapak/Ibu menandai keputusan pada tabel berikut agar tim pengembang dapat 
 
 | No | Poin Aturan yang Diusulkan | Angka / Ketentuan Usulan | Keputusan *(Centang)* | Jika Diubah, Menjadi: |
 |---|---|---|---|---|
-| **1** | Target Poin Bulanan *(pro-rata cuti & tutup buku tanpa ubah mundur)* | Magang/Jr: **350** · Staf/Sr: **500** · Lead/Head/PM: **500** *(CEO/Admin/Dispensasi Permanen dikecualikan)* | `[ ] Setuju`  `[ ] Ubah` | ............................ |
+| **1** | Target Poin Bulanan *(pro-rata cuti/dispensasi resmi; `0 Komitmen` tidak memotong target; tutup buku H+3 sesuai tanggal kerja)* | Magang/Jr: **350** · Staf/Sr: **500** · Lead/Head/PM: **500** *(CEO/Admin/Dispensasi Permanen dikecualikan)* | `[ ] Setuju`  `[ ] Ubah` | ............................ |
 | **2** | Poin Dasar Output Harian *(S / M / L / XL)* | **+5 / +10 / +20 / +30** | `[ ] Setuju`  `[ ] Ubah` | ............................ |
 | **3** | Bonus Prioritas Tinggi / Mendesak *(tuntas tepat waktu, tidak ditumpuk lembur)* | **+5** *(S/M)* · **+10** *(L/XL)*, maks. 2/hari | `[ ] Setuju`  `[ ] Ubah` | ............................ |
 | **4** | Aturan Status `Sebagian` *(Pagu Tunggal — Angka Bulat)* | `S`: **2 + 3** · `M`: **3 + 3 + 4** · `L`: **6 + 6 + 8** · `XL`: **9 + 9 + 12** | `[ ] Setuju`  `[ ] Ubah` | ............................ |
