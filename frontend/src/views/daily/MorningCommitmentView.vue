@@ -13,6 +13,11 @@ import { apiClient } from '../../api/client';
 import { formatTimeWib, formatDateSpanWib, formatDateWib, formatWeekdayDateWib } from '../../utils/dateTime';
 import { getBlockerStatusLabel } from '../../utils/blockerStatus';
 import {
+  formatCarryOverBadgeLabel,
+  formatCarryOverReminder,
+  isRecurringCarryOver,
+} from '../../utils/carryOver';
+import {
   Clock,
   Lock,
   Plus,
@@ -1089,14 +1094,21 @@ onUnmounted(() => {
                 'summary-card-green': slot.initialRisk === 'GREEN',
                 'summary-card-amber': slot.initialRisk === 'AMBER',
                 'summary-card-red': slot.initialRisk === 'RED',
+                'recurring-carryover-card': isRecurringCarryOver(slot.carryOverDaysCount),
               }"
               :data-testid="`summary-slot-${idx}`"
             >
               <div class="summary-card-top">
                 <div class="summary-slot-badge">
                   <span class="slot-number">Komitmen #{{ idx + 1 }}</span>
-                  <span v-if="slot.carryOverDaysCount > 0" class="badge badge-warning">
-                    Carry-Over #{{ slot.carryOverDaysCount }}
+                  <span
+                    v-if="slot.carryOverDaysCount > 0"
+                    class="badge"
+                    :class="isRecurringCarryOver(slot.carryOverDaysCount) ? 'badge-carryover-recurring' : 'badge-warning'"
+                    data-testid="carry-over-badge"
+                  >
+                    <AlertTriangle v-if="isRecurringCarryOver(slot.carryOverDaysCount)" :size="12" />
+                    {{ formatCarryOverBadgeLabel(slot.carryOverDaysCount) }}
                   </span>
                 </div>
                 <div class="summary-risk-pill">
@@ -1247,8 +1259,13 @@ onUnmounted(() => {
                   <span class="carry-meta-text"><strong>Sumber:</strong> Komitmen Pagi Kemarin</span>
                   <span class="carry-meta-text"><strong>Keputusan EOD:</strong> Dilanjutkan</span>
                   <span v-if="item.projectCode" class="carry-meta-text"><strong>Proyek:</strong> {{ item.projectCode }}</span>
-                  <span class="badge" :class="item.carryOverDaysCount >= 2 ? 'badge-warning' : 'badge-neutral'">
-                    Carry-Over #{{ item.carryOverDaysCount }}
+                  <span
+                    class="badge"
+                    :class="isRecurringCarryOver(item.carryOverDaysCount) ? 'badge-carryover-recurring' : 'badge-warning'"
+                    data-testid="carry-over-badge"
+                  >
+                    <AlertTriangle v-if="isRecurringCarryOver(item.carryOverDaysCount)" :size="12" />
+                    {{ formatCarryOverBadgeLabel(item.carryOverDaysCount) }}
                   </span>
                   <span v-if="item.isAmberWarningAdvised || item.carryOverDaysCount >= 2" class="amber-advice">
                     Tugas berlanjut 2+ hari berturut-turut — Disarankan YELLOW (Waspada)
@@ -1321,6 +1338,7 @@ onUnmounted(() => {
             :class="{
               'amber-slot': slot.initialRisk === 'AMBER',
               'red-slot': slot.initialRisk === 'RED',
+              'recurring-carryover-card': isRecurringCarryOver(slot.carryOverDaysCount),
               'slot-linked-highlight': highlightedSlotIdx === idx,
             }"
             :data-testid="`commitment-slot-card-${idx}`"
@@ -1328,8 +1346,14 @@ onUnmounted(() => {
             <div class="slot-header">
               <div class="slot-num-badge">
                 <span>Komitmen #{{ idx + 1 }}</span>
-                <span v-if="slot.carryOverDaysCount > 0" class="badge badge-warning">
-                  Carry-Over #{{ slot.carryOverDaysCount }}
+                <span
+                  v-if="slot.carryOverDaysCount > 0"
+                  class="badge"
+                  :class="isRecurringCarryOver(slot.carryOverDaysCount) ? 'badge-carryover-recurring' : 'badge-warning'"
+                  data-testid="carry-over-badge"
+                >
+                  <AlertTriangle v-if="isRecurringCarryOver(slot.carryOverDaysCount)" :size="12" />
+                  {{ formatCarryOverBadgeLabel(slot.carryOverDaysCount) }}
                 </span>
               </div>
               <button
@@ -1341,6 +1365,11 @@ onUnmounted(() => {
               >
                 <Trash2 :size="16" />
               </button>
+            </div>
+
+            <div v-if="isRecurringCarryOver(slot.carryOverDaysCount)" class="carryover-recurring-alert" data-testid="carry-over-recurring-alert">
+              <AlertTriangle :size="14" />
+              <span>{{ formatCarryOverReminder(slot.carryOverDaysCount) }}</span>
             </div>
 
             <!-- Task text input -->
@@ -3293,4 +3322,33 @@ select.input-control {
   cursor: pointer;
   white-space: nowrap;
 }
+.badge-carryover-recurring {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #FFEDD5;
+  color: #9A3412;
+  border: 1px solid #FDBA74;
+  font-weight: 700;
+}
+
+.recurring-carryover-card {
+  border-left: 4px solid #EA580C !important;
+  box-shadow: 0 2px 10px rgba(234, 88, 12, 0.08);
+}
+
+.carryover-recurring-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: #FFF7ED;
+  border: 1px solid #FDBA74;
+  color: #9A3412;
+  font-size: 0.78rem;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
 </style>

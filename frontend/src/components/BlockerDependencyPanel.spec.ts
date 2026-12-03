@@ -66,6 +66,7 @@ describe('BlockerDependencyPanel.vue (Pilar 3A — Keterkaitan & Dependensi DAG)
     expect(wrapper.text()).toContain('Rilis Mobile Tertahan');
     expect(wrapper.text()).toContain('Pelapor: Aditya Nugroho');
     expect(wrapper.text()).toContain('Audit Log Lambat');
+    expect(wrapper.text()).toContain('Sekadar Berkaitan (1)');
 
     // Click prerequisite ticket -> emits select-ticket
     const firstBtn = wrapper.find('.dep-item-main');
@@ -116,6 +117,9 @@ describe('BlockerDependencyPanel.vue (Pilar 3A — Keterkaitan & Dependensi DAG)
     await wrapper.find('[data-testid="btn-open-add-dependency"]').trigger('click');
     await flushPromises();
 
+    expect(wrapper.text()).toContain('Menunggu kendala tersebut selesai dulu');
+    expect(wrapper.text()).toContain('Sekadar berkaitan');
+
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/blockers/link-candidates?excludeId=blk-main'),
       expect.anything(),
@@ -162,6 +166,9 @@ describe('BlockerDependencyPanel.vue (Pilar 3A — Keterkaitan & Dependensi DAG)
 
     await wrapper.find('[data-testid="btn-open-add-dependency"]').trigger('click');
     await flushPromises();
+
+    expect(wrapper.text()).toContain('Menunggu kendala tersebut selesai dulu');
+    expect(wrapper.text()).toContain('Sekadar berkaitan');
     expect(wrapper.find('[data-testid="select-dependency-target"]').exists()).toBe(true);
 
     await wrapper.setProps({ ticketId: 'blk-1' });

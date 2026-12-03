@@ -904,6 +904,7 @@ async function main() {
       create: {
         code: cat.code,
         groupName: cat.groupName,
+        groupOrder: cat.groupOrder,
         name: cat.name,
         examples: cat.examples,
         defaultDivision: cat.defaultDivision,

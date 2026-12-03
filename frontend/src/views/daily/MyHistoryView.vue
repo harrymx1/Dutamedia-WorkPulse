@@ -7,10 +7,15 @@ import { ref, onMounted } from 'vue';
 import { apiClient } from '../../api/client';
 import { formatDateSpanWib, formatDateWib } from '../../utils/dateTime';
 import {
+  formatCarryOverBadgeLabel,
+  isRecurringCarryOver,
+} from '../../utils/carryOver';
+import {
   FileSpreadsheet,
   ChevronDown,
   ChevronUp,
   CalendarCheck,
+  AlertTriangle,
 } from 'lucide-vue-next';
 
 interface CommitmentRecord {
@@ -529,6 +534,15 @@ onMounted(() => {
                               <span class="item-text">{{ c.taskText }}</span>
                               <span class="badge" :class="getRiskBadgeClass(c.initialRisk)">
                                 {{ formatRiskLabel(c.initialRisk) }}
+                              </span>
+                              <span
+                                v-if="c.carryOverDaysCount > 0"
+                                class="badge"
+                                :class="isRecurringCarryOver(c.carryOverDaysCount) ? 'badge-carryover-recurring' : 'badge-warning'"
+                                data-testid="carry-over-badge"
+                              >
+                                <AlertTriangle v-if="isRecurringCarryOver(c.carryOverDaysCount)" :size="12" />
+                                {{ formatCarryOverBadgeLabel(c.carryOverDaysCount) }}
                               </span>
                               <span v-if="c.outcome" class="badge" :class="getOutcomeBadgeClass(c.outcome)">
                                 {{ formatOutcomeLabel(c.outcome) }}
@@ -1280,4 +1294,14 @@ onMounted(() => {
   font-size: 11px;
   color: #5C6E68;
 }
+.badge-carryover-recurring {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #FFEDD5;
+  color: #9A3412;
+  border: 1px solid #FDBA74;
+  font-weight: 700;
+}
+
 </style>

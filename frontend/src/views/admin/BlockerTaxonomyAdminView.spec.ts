@@ -25,6 +25,7 @@ describe('BlockerTaxonomyAdminView.vue (Gelombang 2B — Master Kategori & Dampa
                 id: 'cat-1',
                 code: 'TECHNICAL',
                 groupName: '1. Teknis & Sistem',
+                groupOrder: 10,
                 name: 'Teknis & Kode Program',
                 examples: 'Bug aplikasi, error kode',
                 defaultDivision: null,
@@ -42,6 +43,41 @@ describe('BlockerTaxonomyAdminView.vue (Gelombang 2B — Master Kategori & Dampa
                   effectiveDate: '2026-11-18',
                 },
               },
+              {
+                id: 'cat-2',
+                code: 'NETWORK',
+                groupName: '2. Kantor & Perangkat',
+                groupOrder: 20,
+                name: 'Jaringan & Koneksi',
+                examples: 'Internet mati',
+                defaultDivision: null,
+                defaultDivisionLabel: null,
+                sortOrder: 10,
+                isActive: true,
+                isSystemDefault: true,
+                ticketCount: 1,
+                activeOwner: null,
+              },
+              {
+                id: 'cat-other',
+                code: 'OTHER',
+                groupName: '5. Lainnya',
+                groupOrder: 999,
+                name: 'Kendala Lainnya',
+                examples: 'Kendala umum',
+                defaultDivision: null,
+                defaultDivisionLabel: null,
+                sortOrder: 999,
+                isActive: true,
+                isSystemDefault: true,
+                ticketCount: 0,
+                activeOwner: null,
+              },
+            ],
+            groupsMeta: [
+              { groupName: '1. Teknis & Sistem', groupOrder: 10, count: 1, isFallbackGroup: false },
+              { groupName: '2. Kantor & Perangkat', groupOrder: 20, count: 1, isFallbackGroup: false },
+              { groupName: '5. Lainnya', groupOrder: 999, count: 1, isFallbackGroup: true },
             ],
             impacts: [
               {
@@ -83,10 +119,11 @@ describe('BlockerTaxonomyAdminView.vue (Gelombang 2B — Master Kategori & Dampa
     expect(wrapper.text()).toContain('Teknis & Kode Program');
     expect(wrapper.text()).toContain('Bambang Pratama');
 
-    // Buka modal tambah kategori baru
+    // Buka modal tambah kategori baru — pastikan field Kode Sistem TIDAK tampil (#1)
     await wrapper.find('[data-testid="btn-add-category"]').trigger('click');
     const modal = wrapper.find('.modal-card');
     expect(modal.exists()).toBe(true);
+    expect(modal.text()).not.toContain('Kode Sistem');
 
     const inputs = modal.findAll('input');
     await inputs[0].setValue('Logistik Kantor');
@@ -105,8 +142,20 @@ describe('BlockerTaxonomyAdminView.vue (Gelombang 2B — Master Kategori & Dampa
       }),
     );
 
-    // Pindah ke tab Dampak Kendala
+    // Uji pengurutan kelompok (Kelompok #2 Naik ke posisi #1)
+    await wrapper.find('[data-testid="btn-move-group-up-1"]').trigger('click');
+    await flushPromises();
+    expect(spy).toHaveBeenCalledWith(
+      '/admin/blocker-taxonomy/groups/reorder',
+      expect.objectContaining({
+        method: 'PATCH',
+      }),
+    );
+
+    // Pindah ke tab Dampak Kendala & cek modal Tambah Dampak juga tanpa Kode Sistem
     await wrapper.find('[data-testid="tab-impacts"]').trigger('click');
     expect(wrapper.text()).toContain('Layanan Langsung Pengguna');
+    await wrapper.find('[data-testid="btn-add-impact"]').trigger('click');
+    expect(wrapper.find('.modal-card').text()).not.toContain('Kode Sistem');
   });
 });

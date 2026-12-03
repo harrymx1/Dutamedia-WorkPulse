@@ -244,7 +244,7 @@ async function removeLink(edgeId: string) {
         </label>
         <label class="dep-radio-pill" :class="{ selected: selectedRelationType === 'RELATED' }">
           <input v-model="selectedRelationType" type="radio" value="RELATED" />
-          <span>Hanya saling terkait (tidak saling menahan)</span>
+          <span>Sekadar berkaitan</span>
         </label>
       </div>
 
@@ -384,11 +384,11 @@ async function removeLink(edgeId: string) {
       </div>
     </div>
 
-    <!-- 3. Terkait (RELATED) -->
+    <!-- 3. Sekadar Berkaitan (RELATED) -->
     <div v-if="relatedLinks.length > 0 || relatedByOthers.length > 0" class="dep-group">
       <div class="dep-group-label is-related">
         <Link2 :size="13" />
-        <span>Terkait Lintas Tim ({{ relatedLinks.length + relatedByOthers.length }})</span>
+        <span>Sekadar Berkaitan ({{ relatedLinks.length + relatedByOthers.length }})</span>
       </div>
       <div class="dep-list">
         <div v-for="edge in relatedLinks" :key="edge.id" class="dep-item">

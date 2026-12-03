@@ -18,6 +18,7 @@ import {
   AssignBlockerCategoryOwnerDto,
   CreateBlockerCategoryDto,
   CreateBlockerImpactDto,
+  ReorderBlockerCategoryGroupsDto,
   UpdateBlockerCategoryDto,
   UpdateBlockerImpactDto,
 } from '../dto/blocker-taxonomy.dto';
@@ -38,6 +39,21 @@ export function normalizeTaxonomyCode(rawInput: string): string {
   return cleaned.slice(0, 64);
 }
 
+const FALLBACK_GROUP_NAME = '5. Lainnya';
+const FALLBACK_GROUP_ORDER = 999;
+
+function compareCategoriesByGroupThenItem(a: any, b: any): number {
+  const ga = Number(a.groupOrder ?? 100);
+  const gb = Number(b.groupOrder ?? 100);
+  if (ga !== gb) return ga - gb;
+  const gNameCmp = String(a.groupName || '').localeCompare(String(b.groupName || ''));
+  if (gNameCmp !== 0) return gNameCmp;
+  const sa = Number(a.sortOrder ?? 100);
+  const sb = Number(b.sortOrder ?? 100);
+  if (sa !== sb) return sa - sb;
+  return String(a.name || '').localeCompare(String(b.name || ''));
+}
+
 @Injectable()
 export class BlockerTaxonomyService {
   constructor(
@@ -48,17 +64,87 @@ export class BlockerTaxonomyService {
   private async loadRawCategories(): Promise<any[]> {
     if ((this.prisma as any).blockerCategory?.findMany) {
       const rows = await (this.prisma as any).blockerCategory.findMany({
-        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+        orderBy: [{ groupOrder: 'asc' }, { sortOrder: 'asc' }, { name: 'asc' }],
       });
       if (Array.isArray(rows) && rows.length > 0) {
-        return rows;
+        return [...rows].sort(compareCategoriesByGroupThenItem);
       }
     }
     return DEFAULT_BLOCKER_CATEGORIES.map((c) => ({
       id: `default-cat-${c.code}`,
       ...c,
       isActive: true,
-    }));
+    })).sort(compareCategoriesByGroupThenItem);
+  }
+
+  private async generateUniqueCode(
+    table: 'blockerCategory' | 'blockerImpactConfig',
+    rawInput: string,
+  ): Promise<string> {
+    const base = normalizeTaxonomyCode(rawInput);
+    const model = (this.prisma as any)[table];
+    if (!model?.findUnique) {
+      return base;
+    }
+
+    const existingBase = await model.findUnique({ where: { code: base } });
+    if (!existingBase) {
+      return base;
+    }
+
+    for (let suffix = 2; suffix <= 99; suffix++) {
+      const tail = `_${suffix}`;
+      const candidate = `${base.slice(0, 64 - tail.length)}${tail}`;
+      const found = await model.findUnique({ where: { code: candidate } });
+      if (!found) {
+        return candidate;
+      }
+    }
+
+    const fallbackTail = `_${Date.now().toString(36).toUpperCase()}`;
+    return `${base.slice(0, 64 - fallbackTail.length)}${fallbackTail}`;
+  }
+
+  private resolveGroupOrderForGroupName(
+    groupName: string,
+    allCategories: any[],
+    explicitGroupOrder?: number,
+  ): number {
+    if (groupName === FALLBACK_GROUP_NAME) {
+      return FALLBACK_GROUP_ORDER;
+    }
+    if (explicitGroupOrder !== undefined) {
+      return explicitGroupOrder;
+    }
+    const existingSameGroup = allCategories.find(
+      (c) => String(c.groupName || '').trim().toLowerCase() === groupName.toLowerCase(),
+    );
+    if (existingSameGroup && existingSameGroup.groupOrder !== undefined) {
+      return Number(existingSameGroup.groupOrder);
+    }
+    const nonFallbackOrders = allCategories
+      .filter((c) => c.code !== 'OTHER' && c.groupName !== FALLBACK_GROUP_NAME && Number(c.groupOrder ?? 0) < 990)
+      .map((c) => Number(c.groupOrder ?? 100));
+    const maxOrder = nonFallbackOrders.length > 0 ? Math.max(...nonFallbackOrders) : 40;
+    return Math.min(989, maxOrder + 10);
+  }
+
+  private computeNextSortOrderInGroup(groupName: string, allCategories: any[]): number {
+    if (groupName === FALLBACK_GROUP_NAME) {
+      return 10;
+    }
+    const sameGroupOrders = allCategories
+      .filter(
+        (c) =>
+          String(c.groupName || '').trim().toLowerCase() === groupName.toLowerCase() &&
+          c.code !== 'OTHER' &&
+          Number(c.sortOrder ?? 0) < 900,
+      )
+      .map((c) => Number(c.sortOrder ?? 0));
+    if (sameGroupOrders.length === 0) {
+      return 10;
+    }
+    return Math.max(...sameGroupOrders) + 10;
   }
 
   private async loadRawImpacts(): Promise<any[]> {
@@ -121,17 +207,19 @@ export class BlockerTaxonomyService {
     const activeCategories = allCategories.filter((c) => c.isActive !== false);
     const activeImpacts = allImpacts.filter((i) => i.isActive !== false);
 
-    const groupMap = new Map<string, any[]>();
+    const groupMap = new Map<string, { groupOrder: number; options: any[] }>();
     for (const cat of activeCategories) {
-      const groupName = cat.groupName || 'Lainnya';
+      const groupName = cat.groupName || FALLBACK_GROUP_NAME;
+      const groupOrder = Number(cat.groupOrder ?? (groupName === FALLBACK_GROUP_NAME ? FALLBACK_GROUP_ORDER : 100));
       if (!groupMap.has(groupName)) {
-        groupMap.set(groupName, []);
+        groupMap.set(groupName, { groupOrder, options: [] });
       }
-      groupMap.get(groupName)!.push({
+      groupMap.get(groupName)!.options.push({
         id: cat.id,
         value: cat.code,
         code: cat.code,
         groupName,
+        groupOrder,
         name: cat.name,
         examples: cat.examples,
         label: `${cat.name} — ${cat.examples}`,
@@ -142,10 +230,18 @@ export class BlockerTaxonomyService {
       });
     }
 
-    const groups = Array.from(groupMap.entries()).map(([groupLabel, options]) => ({
-      groupLabel,
-      options,
-    }));
+    const groups = Array.from(groupMap.entries())
+      .map(([groupLabel, entry]) => ({
+        groupLabel,
+        groupOrder: entry.groupOrder,
+        options: [...entry.options].sort(
+          (a, b) => Number(a.sortOrder ?? 100) - Number(b.sortOrder ?? 100) || a.name.localeCompare(b.name),
+        ),
+      }))
+      .sort(
+        (a, b) =>
+          a.groupOrder - b.groupOrder || a.groupLabel.localeCompare(b.groupLabel),
+      );
 
     const impacts = activeImpacts.map((imp) => ({
       id: imp.id,
@@ -281,6 +377,7 @@ export class BlockerTaxonomyService {
       id: c.id,
       code: c.code,
       groupName: c.groupName,
+      groupOrder: Number(c.groupOrder ?? (c.groupName === FALLBACK_GROUP_NAME || c.code === 'OTHER' ? FALLBACK_GROUP_ORDER : 100)),
       name: c.name,
       examples: c.examples,
       defaultDivision: c.defaultDivision || null,
@@ -306,7 +403,32 @@ export class BlockerTaxonomyService {
       ticketCount: impUsage.get(i.code) || 0,
     }));
 
-    const existingGroups = Array.from(new Set(categories.map((c) => c.groupName)));
+    const groupStatsMap = new Map<
+      string,
+      { groupName: string; groupOrder: number; count: number; isFallbackGroup: boolean }
+    >();
+    for (const c of categories) {
+      const gName = c.groupName || FALLBACK_GROUP_NAME;
+      const current = groupStatsMap.get(gName);
+      const isFallback = gName === FALLBACK_GROUP_NAME || c.code === 'OTHER';
+      if (!current) {
+        groupStatsMap.set(gName, {
+          groupName: gName,
+          groupOrder: c.groupOrder,
+          count: 1,
+          isFallbackGroup: isFallback,
+        });
+      } else {
+        current.count += 1;
+        current.groupOrder = Math.min(current.groupOrder, c.groupOrder);
+        if (isFallback) current.isFallbackGroup = true;
+      }
+    }
+
+    const groupsMeta = Array.from(groupStatsMap.values()).sort(
+      (a, b) => a.groupOrder - b.groupOrder || a.groupName.localeCompare(b.groupName),
+    );
+    const existingGroups = groupsMeta.map((g) => g.groupName);
     const divisionOptions = Object.entries(CANONICAL_FUNCTION_LABELS).map(([value, label]) => ({
       value,
       label,
@@ -328,6 +450,7 @@ export class BlockerTaxonomyService {
     return {
       categories,
       impacts,
+      groupsMeta,
       existingGroups,
       divisionOptions,
       eligibleOwners,
@@ -335,18 +458,45 @@ export class BlockerTaxonomyService {
   }
 
   async createCategory(actorUserId: string, dto: CreateBlockerCategoryDto) {
-    const code = normalizeTaxonomyCode(dto.code?.trim() || dto.name);
-    const existing = await (this.prisma as any).blockerCategory.findUnique({
-      where: { code },
-    });
+    const trimmedName = dto.name.trim();
+    const trimmedGroupName = dto.groupName.trim();
+    const allCategories = await this.loadRawCategories();
 
-    if (existing) {
+    const duplicateName = allCategories.find(
+      (c) => String(c.name || '').trim().toLowerCase() === trimmedName.toLowerCase(),
+    );
+    if (duplicateName) {
       throw new AppException({
         code: ErrorCode.VALIDATION_FAILED,
-        message: `Kategori dengan kode "${code}" sudah terdaftar. Gunakan nama atau kode lain.`,
+        message: `Kategori dengan nama "${trimmedName}" sudah terdaftar. Gunakan nama lain.`,
         statusCode: HttpStatus.CONFLICT,
       });
     }
+
+    let code: string;
+    if (dto.code?.trim()) {
+      code = normalizeTaxonomyCode(dto.code.trim());
+      const existing = await (this.prisma as any).blockerCategory.findUnique({
+        where: { code },
+      });
+      if (existing) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Kategori dengan kode "${code}" sudah terdaftar. Gunakan nama atau kode lain.`,
+          statusCode: HttpStatus.CONFLICT,
+        });
+      }
+    } else {
+      code = await this.generateUniqueCode('blockerCategory', trimmedName);
+    }
+
+    const resolvedGroupOrder = this.resolveGroupOrderForGroupName(
+      trimmedGroupName,
+      allCategories,
+      dto.groupOrder,
+    );
+    const resolvedSortOrder =
+      dto.sortOrder ?? this.computeNextSortOrderInGroup(trimmedGroupName, allCategories);
 
     const defaultDivision = dto.defaultDivision || null;
     const defaultDivisionLabel = defaultDivision
@@ -358,12 +508,13 @@ export class BlockerTaxonomyService {
     const created = await (this.prisma as any).blockerCategory.create({
       data: {
         code,
-        groupName: dto.groupName.trim(),
-        name: dto.name.trim(),
+        groupName: trimmedGroupName,
+        groupOrder: resolvedGroupOrder,
+        name: trimmedName,
         examples: dto.examples.trim(),
         defaultDivision,
         defaultDivisionLabel,
-        sortOrder: dto.sortOrder ?? 200,
+        sortOrder: resolvedSortOrder,
         isActive: true,
         isSystemDefault: false,
         createdByUserId: actorUserId,
@@ -374,7 +525,9 @@ export class BlockerTaxonomyService {
     await this.writeAuditLog(actorUserId, 'BLOCKER_CATEGORY_CREATED', created.id, null, {
       code: created.code,
       groupName: created.groupName,
+      groupOrder: created.groupOrder,
       name: created.name,
+      sortOrder: created.sortOrder,
       defaultDivision: created.defaultDivision,
     });
 
@@ -405,6 +558,33 @@ export class BlockerTaxonomyService {
       });
     }
 
+    const allCategories = await this.loadRawCategories();
+
+    if (dto.name !== undefined) {
+      const trimmedName = dto.name.trim();
+      const dupName = allCategories.find(
+        (c) =>
+          c.id !== categoryId &&
+          String(c.name || '').trim().toLowerCase() === trimmedName.toLowerCase(),
+      );
+      if (dupName) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Kategori dengan nama "${trimmedName}" sudah terdaftar. Gunakan nama lain.`,
+          statusCode: HttpStatus.CONFLICT,
+        });
+      }
+    }
+
+    let nextGroupOrder: number | undefined = dto.groupOrder;
+    if (existing.code === 'OTHER') {
+      nextGroupOrder = FALLBACK_GROUP_ORDER;
+    } else if (dto.groupName !== undefined && dto.groupName.trim() !== existing.groupName && dto.groupOrder === undefined) {
+      nextGroupOrder = this.resolveGroupOrderForGroupName(dto.groupName.trim(), allCategories);
+    } else if (dto.groupName !== undefined && dto.groupName.trim() === FALLBACK_GROUP_NAME) {
+      nextGroupOrder = FALLBACK_GROUP_ORDER;
+    }
+
     const nextDivision =
       dto.defaultDivision !== undefined ? dto.defaultDivision : existing.defaultDivision;
     const nextDivisionLabel = nextDivision
@@ -419,6 +599,7 @@ export class BlockerTaxonomyService {
       where: { id: categoryId },
       data: {
         ...(dto.groupName !== undefined ? { groupName: dto.groupName.trim() } : {}),
+        ...(nextGroupOrder !== undefined ? { groupOrder: nextGroupOrder } : {}),
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
         ...(dto.examples !== undefined ? { examples: dto.examples.trim() } : {}),
         ...(dto.defaultDivision !== undefined
@@ -437,14 +618,18 @@ export class BlockerTaxonomyService {
       {
         code: existing.code,
         groupName: existing.groupName,
+        groupOrder: existing.groupOrder,
         name: existing.name,
+        sortOrder: existing.sortOrder,
         defaultDivision: existing.defaultDivision,
         isActive: existing.isActive,
       },
       {
         code: updated.code,
         groupName: updated.groupName,
+        groupOrder: updated.groupOrder,
         name: updated.name,
+        sortOrder: updated.sortOrder,
         defaultDivision: updated.defaultDivision,
         isActive: updated.isActive,
       },
@@ -456,27 +641,88 @@ export class BlockerTaxonomyService {
     return updated;
   }
 
-  async createImpact(actorUserId: string, dto: CreateBlockerImpactDto) {
-    const code = normalizeTaxonomyCode(dto.code?.trim() || dto.name);
-    const existing = await (this.prisma as any).blockerImpactConfig.findUnique({
-      where: { code },
-    });
+  async reorderCategoryGroups(actorUserId: string, dto: ReorderBlockerCategoryGroupsDto) {
+    for (const item of dto.groups) {
+      const groupName = item.groupName.trim();
+      const targetOrder =
+        groupName === FALLBACK_GROUP_NAME ? FALLBACK_GROUP_ORDER : item.groupOrder;
 
-    if (existing) {
+      if ((this.prisma as any).blockerCategory?.updateMany) {
+        await (this.prisma as any).blockerCategory.updateMany({
+          where: { groupName },
+          data: {
+            groupOrder: targetOrder,
+            updatedByUserId: actorUserId,
+          },
+        });
+      }
+    }
+
+    // Pastikan kategori cadangan OTHER tetap di posisi terbawah
+    if ((this.prisma as any).blockerCategory?.updateMany) {
+      await (this.prisma as any).blockerCategory.updateMany({
+        where: { code: 'OTHER' },
+        data: { groupOrder: FALLBACK_GROUP_ORDER, sortOrder: FALLBACK_GROUP_ORDER },
+      });
+    }
+
+    await this.writeAuditLog(
+      actorUserId,
+      'BLOCKER_CATEGORY_GROUPS_REORDERED',
+      'GROUPS',
+      null,
+      dto.groups.map((g) => ({
+        groupName: g.groupName.trim(),
+        groupOrder: g.groupName.trim() === FALLBACK_GROUP_NAME ? FALLBACK_GROUP_ORDER : g.groupOrder,
+      })),
+    );
+
+    return this.getAdminTaxonomy();
+  }
+
+  async createImpact(actorUserId: string, dto: CreateBlockerImpactDto) {
+    const trimmedName = dto.name.trim();
+    const allImpacts = await this.loadRawImpacts();
+    const duplicateName = allImpacts.find(
+      (i) => String(i.name || '').trim().toLowerCase() === trimmedName.toLowerCase(),
+    );
+    if (duplicateName) {
       throw new AppException({
         code: ErrorCode.VALIDATION_FAILED,
-        message: `Dampak kendala dengan kode "${code}" sudah terdaftar. Gunakan nama atau kode lain.`,
+        message: `Jenis dampak dengan nama "${trimmedName}" sudah terdaftar. Gunakan nama lain.`,
         statusCode: HttpStatus.CONFLICT,
       });
     }
 
+    let code: string;
+    if (dto.code?.trim()) {
+      code = normalizeTaxonomyCode(dto.code.trim());
+      const existing = await (this.prisma as any).blockerImpactConfig.findUnique({
+        where: { code },
+      });
+      if (existing) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Dampak kendala dengan kode "${code}" sudah terdaftar. Gunakan nama atau kode lain.`,
+          statusCode: HttpStatus.CONFLICT,
+        });
+      }
+    } else {
+      code = await this.generateUniqueCode('blockerImpactConfig', trimmedName);
+    }
+
+    const regularOrders = allImpacts
+      .filter((i) => Number(i.sortOrder ?? 0) < 900)
+      .map((i) => Number(i.sortOrder ?? 0));
+    const nextImpactOrder = regularOrders.length > 0 ? Math.max(...regularOrders) + 10 : 10;
+
     const created = await (this.prisma as any).blockerImpactConfig.create({
       data: {
         code,
-        name: dto.name.trim(),
+        name: trimmedName,
         meaning: dto.meaning.trim(),
         examples: dto.examples.trim(),
-        sortOrder: dto.sortOrder ?? 200,
+        sortOrder: dto.sortOrder ?? nextImpactOrder,
         isActive: true,
         isSystemDefault: false,
         createdByUserId: actorUserId,

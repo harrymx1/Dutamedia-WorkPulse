@@ -221,6 +221,7 @@ model BlockerCategory {
   id                   String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   code                 String             @unique @db.VarChar(64)
   groupName            String             @map("group_name") @db.VarChar(120)
+  groupOrder           Int                @default(100) @map("group_order")
   name                 String             @db.VarChar(150)
   examples             String             @db.Text
   defaultDivision      CanonicalFunction? @map("default_division")
@@ -234,6 +235,7 @@ model BlockerCategory {
   updatedAt            DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   @@index([isActive, sortOrder], map: "idx_blocker_categories_active_sort")
+  @@index([isActive, groupOrder, sortOrder], map: "idx_blocker_categories_active_group_sort")
   @@map("blocker_categories")
 }
 

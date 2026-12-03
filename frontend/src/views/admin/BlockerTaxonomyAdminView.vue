@@ -15,6 +15,8 @@ import {
   AlertTriangle,
   X,
   RefreshCw,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-vue-next';
 
 interface CategoryOwnerSummary {
@@ -30,6 +32,7 @@ interface AdminCategoryItem {
   id: string;
   code: string;
   groupName: string;
+  groupOrder: number;
   name: string;
   examples: string;
   defaultDivision: string | null;
@@ -39,6 +42,13 @@ interface AdminCategoryItem {
   isSystemDefault: boolean;
   ticketCount: number;
   activeOwner: CategoryOwnerSummary | null;
+}
+
+interface GroupMetaItem {
+  groupName: string;
+  groupOrder: number;
+  count: number;
+  isFallbackGroup: boolean;
 }
 
 interface AdminImpactItem {
@@ -76,9 +86,11 @@ const statusFilter = ref<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
 
 const categories = ref<AdminCategoryItem[]>([]);
 const impacts = ref<AdminImpactItem[]>([]);
+const groupsMeta = ref<GroupMetaItem[]>([]);
 const existingGroups = ref<string[]>([]);
 const divisionOptions = ref<DivisionOption[]>([]);
 const eligibleOwners = ref<EligibleOwnerOption[]>([]);
+const reorderingGroups = ref(false);
 
 const toastMessage = ref<string | null>(null);
 const errorMessage = ref<string | null>(null);
@@ -152,34 +164,50 @@ const filteredCategories = computed(() => {
 });
 
 const groupedFilteredCategories = computed(() => {
-  const groupOrder = new Map<string, number>();
-  existingGroups.value.forEach((g, idx) => groupOrder.set(g, idx));
+  const groupOrderMap = new Map<string, number>();
+  groupsMeta.value.forEach((g) => groupOrderMap.set(g.groupName, g.groupOrder));
+  if (groupOrderMap.size === 0) {
+    existingGroups.value.forEach((g, idx) => groupOrderMap.set(g, (idx + 1) * 10));
+  }
 
   const map = new Map<string, AdminCategoryItem[]>();
   for (const cat of filteredCategories.value) {
-    const key = cat.groupName || 'Lainnya';
+    const key = cat.groupName || '5. Lainnya';
     if (!map.has(key)) map.set(key, []);
     map.get(key)!.push(cat);
   }
 
-  const orderedEntries = Array.from(map.entries()).sort(([a], [b]) => {
-    const idxA = groupOrder.has(a) ? groupOrder.get(a)! : 9999;
-    const idxB = groupOrder.has(b) ? groupOrder.get(b)! : 9999;
-    if (idxA !== idxB) return idxA - idxB;
+  const orderedEntries = Array.from(map.entries()).sort(([a, itemsA], [b, itemsB]) => {
+    const ordA = itemsA[0]?.groupOrder ?? groupOrderMap.get(a) ?? (a === '5. Lainnya' ? 999 : 100);
+    const ordB = itemsB[0]?.groupOrder ?? groupOrderMap.get(b) ?? (b === '5. Lainnya' ? 999 : 100);
+    if (ordA !== ordB) return ordA - ordB;
     return a.localeCompare(b);
   });
 
   let seq = 0;
-  return orderedEntries.map(([groupName, items]) => ({
-    groupName,
-    items: [...items]
-      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
-      .map((cat) => {
-        seq += 1;
-        return { ...cat, displayIndex: seq };
-      }),
-  }));
+  return orderedEntries.map(([groupName, items]) => {
+    const gMeta = groupsMeta.value.find((g) => g.groupName === groupName);
+    const isFallbackGroup =
+      Boolean(gMeta?.isFallbackGroup) ||
+      groupName === '5. Lainnya' ||
+      items.some((i) => i.code === 'OTHER');
+    return {
+      groupName,
+      groupOrder: items[0]?.groupOrder ?? gMeta?.groupOrder ?? 100,
+      isFallbackGroup,
+      items: [...items]
+        .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
+        .map((cat) => {
+          seq += 1;
+          return { ...cat, displayIndex: seq };
+        }),
+    };
+  });
 });
+
+const isGroupReorderAllowed = computed(
+  () => !searchQuery.value.trim() && statusFilter.value === 'ALL',
+);
 
 const filteredImpacts = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
@@ -202,6 +230,7 @@ async function loadData() {
     const res = await apiClient<{
       categories: AdminCategoryItem[];
       impacts: AdminImpactItem[];
+      groupsMeta?: GroupMetaItem[];
       existingGroups: string[];
       divisionOptions: DivisionOption[];
       eligibleOwners: EligibleOwnerOption[];
@@ -210,6 +239,7 @@ async function loadData() {
     if (res.data) {
       categories.value = res.data.categories || [];
       impacts.value = res.data.impacts || [];
+      groupsMeta.value = res.data.groupsMeta || [];
       existingGroups.value = res.data.existingGroups || [];
       divisionOptions.value = res.data.divisionOptions || [];
       eligibleOwners.value = res.data.eligibleOwners || [];
@@ -221,9 +251,15 @@ async function loadData() {
   }
 }
 
-function computeNextCategorySortOrder(): number {
+function computeNextCategorySortOrder(targetGroupName?: string): number {
+  const gName = (targetGroupName || '').trim().toLowerCase();
   const regularOrders = categories.value
-    .filter((c) => c.code !== 'OTHER' && c.sortOrder < 900)
+    .filter(
+      (c) =>
+        c.code !== 'OTHER' &&
+        c.sortOrder < 900 &&
+        (!gName || c.groupName.trim().toLowerCase() === gName),
+    )
     .map((c) => c.sortOrder);
   const maxOrder = regularOrders.length > 0 ? Math.max(...regularOrders) : 0;
   return maxOrder + 10;
@@ -248,7 +284,7 @@ function openCreateCategoryModal() {
     groupName: defaultGroup,
     examples: '',
     defaultDivision: '',
-    sortOrder: computeNextCategorySortOrder(),
+    sortOrder: computeNextCategorySortOrder(defaultGroup),
   };
   showCategoryModal.value = true;
 }
@@ -276,8 +312,73 @@ function openEditCategoryModal(cat: AdminCategoryItem) {
 function handleGroupModeChange() {
   if (catFormGroupMode.value === CUSTOM_GROUP_OPTION) {
     catForm.value.groupName = catFormCustomGroup.value.trim();
+    if (!editingCategory.value) {
+      catForm.value.sortOrder = 10;
+    }
   } else {
     catForm.value.groupName = catFormGroupMode.value;
+    if (!editingCategory.value) {
+      catForm.value.sortOrder = computeNextCategorySortOrder(catFormGroupMode.value);
+    }
+  }
+}
+
+function canMoveGroupUp(groupIndex: number, group: { isFallbackGroup: boolean }): boolean {
+  if (!isGroupReorderAllowed.value || group.isFallbackGroup) return false;
+  return groupIndex > 0;
+}
+
+function canMoveGroupDown(
+  groupIndex: number,
+  group: { isFallbackGroup: boolean },
+  allGroups: Array<{ isFallbackGroup: boolean }>,
+): boolean {
+  if (!isGroupReorderAllowed.value || group.isFallbackGroup) return false;
+  const nextGroup = allGroups[groupIndex + 1];
+  return Boolean(nextGroup && !nextGroup.isFallbackGroup);
+}
+
+async function moveGroupOrder(groupIndex: number, direction: -1 | 1) {
+  const list = groupedFilteredCategories.value;
+  const targetIdx = groupIndex + direction;
+  if (targetIdx < 0 || targetIdx >= list.length) return;
+  if (list[groupIndex].isFallbackGroup || list[targetIdx].isFallbackGroup) return;
+
+  const nonFallback = list.filter((g) => !g.isFallbackGroup);
+  const idxA = nonFallback.findIndex((g) => g.groupName === list[groupIndex].groupName);
+  const idxB = nonFallback.findIndex((g) => g.groupName === list[targetIdx].groupName);
+  if (idxA < 0 || idxB < 0) return;
+
+  const reordered = [...nonFallback];
+  const temp = reordered[idxA];
+  reordered[idxA] = reordered[idxB];
+  reordered[idxB] = temp;
+
+  const payloadGroups = [
+    ...reordered.map((g, i) => ({
+      groupName: g.groupName,
+      groupOrder: (i + 1) * 10,
+    })),
+    ...list
+      .filter((g) => g.isFallbackGroup)
+      .map((g) => ({
+        groupName: g.groupName,
+        groupOrder: 999,
+      })),
+  ];
+
+  reorderingGroups.value = true;
+  try {
+    await apiClient('/admin/blocker-taxonomy/groups/reorder', {
+      method: 'PATCH',
+      body: JSON.stringify({ groups: payloadGroups }),
+    });
+    showToast(`Urutan kelompok "${list[groupIndex].groupName}" berhasil diperbarui.`);
+    await Promise.all([loadData(), loadBlockerTaxonomy(true)]);
+  } catch (err: any) {
+    showToast(err instanceof ApiError ? err.message : 'Gagal mengubah urutan kelompok kategori.', true);
+  } finally {
+    reorderingGroups.value = false;
   }
 }
 
@@ -319,12 +420,11 @@ async function saveCategory() {
       await apiClient('/admin/blocker-taxonomy/categories', {
         method: 'POST',
         body: JSON.stringify({
-          code: catForm.value.code.trim() || undefined,
           name: catForm.value.name.trim(),
           groupName: catForm.value.groupName.trim(),
           examples: catForm.value.examples.trim(),
           defaultDivision: catForm.value.defaultDivision || null,
-          sortOrder: Number(catForm.value.sortOrder) || 200,
+          sortOrder: Number(catForm.value.sortOrder) || 10,
         }),
       });
       showToast(`Kategori baru "${catForm.value.name.trim()}" berhasil ditambahkan.`);
@@ -412,11 +512,10 @@ async function saveImpact() {
       await apiClient('/admin/blocker-taxonomy/impacts', {
         method: 'POST',
         body: JSON.stringify({
-          code: impForm.value.code.trim() || undefined,
           name: impForm.value.name.trim(),
           meaning: impForm.value.meaning.trim(),
           examples: impForm.value.examples.trim(),
-          sortOrder: Number(impForm.value.sortOrder) || 200,
+          sortOrder: Number(impForm.value.sortOrder) || 100,
         }),
       });
       showToast(`Dampak baru "${impForm.value.name.trim()}" berhasil ditambahkan.`);
@@ -605,6 +704,9 @@ onMounted(() => {
         </div>
 
         <div class="filter-controls">
+          <span v-if="activeTab === 'categories'" class="sort-order-hint">
+            Urutan: Kelompok dulu → Kategori di dalam kelompok
+          </span>
           <div class="search-wrap">
             <Search :size="15" class="search-icon" />
             <input
@@ -630,13 +732,41 @@ onMounted(() => {
         </div>
         <div v-else class="category-groups-stack">
           <div
-            v-for="group in groupedFilteredCategories"
+            v-for="(group, gIdx) in groupedFilteredCategories"
             :key="group.groupName"
             class="category-group-section"
           >
             <div class="category-group-head">
-              <h2 class="category-group-title">{{ group.groupName }}</h2>
-              <span class="category-group-count">{{ group.items.length }} kategori</span>
+              <div class="category-group-title-wrap">
+                <span class="group-seq-badge">Kelompok #{{ gIdx + 1 }}</span>
+                <h2 class="category-group-title">{{ group.groupName }}</h2>
+              </div>
+              <div class="category-group-actions">
+                <div v-if="!group.isFallbackGroup" class="group-order-btns">
+                  <button
+                    type="button"
+                    class="btn-group-move"
+                    :disabled="reorderingGroups || !canMoveGroupUp(gIdx, group)"
+                    title="Naikkan urutan kelompok"
+                    :data-testid="`btn-move-group-up-${gIdx}`"
+                    @click="moveGroupOrder(gIdx, -1)"
+                  >
+                    <ArrowUp :size="13" /> Naik
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-group-move"
+                    :disabled="reorderingGroups || !canMoveGroupDown(gIdx, group, groupedFilteredCategories)"
+                    title="Turunkan urutan kelompok"
+                    :data-testid="`btn-move-group-down-${gIdx}`"
+                    @click="moveGroupOrder(gIdx, 1)"
+                  >
+                    <ArrowDown :size="13" /> Turun
+                  </button>
+                </div>
+                <span v-else class="group-pinned-note">Posisi akhir baku</span>
+                <span class="category-group-count">{{ group.items.length }} kategori</span>
+              </div>
             </div>
             <div class="card-list">
               <article
@@ -705,7 +835,7 @@ onMounted(() => {
                     </template>
                     <template v-else>Belum ditetapkan</template>
                   </span>
-                  <span><strong>Urutan Tampil:</strong> {{ cat.sortOrder }}</span>
+                  <span><strong>Urutan di Kelompok:</strong> {{ cat.sortOrder }}</span>
                   <span><strong>Dipakai di Tiket:</strong> {{ cat.ticketCount }} tiket</span>
                 </div>
               </article>
@@ -783,11 +913,6 @@ onMounted(() => {
             <input v-model="catForm.name" type="text" required placeholder="Misal: Logistik & Pengiriman" />
           </div>
 
-          <div v-if="!editingCategory" class="form-field">
-            <label>Kode Sistem (Opsional — otomatis dibuat dari nama jika dikosongkan)</label>
-            <input v-model="catForm.code" type="text" placeholder="Misal: LOGISTIK_PENGIRIMAN" />
-          </div>
-
           <div class="form-field">
             <label for="cat-group-select">Kelompok Kategori *</label>
             <select
@@ -833,7 +958,7 @@ onMounted(() => {
             </div>
 
             <div class="form-field">
-              <label>Urutan Tampil</label>
+              <label>Urutan di Dalam Kelompok</label>
               <input v-model.number="catForm.sortOrder" type="number" min="1" max="9999" />
             </div>
           </div>
@@ -863,11 +988,6 @@ onMounted(() => {
           <div class="form-field">
             <label>Nama Jenis Dampak *</label>
             <input v-model="impForm.name" type="text" required placeholder="Misal: Reputasi & Media Sosial" />
-          </div>
-
-          <div v-if="!editingImpact" class="form-field">
-            <label>Kode Sistem (Opsional — otomatis dibuat dari nama jika dikosongkan)</label>
-            <input v-model="impForm.code" type="text" placeholder="Misal: REPUTASI_PUBLIK" />
           </div>
 
           <div class="form-field">
@@ -1141,8 +1261,26 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  flex-wrap: wrap;
   padding: 6px 2px 6px 10px;
   border-left: 3px solid var(--color-brand-primary, #00674D);
+}
+
+.category-group-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.group-seq-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--color-brand-primary, #00674D);
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border-strong, #A9C7BC);
+  padding: 2px 8px;
+  border-radius: 6px;
 }
 
 .category-group-title {
@@ -1150,6 +1288,59 @@ onMounted(() => {
   font-size: 0.95rem;
   font-weight: 700;
   color: var(--color-text-primary, #0E211B);
+}
+
+.category-group-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.group-order-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.btn-group-move {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border-subtle, #DCE7E2);
+  background: var(--color-surface, #ffffff);
+  color: var(--color-text-primary, #0E211B);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-group-move:hover:not(:disabled) {
+  background: var(--color-brand-tint, #E6F4EE);
+  border-color: var(--color-brand-primary, #00674D);
+  color: var(--color-brand-primary, #00674D);
+}
+
+.btn-group-move:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.group-pinned-note {
+  font-size: 0.72rem;
+  color: var(--color-text-secondary, #5C6E68);
+  font-style: italic;
+}
+
+.sort-order-hint {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-brand-primary, #00674D);
+  background: var(--color-brand-tint, #E6F4EE);
+  padding: 5px 10px;
+  border-radius: 999px;
 }
 
 .category-group-count {

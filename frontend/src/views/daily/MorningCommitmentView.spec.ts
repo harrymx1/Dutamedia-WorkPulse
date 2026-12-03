@@ -864,7 +864,8 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     await copyPanel.find('.panel-head').trigger('click');
 
     // 1. Peringatan amber muncul pada Carry-Over #2 dengan teks 2+ hari berturut-turut
-    expect(copyPanel.text()).toContain('Carry-Over #2');
+    expect(copyPanel.text()).toContain('Carry-Over Berulang · Hari ke-2');
+    expect(copyPanel.text()).toContain('Carry-Over · Hari ke-1');
     expect(copyPanel.text()).toContain('Tugas berlanjut 2+ hari berturut-turut — Disarankan YELLOW (Waspada)');
     expect(copyPanel.text()).toContain('Sumber:');
     expect(copyPanel.text()).toContain('Keputusan EOD:');
@@ -879,9 +880,10 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     expect(applySelectedBtn.exists()).toBe(true);
     await applySelectedBtn.trigger('click');
 
-    // 3. Kedua slot otomatis terisi dan slot AMBER otomatis mengisi Potensi Kendala dari Catatan EOD Kemarin
+    // 3. Kedua slot otomatis terisi dan slot berulang menyorot peringatan carry-over berulang
     const slotCards = wrapper.findAll('.slot-card');
     expect(slotCards.length).toBe(2);
+    expect(slotCards[0].find('[data-testid="carry-over-recurring-alert"]').exists()).toBe(true);
     expect(slotCards[0].find('textarea').element.value).toBe('Finalisasi spesifikasi penagihan PRJ-PORTAL');
     const slot0Textareas = slotCards[0].findAll('textarea');
     expect(slot0Textareas[1].element.value).toBe('Masih menunggu tabel tarif pajak final dari Finance');

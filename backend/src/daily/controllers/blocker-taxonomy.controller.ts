@@ -19,6 +19,7 @@ import {
   AssignBlockerCategoryOwnerDto,
   CreateBlockerCategoryDto,
   CreateBlockerImpactDto,
+  ReorderBlockerCategoryGroupsDto,
   UpdateBlockerCategoryDto,
   UpdateBlockerImpactDto,
 } from '../dto/blocker-taxonomy.dto';
@@ -59,6 +60,15 @@ export class BlockerTaxonomyController {
     @Body() dto: UpdateBlockerCategoryDto,
   ) {
     return this.taxonomyService.updateCategory(req.user.id, id, dto);
+  }
+
+  @Patch(['admin/blocker-taxonomy/groups/reorder', 'api/admin/blocker-taxonomy/groups/reorder'])
+  @Roles(CanonicalRole.SYSTEM_ADMIN, CanonicalRole.HRGA, CanonicalRole.CEO_MANAGEMENT)
+  async reorderCategoryGroups(
+    @Req() req: any,
+    @Body() dto: ReorderBlockerCategoryGroupsDto,
+  ) {
+    return this.taxonomyService.reorderCategoryGroups(req.user.id, dto);
   }
 
   @Post(['admin/blocker-taxonomy/impacts', 'api/admin/blocker-taxonomy/impacts'])

@@ -11,6 +11,11 @@ import { apiClient } from '../../api/client';
 import { formatTimeWib, formatDateSpanWib, formatDateWib, formatWeekdayDateWib } from '../../utils/dateTime';
 import { formatRiskCode } from '../../utils/riskLabels';
 import {
+  formatCarryOverBadgeLabel,
+  formatCarryOverReminder,
+  isRecurringCarryOver,
+} from '../../utils/carryOver';
+import {
   CheckCircle2,
   AlertCircle,
   Lock,
@@ -1011,7 +1016,12 @@ onMounted(() => {
             }}
           </div>
           <div v-else-if="!isFormLocked" class="eval-list">
-            <div v-for="c in commitments" :key="c.id" class="eval-card">
+            <div
+              v-for="c in commitments"
+              :key="c.id"
+              class="eval-card"
+              :class="{ 'recurring-carryover-card': isRecurringCarryOver(c.carryOverDaysCount) }"
+            >
               <div class="eval-header">
                 <div class="eval-title-group">
                   <span class="eval-idx">#{{ c.sequenceNo }}</span>
@@ -1021,10 +1031,20 @@ onMounted(() => {
                   <span class="badge" :class="c.initialRisk === 'GREEN' ? 'badge-active' : c.initialRisk === 'AMBER' ? 'badge-warning' : 'badge-danger'">
                     Pagi: {{ formatRiskCode(c.initialRisk) }}
                   </span>
-                  <span v-if="c.carryOverDaysCount > 0" class="badge badge-neutral">
-                    Carry-Over #{{ c.carryOverDaysCount }}
+                  <span
+                    v-if="c.carryOverDaysCount > 0"
+                    class="badge"
+                    :class="isRecurringCarryOver(c.carryOverDaysCount) ? 'badge-carryover-recurring' : 'badge-warning'"
+                    data-testid="carry-over-badge"
+                  >
+                    <AlertTriangle v-if="isRecurringCarryOver(c.carryOverDaysCount)" :size="12" />
+                    {{ formatCarryOverBadgeLabel(c.carryOverDaysCount) }}
                   </span>
                 </div>
+              </div>
+              <div v-if="isRecurringCarryOver(c.carryOverDaysCount)" class="carryover-recurring-alert" data-testid="carry-over-recurring-alert">
+                <AlertTriangle :size="14" />
+                <span>{{ formatCarryOverReminder(c.carryOverDaysCount) }}</span>
               </div>
 
               <!-- Radio Outcome Selection -->
@@ -1120,13 +1140,22 @@ onMounted(() => {
               v-for="c in commitments"
               :key="`summary-c-${c.id}`"
               class="eod-summary-card"
-              :class="getSummaryBorderClass(c.outcome)"
+              :class="[
+                getSummaryBorderClass(c.outcome),
+                { 'recurring-carryover-card': isRecurringCarryOver(c.carryOverDaysCount) },
+              ]"
             >
               <div class="summary-card-top">
                 <div class="eval-title-group">
                   <span class="eval-idx">Komitmen #{{ c.sequenceNo }}</span>
-                  <span v-if="c.carryOverDaysCount > 0" class="badge badge-neutral">
-                    Carry-Over #{{ c.carryOverDaysCount }}
+                  <span
+                    v-if="c.carryOverDaysCount > 0"
+                    class="badge"
+                    :class="isRecurringCarryOver(c.carryOverDaysCount) ? 'badge-carryover-recurring' : 'badge-warning'"
+                    data-testid="carry-over-badge"
+                  >
+                    <AlertTriangle v-if="isRecurringCarryOver(c.carryOverDaysCount)" :size="12" />
+                    {{ formatCarryOverBadgeLabel(c.carryOverDaysCount) }}
                   </span>
                 </div>
                 <div class="badges-row">
@@ -2742,4 +2771,33 @@ textarea.input-control {
     top: 16px;
   }
 }
+.badge-carryover-recurring {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #FFEDD5;
+  color: #9A3412;
+  border: 1px solid #FDBA74;
+  font-weight: 700;
+}
+
+.recurring-carryover-card {
+  border-left: 4px solid #EA580C !important;
+  box-shadow: 0 2px 10px rgba(234, 88, 12, 0.08);
+}
+
+.carryover-recurring-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: #FFF7ED;
+  border: 1px solid #FDBA74;
+  color: #9A3412;
+  font-size: 0.78rem;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
 </style>

@@ -18,6 +18,7 @@ describe('BlockerTaxonomyService (Gelombang 2B — Master Kategori & Dampak Dina
         findUnique: vi.fn().mockResolvedValue(null),
         create: vi.fn(),
         update: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       blockerImpactConfig: {
         findMany: vi.fn().mockResolvedValue([]),
@@ -150,5 +151,160 @@ describe('BlockerTaxonomyService (Gelombang 2B — Master Kategori & Dampak Dina
     ]);
     await expect(service.validateImpactCodes(['TASK', 'TASK'])).rejects.toThrow(/duplikat/i);
     await expect(service.validateImpactCodes(['UNKNOWN_CODE'])).rejects.toThrow(/tidak valid/i);
+  });
+
+  it('auto-generates unique taxonomy code with numeric suffix when base code already exists', async () => {
+    mockPrisma.blockerCategory.findUnique
+      .mockResolvedValueOnce({ id: 'old-cat', code: 'LOGISTIK_KANTOR' })
+      .mockResolvedValueOnce(null);
+    mockPrisma.blockerCategory.findMany.mockResolvedValue([
+      {
+        id: 'cat-1',
+        code: 'OFFICE_FACILITY',
+        groupName: '2. Kantor & Perangkat',
+        groupOrder: 20,
+        name: 'Fasilitas & Sarana Kantor',
+        examples: 'Listrik mati',
+        sortOrder: 30,
+        isActive: true,
+      },
+    ]);
+    mockPrisma.blockerCategory.create.mockImplementation(async ({ data }: any) => ({
+      id: 'cat-new',
+      ...data,
+    }));
+
+    const created = await service.createCategory('admin-1', {
+      groupName: '2. Kantor & Perangkat',
+      name: 'Logistik Kantor',
+      examples: 'Pengiriman perlengkapan kerja tertunda di kurir',
+    });
+
+    expect(created.code).toBe('LOGISTIK_KANTOR_2');
+    expect(created.groupOrder).toBe(20);
+    expect(created.sortOrder).toBe(40);
+  });
+
+  it('rejects duplicate category or impact name (case-insensitive) cleanly', async () => {
+    mockPrisma.blockerCategory.findMany.mockResolvedValue([
+      {
+        id: 'cat-1',
+        code: 'NETWORK',
+        groupName: '2. Kantor & Perangkat',
+        groupOrder: 20,
+        name: 'Jaringan & Koneksi',
+        examples: 'WiFi putus',
+        sortOrder: 10,
+        isActive: true,
+      },
+    ]);
+
+    await expect(
+      service.createCategory('admin-1', {
+        groupName: '2. Kantor & Perangkat',
+        name: '  jaringan & koneksi  ',
+        examples: 'Contoh duplikat nama kategori',
+      }),
+    ).rejects.toThrow(/sudah terdaftar/i);
+
+    mockPrisma.blockerImpactConfig.findMany.mockResolvedValue([
+      { code: 'TASK', name: 'Tugas Pribadi', meaning: 'M', examples: 'E', sortOrder: 10, isActive: true },
+    ]);
+
+    await expect(
+      service.createImpact('admin-1', {
+        name: 'tugas pribadi',
+        meaning: 'Arti duplikat dampak',
+        examples: 'Contoh duplikat dampak',
+      }),
+    ).rejects.toThrow(/sudah terdaftar/i);
+  });
+
+  it('sorts categories 2-level by groupOrder first, then per-group sortOrder, keeping OTHER last', async () => {
+    mockPrisma.blockerCategory.findMany.mockResolvedValue([
+      {
+        id: 'c-other',
+        code: 'OTHER',
+        groupName: '5. Lainnya',
+        groupOrder: 999,
+        name: 'Kendala Lainnya',
+        examples: 'Lainnya',
+        sortOrder: 999,
+        isActive: true,
+      },
+      {
+        id: 'c-g2-2',
+        code: 'WORK_DEVICE',
+        groupName: '2. Kantor & Perangkat',
+        groupOrder: 20,
+        name: 'Perangkat Kerja',
+        examples: 'Laptop rusak',
+        sortOrder: 20,
+        isActive: true,
+      },
+      {
+        id: 'c-g1-1',
+        code: 'TECHNICAL',
+        groupName: '1. Teknis & Sistem',
+        groupOrder: 10,
+        name: 'Teknis & Kode Program',
+        examples: 'Bug',
+        sortOrder: 10,
+        isActive: true,
+      },
+      {
+        id: 'c-g2-1',
+        code: 'NETWORK',
+        groupName: '2. Kantor & Perangkat',
+        groupOrder: 20,
+        name: 'Jaringan & Koneksi',
+        examples: 'Internet mati',
+        sortOrder: 10,
+        isActive: true,
+      },
+    ]);
+
+    const pub = await service.getPublicTaxonomy();
+    expect(pub.groups.map((g) => g.groupLabel)).toEqual([
+      '1. Teknis & Sistem',
+      '2. Kantor & Perangkat',
+      '5. Lainnya',
+    ]);
+    expect(pub.categories.map((c) => c.code)).toEqual([
+      'TECHNICAL',
+      'NETWORK',
+      'WORK_DEVICE',
+      'OTHER',
+    ]);
+
+    const adminRes = await service.getAdminTaxonomy();
+    expect(adminRes.groupsMeta.map((g) => g.groupName)).toEqual([
+      '1. Teknis & Sistem',
+      '2. Kantor & Perangkat',
+      '5. Lainnya',
+    ]);
+  });
+
+  it('reorders category groups while keeping 5. Lainnya / OTHER pinned at 999', async () => {
+    await service.reorderCategoryGroups('admin-1', {
+      groups: [
+        { groupName: '2. Kantor & Perangkat', groupOrder: 10 },
+        { groupName: '1. Teknis & Sistem', groupOrder: 20 },
+        { groupName: '5. Lainnya', groupOrder: 5 },
+      ],
+    });
+
+    expect(mockPrisma.blockerCategory.updateMany).toHaveBeenCalledWith({
+      where: { groupName: '2. Kantor & Perangkat' },
+      data: { groupOrder: 10, updatedByUserId: 'admin-1' },
+    });
+    expect(mockPrisma.blockerCategory.updateMany).toHaveBeenCalledWith({
+      where: { groupName: '5. Lainnya' },
+      data: { groupOrder: 999, updatedByUserId: 'admin-1' },
+    });
+    expect(mockPrisma.blockerCategory.updateMany).toHaveBeenCalledWith({
+      where: { code: 'OTHER' },
+      data: { groupOrder: 999, sortOrder: 999 },
+    });
   });
 });
