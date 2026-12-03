@@ -12,7 +12,7 @@
 | Gelombang | Fokus Utama | Cakupan Item | Status | Commit & Bukti Uji |
 |---|---|---|---|---|
 | **Gelombang 1** | Perapihan Cepat UI, Master Kategori 2 Tingkat, & Sorotan Carry-Over Dasar | Pres #2: `#1`, `#2`, `#3`, `#10` (dasar) | `SELESAI & TERUJI` | `b985fed` + `43fe1aa` · Migrasi `20261203000000` diterapkan; backend 37/37 & frontend 41/41 lulus; Smoke test Chrome live **LULUS 100%** (HTTP 200 reorder + sinkron instan ke `/raise-blockers`, 0 error) |
-| **Gelombang 2A** | Daily Team Pulse & Ringkasan Output Tim Lengkap + Deteksi Risiko Disembunyikan | Pres #2: `#4`, `#10` (penuh), `#11` (non-poin) | `BELUM DIMULAI` | — |
+| **Gelombang 2A** | Daily Team Pulse & Ringkasan Output Tim Lengkap + Deteksi Risiko Disembunyikan | Pres #2: `#4`, `#10` (penuh), `#11` (non-poin) | `SIAP UJI LIVE (Build & Unit Test Lulus)` | Filter `Hari Ini / Kemarin / Pekan Ini / 1 Bulan`; backend 37/37 suite (322 tests) + frontend 41/41 suite (285 tests) & build lulus |
 | **Gelombang 2B** | Laporan Bantuan Lintas Tim + Laporan Kategori Kendala & Beban Kerja Tim | Pres #2: `#5`, `#6` | `BELUM DIMULAI` | — |
 | **Gelombang 3** | Mesin Waktu Kerja Adil (`Jam Kerja` vs `Darurat 24/7`) & Eskalasi Otomatis Tiket Macet | `IMP-065` + penyesuaian Darurat 24/7 | `BELUM DIMULAI` | — |
 | **Gelombang 4** | Notifikasi Status Kritis Nyata ke Atasan via Telegram Bot *(+ Slot Email SMTP)* | Pres #2: `#8` | `BELUM DIMULAI` | — |

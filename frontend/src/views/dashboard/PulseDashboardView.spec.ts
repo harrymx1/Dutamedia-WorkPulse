@@ -314,5 +314,188 @@ describe('PulseDashboardView.vue (Prototipe 08 / EP12 - Pulse Dashboard & Except
         ([u]) => String(u).includes('/dashboard/metrics') && String(u).includes('period=week'),
       ),
     ).toBe(true);
+
+    await periodSelect.setValue('month');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(wrapper.text()).toContain('Personil Butuh Bantuan 1 Bulan Terakhir');
+    expect(
+      fetchMock.mock.calls.some(
+        ([u]) => String(u).includes('/dashboard/metrics') && String(u).includes('period=month'),
+      ),
+    ).toBe(true);
+  });
+
+  it('renders Gelombang 2A Daily Team Pulse: completion ratio, hidden-risk warning, full member outputs modal with evidence, missing list, and recurring carry-overs', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/dashboard/metrics')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: {
+              totalEmployees: 3,
+              submittedCount: 2,
+              noSubmissionCount: 1,
+              amberCommitmentsCount: 1,
+              redCommitmentsCount: 1,
+              unacknowledgedBlockersCount: 0,
+              completionRatePercent: 67,
+              outputSummary: {
+                totalCommitments: 4,
+                completedCount: 3,
+                partialCount: 0,
+                notCompletedCount: 1,
+                cancelledCount: 0,
+                pendingOutcomeCount: 0,
+                additionalWorksCount: 1,
+                additionalCompletedCount: 1,
+                evaluableCount: 4,
+                outputCompletionRatioPct: 75,
+                totalCarryOverCount: 1,
+                recurringCarryOverCount: 1,
+              },
+              warnings: [
+                {
+                  id: 'w-hidden-1',
+                  type: 'HIDDEN_RISK_SUSPECTED',
+                  severity: 'CRITICAL',
+                  title: 'Indikasi Risiko Disembunyikan (Perlu Verifikasi Atasan)',
+                  userName: 'Budi Santoso',
+                  function: 'Engineering',
+                  description: 'Komitmen terus dilaporkan GREEN lalu gagal di hari H.',
+                  recommendation: 'Cek fakta lapangan bersama karyawan terkait.',
+                  actionUrl: '/coaching',
+                  actionLabel: 'Tinjau & Catat',
+                },
+              ],
+              notSubmittedList: [
+                {
+                  userId: 'u-miss',
+                  fullName: 'Siti Rahayu',
+                  jobTitle: 'Backend Developer',
+                  function: 'Engineering',
+                  employmentStatus: 'PERMANENT',
+                  hasSubmittedMorning: false,
+                  hasSubmittedEod: false,
+                  missingStatus: 'BOTH',
+                  missingLabel: 'Belum Morning & EOD',
+                },
+              ],
+              carryOverList: [
+                {
+                  id: 'co-1',
+                  userId: 'u-budi',
+                  userName: 'Budi Santoso',
+                  jobTitle: 'Frontend Developer',
+                  function: 'Engineering',
+                  workDate: '2026-12-03',
+                  taskText: 'Integrasi gateway klien',
+                  projectCode: 'PRJ-PORTAL',
+                  carryOverDaysCount: 3,
+                  isRecurring: true,
+                  initialRisk: 'GREEN',
+                  outcome: 'NOT_COMPLETED',
+                  continuationReason: 'Menunggu kredensial API sandbox',
+                  hasActiveBlocker: false,
+                  linkedBlockerId: null,
+                },
+              ],
+              teamOutputs: [
+                {
+                  userId: 'u-budi',
+                  fullName: 'Budi Santoso',
+                  jobTitle: 'Frontend Developer',
+                  function: 'Engineering',
+                  employmentStatus: 'PERMANENT',
+                  isExcusedToday: false,
+                  submittedMorningDays: 1,
+                  submittedEodDays: 1,
+                  latestMorningSubmitted: true,
+                  latestEodSubmitted: true,
+                  latestRiskStatus: 'RED',
+                  totalCommitments: 2,
+                  completedCount: 1,
+                  partialCount: 0,
+                  notCompletedCount: 1,
+                  cancelledCount: 0,
+                  pendingCount: 0,
+                  additionalWorksCount: 1,
+                  additionalCompletedCount: 1,
+                  carryOverCount: 1,
+                  recurringCarryOverCount: 1,
+                  activeBlockersCount: 0,
+                  completionRatioPct: 50,
+                  items: [
+                    {
+                      id: 'item-1',
+                      kind: 'COMMITMENT',
+                      workDate: '2026-12-03',
+                      sequenceNo: 1,
+                      taskText: 'Integrasi gateway klien',
+                      initialRisk: 'GREEN',
+                      outcome: 'NOT_COMPLETED',
+                      isCarryOver: true,
+                      carryOverDaysCount: 3,
+                      noBeforeEvidenceDeclared: true,
+                      beforeEvidences: [],
+                      afterEvidences: [
+                        {
+                          id: 'ev-after-1',
+                          stage: 'AFTER',
+                          evidenceType: 'LINK',
+                          fileName: null,
+                          mimeType: null,
+                          fileSize: null,
+                          externalUrl: 'https://github.com/dutamedia/workpulse/pull/55',
+                          caption: 'PR Draft',
+                          createdAt: '2026-12-03T09:00:00Z',
+                          isImage: false,
+                          isPdf: false,
+                          downloadUrl: null,
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ success: true, data: [] }),
+      });
+    }));
+
+    const wrapper = mount(PulseDashboardView, {
+      global: { plugins: [router], stubs: { RouterLink: true } },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    expect(wrapper.find('[data-testid="output-completion-ratio"]').text()).toBe('75%');
+    expect(wrapper.find('[data-testid="pulse-warnings-panel"]').text()).toContain(
+      'Indikasi Risiko Disembunyikan (Perlu Verifikasi Atasan)',
+    );
+    expect(wrapper.find('[data-testid="team-output-pulse-panel"]').text()).toContain('Budi Santoso');
+
+    // Buka Detail Output anggota -> tampil bukti Before-After & badge Carry-Over Berulang
+    await wrapper.find('[data-testid="btn-view-member-output-u-budi"]').trigger('click');
+    const modal = wrapper.find('[data-testid="member-output-modal"]');
+    expect(modal.exists()).toBe(true);
+    expect(modal.text()).toContain('Integrasi gateway klien');
+    expect(modal.text()).toContain('Carry-Over Berulang · Hari ke-3');
+
+    // Pindah tab ke Belum Submit
+    await wrapper.find('[data-testid="pulse-subtab-missing"]').trigger('click');
+    expect(wrapper.find('[data-testid="team-output-pulse-panel"]').text()).toContain('Siti Rahayu');
+    expect(wrapper.find('[data-testid="team-output-pulse-panel"]').text()).toContain('Belum Morning & EOD');
+
+    // Pindah tab ke Carry-Over
+    await wrapper.find('[data-testid="pulse-subtab-carryover"]').trigger('click');
+    expect(wrapper.find('[data-testid="team-output-pulse-panel"]').text()).toContain('Tanpa Blocker Sah');
   });
 });

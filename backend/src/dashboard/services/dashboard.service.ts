@@ -5,6 +5,10 @@ import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 import { toJakartaDateOnly } from '../../common/time/date-only.util';
 import {
+  WORK_EVIDENCE_METADATA_SELECT,
+  enrichWorkItemWithEvidences,
+} from '../../daily/services/work-evidence.service';
+import {
   BlockerSeverity,
   BlockerStatus,
   CanonicalRole,
@@ -15,7 +19,7 @@ import {
   UserStatus,
 } from '@prisma/client';
 
-export type DashboardPeriod = 'today' | 'yesterday' | 'week';
+export type DashboardPeriod = 'today' | 'yesterday' | 'week' | 'month';
 
 export interface PulseQueryOptions {
   userId?: string;
@@ -49,7 +53,7 @@ export class DashboardService {
       : this.clockService.currentDate().toISOString().slice(0, 10);
 
     const normalizedPeriod: DashboardPeriod =
-      period === 'yesterday' || period === 'week' ? period : 'today';
+      period === 'yesterday' || period === 'week' || period === 'month' ? period : 'today';
 
     const endDate = new Date(`${todayStr}T00:00:00.000Z`);
     let startDate = new Date(endDate);
@@ -59,6 +63,8 @@ export class DashboardService {
       endDate.setUTCDate(endDate.getUTCDate() - 1);
     } else if (normalizedPeriod === 'week') {
       startDate.setUTCDate(startDate.getUTCDate() - 6);
+    } else if (normalizedPeriod === 'month') {
+      startDate.setUTCDate(startDate.getUTCDate() - 29);
     }
 
     const startStr = startDate.toISOString().slice(0, 10);
@@ -191,36 +197,54 @@ export class DashboardService {
     let todayRecords = await this.prisma.dailyAccountabilityRecord.findMany({
       where: { workDate: workDateFilter },
       include: {
-        commitments: true,
+        commitments: {
+          include: {
+            evidences: {
+              select: WORK_EVIDENCE_METADATA_SELECT,
+              orderBy: { createdAt: 'asc' },
+            },
+          },
+          orderBy: { sequenceNo: 'asc' },
+        },
+        additionalWorks: {
+          include: {
+            evidences: {
+              select: WORK_EVIDENCE_METADATA_SELECT,
+              orderBy: { createdAt: 'asc' },
+            },
+          },
+          orderBy: { createdAt: 'asc' },
+        },
         user: { select: { id: true, fullName: true } },
       },
+      orderBy: { workDate: 'desc' },
     });
 
-    // Data cuti disetujui & dispensasi aktif pada periode terpilih (FR-27)
-    let approvedLeaves: Array<{ userId: string }> = [];
+    // Data cuti disetujui & dispensasi aktif yang beririsan dengan periode terpilih (FR-27)
+    let approvedLeaves: Array<{ userId: string; startDate?: Date | string; endDate?: Date | string }> = [];
     if ((this.prisma as any).leaveRequest?.findMany) {
       approvedLeaves =
         (await (this.prisma as any).leaveRequest.findMany({
           where: {
             status: LeaveStatus.APPROVED,
-            startDate: { lte: range.startDate },
-            endDate: { gte: range.endDate },
+            startDate: { lte: range.endDate },
+            endDate: { gte: range.startDate },
             user: { status: UserStatus.ACTIVE },
           },
-          select: { userId: true },
+          select: { userId: true, startDate: true, endDate: true },
         })) || [];
     }
 
-    let activeExemptions: Array<{ userId: string }> = [];
+    let activeExemptions: Array<{ userId: string; startDate?: Date | string; endDate?: Date | string | null }> = [];
     if ((this.prisma as any).boundedExemption?.findMany) {
       activeExemptions =
         (await (this.prisma as any).boundedExemption.findMany({
           where: {
-            startDate: { lte: range.startDate },
-            OR: [{ endDate: null }, { endDate: { gte: range.endDate } }],
+            startDate: { lte: range.endDate },
+            OR: [{ endDate: null }, { endDate: { gte: range.startDate } }],
             user: { status: UserStatus.ACTIVE },
           },
-          select: { userId: true },
+          select: { userId: true, startDate: true, endDate: true },
         })) || [];
     }
 
@@ -438,12 +462,31 @@ export class DashboardService {
     ).length;
 
     // Pengecualian FR-27: karyawan dengan Cuti Disetujui atau Dispensasi aktif pada periode ini tidak dihitung "Belum Mengisi"
+    const toDateKey = (val: unknown): string | null => {
+      if (!val) return null;
+      if (val instanceof Date) return val.toISOString().slice(0, 10);
+      return String(val).slice(0, 10);
+    };
+
     const excusedUserIds = new Set<string>();
+    const excusedOnEndDateUserIds = new Set<string>();
     for (const lr of approvedLeaves) {
-      if (lr?.userId) excusedUserIds.add(lr.userId);
+      if (!lr?.userId) continue;
+      excusedUserIds.add(lr.userId);
+      const s = toDateKey(lr.startDate);
+      const e = toDateKey(lr.endDate);
+      if ((!s || s <= range.endStr) && (!e || e >= range.endStr)) {
+        excusedOnEndDateUserIds.add(lr.userId);
+      }
     }
     for (const ex of activeExemptions) {
-      if (ex?.userId) excusedUserIds.add(ex.userId);
+      if (!ex?.userId) continue;
+      excusedUserIds.add(ex.userId);
+      const s = toDateKey(ex.startDate);
+      const e = toDateKey(ex.endDate);
+      if ((!s || s <= range.endStr) && (!e || e >= range.endStr)) {
+        excusedOnEndDateUserIds.add(ex.userId);
+      }
     }
     for (const r of todayRecords as any[]) {
       if (
@@ -452,6 +495,10 @@ export class DashboardService {
           r.morningTiming === TimingStatus.EXEMPTED)
       ) {
         excusedUserIds.add(r.userId);
+        const recDate = toDateKey(r.workDate);
+        if (!recDate || recDate === range.endStr) {
+          excusedOnEndDateUserIds.add(r.userId);
+        }
       }
     }
     const relevantExcusedIds = [...excusedUserIds].filter(
@@ -468,7 +515,7 @@ export class DashboardService {
     const amberCount = allCommitments.filter((c: any) => c.initialRisk === CommitmentRisk.AMBER).length;
     const redCount = allCommitments.filter((c: any) => c.initialRisk === CommitmentRisk.RED).length;
 
-    // Breakdown Outcome EOD
+    // Breakdown Outcome EOD & Tugas Tambahan
     const completedCount = allCommitments.filter(
       (c: any) => c.outcome === CommitmentOutcome.COMPLETED,
     ).length;
@@ -481,6 +528,40 @@ export class DashboardService {
     const cancelledCount = allCommitments.filter(
       (c: any) => c.outcome === CommitmentOutcome.CANCELLED,
     ).length;
+    const pendingOutcomeCount = allCommitments.filter((c: any) => !c.outcome).length;
+
+    const allAdditionalWorks = todayRecords.flatMap((r: any) => r.additionalWorks || []);
+    const additionalWorksCount = allAdditionalWorks.length;
+    const additionalCompletedCount = allAdditionalWorks.filter(
+      (w: any) => w.outcome === CommitmentOutcome.COMPLETED,
+    ).length;
+
+    const evaluableCommitmentsCount = Math.max(0, allCommitments.length - cancelledCount);
+    const outputCompletionRatioPct =
+      evaluableCommitmentsCount > 0
+        ? Math.round((completedCount / evaluableCommitmentsCount) * 100)
+        : 0;
+    const totalCarryOverCount = allCommitments.filter(
+      (c: any) => Boolean(c.isCarryOver) || Number(c.carryOverDaysCount ?? 0) > 0,
+    ).length;
+    const recurringCarryOverCount = allCommitments.filter(
+      (c: any) => Number(c.carryOverDaysCount ?? 0) >= 2,
+    ).length;
+
+    const outputSummary = {
+      totalCommitments: allCommitments.length,
+      completedCount,
+      partialCount,
+      notCompletedCount,
+      cancelledCount,
+      pendingOutcomeCount,
+      additionalWorksCount,
+      additionalCompletedCount,
+      evaluableCount: evaluableCommitmentsCount,
+      outputCompletionRatioPct,
+      totalCarryOverCount,
+      recurringCarryOverCount,
+    };
 
     const criticalBlockersCount = openBlockers.filter(
       (b: any) => b.severity === BlockerSeverity.CRITICAL,
@@ -654,8 +735,14 @@ export class DashboardService {
           continue;
         }
 
-        if (c.initialRisk === CommitmentRisk.RED || c.initialRisk === CommitmentRisk.AMBER) {
+        if (
+          c.initialRisk === CommitmentRisk.RED ||
+          c.initialRisk === CommitmentRisk.AMBER ||
+          (c.supportNeeded && String(c.supportNeeded).trim().length > 0)
+        ) {
           const pCode = cMeta[String(c.sequenceNo)]?.projectCode || null;
+          const isRed = c.initialRisk === CommitmentRisk.RED;
+          const isYellow = c.initialRisk === CommitmentRisk.AMBER;
           attentionItems.push({
             id: c.id || `${r.id}-${c.sequenceNo}`,
             userName,
@@ -663,17 +750,527 @@ export class DashboardService {
             function: funcName,
             employmentStatus: empStatus,
             projectCode: pCode,
-            level: c.initialRisk === CommitmentRisk.RED ? 'RED' : 'AMBER',
-            badgeLabel:
-              c.initialRisk === CommitmentRisk.RED ? 'Komitmen Merah (Kritis)' : 'Komitmen Kuning (Waspada)',
+            level: isRed ? 'RED' : 'AMBER',
+            badgeLabel: isRed
+              ? 'Komitmen Merah (Kritis)'
+              : isYellow
+                ? 'Komitmen Kuning (Waspada)'
+                : 'Membutuhkan Bantuan',
             description: c.knownBlockerNote || c.taskText,
             supportNote: c.supportNeeded || `Tugas: ${c.taskText}`,
-            actionUrl: c.initialRisk === CommitmentRisk.RED ? '/blockers' : '/coaching',
-            actionLabel: c.initialRisk === CommitmentRisk.RED ? 'Bantu' : 'Catat',
+            actionUrl: isRed ? '/blockers' : '/coaching',
+            actionLabel: isRed ? 'Bantu' : 'Catat',
           });
         }
       }
     }
+
+    // =========================================================================
+    // GELOMBANG 2A: Daily Team Pulse Lengkap
+    // 1. notSubmittedList · 2. carryOverList · 3. warnings (termasuk Hidden Risk) · 4. teamOutputs
+    // =========================================================================
+    const nonOperationalRoles = new Set<string>([
+      CanonicalRole.CEO_MANAGEMENT,
+      CanonicalRole.SYSTEM_ADMIN,
+    ]);
+
+    const assignmentByUserId = new Map<string, any>();
+    for (const a of activeAssignments) {
+      if (a?.userId && !assignmentByUserId.has(a.userId)) {
+        assignmentByUserId.set(a.userId, a);
+      }
+    }
+
+    const recordsByUserId = new Map<string, any[]>();
+    for (const r of todayRecords as any[]) {
+      const uid = String(r.userId || r.id || '');
+      if (!uid) continue;
+      if (!recordsByUserId.has(uid)) recordsByUserId.set(uid, []);
+      recordsByUserId.get(uid)!.push(r);
+    }
+
+    // Daftar user operasional dalam cakupan (jika activeAssignments tersedia, pakai itu; jika mock minimal, fallback ke todayRecords)
+    const candidateUserIds: string[] = [];
+    if (activeAssignments.length > 0) {
+      for (const a of activeAssignments) {
+        if (!a?.userId) continue;
+        if (effectiveUserIds !== null && !effectiveUserIds.has(a.userId)) continue;
+        if (nonOperationalRoles.has(String(a.role || ''))) continue;
+        if (!candidateUserIds.includes(a.userId)) candidateUserIds.push(a.userId);
+      }
+    } else {
+      for (const uid of recordsByUserId.keys()) {
+        if (effectiveUserIds !== null && !effectiveUserIds.has(uid)) continue;
+        candidateUserIds.push(uid);
+      }
+    }
+
+    // 1. Siapa saja yang belum submit (Morning / EOD pada range.endStr)
+    const notSubmittedList: Array<{
+      userId: string;
+      fullName: string;
+      jobTitle: string;
+      function: string;
+      employmentStatus: string;
+      hasSubmittedMorning: boolean;
+      hasSubmittedEod: boolean;
+      missingStatus: 'BOTH' | 'MORNING_ONLY' | 'EOD_ONLY';
+      missingLabel: string;
+    }> = [];
+
+    for (const uid of candidateUserIds) {
+      if (excusedOnEndDateUserIds.has(uid)) continue;
+      const userRecs = recordsByUserId.get(uid) || [];
+      const endDateRec =
+        userRecs.find((r) => toDateKey(r.workDate) === range.endStr) ||
+        (range.startStr === range.endStr ? userRecs[0] : null);
+
+      const hasSubmittedMorning = Boolean(
+        endDateRec && (endDateRec.isMorningSubmitted || endDateRec.morningSubmittedAt),
+      );
+      const hasSubmittedEod = Boolean(
+        endDateRec && (endDateRec.isEodSubmitted || endDateRec.eodSubmittedAt),
+      );
+
+      if (!hasSubmittedMorning || !hasSubmittedEod) {
+        const a = assignmentByUserId.get(uid);
+        const uInfo = userJobMap.get(uid);
+        const missingStatus: 'BOTH' | 'MORNING_ONLY' | 'EOD_ONLY' =
+          !hasSubmittedMorning && !hasSubmittedEod
+            ? 'BOTH'
+            : !hasSubmittedMorning
+              ? 'MORNING_ONLY'
+              : 'EOD_ONLY';
+        const missingLabel =
+          missingStatus === 'BOTH'
+            ? 'Belum Morning & EOD'
+            : missingStatus === 'MORNING_ONLY'
+              ? 'Belum Morning'
+              : 'Belum EOD';
+
+        notSubmittedList.push({
+          userId: uid,
+          fullName: a?.user?.fullName || uInfo?.fullName || 'Karyawan',
+          jobTitle: a?.jobTitle || uInfo?.jobTitle || 'Staf',
+          function: a?.function || uInfo?.function || 'Engineering',
+          employmentStatus: a?.employmentStatus || uInfo?.employmentStatus || 'PERMANENT',
+          hasSubmittedMorning,
+          hasSubmittedEod,
+          missingStatus,
+          missingLabel,
+        });
+      }
+    }
+
+    const missingOrderRank = { BOTH: 0, MORNING_ONLY: 1, EOD_ONLY: 2 } as const;
+    notSubmittedList.sort(
+      (a, b) =>
+        missingOrderRank[a.missingStatus] - missingOrderRank[b.missingStatus] ||
+        a.fullName.localeCompare(b.fullName),
+    );
+
+    // 2. Daftar Carry-Over & Sorotan Berulang (terdeduplikasi per rantai komitmen)
+    const carryOverChainMap = new Map<
+      string,
+      {
+        id: string;
+        userId: string;
+        userName: string;
+        jobTitle: string;
+        function: string;
+        workDate: string;
+        taskText: string;
+        projectCode: string | null;
+        carryOverDaysCount: number;
+        isRecurring: boolean;
+        initialRisk: string;
+        outcome: string | null;
+        continuationReason: string | null;
+        hasActiveBlocker: boolean;
+        linkedBlockerId: string | null;
+      }
+    >();
+
+    for (const r of todayRecords as any[]) {
+      const uInfo = userJobMap.get(r.userId);
+      const userName = r.user?.fullName || uInfo?.fullName || 'Anggota Tim';
+      const jobTitle = uInfo?.jobTitle || (r.orgContextSnapshot as any)?.jobTitle || 'Staf';
+      const funcName = uInfo?.function || (r.orgContextSnapshot as any)?.function || 'Engineering';
+      const cMeta = (r.orgContextSnapshot as any)?.commitmentMeta || {};
+      const recDate = toDateKey(r.workDate) || range.endStr;
+
+      for (const c of r.commitments || []) {
+        const daysCount = Number(c.carryOverDaysCount ?? 0);
+        if (!c.isCarryOver && daysCount <= 0) continue;
+
+        const metaBlockerId = cMeta[String(c.sequenceNo)]?.linkedBlockerId || null;
+        const hasActiveBlocker = Boolean(
+          (c.id && linkedCommitmentIdsFromBlockers.has(c.id)) ||
+            (metaBlockerId && activeBlockerIds.has(metaBlockerId)),
+        );
+        const chainKey = String(c.originCommitmentId || c.id || `${r.userId}-${c.taskText}`);
+        const candidateItem = {
+          id: String(c.id || `${r.id}-${c.sequenceNo}`),
+          userId: String(r.userId || ''),
+          userName,
+          jobTitle,
+          function: funcName,
+          workDate: recDate,
+          taskText: c.taskText,
+          projectCode: cMeta[String(c.sequenceNo)]?.projectCode || null,
+          carryOverDaysCount: daysCount > 0 ? daysCount : 1,
+          isRecurring: daysCount >= 2,
+          initialRisk: String(c.initialRisk || 'GREEN'),
+          outcome: c.outcome || null,
+          continuationReason: c.continuationReason || null,
+          hasActiveBlocker,
+          linkedBlockerId: metaBlockerId,
+        };
+
+        const existing = carryOverChainMap.get(chainKey);
+        if (
+          !existing ||
+          candidateItem.carryOverDaysCount > existing.carryOverDaysCount ||
+          (candidateItem.carryOverDaysCount === existing.carryOverDaysCount &&
+            candidateItem.workDate > existing.workDate)
+        ) {
+          carryOverChainMap.set(chainKey, candidateItem);
+        }
+      }
+    }
+
+    const carryOverList = Array.from(carryOverChainMap.values()).sort(
+      (a, b) =>
+        b.carryOverDaysCount - a.carryOverDaysCount ||
+        Number(a.hasActiveBlocker) - Number(b.hasActiveBlocker) ||
+        a.userName.localeCompare(b.userName),
+    );
+
+    // 3. Panel Warning Otomatis (termasuk Deteksi Indikasi Risiko Disembunyikan — Pres #2 #11 non-poin)
+    const warnings: Array<{
+      id: string;
+      type:
+        | 'HIDDEN_RISK_SUSPECTED'
+        | 'RECURRING_CARRY_OVER_NO_BLOCKER'
+        | 'SLA_CRITICAL_OR_BREACHED'
+        | 'MISSING_SUBMISSIONS';
+      severity: 'CRITICAL' | 'WARNING';
+      title: string;
+      userName: string;
+      function: string;
+      description: string;
+      recommendation: string;
+      actionUrl: string;
+      actionLabel: string;
+    }> = [];
+
+    // 3a. Kumpulkan rantai pendahulu untuk mendeteksi pola "GREEN terus tanpa blocker → mendadak gagal/kritis di hari H"
+    const originIds = Array.from(
+      new Set(
+        allCommitments
+          .map((c: any) => c.originCommitmentId)
+          .filter((id: unknown): id is string => typeof id === 'string' && id.length > 0),
+      ),
+    );
+    const predecessorMap = new Map<string, any>();
+    if (originIds.length > 0 && (this.prisma as any).commitment?.findMany) {
+      try {
+        const predecessors =
+          (await (this.prisma as any).commitment.findMany({
+            where: {
+              OR: [{ id: { in: originIds } }, { originCommitmentId: { in: originIds } }],
+            },
+            select: {
+              id: true,
+              originCommitmentId: true,
+              initialRisk: true,
+              outcome: true,
+              carryOverDaysCount: true,
+              knownBlockerNote: true,
+            },
+          })) || [];
+        for (const p of predecessors) {
+          if (p?.id) predecessorMap.set(p.id, p);
+        }
+      } catch {
+        // Abaikan bila mock pengujian tidak menyediakan commitment.findMany
+      }
+    }
+    for (const c of allCommitments) {
+      if (c?.id && !predecessorMap.has(c.id)) predecessorMap.set(c.id, c);
+    }
+
+    const flaggedHiddenChains = new Set<string>();
+    const nowTime = this.clockService?.now ? this.clockService.now() : today;
+    for (const r of todayRecords as any[]) {
+      const uInfo = userJobMap.get(r.userId);
+      const userName = r.user?.fullName || uInfo?.fullName || 'Anggota Tim';
+      const funcName = uInfo?.function || (r.orgContextSnapshot as any)?.function || 'Engineering';
+      const cMeta = (r.orgContextSnapshot as any)?.commitmentMeta || {};
+      const finalDailyRed = String(r.finalDailyStatus || '').toUpperCase() === 'RED';
+
+      for (const c of r.commitments || []) {
+        const daysCount = Number(c.carryOverDaysCount ?? 0);
+        const chainKey = String(c.originCommitmentId || c.id || `${r.userId}-${c.taskText}`);
+        if (flaggedHiddenChains.has(chainKey)) continue;
+
+        const metaBlockerId = cMeta[String(c.sequenceNo)]?.linkedBlockerId || null;
+        const linkedBlocker = openBlockers.find(
+          (b: any) =>
+            (c.id && b.linkedCommitmentId === c.id) || (metaBlockerId && b.id === metaBlockerId),
+        );
+        const isHighCritBlocker =
+          linkedBlocker &&
+          (linkedBlocker.severity === BlockerSeverity.HIGH ||
+            linkedBlocker.severity === BlockerSeverity.CRITICAL);
+
+        const pred = c.originCommitmentId ? predecessorMap.get(c.originCommitmentId) : null;
+        const predWasCleanGreen =
+          pred &&
+          pred.initialRisk === CommitmentRisk.GREEN &&
+          (!pred.knownBlockerNote || String(pred.knownBlockerNote).trim().length === 0);
+
+        const isCurrentFailOrRed =
+          c.outcome === CommitmentOutcome.NOT_COMPLETED ||
+          (finalDailyRed && c.outcome !== CommitmentOutcome.COMPLETED);
+
+        const hiddenFromPredecessor =
+          Boolean(predWasCleanGreen) && (isCurrentFailOrRed || Boolean(isHighCritBlocker));
+        const hiddenSameGreenRecurringFail =
+          daysCount >= 2 &&
+          c.initialRisk === CommitmentRisk.GREEN &&
+          c.outcome === CommitmentOutcome.NOT_COMPLETED &&
+          !linkedBlocker;
+
+        if (hiddenFromPredecessor || hiddenSameGreenRecurringFail) {
+          flaggedHiddenChains.add(chainKey);
+          warnings.push({
+            id: `hidden-risk-${chainKey}`,
+            type: 'HIDDEN_RISK_SUSPECTED',
+            severity: 'CRITICAL',
+            title: 'Indikasi Risiko Disembunyikan (Perlu Verifikasi Atasan)',
+            userName,
+            function: funcName,
+            description: `Komitmen "${c.taskText}" sebelumnya dilaporkan GREEN tanpa catatan kendala, namun berakhir ${
+              c.outcome === CommitmentOutcome.NOT_COMPLETED
+                ? 'Belum Selesai'
+                : isHighCritBlocker
+                  ? `Blocker ${linkedBlocker.severity}`
+                  : 'Status Merah (RED)'
+            }${daysCount > 0 ? ` (Hari ke-${daysCount})` : ''}.`,
+            recommendation:
+              'Periksa fakta lapangan bersama karyawan terkait — pastikan hambatan tidak ditahan dalam status GREEN sampai hari H.',
+            actionUrl: linkedBlocker?.id ? `/blockers?ticketId=${linkedBlocker.id}` : '/coaching',
+            actionLabel: linkedBlocker?.id ? 'Periksa Blocker' : 'Tinjau & Catat',
+          });
+        }
+      }
+    }
+
+    // 3b. Carry-over berulang >= 2 hari tanpa tiket blocker aktif
+    for (const co of carryOverList.filter((item) => item.isRecurring && !item.hasActiveBlocker).slice(0, 8)) {
+      warnings.push({
+        id: `recurring-co-${co.id}`,
+        type: 'RECURRING_CARRY_OVER_NO_BLOCKER',
+        severity: 'WARNING',
+        title: `Carry-Over Berulang (Hari ke-${co.carryOverDaysCount}) Tanpa Blocker`,
+        userName: co.userName,
+        function: co.function,
+        description: `Tugas "${co.taskText}" terus berlanjut ${co.carryOverDaysCount} hari tanpa tiket kendala aktif.`,
+        recommendation: 'Tanyakan hambatan sebenarnya atau bantu pecahkan tugas bersama anggota tim.',
+        actionUrl: '/coaching',
+        actionLabel: 'Diskusi / Coaching',
+      });
+    }
+
+    // 3c. Blocker CRITICAL atau lewat target waktu (tidak sedang paused)
+    for (const b of openBlockers as any[]) {
+      if (b.status === BlockerStatus.PAUSED) continue;
+      const isOverdue = b.targetResolutionAt && new Date(b.targetResolutionAt) < nowTime;
+      if (b.severity === BlockerSeverity.CRITICAL || isOverdue) {
+        const uInfo = userJobMap.get(b.raisedByUserId);
+        warnings.push({
+          id: `sla-warn-${b.id}`,
+          type: 'SLA_CRITICAL_OR_BREACHED',
+          severity: 'CRITICAL',
+          title: isOverdue ? 'Blocker Melewati Batas Waktu (SLA)' : 'Blocker Kritis Aktif',
+          userName: b.raisedBy?.fullName || uInfo?.fullName || 'Anggota Tim',
+          function: uInfo?.function || 'Engineering',
+          description: this.formatBlockerSummaryText(b.description),
+          recommendation: 'Segera pantau progres PIC atau aktifkan bantuan lintas tim agar tidak menahan target.',
+          actionUrl: `/blockers?ticketId=${b.id}`,
+          actionLabel: 'Buka Tiket',
+        });
+      }
+    }
+
+    // 3d. Ringkasan anggota belum mengisi laporan
+    if (notSubmittedList.length > 0 && activeAssignments.length > 0) {
+      const sampleNames = notSubmittedList
+        .slice(0, 3)
+        .map((n) => n.fullName)
+        .join(', ');
+      warnings.push({
+        id: `missing-sub-${range.endStr}`,
+        type: 'MISSING_SUBMISSIONS',
+        severity: 'WARNING',
+        title: `${notSubmittedList.length} Anggota Belum Lengkap Mengisi Laporan`,
+        userName: sampleNames + (notSubmittedList.length > 3 ? ` +${notSubmittedList.length - 3} lainnya` : ''),
+        function: targetDivision || callerFunction || 'Tim',
+        description: `Terdapat ${notSubmittedList.length} anggota wajib lapor yang belum mengirimkan Morning/EOD pada ${range.endStr}.`,
+        recommendation: 'Buka tab "Belum Submit" untuk melihat rincian nama dan mengingatkan tim terkait.',
+        actionUrl: '#not-submitted',
+        actionLabel: 'Lihat Daftar',
+      });
+    }
+
+    // 4. Output Tim Lengkap per Anggota (beserta bukti Before-After terstruktur)
+    const activeBlockersByUserId = new Map<string, number>();
+    for (const b of openBlockers as any[]) {
+      if (b.raisedByUserId) {
+        activeBlockersByUserId.set(
+          b.raisedByUserId,
+          (activeBlockersByUserId.get(b.raisedByUserId) || 0) + 1,
+        );
+      }
+    }
+
+    const teamOutputs = candidateUserIds.map((uid) => {
+      const a = assignmentByUserId.get(uid);
+      const uInfo = userJobMap.get(uid);
+      const userRecs = (recordsByUserId.get(uid) || []).sort((x, y) =>
+        String(toDateKey(y.workDate) || '').localeCompare(String(toDateKey(x.workDate) || '')),
+      );
+
+      let submittedMorningDays = 0;
+      let submittedEodDays = 0;
+      let memberTotalCommitments = 0;
+      let memberCompleted = 0;
+      let memberPartial = 0;
+      let memberNotCompleted = 0;
+      let memberCancelled = 0;
+      let memberPending = 0;
+      let memberAddCount = 0;
+      let memberAddCompleted = 0;
+      let memberCarryOver = 0;
+      let memberRecurringCarryOver = 0;
+
+      const items: any[] = [];
+
+      for (const r of userRecs) {
+        const recDate = toDateKey(r.workDate) || range.endStr;
+        if (r.isMorningSubmitted || r.morningSubmittedAt) submittedMorningDays += 1;
+        if (r.isEodSubmitted || r.eodSubmittedAt) submittedEodDays += 1;
+        const cMeta = (r.orgContextSnapshot as any)?.commitmentMeta || {};
+
+        for (const c of r.commitments || []) {
+          memberTotalCommitments += 1;
+          if (c.outcome === CommitmentOutcome.COMPLETED) memberCompleted += 1;
+          else if (c.outcome === CommitmentOutcome.PARTIALLY_COMPLETED) memberPartial += 1;
+          else if (c.outcome === CommitmentOutcome.NOT_COMPLETED) memberNotCompleted += 1;
+          else if (c.outcome === CommitmentOutcome.CANCELLED) memberCancelled += 1;
+          else memberPending += 1;
+
+          const coDays = Number(c.carryOverDaysCount ?? 0);
+          if (c.isCarryOver || coDays > 0) memberCarryOver += 1;
+          if (coDays >= 2) memberRecurringCarryOver += 1;
+
+          const enriched = enrichWorkItemWithEvidences(c);
+          items.push({
+            id: String(c.id || `${r.id}-c-${c.sequenceNo}`),
+            kind: 'COMMITMENT',
+            workDate: recDate,
+            sequenceNo: c.sequenceNo,
+            taskText: c.taskText,
+            projectCode: cMeta[String(c.sequenceNo)]?.projectCode || null,
+            initialRisk: c.initialRisk,
+            outcome: c.outcome || null,
+            outcomeReason: c.outcomeReason || null,
+            continuation: c.continuation || null,
+            continuationReason: c.continuationReason || null,
+            supportNeeded: c.supportNeeded || null,
+            isCarryOver: Boolean(c.isCarryOver || coDays > 0),
+            carryOverDaysCount: coDays,
+            noBeforeEvidenceDeclared: Boolean(c.noBeforeEvidenceDeclared),
+            beforeEvidences: enriched.beforeEvidences || [],
+            afterEvidences: enriched.afterEvidences || [],
+          });
+        }
+
+        for (const w of r.additionalWorks || []) {
+          memberAddCount += 1;
+          if (w.outcome === CommitmentOutcome.COMPLETED) memberAddCompleted += 1;
+          const enriched = enrichWorkItemWithEvidences(w);
+          items.push({
+            id: String(w.id || `${r.id}-w-${memberAddCount}`),
+            kind: 'ADDITIONAL_WORK',
+            workDate: recDate,
+            taskText: w.taskText,
+            reason: w.reason,
+            outcome: w.outcome || null,
+            outcomeReason: w.outcomeReason || null,
+            continuation: w.continuation || null,
+            continuationReason: w.continuationReason || null,
+            noBeforeEvidenceDeclared: Boolean(w.noBeforeEvidenceDeclared),
+            beforeEvidences: enriched.beforeEvidences || [],
+            afterEvidences: enriched.afterEvidences || [],
+          });
+        }
+      }
+
+      const endDateRec =
+        userRecs.find((r) => toDateKey(r.workDate) === range.endStr) || userRecs[0] || null;
+      const latestRiskStatus = endDateRec
+        ? String(
+            endDateRec.finalDailyStatus ||
+              endDateRec.initialDailyStatus ||
+              'NONE',
+          )
+        : 'NONE';
+
+      const evaluable = Math.max(0, memberTotalCommitments - memberCancelled);
+      const completionRatioPct =
+        evaluable > 0 ? Math.round((memberCompleted / evaluable) * 100) : 0;
+
+      return {
+        userId: uid,
+        fullName: a?.user?.fullName || userRecs[0]?.user?.fullName || uInfo?.fullName || 'Karyawan',
+        jobTitle: a?.jobTitle || uInfo?.jobTitle || 'Staf',
+        function: a?.function || uInfo?.function || 'Engineering',
+        employmentStatus: a?.employmentStatus || uInfo?.employmentStatus || 'PERMANENT',
+        isExcusedToday: excusedOnEndDateUserIds.has(uid),
+        submittedMorningDays,
+        submittedEodDays,
+        latestMorningSubmitted: Boolean(
+          endDateRec && (endDateRec.isMorningSubmitted || endDateRec.morningSubmittedAt),
+        ),
+        latestEodSubmitted: Boolean(
+          endDateRec && (endDateRec.isEodSubmitted || endDateRec.eodSubmittedAt),
+        ),
+        latestRiskStatus,
+        totalCommitments: memberTotalCommitments,
+        completedCount: memberCompleted,
+        partialCount: memberPartial,
+        notCompletedCount: memberNotCompleted,
+        cancelledCount: memberCancelled,
+        pendingCount: memberPending,
+        additionalWorksCount: memberAddCount,
+        additionalCompletedCount: memberAddCompleted,
+        carryOverCount: memberCarryOver,
+        recurringCarryOverCount: memberRecurringCarryOver,
+        activeBlockersCount: activeBlockersByUserId.get(uid) || 0,
+        completionRatioPct,
+        items: items.slice(0, 30),
+      };
+    });
+
+    teamOutputs.sort(
+      (a, b) =>
+        b.recurringCarryOverCount - a.recurringCarryOverCount ||
+        b.activeBlockersCount - a.activeBlockersCount ||
+        a.completionRatioPct - b.completionRatioPct ||
+        a.fullName.localeCompare(b.fullName),
+    );
 
     return {
       date: range.endStr,
@@ -699,6 +1296,11 @@ export class DashboardService {
       })),
       availableProjects,
       attentionItems,
+      outputSummary,
+      notSubmittedList,
+      carryOverList,
+      warnings,
+      teamOutputs,
       commitments: {
         total: allCommitments.length,
         greenCount,

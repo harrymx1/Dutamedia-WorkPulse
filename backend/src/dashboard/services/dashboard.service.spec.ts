@@ -534,4 +534,248 @@ describe('DashboardService (WP-EP12 / Executive Pulse Dashboard & Project Risk R
     expect(result[0].topBlockerTitle).toContain('[Kritis]');
     expect(result[0].topBlockerTitle).not.toContain('[CRITICAL]');
   });
+
+  it('supports month (30-day) period and computes outputSummary completion ratio, notSubmittedList excluding leave/CEO, and teamOutputs (Gelombang 2A)', async () => {
+    mockClock.todayString = vi.fn(() => '2026-12-03');
+    mockPrisma.user.count.mockResolvedValue(4);
+    mockPrisma.organizationalAssignment = {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          userId: 'u-aditya',
+          role: 'EMPLOYEE',
+          function: 'Engineering',
+          jobTitle: 'Frontend Developer',
+          employmentStatus: 'PERMANENT',
+          user: { id: 'u-aditya', fullName: 'Aditya Nugroho' },
+        },
+        {
+          userId: 'u-siti',
+          role: 'EMPLOYEE',
+          function: 'Engineering',
+          jobTitle: 'Backend Developer',
+          employmentStatus: 'PERMANENT',
+          user: { id: 'u-siti', fullName: 'Siti Rahayu' },
+        },
+        {
+          userId: 'u-cuti',
+          role: 'EMPLOYEE',
+          function: 'Engineering',
+          jobTitle: 'QA Engineer',
+          employmentStatus: 'CONTRACT',
+          user: { id: 'u-cuti', fullName: 'Raka Pratama' },
+        },
+        {
+          userId: 'u-ceo',
+          role: 'CEO_MANAGEMENT',
+          function: 'Management',
+          jobTitle: 'Direktur',
+          employmentStatus: 'PERMANENT',
+          user: { id: 'u-ceo', fullName: 'Hendra Wijaya' },
+        },
+      ]),
+    };
+    mockPrisma.leaveRequest = {
+      findMany: vi.fn().mockResolvedValue([
+        { userId: 'u-cuti', startDate: new Date('2026-12-01'), endDate: new Date('2026-12-05') },
+      ]),
+    };
+    mockPrisma.dailyAccountabilityRecord.findMany.mockResolvedValue([
+      {
+        id: 'rec-aditya',
+        userId: 'u-aditya',
+        workDate: new Date('2026-12-03T00:00:00.000Z'),
+        morningSubmittedAt: new Date('2026-12-03T01:30:00.000Z'),
+        eodSubmittedAt: new Date('2026-12-03T09:45:00.000Z'),
+        initialDailyStatus: 'GREEN',
+        finalDailyStatus: 'GREEN',
+        user: { id: 'u-aditya', fullName: 'Aditya Nugroho' },
+        commitments: [
+          {
+            id: 'c-1',
+            sequenceNo: 1,
+            taskText: 'Rilis halaman checkout',
+            initialRisk: CommitmentRisk.GREEN,
+            outcome: CommitmentOutcome.COMPLETED,
+            isCarryOver: false,
+            carryOverDaysCount: 0,
+            evidences: [
+              {
+                id: 'ev-1',
+                stage: 'AFTER',
+                evidenceType: 'LINK',
+                externalUrl: 'https://github.com/dutamedia/pr/10',
+                caption: 'PR merged',
+                createdAt: new Date('2026-12-03T09:40:00.000Z'),
+              },
+            ],
+          },
+          {
+            id: 'c-2',
+            sequenceNo: 2,
+            taskText: 'Tugas dibatalkan atasan',
+            initialRisk: CommitmentRisk.GREEN,
+            outcome: CommitmentOutcome.CANCELLED,
+            isCarryOver: false,
+            carryOverDaysCount: 0,
+            evidences: [],
+          },
+        ],
+        additionalWorks: [
+          {
+            id: 'aw-1',
+            taskText: 'Perbaiki typo invoice',
+            reason: 'URGENT_BUG_FIX',
+            outcome: 'COMPLETED',
+            evidences: [],
+          },
+        ],
+      },
+    ]);
+    mockPrisma.blockerTicket.findMany.mockResolvedValue([]);
+
+    const pulse = await service.getPulseMetrics({
+      userId: 'u-head',
+      userRole: 'HEAD',
+      userFunction: 'Engineering',
+      scope: 'function',
+      period: 'month',
+    });
+
+    expect(pulse.period).toBe('month');
+    expect(pulse.dateRange).toEqual({ startDate: '2026-11-04', endDate: '2026-12-03' });
+    expect(pulse.outputSummary.totalCommitments).toBe(2);
+    expect(pulse.outputSummary.evaluableCount).toBe(1);
+    expect(pulse.outputSummary.outputCompletionRatioPct).toBe(100);
+    expect(pulse.outputSummary.additionalWorksCount).toBe(1);
+    expect(pulse.outputSummary.additionalCompletedCount).toBe(1);
+
+    // Hanya Siti yang belum submit; Raka (cuti) & Hendra (CEO) dikecualikan
+    expect(pulse.notSubmittedList.map((n) => n.fullName)).toEqual(['Siti Rahayu']);
+    expect(pulse.notSubmittedList[0].missingStatus).toBe('BOTH');
+
+    // teamOutputs berisi anggota Engineering dengan Before-After evidences
+    const adityaOut = pulse.teamOutputs.find((m) => m.userId === 'u-aditya');
+    expect(adityaOut).toBeDefined();
+    expect(adityaOut!.completionRatioPct).toBe(100);
+    expect(adityaOut!.items).toHaveLength(3);
+    expect(adityaOut!.items[0].afterEvidences).toHaveLength(1);
+  });
+
+  it('deduplicates carry-over chains, sorts highest days first, and flags HIDDEN_RISK_SUSPECTED + RECURRING_CARRY_OVER_NO_BLOCKER (Gelombang 2A)', async () => {
+    mockClock.todayString = vi.fn(() => '2026-12-03');
+    mockPrisma.user.count.mockResolvedValue(2);
+    mockPrisma.organizationalAssignment = {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          userId: 'u-dev',
+          role: 'EMPLOYEE',
+          function: 'Engineering',
+          jobTitle: 'Backend Developer',
+          employmentStatus: 'PERMANENT',
+          user: { id: 'u-dev', fullName: 'Budi Santoso' },
+        },
+      ]),
+    };
+    mockPrisma.commitment = {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          id: 'c-origin-1',
+          originCommitmentId: null,
+          initialRisk: CommitmentRisk.GREEN,
+          outcome: CommitmentOutcome.PARTIALLY_COMPLETED,
+          carryOverDaysCount: 1,
+          knownBlockerNote: null,
+        },
+      ]),
+    };
+    mockPrisma.dailyAccountabilityRecord.findMany.mockResolvedValue([
+      {
+        id: 'rec-today',
+        userId: 'u-dev',
+        workDate: new Date('2026-12-03T00:00:00.000Z'),
+        morningSubmittedAt: new Date('2026-12-03T01:30:00.000Z'),
+        eodSubmittedAt: new Date('2026-12-03T10:00:00.000Z'),
+        initialDailyStatus: 'GREEN',
+        finalDailyStatus: 'RED',
+        user: { id: 'u-dev', fullName: 'Budi Santoso' },
+        commitments: [
+          {
+            id: 'c-day3',
+            originCommitmentId: 'c-origin-1',
+            sequenceNo: 1,
+            taskText: 'Migrasi API Gateway Klien',
+            initialRisk: CommitmentRisk.GREEN,
+            outcome: CommitmentOutcome.NOT_COMPLETED,
+            isCarryOver: true,
+            carryOverDaysCount: 3,
+            continuationReason: 'Masih error saat final deploy',
+            evidences: [],
+          },
+          {
+            id: 'c-day1',
+            originCommitmentId: null,
+            sequenceNo: 2,
+            taskText: 'Update dokumentasi endpoint',
+            initialRisk: CommitmentRisk.GREEN,
+            outcome: CommitmentOutcome.PARTIALLY_COMPLETED,
+            isCarryOver: true,
+            carryOverDaysCount: 1,
+            evidences: [],
+          },
+        ],
+        additionalWorks: [],
+      },
+      {
+        id: 'rec-yesterday',
+        userId: 'u-dev',
+        workDate: new Date('2026-12-02T00:00:00.000Z'),
+        morningSubmittedAt: new Date('2026-12-02T01:30:00.000Z'),
+        eodSubmittedAt: new Date('2026-12-02T10:00:00.000Z'),
+        initialDailyStatus: 'GREEN',
+        finalDailyStatus: 'GREEN',
+        user: { id: 'u-dev', fullName: 'Budi Santoso' },
+        commitments: [
+          {
+            id: 'c-day2',
+            originCommitmentId: 'c-origin-1',
+            sequenceNo: 1,
+            taskText: 'Migrasi API Gateway Klien',
+            initialRisk: CommitmentRisk.GREEN,
+            outcome: CommitmentOutcome.PARTIALLY_COMPLETED,
+            isCarryOver: true,
+            carryOverDaysCount: 2,
+            evidences: [],
+          },
+        ],
+        additionalWorks: [],
+      },
+    ]);
+    mockPrisma.blockerTicket.findMany.mockResolvedValue([]);
+
+    const pulse = await service.getPulseMetrics({
+      userId: 'u-head',
+      userRole: 'HEAD',
+      userFunction: 'Engineering',
+      scope: 'function',
+      period: 'week',
+    });
+
+    // Carry-over berantai terdeduplikasi (c-day3 hari ke-3 mengalahkan c-day2 hari ke-2)
+    expect(pulse.carryOverList).toHaveLength(2);
+    expect(pulse.carryOverList[0].carryOverDaysCount).toBe(3);
+    expect(pulse.carryOverList[0].isRecurring).toBe(true);
+    expect(pulse.carryOverList[0].hasActiveBlocker).toBe(false);
+    expect(pulse.carryOverList[1].carryOverDaysCount).toBe(1);
+    expect(pulse.carryOverList[1].isRecurring).toBe(false);
+
+    // Warning memuat HIDDEN_RISK_SUSPECTED & RECURRING_CARRY_OVER_NO_BLOCKER
+    const hiddenWarn = pulse.warnings.find((w) => w.type === 'HIDDEN_RISK_SUSPECTED');
+    expect(hiddenWarn).toBeDefined();
+    expect(hiddenWarn!.severity).toBe('CRITICAL');
+    expect(hiddenWarn!.title).toContain('Indikasi Risiko Disembunyikan');
+
+    const recurringWarn = pulse.warnings.find((w) => w.type === 'RECURRING_CARRY_OVER_NO_BLOCKER');
+    expect(recurringWarn).toBeDefined();
+    expect(recurringWarn!.severity).toBe('WARNING');
+  });
 });

@@ -2,10 +2,17 @@
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
 import AccessLink from '../../components/AccessLink.vue';
+import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
+import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
 import { ref, computed, onMounted, watch } from 'vue';
 import { useAuthStore } from '../../stores/auth';
 import { apiClient } from '../../api/client';
 import { formatTimeWib } from '../../utils/dateTime';
+import { formatRiskCode } from '../../utils/riskLabels';
+import {
+  formatCarryOverBadgeLabel,
+  isRecurringCarryOver,
+} from '../../utils/carryOver';
 import {
   EMPLOYMENT_STATUS_FILTER_OPTIONS,
   isInternStatus,
@@ -14,10 +21,127 @@ import {
   Clock,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   Users,
   ArrowRight,
   HeartHandshake,
+  ClipboardList,
+  UserX,
+  Repeat,
+  Eye,
+  X,
+  ShieldAlert,
 } from 'lucide-vue-next';
+
+interface OutputSummary {
+  totalCommitments: number;
+  completedCount: number;
+  partialCount: number;
+  notCompletedCount: number;
+  cancelledCount: number;
+  pendingOutcomeCount: number;
+  additionalWorksCount: number;
+  additionalCompletedCount: number;
+  evaluableCount: number;
+  outputCompletionRatioPct: number;
+  totalCarryOverCount: number;
+  recurringCarryOverCount: number;
+}
+
+interface NotSubmittedMember {
+  userId: string;
+  fullName: string;
+  jobTitle: string;
+  function: string;
+  employmentStatus: string;
+  hasSubmittedMorning: boolean;
+  hasSubmittedEod: boolean;
+  missingStatus: 'BOTH' | 'MORNING_ONLY' | 'EOD_ONLY';
+  missingLabel: string;
+}
+
+interface CarryOverPulseItem {
+  id: string;
+  userId: string;
+  userName: string;
+  jobTitle: string;
+  function: string;
+  workDate: string;
+  taskText: string;
+  projectCode: string | null;
+  carryOverDaysCount: number;
+  isRecurring: boolean;
+  initialRisk: string;
+  outcome: string | null;
+  continuationReason: string | null;
+  hasActiveBlocker: boolean;
+  linkedBlockerId: string | null;
+}
+
+interface PulseWarningItem {
+  id: string;
+  type:
+    | 'HIDDEN_RISK_SUSPECTED'
+    | 'RECURRING_CARRY_OVER_NO_BLOCKER'
+    | 'SLA_CRITICAL_OR_BREACHED'
+    | 'MISSING_SUBMISSIONS';
+  severity: 'CRITICAL' | 'WARNING';
+  title: string;
+  userName: string;
+  function: string;
+  description: string;
+  recommendation: string;
+  actionUrl: string;
+  actionLabel: string;
+}
+
+interface MemberWorkItem {
+  id: string;
+  kind: 'COMMITMENT' | 'ADDITIONAL_WORK';
+  workDate: string;
+  sequenceNo?: number;
+  taskText: string;
+  projectCode?: string | null;
+  reason?: string;
+  initialRisk?: string;
+  outcome?: string | null;
+  outcomeReason?: string | null;
+  continuation?: string | null;
+  continuationReason?: string | null;
+  supportNeeded?: string | null;
+  isCarryOver?: boolean;
+  carryOverDaysCount?: number;
+  noBeforeEvidenceDeclared?: boolean;
+  beforeEvidences?: WorkEvidenceItem[];
+  afterEvidences?: WorkEvidenceItem[];
+}
+
+interface TeamMemberOutput {
+  userId: string;
+  fullName: string;
+  jobTitle: string;
+  function: string;
+  employmentStatus: string;
+  isExcusedToday: boolean;
+  submittedMorningDays: number;
+  submittedEodDays: number;
+  latestMorningSubmitted: boolean;
+  latestEodSubmitted: boolean;
+  latestRiskStatus: string;
+  totalCommitments: number;
+  completedCount: number;
+  partialCount: number;
+  notCompletedCount: number;
+  cancelledCount: number;
+  pendingCount: number;
+  additionalWorksCount: number;
+  additionalCompletedCount: number;
+  carryOverCount: number;
+  recurringCarryOverCount: number;
+  activeBlockersCount: number;
+  completionRatioPct: number;
+  items: MemberWorkItem[];
+}
 
 interface AttentionItem {
   id: string;
@@ -53,6 +177,11 @@ interface DashboardMetrics {
   ledProjects?: ProjectOption[];
   availableProjects?: ProjectOption[];
   attentionItems?: AttentionItem[];
+  outputSummary?: OutputSummary;
+  notSubmittedList?: NotSubmittedMember[];
+  carryOverList?: CarryOverPulseItem[];
+  warnings?: PulseWarningItem[];
+  teamOutputs?: TeamMemberOutput[];
 }
 
 interface SupportFeedItem {
@@ -174,7 +303,29 @@ const metrics = ref<DashboardMetrics>({
     { projectCode: 'PRJ-MOBILE', projectName: 'WorkPulse Mobile Apps — iOS & Android' },
   ],
   attentionItems: [],
+  outputSummary: {
+    totalCommitments: 0,
+    completedCount: 0,
+    partialCount: 0,
+    notCompletedCount: 0,
+    cancelledCount: 0,
+    pendingOutcomeCount: 0,
+    additionalWorksCount: 0,
+    additionalCompletedCount: 0,
+    evaluableCount: 0,
+    outputCompletionRatioPct: 0,
+    totalCarryOverCount: 0,
+    recurringCarryOverCount: 0,
+  },
+  notSubmittedList: [],
+  carryOverList: [],
+  warnings: [],
+  teamOutputs: [],
 });
+
+const activePulseTab = ref<'output' | 'missing' | 'carryover'>('output');
+const selectedMemberOutput = ref<TeamMemberOutput | null>(null);
+const pulsePanelEl = ref<HTMLElement | null>(null);
 
 const projectFilterOptions = computed<ProjectOption[]>(() => {
   if (
@@ -210,8 +361,81 @@ function showToast(msg: string, isError = false) {
 const periodLabel = computed(() => {
   if (selectedPeriod.value === 'yesterday') return 'Kemarin';
   if (selectedPeriod.value === 'week') return 'Pekan Ini';
+  if (selectedPeriod.value === 'month') return '1 Bulan Terakhir';
   return 'Hari Ini';
 });
+
+const safeOutputSummary = computed<OutputSummary>(() => ({
+  totalCommitments: metrics.value.outputSummary?.totalCommitments ?? 0,
+  completedCount: metrics.value.outputSummary?.completedCount ?? 0,
+  partialCount: metrics.value.outputSummary?.partialCount ?? 0,
+  notCompletedCount: metrics.value.outputSummary?.notCompletedCount ?? 0,
+  cancelledCount: metrics.value.outputSummary?.cancelledCount ?? 0,
+  pendingOutcomeCount: metrics.value.outputSummary?.pendingOutcomeCount ?? 0,
+  additionalWorksCount: metrics.value.outputSummary?.additionalWorksCount ?? 0,
+  additionalCompletedCount: metrics.value.outputSummary?.additionalCompletedCount ?? 0,
+  evaluableCount: metrics.value.outputSummary?.evaluableCount ?? 0,
+  outputCompletionRatioPct: metrics.value.outputSummary?.outputCompletionRatioPct ?? 0,
+  totalCarryOverCount: metrics.value.outputSummary?.totalCarryOverCount ?? 0,
+  recurringCarryOverCount: metrics.value.outputSummary?.recurringCarryOverCount ?? 0,
+}));
+
+const pulseWarnings = computed(() => metrics.value.warnings || []);
+const notSubmittedMembers = computed(() => metrics.value.notSubmittedList || []);
+const carryOverItems = computed(() => metrics.value.carryOverList || []);
+const teamOutputsList = computed(() => metrics.value.teamOutputs || []);
+
+function formatOutcomeText(outcome?: string | null): string {
+  switch (outcome) {
+    case 'COMPLETED':
+      return 'Selesai';
+    case 'PARTIALLY_COMPLETED':
+      return 'Sebagian';
+    case 'NOT_COMPLETED':
+      return 'Belum Selesai';
+    case 'CANCELLED':
+      return 'Dibatalkan';
+    default:
+      return 'Menunggu EOD';
+  }
+}
+
+function getOutcomeClass(outcome?: string | null): string {
+  switch (outcome) {
+    case 'COMPLETED':
+      return 'green';
+    case 'PARTIALLY_COMPLETED':
+      return 'amber';
+    case 'NOT_COMPLETED':
+      return 'red';
+    default:
+      return 'neutral';
+  }
+}
+
+function formatTeamRiskLabel(status?: string | null): string {
+  const s = String(status || '').toUpperCase();
+  if (s === 'GREEN') return 'GREEN';
+  if (s === 'AMBER' || s === 'YELLOW') return 'YELLOW';
+  if (s === 'RED') return 'RED';
+  if (s === 'NOT_APPLICABLE_NO_COMMITMENT') return '0 Komitmen';
+  return 'Belum Ada';
+}
+
+function getTeamRiskClass(status?: string | null): string {
+  const s = String(status || '').toUpperCase();
+  if (s === 'GREEN') return 'green';
+  if (s === 'AMBER' || s === 'YELLOW') return 'amber';
+  if (s === 'RED') return 'red';
+  return 'neutral';
+}
+
+function jumpToPulseTab(tab: 'output' | 'missing' | 'carryover') {
+  activePulseTab.value = tab;
+  if (pulsePanelEl.value && typeof pulsePanelEl.value.scrollIntoView === 'function') {
+    pulsePanelEl.value.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
 
 async function loadDashboardData() {
   loading.value = true;
@@ -262,6 +486,11 @@ async function loadDashboardData() {
         completionRatePercent: rate,
         availableProjects: d.availableProjects || metrics.value.availableProjects,
         attentionItems: Array.isArray(d.attentionItems) ? d.attentionItems : [],
+        outputSummary: d.outputSummary || metrics.value.outputSummary,
+        notSubmittedList: Array.isArray(d.notSubmittedList) ? d.notSubmittedList : [],
+        carryOverList: Array.isArray(d.carryOverList) ? d.carryOverList : [],
+        warnings: Array.isArray(d.warnings) ? d.warnings : [],
+        teamOutputs: Array.isArray(d.teamOutputs) ? d.teamOutputs : [],
       };
     }
 
@@ -455,7 +684,8 @@ onMounted(() => {
           >
             <option value="today">Hari Ini</option>
             <option value="yesterday">Kemarin</option>
-            <option value="week">Pekan Ini</option>
+            <option value="week">Pekan Ini (7 Hari)</option>
+            <option value="month">1 Bulan Terakhir (30 Hari)</option>
           </select>
         </div>
       </div>
@@ -527,6 +757,341 @@ onMounted(() => {
           </div>
         </div>
       </div>
+
+      <!-- Strip Rasio Penyelesaian Output & Ringkasan Operasional (Gelombang 2A) -->
+      <section class="output-summary-strip" data-testid="output-summary-strip">
+        <div class="os-card os-card-ratio">
+          <div class="os-top">
+            <span class="os-label">Rasio Penyelesaian Output Tim ({{ periodLabel }})</span>
+            <strong class="os-ratio-val" data-testid="output-completion-ratio">
+              {{ safeOutputSummary.outputCompletionRatioPct }}%
+            </strong>
+          </div>
+          <div class="os-progress-track">
+            <div
+              class="os-progress-fill"
+              :style="{ width: `${Math.min(100, safeOutputSummary.outputCompletionRatioPct)}%` }"
+            ></div>
+          </div>
+          <div class="os-breakdown">
+            <span><strong>{{ safeOutputSummary.completedCount }}</strong> Selesai</span>
+            <span><strong>{{ safeOutputSummary.partialCount }}</strong> Sebagian</span>
+            <span><strong>{{ safeOutputSummary.notCompletedCount }}</strong> Belum Selesai</span>
+            <span v-if="safeOutputSummary.cancelledCount > 0">
+              <strong>{{ safeOutputSummary.cancelledCount }}</strong> Dibatalkan
+            </span>
+            <span>
+              <strong>{{ safeOutputSummary.additionalWorksCount }}</strong> Tugas Tambahan
+            </span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="os-card os-card-btn"
+          @click="jumpToPulseTab('carryover')"
+        >
+          <span class="os-label">Carry-Over Berulang (≥ 2 Hari)</span>
+          <div class="os-metric-row">
+            <strong
+              class="os-big-num"
+              :class="safeOutputSummary.recurringCarryOverCount > 0 ? 'text-amber' : ''"
+            >
+              {{ safeOutputSummary.recurringCarryOverCount }}
+            </strong>
+            <span class="os-unit">dari {{ safeOutputSummary.totalCarryOverCount }} carry-over</span>
+          </div>
+          <span class="os-link-hint">Lihat daftar &rarr;</span>
+        </button>
+
+        <button
+          type="button"
+          class="os-card os-card-btn"
+          @click="jumpToPulseTab('missing')"
+        >
+          <span class="os-label">Peringatan Otomatis (Warnings)</span>
+          <div class="os-metric-row">
+            <strong class="os-big-num" :class="pulseWarnings.length > 0 ? 'text-red' : ''">
+              {{ pulseWarnings.length }}
+            </strong>
+            <span class="os-unit">peringatan aktif</span>
+          </div>
+          <span class="os-link-hint">Cek detail bawah &rarr;</span>
+        </button>
+      </section>
+
+      <!-- Panel Warning Otomatis (termasuk Deteksi Indikasi Risiko Disembunyikan — Pres #2 #11 non-poin) -->
+      <section
+        v-if="pulseWarnings.length > 0"
+        class="panel warnings-panel"
+        data-testid="pulse-warnings-panel"
+      >
+        <div class="panel-head warnings-head">
+          <div class="warnings-title-row">
+            <ShieldAlert :size="18" class="text-red" />
+            <div>
+              <h2>Peringatan Otomatis &amp; Risiko Keterbukaan ({{ pulseWarnings.length }})</h2>
+              <p class="panel-subtitle">
+                Menyoroti indikasi kendala yang disembunyikan, carry-over berulang tanpa blocker, blocker kritis, serta laporan belum diisi.
+              </p>
+            </div>
+          </div>
+        </div>
+        <div class="panel-body warnings-list">
+          <div
+            v-for="w in pulseWarnings"
+            :key="w.id"
+            class="warning-item"
+            :class="w.severity === 'CRITICAL' ? 'is-critical' : 'is-warn'"
+          >
+            <div class="warn-badge-col">
+              <span class="pill" :class="w.severity === 'CRITICAL' ? 'red' : 'amber'">
+                {{ w.severity === 'CRITICAL' ? 'KRITIS' : 'PERINGATAN' }}
+              </span>
+            </div>
+            <div class="warn-body">
+              <div class="warn-title">{{ w.title }}</div>
+              <div class="warn-meta">
+                <strong>{{ w.userName }}</strong> · {{ divisionLabelMap[w.function] || w.function }}
+              </div>
+              <p class="warn-desc">{{ w.description }}</p>
+              <div class="warn-rec">Rekomendasi: {{ w.recommendation }}</div>
+            </div>
+            <div class="warn-action">
+              <button
+                v-if="w.actionUrl === '#not-submitted'"
+                type="button"
+                class="btn btn-secondary btn-sm"
+                @click="jumpToPulseTab('missing')"
+              >
+                {{ w.actionLabel }}
+              </button>
+              <AccessLink v-else :to="w.actionUrl" class="btn btn-secondary btn-sm">
+                {{ w.actionLabel }}
+              </AccessLink>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel Utama Daily Team Pulse: Output Tim Lengkap · Belum Submit · Carry-Over -->
+      <section ref="pulsePanelEl" class="panel team-pulse-panel" data-testid="team-output-pulse-panel">
+        <div class="panel-head team-pulse-head">
+          <div>
+            <h2>Daily Team Pulse — Rincian Output &amp; Kepatuhan Tim ({{ periodLabel }})</h2>
+            <p class="panel-subtitle">
+              Pantau siapa yang belum melapor, daftar tugas carry-over, rasio penyelesaian, dan bukti hasil kerja per anggota.
+            </p>
+          </div>
+          <div class="pulse-subtabs" role="tablist">
+            <button
+              type="button"
+              class="subtab-btn"
+              :class="{ active: activePulseTab === 'output' }"
+              data-testid="pulse-subtab-output"
+              @click="activePulseTab = 'output'"
+            >
+              <ClipboardList :size="14" /> Output Tim Lengkap ({{ teamOutputsList.length }})
+            </button>
+            <button
+              type="button"
+              class="subtab-btn"
+              :class="{ active: activePulseTab === 'missing' }"
+              data-testid="pulse-subtab-missing"
+              @click="activePulseTab = 'missing'"
+            >
+              <UserX :size="14" /> Belum Submit ({{ notSubmittedMembers.length }})
+            </button>
+            <button
+              type="button"
+              class="subtab-btn"
+              :class="{ active: activePulseTab === 'carryover' }"
+              data-testid="pulse-subtab-carryover"
+              @click="activePulseTab = 'carryover'"
+            >
+              <Repeat :size="14" /> Carry-Over ({{ carryOverItems.length }})
+            </button>
+          </div>
+        </div>
+
+        <div class="panel-body">
+          <!-- Tab 1: Output Tim Lengkap -->
+          <div v-if="activePulseTab === 'output'">
+            <div v-if="teamOutputsList.length === 0" class="empty-feed">
+              <ClipboardList :size="30" class="empty-icon" />
+              <p>Belum ada data output anggota tim pada lingkup dan periode {{ periodLabel.toLowerCase() }}.</p>
+            </div>
+            <div v-else class="table-scroll-wrap">
+              <table class="pulse-table">
+                <thead>
+                  <tr>
+                    <th>Anggota Tim</th>
+                    <th>Submit ({{ periodLabel }})</th>
+                    <th>Komitmen</th>
+                    <th>Rasio Selesai</th>
+                    <th>Tambahan</th>
+                    <th>Carry-Over</th>
+                    <th>Status Risiko</th>
+                    <th>Rincian Output</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="m in teamOutputsList" :key="m.userId">
+                    <td>
+                      <div class="member-cell">
+                        <strong>{{ m.fullName }}</strong>
+                        <span class="member-sub">
+                          {{ m.jobTitle }} · {{ divisionLabelMap[m.function] || m.function }}
+                        </span>
+                        <div class="member-flags">
+                          <span v-if="isInternStatus(m.employmentStatus)" class="badge-intern">Intern</span>
+                          <span v-if="m.isExcusedToday" class="pill neutral">Cuti / Dispensasi</span>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <div class="submit-cell">
+                        <span class="pill" :class="m.latestMorningSubmitted ? 'green' : 'neutral'">
+                          Pagi: {{ m.submittedMorningDays }} hr
+                        </span>
+                        <span class="pill" :class="m.latestEodSubmitted ? 'green' : 'neutral'">
+                          Sore: {{ m.submittedEodDays }} hr
+                        </span>
+                      </div>
+                    </td>
+                    <td>
+                      <div class="comm-counts">
+                        <strong>{{ m.completedCount }}</strong>/{{ m.totalCommitments }} selesai
+                        <div v-if="m.partialCount > 0 || m.notCompletedCount > 0" class="member-sub">
+                          {{ m.partialCount }} sebagian · {{ m.notCompletedCount }} belum
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <div class="ratio-cell">
+                        <strong>{{ m.completionRatioPct }}%</strong>
+                        <div class="mini-bar">
+                          <div
+                            class="mini-bar-fill"
+                            :style="{ width: `${Math.min(100, m.completionRatioPct)}%` }"
+                          ></div>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <span>{{ m.additionalCompletedCount }}/{{ m.additionalWorksCount }}</span>
+                    </td>
+                    <td>
+                      <span
+                        v-if="m.recurringCarryOverCount > 0"
+                        class="badge-carryover-recurring"
+                      >
+                        <AlertTriangle :size="12" /> {{ m.recurringCarryOverCount }} Berulang
+                      </span>
+                      <span v-else-if="m.carryOverCount > 0" class="pill amber">
+                        {{ m.carryOverCount }} tugas
+                      </span>
+                      <span v-else class="member-sub">0</span>
+                    </td>
+                    <td>
+                      <span class="pill" :class="getTeamRiskClass(m.latestRiskStatus)">
+                        {{ formatTeamRiskLabel(m.latestRiskStatus) }}
+                      </span>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        :data-testid="`btn-view-member-output-${m.userId}`"
+                        @click="selectedMemberOutput = m"
+                      >
+                        <Eye :size="13" /> Detail Output ({{ m.items.length }})
+                      </button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Tab 2: Daftar Siapa Belum Submit -->
+          <div v-else-if="activePulseTab === 'missing'">
+            <div v-if="notSubmittedMembers.length === 0" class="empty-feed" data-testid="empty-not-submitted">
+              <CheckCircle2 :size="30" class="empty-icon" />
+              <p>Seluruh karyawan wajib lapor pada lingkup ini sudah melengkapi laporan hari ini (yang sedang cuti/dispensasi resmi otomatis dikecualikan).</p>
+            </div>
+            <div v-else class="simple-cards-grid">
+              <article
+                v-for="n in notSubmittedMembers"
+                :key="n.userId"
+                class="missing-card"
+              >
+                <div class="missing-top">
+                  <div>
+                    <strong>{{ n.fullName }}</strong>
+                    <div class="member-sub">{{ n.jobTitle }} · {{ divisionLabelMap[n.function] || n.function }}</div>
+                  </div>
+                  <span
+                    class="pill"
+                    :class="n.missingStatus === 'BOTH' ? 'red' : 'amber'"
+                  >
+                    {{ n.missingLabel }}
+                  </span>
+                </div>
+              </article>
+            </div>
+          </div>
+
+          <!-- Tab 3: Daftar Carry-Over & Sorotan Berulang -->
+          <div v-else>
+            <div v-if="carryOverItems.length === 0" class="empty-feed" data-testid="empty-carry-over-list">
+              <CheckCircle2 :size="30" class="empty-icon" />
+              <p>Tidak ada tugas carry-over pada periode {{ periodLabel.toLowerCase() }}.</p>
+            </div>
+            <div v-else class="carryover-pulse-list">
+              <article
+                v-for="co in carryOverItems"
+                :key="co.id"
+                class="co-pulse-card"
+                :class="{ 'is-recurring': co.isRecurring }"
+              >
+                <div class="co-pulse-top">
+                  <div class="co-badges">
+                    <span
+                      class="pill"
+                      :class="co.isRecurring ? 'badge-carryover-recurring' : 'amber'"
+                    >
+                      <AlertTriangle v-if="co.isRecurring" :size="12" />
+                      {{ formatCarryOverBadgeLabel(co.carryOverDaysCount) }}
+                    </span>
+                    <span
+                      v-if="!co.hasActiveBlocker && co.isRecurring"
+                      class="pill red"
+                    >
+                      Tanpa Blocker Sah
+                    </span>
+                    <span v-else-if="co.hasActiveBlocker" class="pill green">
+                      Tertahan Blocker Aktif
+                    </span>
+                    <span v-if="co.projectCode" class="pill neutral">{{ co.projectCode }}</span>
+                  </div>
+                  <span class="member-sub">{{ co.workDate }}</span>
+                </div>
+                <div class="co-task">{{ co.taskText }}</div>
+                <div class="co-meta">
+                  <strong>{{ co.userName }}</strong> · {{ co.jobTitle }} ({{ divisionLabelMap[co.function] || co.function }})
+                  <template v-if="co.continuationReason"> — <em>"{{ co.continuationReason }}"</em></template>
+                </div>
+                <div v-if="co.linkedBlockerId" class="co-actions">
+                  <AccessLink :to="`/blockers?ticketId=${co.linkedBlockerId}`" class="btn btn-secondary btn-sm">
+                    Lihat Tiket Blocker
+                  </AccessLink>
+                </div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <!-- 2-Column Action & Feed Layout -->
       <div class="content-grid">
@@ -616,6 +1181,90 @@ onMounted(() => {
         </section>
       </div>
     </main>
+
+    <!-- Modal Rincian Output & Bukti Before-After Anggota Tim -->
+    <div
+      v-if="selectedMemberOutput"
+      class="member-modal-backdrop"
+      data-testid="member-output-modal"
+      @click.self="selectedMemberOutput = null"
+    >
+      <div class="member-modal-card">
+        <div class="member-modal-head">
+          <div>
+            <h3>Output Kerja: {{ selectedMemberOutput.fullName }}</h3>
+            <p class="panel-subtitle">
+              {{ selectedMemberOutput.jobTitle }} · {{ divisionLabelMap[selectedMemberOutput.function] || selectedMemberOutput.function }} · Rasio Selesai: <strong>{{ selectedMemberOutput.completionRatioPct }}%</strong>
+            </p>
+          </div>
+          <button
+            type="button"
+            class="btn-close-modal"
+            aria-label="Tutup rincian output"
+            @click="selectedMemberOutput = null"
+          >
+            <X :size="18" />
+          </button>
+        </div>
+
+        <div class="member-modal-body">
+          <div v-if="selectedMemberOutput.items.length === 0" class="empty-feed">
+            <ClipboardList :size="28" class="empty-icon" />
+            <p>Anggota ini belum mencatat komitmen atau tugas tambahan pada periode {{ periodLabel.toLowerCase() }}.</p>
+          </div>
+
+          <div v-else class="member-items-stack">
+            <article
+              v-for="item in selectedMemberOutput.items"
+              :key="item.id"
+              class="member-work-card"
+              :class="{ 'is-recurring': isRecurringCarryOver(item.carryOverDaysCount) }"
+            >
+              <div class="mw-top">
+                <div class="mw-badges">
+                  <span class="pill neutral">
+                    {{ item.kind === 'ADDITIONAL_WORK' ? 'Tugas Tambahan' : `Komitmen #${item.sequenceNo || 1}` }}
+                  </span>
+                  <span v-if="item.initialRisk" class="pill" :class="getTeamRiskClass(item.initialRisk)">
+                    {{ formatRiskCode(item.initialRisk) }}
+                  </span>
+                  <span class="pill" :class="getOutcomeClass(item.outcome)">
+                    {{ formatOutcomeText(item.outcome) }}
+                  </span>
+                  <span
+                    v-if="(item.carryOverDaysCount ?? 0) > 0"
+                    class="pill"
+                    :class="isRecurringCarryOver(item.carryOverDaysCount) ? 'badge-carryover-recurring' : 'amber'"
+                  >
+                    <AlertTriangle v-if="isRecurringCarryOver(item.carryOverDaysCount)" :size="12" />
+                    {{ formatCarryOverBadgeLabel(item.carryOverDaysCount) }}
+                  </span>
+                  <span v-if="item.projectCode" class="pill neutral">{{ item.projectCode }}</span>
+                </div>
+                <span class="member-sub">{{ item.workDate }}</span>
+              </div>
+
+              <p class="mw-task">{{ item.taskText }}</p>
+
+              <p v-if="item.continuationReason" class="mw-note">
+                <strong>Catatan Lanjutan:</strong> {{ item.continuationReason }}
+              </p>
+              <p v-else-if="item.outcomeReason" class="mw-note">
+                <strong>Keterangan:</strong> {{ item.outcomeReason }}
+              </p>
+
+              <EvidenceBeforeAfterCard
+                :before-evidences="item.beforeEvidences || []"
+                :after-evidences="item.afterEvidences || []"
+                :no-before-evidence-declared="Boolean(item.noBeforeEvidenceDeclared)"
+                :show-after="true"
+                compact
+              />
+            </article>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -1120,7 +1769,466 @@ h1 {
 
 .pill.red { background: #FEE2E2; color: #991B1B; border: 1px solid #FCA5A5; }
 .pill.amber { background: #FEF3C7; color: #92400E; border: 1px solid #FCD34D; }
+.pill.green { background: #DCFCE7; color: #166534; border: 1px solid #86EFAC; }
 .pill.neutral { background: #F1F5F9; color: #334155; border: 1px solid #CBD5E1; }
+
+.badge-carryover-recurring {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: #FFEDD5;
+  color: #9A3412;
+  border: 1px solid #FDBA74;
+  font-weight: 700;
+}
+
+/* Gelombang 2A: Output Summary Strip, Warnings, Team Pulse Table, & Modal */
+.output-summary-strip {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+@media (max-width: 900px) {
+  .output-summary-strip {
+    grid-template-columns: 1fr;
+  }
+}
+
+.os-card {
+  background: #FFFFFF;
+  border: 1px solid var(--color-border-subtle, #DCE7E2);
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  text-align: left;
+}
+
+.os-card-btn {
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.os-card-btn:hover {
+  border-color: var(--color-brand-primary, #00674D);
+  box-shadow: 0 3px 10px rgba(0, 103, 77, 0.08);
+}
+
+.os-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.os-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text-secondary, #5C6E68);
+}
+
+.os-ratio-val {
+  font-size: 18px;
+  color: #00674D;
+}
+
+.os-progress-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: #EFF5F2;
+  overflow: hidden;
+}
+
+.os-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #00674D, #12915F);
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.os-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11.5px;
+  color: #475569;
+}
+
+.os-metric-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.os-big-num {
+  font-size: 22px;
+  line-height: 1.1;
+  color: #0E211B;
+}
+
+.os-unit {
+  font-size: 11.5px;
+  color: #5C6E68;
+}
+
+.os-link-hint {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #00674D;
+}
+
+.warnings-panel {
+  margin-bottom: 18px;
+  border-color: #FECACA;
+}
+
+.warnings-head {
+  background: #FEF2F2;
+  border-bottom-color: #FECACA;
+}
+
+.warnings-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.warnings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.warning-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 9px;
+  border: 1px solid #E2E8F0;
+  background: #FFFFFF;
+}
+
+.warning-item.is-critical {
+  background: #FFFDFD;
+  border-color: #FECACA;
+  border-left: 4px solid #DC2626;
+}
+
+.warning-item.is-warn {
+  background: #FFFBEB;
+  border-color: #FDE68A;
+  border-left: 4px solid #D97706;
+}
+
+.warn-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.warn-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0E211B;
+}
+
+.warn-meta {
+  font-size: 11.5px;
+  color: #475569;
+  margin: 2px 0 4px;
+}
+
+.warn-desc {
+  margin: 0 0 4px;
+  font-size: 12.2px;
+  color: #1E293B;
+}
+
+.warn-rec {
+  font-size: 11.5px;
+  color: #5C6E68;
+  font-style: italic;
+}
+
+.team-pulse-panel {
+  margin-bottom: 18px;
+}
+
+.team-pulse-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pulse-subtabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border-subtle, #DCE7E2);
+  background: #F8FBFA;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.subtab-btn.active {
+  background: #00674D;
+  border-color: #00674D;
+  color: #FFFFFF;
+}
+
+.table-scroll-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.pulse-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.2px;
+}
+
+.pulse-table th {
+  text-align: left;
+  padding: 9px 10px;
+  background: #EFF5F2;
+  color: #0E211B;
+  font-weight: 700;
+  font-size: 11.5px;
+  border-bottom: 1px solid #DCE7E2;
+  white-space: nowrap;
+}
+
+.pulse-table td {
+  padding: 10px;
+  border-bottom: 1px solid #EDF3F0;
+  vertical-align: middle;
+}
+
+.member-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.member-sub {
+  font-size: 11.2px;
+  color: #5C6E68;
+}
+
+.member-flags,
+.submit-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.ratio-cell {
+  min-width: 90px;
+}
+
+.mini-bar {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: #E2E8F0;
+  margin-top: 3px;
+  overflow: hidden;
+}
+
+.mini-bar-fill {
+  height: 100%;
+  background: #00674D;
+}
+
+.simple-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.missing-card {
+  padding: 11px 13px;
+  border: 1px solid #E2E8F0;
+  border-radius: 9px;
+  background: #F8FAFC;
+}
+
+.missing-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.carryover-pulse-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.co-pulse-card {
+  padding: 12px 14px;
+  border: 1px solid #E2E8F0;
+  border-radius: 9px;
+  background: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.co-pulse-card.is-recurring {
+  border-left: 4px solid #EA580C;
+  background: #FFFDF9;
+}
+
+.co-pulse-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.co-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.co-task {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0E211B;
+}
+
+.co-meta {
+  font-size: 12px;
+  color: #475569;
+}
+
+.co-actions {
+  margin-top: 4px;
+}
+
+.member-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(14, 33, 27, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 1200;
+}
+
+.member-modal-card {
+  background: #FFFFFF;
+  border-radius: 14px;
+  width: 100%;
+  max-width: 740px;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+}
+
+.member-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid #DCE7E2;
+  background: #F7FAF9;
+}
+
+.member-modal-head h3 {
+  margin: 0 0 3px;
+  font-size: 16px;
+  color: #0E211B;
+}
+
+.btn-close-modal {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: #5C6E68;
+  padding: 4px;
+}
+
+.member-modal-body {
+  padding: 18px 20px;
+  overflow-y: auto;
+}
+
+.member-items-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.member-work-card {
+  border: 1px solid #DCE7E2;
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.member-work-card.is-recurring {
+  border-left: 4px solid #EA580C;
+}
+
+.mw-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mw-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mw-task {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0E211B;
+}
+
+.mw-note {
+  margin: 0;
+  font-size: 12px;
+  color: #475569;
+}
 
 .btn {
   display: inline-flex;
