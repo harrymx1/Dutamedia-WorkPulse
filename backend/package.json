@@ -18,6 +18,7 @@
     "db:reset:test": "ts-node scripts/reset-test-db.ts",
     "db:seed": "prisma db seed",
     "demo:seed": "ts-node prisma/seed-demo-stakeholder.ts",
+    "seed:test-g1-g3": "ts-node prisma/seed-uat-g1-g3.ts",
     "prisma:generate": "prisma generate --schema prisma/schema.prisma"
   },
   "dependencies": {
