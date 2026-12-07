@@ -235,15 +235,18 @@ https://docs.dutamedia.co.id/prj-portal/revisi-label-csv
    - Klik tombol **`Tambahkan Pekerjaan`**.
 5. **Cek Tampilan di Evaluasi Sore (`EOD Outcome`) dan Kirim:**
    - Di tab bagian atas halaman `My Today`, klik tab **`3 EOD Outcome`**.
-   - **Perhatikan kartu Komitmen #2** di layar Evaluasi Sore: pastikan lencana **`Carry-Over Berulang · Hari ke-3`** ikut tampil!
-   - Pilih radio **`Selesai`** untuk Komitmen #1, Komitmen #2, dan Pekerjaan Tambahan #1.
-     - **Cek pintar:** Saat Komitmen #2 (`Hari ke-3`) dipilih **`Selesai`**, muncul catatan hijau tenang (*"Tugas berlanjut Hari ke-3 ini ditandai selesai hari ini..."*) dan **`Saran Status Sistem`** otomatis menjadi **`GREEN`** (tidak lagi memaksa `YELLOW`).
-     - *(Opsional uji kontras: coba klik **`Sebagian`** pada Komitmen #2 → muncul peringatan oranye & **`Saran Status Sistem`** berubah menjadi **`YELLOW`** → lalu klik kembali **`Selesai`** → saran otomatis kembali ke **`GREEN`**.)*
+   - **Perhatikan kartu tugas `Carry-Over Berulang · Hari ke-3`** (`Integrasi filter ekspor laporan CSV klien PRJ-PORTAL`) di layar Evaluasi Sore: pastikan lencana **`Carry-Over Berulang · Hari ke-3`** ikut tampil!
+   - Pilih radio **`Selesai`** untuk kedua Komitmen dan Pekerjaan Tambahan #1.
+     - **Cek pintar Carry-Over:** Saat tugas `Hari ke-3` dipilih **`Selesai`**, kotak peringatan oranye hilang dan berganti menjadi catatan hijau tenang: **`Tugas berlanjut Hari ke-3 ini ditandai selesai hari ini — pastikan bukti hasil penyelesaian (After) sudah dilampirkan.`**
+     - *(Opsional uji kontras: coba klik **`Sebagian`** sebentar pada tugas `Hari ke-3` → peringatan oranye carry-over muncul dan kotak `Saran Status Sistem` di bawah menyebut alasan carry-over berulang → lalu klik kembali **`Selesai`** → peringatan carry-over hilang kembali.)*
    - Lengkapi **Bukti Hasil Penyelesaian (After)** untuk ketiganya:
-     - Komitmen #1: tempel tautan `https://staging-portal.dutamedia.co.id/katalog-mobile` → klik **`+ Tautan`**.
-     - Komitmen #2: unggah file **`bukti-after-checkout-berhasil.png`**.
+     - Tugas `Merapikan komponen tabel responsif...`: tempel tautan `https://staging-portal.dutamedia.co.id/katalog-mobile` → klik **`+ Tautan`**.
+     - Tugas `Integrasi filter ekspor laporan CSV...`: unggah file **`bukti-after-checkout-berhasil.png`**.
      - Pekerjaan Tambahan #1: tempel tautan `https://staging-portal.dutamedia.co.id/csv-export-ok` → klik **`+ Tautan`**.
-   - Pilih status refleksi akhir hari **`GREEN`**, lalu klik **`Kirim Evaluasi EOD`** *(langsung tersimpan tanpa popup peringatan `YELLOW`!)*.
+   - **Periksa kotak `Saran Status Sistem` & Kirim:**
+     - Jika pelapor masih memiliki **tiket Blocker aktif** yang belum ditutup, `Saran Status Sistem` akan menampilkan **`YELLOW`** dengan alasan **`Terdapat blocker aktif...`** *(bukan lagi karena carry-over — ini memang perilaku benar sistem)*.
+     - Pilih status refleksi akhir hari **`GREEN`**, lalu klik **`Kirim Evaluasi EOD`**.
+     - Jika muncul kotak kuning **`Konfirmasi Pilihan Status Akhir Hari`** (karena masih ada tiket Blocker aktif), klik tombol hijau **`Tetap Kirim sebagai GREEN`** → EOD berhasil tersimpan dengan status **`GREEN`** (hak otonom karyawan tetap dihormati).
 6. **Cek Dampaknya di Halaman `Riwayat Saya`:**
    - Klik menu kiri: **Workspace → Riwayat Saya**, lalu tekan **`F5`**.
    - Pada tabel **Log Harian & Evaluasi Detail**, klik tombol **`Detail`** (di kolom paling kanan) pada baris **hari ini** dan baris **hari kerja sebelumnya** untuk membuka rinciannya.
@@ -421,7 +424,7 @@ Vendor Midtrans sudah memasukkan IP server staging ke daftar izin dan pengujian 
 
 ### 📋 Langkah-Langkah
 1. Di tab **`Output Tim Lengkap`**, periksa satu per satu nama yang tampil.
-   - Hanya boleh tampil anggota **Divisi Engineering** (*Arif Budiman, Bambang Pratama, Aditya Nugroho, Siti Rahma, Raka Pratama*).
+   - Hanya boleh tampil anggota **Divisi Engineering** *(seperti Arif Budiman, Bambang Pratama, Aditya Nugroho, Siti Rahma, Raka Pratama, Budi Santoso)*.
    - **Tidak boleh ada** nama dari divisi lain (*Nadia Kusuma, Dimas Prakoso, Ratna Sari, Intan Permata, Bayu Santoso, Eko Prasetyo*).
 2. Klik tab **`Belum Submit`**:
    - Pastikan **Bayu Santoso** & **Eko Prasetyo** (divisi lain) **tidak muncul**.
