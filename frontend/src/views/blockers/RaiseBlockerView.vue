@@ -2246,6 +2246,7 @@ onBeforeUnmount(() => {
             >
               <BlockerDependencyPanel
                 :ticket-id="b.id"
+                :ticket-title="getTicketTitle(b)"
                 :dependencies="b.dependencies || []"
                 :dependents="b.dependents || []"
                 :can-manage="isActiveBlockerStatus(b.status)"

@@ -123,7 +123,7 @@ Kendala pengiriman perangkat demo ke lokasi klien atau izin akses gedung proyek 
 ```text
 Reputasi & Publikasi Media Uji
 ```
-     - **Artinya Apa?:**
+     - **Artinya Apa? (Bahasa Sehari-hari) *:**
 ```text
 Berisiko memengaruhi citra publik atau kepercayaan calon klien terhadap perusahaan.
 ```
@@ -156,7 +156,7 @@ Website publik mengalami gangguan saat acara peluncuran produk resmi sedang berl
 2. Cari blok **`2. Kantor & Perangkat`** (Kelompok #2), lalu klik tombol **`↑ Naik`** di pojok kanan atas blok tersebut.
    - Tunggu muncul notifikasi hijau *"Urutan kelompok ... berhasil diperbarui"*.
    - Lihat bahwa **`2. Kantor & Perangkat`** kini naik menjadi **Kelompok #1**, di atas `1. Teknis & Sistem`.
-3. Gulir ke blok **`4. Pihak Luar, Uang & Hukum`**, cari kartu **`Audit Akses & Keamanan Data`**, lalu klik tombol **`Ubah`** pada kartu tersebut.
+3. Gulir ke blok **`4. Pihak Luar, Uang & Hukum`**, cari kartu **`Audit Akses & Keamanan Data`**, lalu klik tombol **`Edit`** pada kartu tersebut.
 4. Di dalam popup, ubah kolom **`Urutan di Dalam Kelompok`** menjadi angka **`1`**, lalu klik **`Simpan Perubahan`**.
    - Lihat bahwa **`Audit Akses & Keamanan Data`** langsung naik ke urutan pertama **khusus di dalam Kelompok 4** saja (tidak mengganggu kelompok lain).
 5. **Cek Dampaknya di Halaman Karyawan (`Lapor Blocker`):**
@@ -232,19 +232,22 @@ Menyesuaikan label tombol ekspor laporan CSV sesuai revisi mendadak tim produk
 ```text
 https://docs.dutamedia.co.id/prj-portal/revisi-label-csv
 ```
-   - Klik **`+ Tambahkan Pekerjaan`**.
+   - Klik tombol **`Tambahkan Pekerjaan`**.
 5. **Cek Tampilan di Evaluasi Sore (`EOD Outcome`) dan Kirim:**
    - Di tab bagian atas halaman `My Today`, klik tab **`3 EOD Outcome`**.
-   - **Perhatikan kartu Komitmen #2** di layar Evaluasi Sore: pastikan lencana **`Carry-Over Berulang · Hari ke-3`** dan sorotan kartunya ikut tampil!
+   - **Perhatikan kartu Komitmen #2** di layar Evaluasi Sore: pastikan lencana **`Carry-Over Berulang · Hari ke-3`** ikut tampil!
    - Pilih radio **`Selesai`** untuk Komitmen #1, Komitmen #2, dan Pekerjaan Tambahan #1.
+     - **Cek pintar:** Saat Komitmen #2 (`Hari ke-3`) dipilih **`Selesai`**, muncul catatan hijau tenang (*"Tugas berlanjut Hari ke-3 ini ditandai selesai hari ini..."*) dan **`Saran Status Sistem`** otomatis menjadi **`GREEN`** (tidak lagi memaksa `YELLOW`).
+     - *(Opsional uji kontras: coba klik **`Sebagian`** pada Komitmen #2 → muncul peringatan oranye & **`Saran Status Sistem`** berubah menjadi **`YELLOW`** → lalu klik kembali **`Selesai`** → saran otomatis kembali ke **`GREEN`**.)*
    - Lengkapi **Bukti Hasil Penyelesaian (After)** untuk ketiganya:
      - Komitmen #1: tempel tautan `https://staging-portal.dutamedia.co.id/katalog-mobile` → klik **`+ Tautan`**.
      - Komitmen #2: unggah file **`bukti-after-checkout-berhasil.png`**.
      - Pekerjaan Tambahan #1: tempel tautan `https://staging-portal.dutamedia.co.id/csv-export-ok` → klik **`+ Tautan`**.
-   - Pilih status refleksi akhir hari **`GREEN`**, lalu klik **`Kirim Evaluasi EOD`**.
+   - Pilih status refleksi akhir hari **`GREEN`**, lalu klik **`Kirim Evaluasi EOD`** *(langsung tersimpan tanpa popup peringatan `YELLOW`!)*.
 6. **Cek Dampaknya di Halaman `Riwayat Saya`:**
    - Klik menu kiri: **Workspace → Riwayat Saya**, lalu tekan **`F5`**.
-   - Periksa catatan hari ini dan hari kerja sebelumnya (kemarin): pastikan lencana **`Carry-Over Berulang · Hari ke-3`** (hari ini) dan **`Carry-Over Berulang · Hari ke-2`** (kemarin) muncul rapi!
+   - Pada tabel **Log Harian & Evaluasi Detail**, klik tombol **`Detail`** (di kolom paling kanan) pada baris **hari ini** dan baris **hari kerja sebelumnya** untuk membuka rinciannya.
+   - Pastikan lencana **`Carry-Over Berulang · Hari ke-3`** (hari ini) dan **`Carry-Over Berulang · Hari ke-2`** (hari kerja sebelumnya) muncul rapi!
 
 ### ✅ Nyatakan LULUS jika:
 - Di panel draf kemarin, formulir Komitmen Pagi, ringkasan Komitmen Pagi, halaman Evaluasi Sore (EOD), dan halaman **Riwayat Saya**, tugas berulang **Hari ke-3** selalu tersorot mencolok (`Carry-Over Berulang · Hari ke-3`) dan berbeda jelas dari tugas **Hari ke-1**.
@@ -285,25 +288,29 @@ Koordinasi pemulihan jalur API pembayaran staging agar pengujian checkout dapat 
      1. **`Menunggu kendala tersebut selesai dulu`**
      2. **`Sekadar berkaitan`** *(tidak boleh lagi bertuliskan "Hanya saling terkait")*.
 4. Tambahkan 2 tautan berikut:
-   - **Tautan 1:** pilih tiket **`API Pembayaran Staging Gagal Merespons`** · jenis **`Menunggu kendala tersebut selesai dulu`** · catatan `Menunggu API staging normal` → klik **`+ Tambahkan`**.
-   - **Tautan 2:** pilih tiket **`Skenario Uji Transaksi QA Portal Pembayaran`** · jenis **`Sekadar berkaitan`** → klik **`+ Tambahkan`**.
+   - **Tautan 1:** pilih tiket **`API Pembayaran Staging Gagal Merespons`** · jenis **`Menunggu kendala tersebut selesai dulu`** · catatan `Menunggu API staging normal` → klik tombol **`Tambahkan`**.
+   - **Tautan 2:** pilih tiket **`Skenario Uji Transaksi QA Portal Pembayaran`** · jenis **`Sekadar berkaitan`** → klik tombol **`Tambahkan`**.
    - Periksa label pil di daftar pratinjau tautan: bertuliskan **`Menunggu selesai dulu`** dan **`Sekadar berkaitan`**.
 5. Klik **`Kirim Laporan Blocker`**, lalu pada layar sukses klik **`Lihat di Blocker Saya`**.
-6. Pada kartu paling atas (`Halaman Checkout Klien Gagal Uji Integrasi`), klik tombol **`2 Keterkaitan Blocker ▾`** dan pastikan kedua tautan tampil rapi dengan kategori masing-masing.
+6. Pada kartu paling atas (`Halaman Checkout Klien Gagal Uji Integrasi`), klik tombol **`2 Keterkaitan Blocker`** dan pastikan kedua tautan tampil rapi dengan kategori masing-masing.
 
 ### Langkah Bagian 4B — Cek Bahasa di `Antrean Blocker`, Tes Tolak Saling Menunggu (2 & 3 Tingkat), & Lanjut Otomatis
 1. Pindah ke 🪟 **Jendela 4 (Bambang Pratama — `lead.tech@dutamedia.com`)** · 📍 **Management → Antrean Blocker** → tekan **`F5`**.
-2. Di daftar sebelah kiri, klik tiket **`Halaman Checkout Klien Gagal Uji Integrasi`**, lalu di kanan atas klik **`Terima & Tangani`**.
-3. Gulir ke panel **Keterkaitan & Dependensi Kendala** di bagian bawah detail tiket, lalu klik langsung kartu **`API Pembayaran Staging Gagal Merespons`** (layar otomatis berpindah ke tiket tersebut yang berstatus *Dijeda Sementara*).
+2. Di daftar sebelah kiri, klik tiket **`Halaman Checkout Klien Gagal Uji Integrasi`**, lalu di kanan atas klik **`Terima & Tangani`**. *(Jika statusnya sudah `Sedang Ditangani`, langsung lanjut ke langkah 3.)*
+3. **Berpindah ke Tiket Prasyarat (`API Pembayaran Staging Gagal Merespons`):**
+   - Gulir ke panel **Keterkaitan & Dependensi Kendala** di bagian bawah detail tiket, lalu klik langsung kartu **`API Pembayaran Staging Gagal Merespons`** (atau langsung klik tiket **`API Pembayaran Staging Gagal Merespons`** di daftar sebelah kiri).
+   - ⚠️ **Cek Wajib Sebelum Lanjut:** Lihat bagian atas panel detail sebelah kanan. Pastikan judul yang terbuka sekarang adalah **`API Pembayaran Staging Gagal Merespons`** (status **`Dijeda Sementara`**) — **BUKAN** `Halaman Checkout Klien Gagal Uji Integrasi`!
 4. **Tes Tolak Saling Menunggu (2 Tingkat):**
-   - Klik tombol **`+ Tambah Keterkaitan`**.
-   - Buka dropdown jenis keterkaitan → pastikan pilihannya juga persis **`Menunggu kendala tersebut selesai dulu`** dan **`Sekadar berkaitan`**.
-   - Biarkan di **`Menunggu kendala tersebut selesai dulu`**, pilih tiket **`Halaman Checkout Klien Gagal Uji Integrasi`**, lalu klik **`Simpan Keterkaitan`**.
-   - Pastikan sistem **MENOLAK** dengan pesan peringatan yang mudah dipahami bahwa kedua tiket akan saling menunggu. Klik **`Batal`**.
+   - Di panel **Keterkaitan & Dependensi Kendala** milik tiket **`API Pembayaran Staging Gagal Merespons`**, klik tombol **`+ Tambah Keterkaitan`**.
+   - Periksa kotak form yang terbuka:
+     - Di atasnya tampil keterangan **`Menautkan dari tiket aktif: API Pembayaran Staging Gagal Merespons`**.
+     - Di bawahnya tampil **2 tombol pilihan (radio)** yang berbunyi persis **`Menunggu kendala tersebut selesai dulu`** dan **`Sekadar berkaitan`**.
+   - Biarkan pilihan aktif di **`Menunggu kendala tersebut selesai dulu`**, buka dropdown **`-- Pilih Tiket Kendala --`**, pilih **`Halaman Checkout Klien Gagal Uji Integrasi`**, lalu klik **`Simpan Keterkaitan`**.
+   - Pastikan sistem **MENOLAK** dengan kotak peringatan merah yang menjelaskan bahwa kedua tiket akan saling menunggu. Klik **`Batal`**.
 5. **Tes Tolak Saling Menunggu (3 Tingkat) & Selesaikan Akar Masalah:**
-   - Pindah ke 🪟 **Jendela 5 (Reza Mahendra — `network.infra@dutamedia.com`)** · 📍 **Management → Antrean Blocker**.
-   - Di daftar kiri, klik tiket **`Server Gateway Staging Error 502`** (berstatus *Dijeda Sementara* menunggu Vendor Midtrans).
-   - Klik **`+ Tambah Keterkaitan`** → biarkan **`Menunggu kendala tersebut selesai dulu`** → pilih **`Halaman Checkout Klien Gagal Uji Integrasi`** → klik **`Simpan Keterkaitan`** → pastikan **DITOLAK** (rantai 3 tingkat saling menunggu). Klik **`Batal`**.
+   - Pindah ke 🪟 **Jendela 5 (Reza Mahendra — `network.infra@dutamedia.com`)** · 📍 **Management → Antrean Blocker** → tekan **`F5`**.
+   - Di daftar kiri, klik tiket **`Server Gateway Staging Error 502`** (pastikan judul di kanan atas adalah **`Server Gateway Staging Error 502`**, berstatus *Dijeda Sementara* menunggu Vendor Midtrans).
+   - Klik **`+ Tambah Keterkaitan`** → pastikan tertulis **`Menautkan dari tiket aktif: Server Gateway Staging Error 502`** → biarkan di **`Menunggu kendala tersebut selesai dulu`** → buka dropdown **`-- Pilih Tiket Kendala --`** → pilih **`Halaman Checkout Klien Gagal Uji Integrasi`** → klik **`Simpan Keterkaitan`** → pastikan **DITOLAK** (rantai 3 tingkat saling menunggu). Klik **`Batal`**.
    - **Catat jam pada tulisan `TARGET BATAS PENANGANAN`** saat ini, lalu klik tombol hijau **`Lanjutkan Penanganan`** (lihat jam target waktu otomatis bergeser maju secara adil sesuai jam kerja kantor `09:00–17:00 WIB`).
    - Klik **`Terima & Tangani`**, lalu klik **`Selesaikan`**.
    - Isi **Catatan Resolusi / Tindakan Perbaikan *:**
@@ -386,7 +393,10 @@ Vendor Midtrans sudah memasukkan IP server staging ke daftar izin dan pengujian 
 3. **Tab 3 — `Carry-Over`:**
    - Klik tab **`Carry-Over`**.
    - Perhatikan urutan daftar: tugas dengan jumlah hari tertunda terbanyak (**Hari ke-3**) tampil di bagian atas.
-   - Bandingkan **Nadia Kusuma** *(Hari ke-3 — ada keterangan terhubung Blocker aktif)* dengan **Siti Rahma** *(Hari ke-2 — bertanda Tanpa Blocker Aktif)*.
+   - Bandingkan 3 status pil yang tampil jelas berbeda:
+     - **Nadia Kusuma** *(Hari ke-3 — terhubung ke tiket kendala)* → pil hijau **`Tertahan Blocker Aktif`** (disertai tombol **`Lihat Tiket Blocker`**).
+     - **Aditya Nugroho** *(Hari ke-3 — yang baru Anda selesaikan di UJI-03)* → pil hijau **`Selesai Hari Ini`** *(tidak ditandai merah!)*.
+     - **Siti Rahma** *(Hari ke-2 — belum selesai & tanpa tiket kendala)* → pil merah **`Tanpa Blocker Sah`**.
 4. **Cek Kolom Kanan (`Riwayat Bantuan Tim`):**
    - Gulir ke panel **`Riwayat Bantuan Tim`** di bagian bawah/kanan halaman.
    - Periksa entri-entri yang tampil: hanya berisi aksi bantuan nyata dari rekan/PIC (*Reza Mahendra*, *Bambang Pratama*, *Gilang Ramadhan*). **Pastikan TIDAK ADA tulisan teknis berkode `[SLA_MODE_CHANGED]` atau `[TIKET_DIJEDA]` di daftar ini!**
@@ -448,9 +458,9 @@ Vendor Midtrans sudah memasukkan IP server staging ke daftar izin dan pengujian 
    - Klik tab ke-2: **`Bantuan Lintas Tim`**.
    - Pastikan tombol periode aktif di **`Bulan Ini`**.
    - Periksa **3 bagian laporan** dari atas ke bawah:
-     1. **Matriks / Rekap Bantuan Antar Divisi:** menampilkan alur bantuan lintas divisi (*Operations & Infrastructure → Engineering*, *Engineering → Delivery*, *Operations & Infrastructure → Commercial*) dan sesama divisi (*Engineering → Engineering*).
-     2. **Rekap Karyawan Penolong:** menampilkan nama *Bambang Pratama*, *Reza Mahendra*, dan *Gilang Ramadhan* beserta jumlah bantuannya.
-     3. **Log Rinci Bantuan:** menampilkan daftar bantuan nyata. **Periksa teliti:** pastikan **TIDAK ADA** baris bertuliskan `[SLA_MODE_CHANGED]` atau `[TIKET_DIJEDA]` di log ini!
+     1. **`Matriks Bantuan Antar Divisi`:** menampilkan alur bantuan lintas divisi (*Operations & Infrastructure → Engineering*, *Engineering → Delivery*, *Operations & Infrastructure → Commercial*) dan sesama divisi (*Engineering → Engineering*).
+     2. **`Rekap Karyawan Penolong`:** menampilkan nama *Bambang Pratama*, *Reza Mahendra*, dan *Gilang Ramadhan* beserta jumlah bantuannya.
+     3. **`Log Rinci Kontribusi Bantuan`:** menampilkan daftar bantuan nyata. **Periksa teliti:** pastikan **TIDAK ADA** baris bertuliskan `[SLA_MODE_CHANGED]` atau `[TIKET_DIJEDA]` di log ini!
 3. Klik tombol **`Unduh Laporan (CSV)`** di pojok kanan atas.
 4. Buka berkas CSV yang baru terunduh (`workpulse-bantuan-lintas-tim-...csv`) dengan Excel atau Notepad → pastikan kolom judul dan isinya rapi terbaca.
 
@@ -472,13 +482,13 @@ Vendor Midtrans sudah memasukkan IP server staging ke daftar izin dan pengujian 
 ### 📋 Langkah-Langkah
 1. Klik tab ke-3: **`Kategori & Eskalasi`**.
 2. Pastikan tombol periode aktif di **`Bulan Ini`**.
-3. Periksa tabel **Ringkasan per Kategori**:
-   - Pastikan kategori **`Server & Rilis Sistem`**, **`Teknis & Kode Program`**, dan **`Klien & Calon Klien`** menampilkan penanda **`Berulang`** (karena masing-masing memiliki ≥ 2 tiket dalam 1 bulan terakhir).
-4. Gulir ke bawah ke bagian **Daftar Kasus Berulang & Siap Eskalasi**:
+3. Periksa bagian atas **`Daftar Kasus Berulang & Belum Tuntas (Siap Eskalasi)`**:
    - Pastikan tiket-tiket bermasalah langsung terdeteksi, antara lain:
      - `Sinkronisasi Replika Database Staging Tertunda` (disertai alasan melewati batas waktu & **Eskalasi otomatis Level 1**).
      - `Layanan Callback Pembayaran Produksi Timeout` (kritis / melewati batas waktu).
      - `Calon Klien Belum Kirim Revisi Dokumen Ruang Lingkup` (terbuka > 24 jam & kategori berulang).
+4. Gulir ke bawah ke tabel **`Ringkasan per Kategori Kendala`**:
+   - Perhatikan kolom **`Pola Berulang`**: kategori yang muncul ≥ 2 kali pada divisi yang sama (seperti **`Teknis & Kode Program`**, **`Server & Rilis Sistem`**, dan **`Klien & Calon Klien`**) menampilkan lencana kuning seperti **`Engineering (3x)`** atau **`Commercial (2x)`** *(atau tulisan **`Lintas divisi (≥ 2x)`** bila tersebar lintas divisi)*, dan kartu KPI atas **`Kategori Berulang`** menghitung jumlahnya.
 5. **Uji Filter 1 Kategori Spesifik:**
    - Di kanan baris filter atas, buka dropdown **`Semua Kategori Kendala`**, lalu pilih **`Server & Rilis Sistem`**.
    - Periksa bahwa kartu KPI dan tabel langsung menyaring **khusus** kategori `Server & Rilis Sistem` saja.
@@ -507,14 +517,14 @@ Vendor Midtrans sudah memasukkan IP server staging ke daftar izin dan pengujian 
    - **Delivery** → tampil lencana **`Normal / Seimbang`** *(rata-rata 2 komitmen/hari)*.
    - **Finance** → tampil lencana **`Rendah / Longgar`** *(rata-rata 1 komitmen/hari, 0 tanggungan PIC blocker — disertai keterangan berkapasitas membantu tim lain bila dibutuhkan)*.
 3. **Buka Rincian Anggota per Divisi:**
-   - Klik baris **`Engineering`** untuk membuka rincian anggotanya → pastikan tampil daftar anggota (*Bambang Pratama, Siti Rahma, Aditya Nugroho, Arif Budiman, Raka Pratama*) lengkap dengan angka komitmen/hari, tugas tambahan, PIC blocker, dan alasan indeks bebannya.
+   - Pada baris **`Engineering`**, klik tombol **`Rincian (...)`** di kolom paling kanan *(atau klik langsung baris **`Engineering`**)* → pastikan tampil daftar anggota (*Bambang Pratama, Siti Rahma, Aditya Nugroho, Arif Budiman, Raka Pratama*) lengkap dengan angka komitmen/hari, tugas tambahan, PIC blocker, dan alasan indeks bebannya.
 4. **Cek Status Cuti Hari Ini pada Periode `Hari Ini`:**
-   - Klik tombol periode **`Hari Ini`**, lalu buka kembali baris **`Engineering`** → pastikan **Raka Pratama** ditandai sedang dikecualikan/cuti (tidak merusak rata-rata tim).
+   - Klik tombol periode **`Hari Ini`**, lalu buka kembali **`Rincian (...)`** pada baris **`Engineering`** → pastikan **Raka Pratama** menampilkan lencana **`Cuti / Dispensasi`** (tidak merusak rata-rata tim).
    - Kembalikan periode ke **`Pekan Ini`**.
 5. **Uji Filter Status Karyawan:**
-   - Buka dropdown filter status karyawan (di sebelah filter divisi), pilih **`Magang`** (`Intern`).
+   - Buka dropdown **`Semua Status Karyawan`** (di sebelah filter divisi), lalu pilih **`Intern (Magang)`**.
    - Pastikan tabel menyaring hanya karyawan berstatus magang (*Raka Pratama* di Engineering & *Nisa Amelia* di Finance) tanpa muncul `NaN`.
-   - Kembalikan ke **`Semua Status`**.
+   - Kembalikan dropdown ke **`Semua Status Karyawan`**.
 6. Klik tombol **`Unduh Laporan (CSV)`** → pastikan berkas `workpulse-beban-kerja-...csv` terunduh rapi.
 
 ### ✅ Nyatakan LULUS jika:
@@ -567,8 +577,12 @@ Vendor Midtrans sudah memasukkan IP server staging ke daftar izin dan pengujian 
    - Periksa sekilas teks halaman ini (boleh pakai `Ctrl+F` ketik `SLA`): **harus 0 hasil** (seluruh halaman menggunakan bahasa Indonesia kantor yang ramah).
 2. **Uji Validasi Jam Salah & Ubah Jam Operasional:**
    - Gulir ke atas, klik tombol **`+ Buat Versi Kebijakan Baru`**.
-   - Pada dropdown **Kategori Kebijakan ***, pilih **`Target Waktu Penanganan Kendala`**.
-   - **Tes tolak jam terbalik:** ubah **`Jam Mulai Operasional (WIB) *`** menjadi **`17:00`** dan **`Jam Selesai Operasional (WIB) *`** menjadi **`09:00`**, isi alasan apa saja (≥ 10 huruf), lalu klik **`Simpan & Terapkan Versi Baru`**.
+   - Pada dropdown **Kategori Kebijakan ***, pilih **`Target Waktu Penanganan Kendala — [Wewenang Anda Aktif]`**.
+   - **Tes tolak jam terbalik:** ubah **`Jam Mulai Operasional (WIB) *`** menjadi **`17:00`** dan **`Jam Selesai Operasional (WIB) *`** menjadi **`09:00`**, lalu isi **Alasan Perubahan Kebijakan *** (minimal 15 karakter), misalnya:
+```text
+Uji penolakan jam operasional kantor yang terbalik
+```
+     Lalu klik **`Simpan & Terapkan Versi Baru`**.
      - Pastikan **DITOLAK** dengan pesan merah *"Jam Selesai Operasional harus lebih lambat daripada Jam Mulai Operasional."*
    - **Tes ubah jam yang benar:** ubah **`Jam Mulai Operasional (WIB) *`** menjadi **`08:30`** dan **`Jam Selesai Operasional (WIB) *`** menjadi **`17:30`**, isi alasan:
 ```text
@@ -627,7 +641,7 @@ Kritis Jam Kerja — Revisi Laporan Audit Internal
 ```text
 Pengolahan data laporan audit internal perlu perbaikan segera pada jam kerja kantor namun tidak mengganggu layanan langsung pengguna malam hari.
 ```
-   - Klik **`Kirim Laporan Blocker`**, lalu klik tombol untuk membuat laporan baru lagi (`Buat Laporan Baru` / tab `Buat Laporan Blocker`).
+   - Klik **`Kirim Laporan Blocker`**, lalu pada layar sukses klik tombol **`Laporkan Kendala Lain`**.
 3. **Buat Tiket Kritis #2 (Mode Darurat 24/7):**
    - **Judul Kendala *:**
 ```text
@@ -710,7 +724,7 @@ Ditingkatkan ke Darurat 24/7 karena laporan audit wajib disetor malam ini atas p
 1. Klik menu kiri: **Management → Pulse Dashboard**, tekan **`F5`**, lalu gulir ke panel **`Riwayat Bantuan Tim`** di sebelah kanan/bawah.
    - Pastikan **TIDAK ADA** entri bertuliskan `[SLA_MODE_CHANGED]` atau judul `Kritis Jam Kerja — Revisi Laporan Audit Internal` di sana.
 2. Klik menu kiri: **Management → Laporan Eksekutif**, klik tab **`Bantuan Lintas Tim`**, pilih periode **`Hari Ini`** dan **`Bulan Ini`**.
-   - Periksa tabel **Log Rinci Bantuan**: pastikan **TIDAK ADA** catatan perubahan mode waktu dari UJI-14 yang masuk ke statistik atau log bantuan!
+   - Periksa tabel **`Log Rinci Kontribusi Bantuan`**: pastikan **TIDAK ADA** catatan perubahan mode waktu dari UJI-14 yang masuk ke statistik atau log bantuan!
 
 ### ✅ Nyatakan LULUS jika:
 - Baik di `Riwayat Bantuan Tim` (`Pulse Dashboard`) maupun `Bantuan Lintas Tim` (`Laporan Eksekutif`), catatan sistem perubahan mode **0% bocor** (tidak muncul sama sekali).
@@ -728,22 +742,22 @@ Ditingkatkan ke Darurat 24/7 karena laporan audit wajib disetor malam ini atas p
 
 ### 📋 Langkah-Langkah
 1. Klik menu kiri: **Management → Penuaan & Eskalasi**, lalu tekan **`F5`**.
-2. Periksa tabel tiket yang tampil:
-   - Cari **`Sinkronisasi Replika Database Staging Tertunda`** → pastikan tampil lencana **`Jam Kerja`** + **`Eskalasi Otomatis Lv. 1`** + status **`Lewat Batas Waktu`**.
-   - Cari **`Layanan Callback Pembayaran Produksi Timeout`** *(tiket Darurat 24/7 yang sudah diterima PIC namun dibiarkan macet > 2,5 jam)* → pastikan tampil lencana merah **`Darurat 24/7`** + **`Lewat Batas Waktu`**.
-   - **Cek kartu KPI `Dijeda Sementara`:** pastikan tiket yang sedang dijeda (seperti `API Pembayaran Staging` bila masih dijeda, atau tiket paused lain) terpisah rapi dan tidak ikut kena eskalasi otomatis.
+2. Periksa tabel **`Daftar Kendala Tertahan`** yang tampil:
+   - Cari **`Sinkronisasi Replika Database Staging Tertunda`** → pada kolom **Status Batas Waktu** pastikan tampil pil merah **`Terlewat (...j)`** + lencana **`Jam Kerja`** + **`Eskalasi Lv. 1`**.
+   - Cari **`Layanan Callback Pembayaran Produksi Timeout`** *(tiket Darurat 24/7 yang sudah diterima PIC namun dibiarkan macet > 2,5 jam)* → pastikan tampil pil merah **`Terlewat (...j)`** + lencana merah **`Darurat 24/7`** *(dan lencana **`Eskalasi Lv. 2`** apabila mesin otomatis 5 menitan sudah berjalan)*.
+   - **Cek kartu KPI `Dijeda Sementara`:** pastikan tiket yang sedang dijeda (bila ada) terpisah rapi dan tidak ikut kena eskalasi otomatis.
    - Pastikan di seluruh tabel **tidak ada tulisan `NaN`** dan layar tidak meluber ke kanan (tidak ada *scroll* horizontal aneh).
 3. **Cek Mesin Eskalasi Otomatis Berjalan:**
-   - Mesin eskalasi otomatis berjalan otomatis setiap **5 menit**. Jika sejak persiapan tadi sudah lewat ≥ 5 menit (atau tunggu maksimal 5 menit lalu klik tombol **`Segarkan Data`** di pojok kanan atas):
-   - Perhatikan baris **`Layanan Callback Pembayaran Produksi Timeout`** → otomatis naik menampilkan lencana **`Eskalasi Otomatis Lv. 2`** (tetap berjalan walau sedang sebelum 09:00 WIB atau sesudah 17:00 WIB karena bertipe `Darurat 24/7`!).
-4. **Cek Notifikasi Masuk ke Atasan:**
-   - Klik menu kiri: **Workspace → Notifikasi**.
-   - Pastikan tampil notifikasi **`Eskalasi Otomatis Level 1: Sinkronisasi Replika Database Staging Tertunda`** (dan notifikasi **Level 2** untuk `Layanan Callback Pembayaran Produksi Timeout` setelah mesin 5 menitan berjalan).
-   - Cek juga di 🪟 **Jendela 1 (Hendra Wijaya — Direktur)** → **Workspace → Notifikasi**: notifikasi eskalasi **Level 2** otomatis masuk ke Direktur!
+   - Mesin eskalasi otomatis berjalan setiap **5 menit**. Jika baris **`Layanan Callback Pembayaran Produksi Timeout`** belum menampilkan lencana **`Eskalasi Lv. 2`**, tunggu maksimal 5 menit lalu klik tombol **`Segarkan Data`** di pojok kanan atas → pastikan lencana **`Eskalasi Lv. 2`** muncul *(tetap berjalan walau sedang di luar jam kantor karena bertipe `Darurat 24/7`!)*.
+4. **Cek Notifikasi Masuk ke Atasan & Direktur:**
+   - Di 🪟 **Jendela 5 (Arif Budiman — Head of Engineering)** → klik menu kiri: **Workspace → Notifikasi**.
+     - Pastikan tampil notifikasi **`Eskalasi Otomatis Level 1: Sinkronisasi Replika Database Staging Tertunda`**.
+   - Pindah ke 🪟 **Jendela 1 (Hendra Wijaya — Direktur)** → klik menu kiri: **Workspace → Notifikasi**.
+     - Pastikan tampil notifikasi **`Eskalasi Otomatis Level 2: Layanan Callback Pembayaran Produksi Timeout`** *(juga otomatis terkirim ke 🪟 Jendela 4 Bambang Pratama selaku PIC)*.
 
 ### ✅ Nyatakan LULUS jika:
-- Halaman `Penuaan & Eskalasi` rapi, menampilkan lencana `Jam Kerja`, `Darurat 24/7`, dan `Eskalasi Otomatis Lv. 1 / Lv. 2` tanpa `NaN` dan tanpa layar meluber ke samping.
-- Tiket `Layanan Callback Pembayaran Produksi Timeout` otomatis naik ke **Eskalasi Level 2** (dalam ≤ 5 menit) dan notifikasinya masuk ke menu **Notifikasi** atasan/Direktur.
+- Halaman `Penuaan & Eskalasi` rapi, menampilkan lencana `Jam Kerja`, `Darurat 24/7`, dan `Eskalasi Lv. 1 / Lv. 2` tanpa `NaN` dan tanpa layar meluber ke samping.
+- Tiket `Layanan Callback Pembayaran Produksi Timeout` otomatis naik ke **Eskalasi Level 2** dan notifikasi Level 1 & Level 2 masuk tepat sasaran ke **Notifikasi** Head (Arif) & Direktur (Hendra).
 
 ### ❌ Nyatakan PERLU PERBAIKAN jika:
 - Tiket Darurat 24/7 yang lewat batas waktu tidak kunjung naik level setelah > 5 menit, muncul `NaN`, atau notifikasi eskalasi masuk berulang-ulang ganda untuk tiket yang sama.

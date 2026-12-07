@@ -202,6 +202,7 @@ describe('BlockerDependencyPanel.vue (Pilar 3A — Keterkaitan & Dependensi DAG)
     const wrapper = mount(BlockerDependencyPanel, {
       props: {
         ticketId: 'blk-b',
+        ticketTitle: 'API Pembayaran Staging Gagal Merespons',
         dependencies: [],
         dependents: [],
       },
@@ -210,6 +211,9 @@ describe('BlockerDependencyPanel.vue (Pilar 3A — Keterkaitan & Dependensi DAG)
     await wrapper.find('[data-testid="btn-open-add-dependency"]').trigger('click');
     await flushPromises();
 
+    expect(wrapper.find('[data-testid="dep-add-source-title"]').text()).toContain(
+      'API Pembayaran Staging Gagal Merespons',
+    );
     const optionText = wrapper.find('[data-testid="select-dependency-target"]').text();
     expect(optionText).toContain('[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi');
     expect(optionText).toContain('Penanggung Jawab: Bambang Pratama');

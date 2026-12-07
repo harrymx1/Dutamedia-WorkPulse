@@ -1684,7 +1684,7 @@ onMounted(() => {
             <div>
               <h2>Pemetaan Beban Kerja per Divisi &amp; Anggota</h2>
               <p class="panel-subtitle">
-                Gunakan tombol "Rincian Anggota" untuk mengidentifikasi rekan yang overload atau siap membantu tim lain.
+                Klik baris divisi atau tombol "Rincian" di kolom paling kanan untuk melihat daftar anggota yang overload atau siap membantu tim lain.
               </p>
             </div>
             <span class="pill neutral">{{ workloadReport.divisionWorkloads.length }} Divisi</span>
@@ -1719,7 +1719,10 @@ onMounted(() => {
                   v-for="div in workloadReport.divisionWorkloads"
                   :key="div.functionCode"
                 >
-                  <tr>
+                  <tr
+                    class="workload-div-row"
+                    @click="toggleWorkloadMembers(div.functionCode)"
+                  >
                     <td>
                       <div class="cell-stack">
                         <strong>{{ div.division }}</strong>
@@ -1754,7 +1757,7 @@ onMounted(() => {
                         type="button"
                         class="btn-inline-filter"
                         :data-testid="`btn-toggle-workload-members-${div.functionCode}`"
-                        @click="toggleWorkloadMembers(div.functionCode)"
+                        @click.stop="toggleWorkloadMembers(div.functionCode)"
                       >
                         <span>Rincian ({{ div.members.length }})</span>
                         <ChevronUp v-if="expandedWorkloadDivisions[div.functionCode]" :size="14" />
@@ -2609,6 +2612,14 @@ h1 {
   background: #F1F5F9;
   color: #475569;
   border: 1px solid #CBD5E1;
+}
+
+.workload-div-row {
+  cursor: pointer;
+}
+
+.workload-div-row:hover td {
+  background: #F4F9F7;
 }
 
 .member-expand-cell {

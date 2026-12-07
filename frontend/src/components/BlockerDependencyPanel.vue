@@ -53,11 +53,13 @@ interface CandidateTicketOption {
 const props = withDefaults(
   defineProps<{
     ticketId: string;
+    ticketTitle?: string;
     dependencies?: DependencyEdgeItem[];
     dependents?: DependencyEdgeItem[];
     canManage?: boolean;
   }>(),
   {
+    ticketTitle: '',
     dependencies: () => [],
     dependents: () => [],
     canManage: true,
@@ -235,6 +237,11 @@ async function removeLink(edgeId: string) {
         <button type="button" class="btn-icon-close" @click="closeAddForm">
           <X :size="15" />
         </button>
+      </div>
+
+      <div v-if="ticketTitle" class="dep-add-source" data-testid="dep-add-source-title">
+        <span class="dep-add-source-label">Menautkan dari tiket aktif:</span>
+        <strong>{{ ticketTitle }}</strong>
       </div>
 
       <div class="dep-relation-row">
@@ -556,6 +563,23 @@ async function removeLink(edgeId: string) {
   justify-content: space-between;
   align-items: center;
   font-size: 0.82rem;
+}
+
+.dep-add-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: #F2FAF6;
+  border: 1px solid #CFE6DC;
+  font-size: 0.77rem;
+  color: #0E211B;
+}
+
+.dep-add-source-label {
+  color: #47655B;
 }
 
 .btn-icon-close {

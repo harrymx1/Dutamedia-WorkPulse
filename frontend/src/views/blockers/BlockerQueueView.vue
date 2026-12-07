@@ -377,7 +377,9 @@ const canPauseOrResumeSelectedTicket = computed(() => {
   if (isSelectedTicketAssignedOwner.value) return true;
   const role = authStore.user?.role;
   return Boolean(
-    role === 'CEO' ||
+    role === 'CEO_MANAGEMENT' ||
+      role === 'HEAD' ||
+      role === 'CEO' ||
       role === 'DIRECTOR' ||
       role === 'HEAD_OF_FUNCTION' ||
       role === 'HRGA' ||
@@ -563,13 +565,16 @@ function isAssignedToMe(ticket: BlockerTicketItem): boolean {
   );
 }
 
-async function selectTicket(ticket: BlockerTicketItem) {
+async function selectTicket(ticket: BlockerTicketItem, forceScrollDetail = false) {
   selectedTicket.value = ticket;
-  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    if (window.matchMedia(STACKED_QUEUE_MEDIA_QUERY).matches) {
-      await nextTick();
-      detailSectionRef.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-    }
+  const shouldScroll =
+    forceScrollDetail ||
+    (typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia(STACKED_QUEUE_MEDIA_QUERY).matches);
+  if (shouldScroll) {
+    await nextTick();
+    detailSectionRef.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   }
 }
 
@@ -975,8 +980,9 @@ async function handleResumeTicket() {
 async function selectTicketById(ticketId: string) {
   const existing = filteredBlockers.value.find((b) => b.id === ticketId);
   if (existing) {
-    await selectTicket(existing);
+    await selectTicket(existing, true);
     void scrollLeftCardIntoView(existing.id);
+    showToast(`Menampilkan detail tiket: "${parseTicketContent(existing.description).title}"`);
     return;
   }
   const inAll = blockers.value.find((b) => b.id === ticketId);
@@ -984,8 +990,9 @@ async function selectTicketById(ticketId: string) {
     typeFilter.value = 'ALL';
     projectFilter.value = 'ALL';
     await nextTick();
-    await selectTicket(inAll);
+    await selectTicket(inAll, true);
     void scrollLeftCardIntoView(inAll.id);
+    showToast(`Menampilkan detail tiket: "${parseTicketContent(inAll.description).title}"`);
     return;
   }
   statusFilter.value = 'ALL';
@@ -995,8 +1002,9 @@ async function selectTicketById(ticketId: string) {
   await loadBlockers();
   const afterReload = blockers.value.find((b) => b.id === ticketId);
   if (afterReload) {
-    await selectTicket(afterReload);
+    await selectTicket(afterReload, true);
     void scrollLeftCardIntoView(afterReload.id);
+    showToast(`Menampilkan detail tiket: "${parseTicketContent(afterReload.description).title}"`);
   } else {
     showToast('Tiket terkait berada di luar cakupan antrean Anda saat ini.');
   }
@@ -1590,6 +1598,7 @@ onMounted(() => {
               <BlockerDependencyPanel
                 :key="selectedTicket.id"
                 :ticket-id="selectedTicket.id"
+                :ticket-title="parsedSelectedTicket.title"
                 :dependencies="selectedTicket.dependencies || []"
                 :dependents="selectedTicket.dependents || []"
                 :can-manage="canManageDependencies"
