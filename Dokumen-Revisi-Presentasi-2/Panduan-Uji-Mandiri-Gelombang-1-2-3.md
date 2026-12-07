@@ -20,15 +20,7 @@
 
 ## PERSIAPAN AWAL (WAJIB SEBELUM MULAI)
 
-### 1. Pastikan Data Uji Sudah Segar
-Data uji untuk hari ini sudah disiapkan di database. Jika suatu saat Anda ingin mengulang seluruh tes dari awal dengan kondisi bersih, minta admin/Harry menjalankan perintah ini di PowerShell:
-```powershell
-cd "d:\PKL Duta Media\Dutamedia-WorkPulse\backend"
-npm run seed:test-g1-g3
-```
-Tunggu sampai muncul tulisan: `✅ Seluruh data seed Pengujian Mandiri Gelombang 1–3 berhasil disiapkan!`
-
-### 2. Buka 5 Jendela Browser & Login Sekaligus (Supaya Tidak Bolak-Balik Keluar-Masuk)
+### 1. Buka 5 Jendela Browser & Login Sekaligus (Supaya Tidak Bolak-Balik Keluar-Masuk)
 Buka **`https://dutamedia-workpulse.vercel.app/login`** di **5 profil Chrome / jendela terpisah** (atau 4 Chrome Profile + 1 jendela Incognito/Tamu).  
 **Kata sandi semua akun sama persis:** `Password123!`
 
@@ -40,7 +32,7 @@ Buka **`https://dutamedia-workpulse.vercel.app/login`** di **5 profil Chrome / j
 | **Jendela 4** | **Bambang Pratama** *(Technical Lead / PIC)* | `lead.tech@dutamedia.com` | UJI-04 |
 | **Jendela 5 (Incognito)** | Awal: **Reza Mahendra** *(Infra)* → nanti di akhir UJI-04 keluar 1x lalu masuk sebagai **Arif Budiman** *(Head of Engineering)* | Awal: `network.infra@dutamedia.com` → lalu `head.eng@dutamedia.com` | UJI-04 (Reza), lalu UJI-07, 11, 14, 15, 16 (Arif) |
 
-### 3. Siapkan 2 File Gambar Bukti (Sudah Tersedia di Komputer)
+### 2. Siapkan 2 File Gambar Bukti (Sudah Tersedia di Komputer)
 Buka folder `Demo-Revisi-Stakeholder\assets\` dan pastikan Anda tahu letak 2 gambar ini (akan diunggah di **UJI-03**):
 - `bukti-before-error-checkout.png` *(contoh bukti kondisi sebelum)*
 - `bukti-after-checkout-berhasil.png` *(contoh bukti kondisi sesudah)*
@@ -466,7 +458,7 @@ Vendor Midtrans sudah memasukkan IP server staging ke daftar izin dan pengujian 
 - Kedua tab menampilkan data lengkap tanpa `NaN`, matriks & log bantuan hanya berisi bantuan nyata (0 log sistem teknis), dan kedua file CSV berhasil terunduh serta terbaca rapi.
 
 ### ❌ Nyatakan PERLU PERBAIKAN jika:
-- Log bantuan menampilkan catatan sistem `[SLA_MODE_CHANGED]`/`[TIKET_DIJEDA]`, tabel kosong padahal data seed ada, atau tombol **`Unduh Laporan (CSV)`** gagal/error.
+- Log bantuan menampilkan catatan sistem `[SLA_MODE_CHANGED]`/`[TIKET_DIJEDA]`, tabel kosong padahal data bantuan sudah ada, atau tombol **`Unduh Laporan (CSV)`** gagal/error.
 
 ---
 
@@ -679,7 +671,7 @@ Halaman transaksi utama aplikasi produksi tidak dapat diakses pelanggan saat ini
 1. Di daftar sebelah kiri, klik secara bergantian:
    - **`[UJI-G13] Kritis Jam Kerja — Revisi Laporan Audit Internal`** → di panel kanan atas lihat lencana **`Jam Kerja (09:00–17:00 WIB)`** *(jika saat ini sebelum 09:00 WIB atau sesudah 17:00 WIB, tampil pula lencana **`Jeda Luar Jam Kantor`**)* dan catat jam **`TARGET BATAS PENANGANAN`**-nya.
    - **`[UJI-G13] Kritis Darurat 24/7 — Aplikasi Utama Klien Down`** → lihat lencana merah **`Darurat 24/7 (Non-Stop)`** dan bandingkan **`TARGET BATAS PENANGANAN`**-nya.
-   - *(Anda juga bisa membandingkan tiket bawaan seed: `Validasi Skema Laporan Tutup Buku Bulanan Gagal` [Jam Kerja] vs `Layanan Callback Pembayaran Produksi Timeout` [Darurat 24/7].)*
+   - *(Anda juga bisa membandingkan tiket contoh yang sudah tersedia: `Validasi Skema Laporan Tutup Buku Bulanan Gagal` [Jam Kerja] vs `Layanan Callback Pembayaran Produksi Timeout` [Darurat 24/7].)*
 2. **Uji Tombol `Ubah Mode Waktu` + Validasi Alasan < 10 Huruf:**
    - Klik kembali tiket **`[UJI-G13] Kritis Jam Kerja — Revisi Laporan Audit Internal`**.
    - Di kanan atas detail tiket, klik tombol **`Ubah Mode Waktu`**.
@@ -749,28 +741,20 @@ Ditingkatkan ke Darurat 24/7 karena laporan audit wajib disetor malam ini atas p
    - Pastikan tampil notifikasi **`Eskalasi Otomatis Level 1: Sinkronisasi Replika Database Staging Tertunda`** (dan notifikasi **Level 2** untuk `Layanan Callback Pembayaran Produksi Timeout` setelah mesin 5 menitan berjalan).
    - Cek juga di 🪟 **Jendela 1 (Hendra Wijaya — Direktur)** → **Workspace → Notifikasi**: notifikasi eskalasi **Level 2** otomatis masuk ke Direktur!
 
-> **Catatan Opsional (Khusus Penguji Teknis — bila tidak ingin menunggu 5 menit):**  
-> Di **Jendela 1 (Direktur)**, tekan `F12` → tab `Console`, jalankan baris berikut **2 kali berturut-turut** untuk memicu mesin eskalasi seketika dan membuktikan tidak mengirim peringatan ganda:
-> ```javascript
-> fetch('/api/blockers/escalation/evaluate', { method: 'POST', credentials: 'include', headers: { 'x-csrf-token': document.cookie.match(/workpulse_csrf=([^;]+)/)?.[1] || '' } }).then(r => r.json()).then(console.log);
-> ```
-> Hasil klik ke-1: `escalatedCount >= 1` (`Layanan Callback Pembayaran Produksi Timeout` naik ke Lv. 2). Hasil klik ke-2 langsung setelahnya: `escalatedCount: 0` (terbukti tidak mengirim notifikasi ganda!).
-
 ### ✅ Nyatakan LULUS jika:
 - Halaman `Penuaan & Eskalasi` rapi, menampilkan lencana `Jam Kerja`, `Darurat 24/7`, dan `Eskalasi Otomatis Lv. 1 / Lv. 2` tanpa `NaN` dan tanpa layar meluber ke samping.
-- Tiket `Layanan Callback Pembayaran Produksi Timeout` otomatis naik ke **Eskalasi Level 2** (dalam ≤ 5 menit atau via pemicu instan) dan notifikasinya masuk ke menu **Notifikasi** atasan/Direktur.
+- Tiket `Layanan Callback Pembayaran Produksi Timeout` otomatis naik ke **Eskalasi Level 2** (dalam ≤ 5 menit) dan notifikasinya masuk ke menu **Notifikasi** atasan/Direktur.
 
 ### ❌ Nyatakan PERLU PERBAIKAN jika:
 - Tiket Darurat 24/7 yang lewat batas waktu tidak kunjung naik level setelah > 5 menit, muncul `NaN`, atau notifikasi eskalasi masuk berulang-ulang ganda untuk tiket yang sama.
 
 ---
 
-# BAGIAN E — PENUTUP & PEMBERSIHAN SETELAH SELESAI MENGUJI
+# BAGIAN E — PENUTUP SETELAH SELESAI MENGUJI
 
 1. **Jika tadi Anda menjalankan UJI-00 (melonggarkan jam batas pagi):**
    - Di 🪟 **Jendela 1 (Hendra Wijaya)** → **Administration → Kebijakan & Cut-off** → klik **`+ Buat Versi Kebijakan Baru`** → pilih **`Jam Kerja & Batas Pengiriman (Cut-Off)`** → kembalikan Pagi ke **`09:00` / `09:30`** dan Sore ke **`17:00` / `21:00`** → alasan `Kembalikan batas waktu pagi ke jadwal normal kantor setelah uji coba selesai` → klik **`Simpan & Terapkan Versi Baru`**.
-2. **Bersihkan seluruh data uji (1 perintah cepat):**
-   - Jalankan kembali `npm run seed:test-g1-g3` di folder `backend/` (otomatis membersihkan kategori, dampak, hari libur, dan tiket uji baru).
+2. **Isi dan serahkan Lembar Rekap Hasil Uji di bawah** (beserta screenshot bila ada bagian yang berstatus **`PERLU PERBAIKAN`**).
 
 ---
 
