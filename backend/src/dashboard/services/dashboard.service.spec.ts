@@ -778,4 +778,66 @@ describe('DashboardService (WP-EP12 / Executive Pulse Dashboard & Project Risk R
     expect(recurringWarn).toBeDefined();
     expect(recurringWarn!.severity).toBe('WARNING');
   });
+
+  it('does NOT trigger RECURRING_CARRY_OVER_NO_BLOCKER warning when a recurring carry-over was COMPLETED today', async () => {
+    mockClock.todayString = vi.fn(() => '2026-12-07');
+    mockPrisma.user.count.mockResolvedValue(1);
+    mockPrisma.organizationalAssignment = {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          userId: 'u-aditya',
+          role: 'EMPLOYEE',
+          function: 'Engineering',
+          jobTitle: 'Frontend Developer',
+          employmentStatus: 'PERMANENT',
+          user: { id: 'u-aditya', fullName: 'Aditya Nugroho', email: 'dev.frontend@dutamedia.com' },
+        },
+      ]),
+    };
+    mockPrisma.dailyAccountabilityRecord.findMany.mockResolvedValue([
+      {
+        id: 'rec-aditya-today',
+        userId: 'u-aditya',
+        workDate: new Date('2026-12-07T00:00:00.000Z'),
+        morningSubmittedAt: new Date('2026-12-07T01:40:00.000Z'),
+        eodSubmittedAt: new Date('2026-12-07T09:50:00.000Z'),
+        initialDailyStatus: 'AMBER',
+        finalDailyStatus: 'GREEN',
+        user: { id: 'u-aditya', fullName: 'Aditya Nugroho' },
+        commitments: [
+          {
+            id: 'c-aditya-day3',
+            originCommitmentId: 'c-origin-csv',
+            sequenceNo: 1,
+            taskText: 'Integrasi filter ekspor laporan CSV klien PRJ-PORTAL',
+            initialRisk: CommitmentRisk.AMBER,
+            outcome: CommitmentOutcome.COMPLETED,
+            isCarryOver: true,
+            carryOverDaysCount: 3,
+            evidences: [],
+          },
+        ],
+        additionalWorks: [],
+      },
+    ]);
+    mockPrisma.blockerTicket.findMany.mockResolvedValue([]);
+
+    const pulse = await service.getPulseMetrics({
+      userId: 'u-head',
+      userRole: 'HEAD',
+      userFunction: 'Engineering',
+      scope: 'function',
+      period: 'today',
+    });
+
+    // Tetap tercatat di carryOverList sebagai riwayat dengan outcome COMPLETED
+    expect(pulse.carryOverList).toHaveLength(1);
+    expect(pulse.carryOverList[0].outcome).toBe(CommitmentOutcome.COMPLETED);
+
+    // TIDAK boleh memicu warning palsu RECURRING_CARRY_OVER_NO_BLOCKER
+    const falseRecurringWarn = pulse.warnings.find(
+      (w) => w.type === 'RECURRING_CARRY_OVER_NO_BLOCKER',
+    );
+    expect(falseRecurringWarn).toBeUndefined();
+  });
 });

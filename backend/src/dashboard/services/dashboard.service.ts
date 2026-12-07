@@ -1067,8 +1067,16 @@ export class DashboardService {
       }
     }
 
-    // 3b. Carry-over berulang >= 2 hari tanpa tiket blocker aktif
-    for (const co of carryOverList.filter((item) => item.isRecurring && !item.hasActiveBlocker).slice(0, 8)) {
+    // 3b. Carry-over berulang >= 2 hari tanpa tiket blocker aktif (hanya untuk tugas yang belum selesai/dibatalkan)
+    for (const co of carryOverList
+      .filter(
+        (item) =>
+          item.isRecurring &&
+          !item.hasActiveBlocker &&
+          item.outcome !== CommitmentOutcome.COMPLETED &&
+          item.outcome !== CommitmentOutcome.CANCELLED,
+      )
+      .slice(0, 8)) {
       warnings.push({
         id: `recurring-co-${co.id}`,
         type: 'RECURRING_CARRY_OVER_NO_BLOCKER',

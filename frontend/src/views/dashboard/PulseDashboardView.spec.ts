@@ -498,4 +498,99 @@ describe('PulseDashboardView.vue (Prototipe 08 / EP12 - Pulse Dashboard & Except
     await wrapper.find('[data-testid="pulse-subtab-carryover"]').trigger('click');
     expect(wrapper.find('[data-testid="team-output-pulse-panel"]').text()).toContain('Tanpa Blocker Sah');
   });
+
+  it('displays Selesai Hari Ini pill instead of red Tanpa Blocker Sah for completed recurring carry-overs', async () => {
+    const authStore = (await import('../../stores/auth')).useAuthStore();
+    authStore.user = {
+      id: 'head-id',
+      email: 'head.eng@dutamedia.com',
+      fullName: 'Arif Budiman',
+      role: 'HEAD',
+      function: 'Engineering',
+      status: 'ACTIVE',
+    } as any;
+
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      if (url.includes('/dashboard/metrics')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: {
+              date: '2026-12-07',
+              period: 'today',
+              summary: {
+                totalEmployees: 1,
+                checkedInCount: 1,
+                participationRate: 100,
+                noSubmissionCount: 0,
+                exemptedOrLeaveCount: 0,
+                eodSubmittedCount: 1,
+                criticalBlockersCount: 0,
+                unacknowledgedBlockersCount: 0,
+                greenCount: 1,
+                amberCount: 0,
+                redCount: 0,
+              },
+              outputSummary: {
+                totalCommitments: 1,
+                completedCount: 1,
+                partialCount: 0,
+                notCompletedCount: 0,
+                cancelledCount: 0,
+                pendingOutcomeCount: 0,
+                additionalWorksCount: 0,
+                additionalCompletedCount: 0,
+                evaluableCount: 1,
+                outputCompletionRatioPct: 100,
+                totalCarryOverCount: 1,
+                recurringCarryOverCount: 1,
+              },
+              warnings: [],
+              notSubmittedList: [],
+              carryOverList: [
+                {
+                  id: 'co-done-1',
+                  userId: 'u-aditya',
+                  userName: 'Aditya Nugroho',
+                  jobTitle: 'Frontend Developer',
+                  function: 'Engineering',
+                  workDate: '2026-12-07',
+                  taskText: 'Integrasi filter ekspor laporan CSV klien PRJ-PORTAL',
+                  projectCode: 'PRJ-PORTAL',
+                  carryOverDaysCount: 3,
+                  isRecurring: true,
+                  initialRisk: 'AMBER',
+                  outcome: 'COMPLETED',
+                  continuationReason: null,
+                  hasActiveBlocker: false,
+                  linkedBlockerId: null,
+                },
+              ],
+              teamOutputs: [],
+              attentionItems: [],
+              peerSupportFeed: [],
+            },
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ success: true, data: [] }),
+      });
+    }));
+
+    const wrapper = mount(PulseDashboardView, {
+      global: { plugins: [router], stubs: { RouterLink: true } },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    await wrapper.find('[data-testid="pulse-subtab-carryover"]').trigger('click');
+    const panelText = wrapper.find('[data-testid="team-output-pulse-panel"]').text();
+    expect(panelText).toContain('Carry-Over Berulang · Hari ke-3');
+    expect(panelText).toContain('Selesai Hari Ini');
+    expect(panelText).not.toContain('Tanpa Blocker Sah');
+  });
 });

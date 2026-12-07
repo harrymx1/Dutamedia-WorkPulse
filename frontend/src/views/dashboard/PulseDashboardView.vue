@@ -1053,7 +1053,12 @@ onMounted(() => {
                 v-for="co in carryOverItems"
                 :key="co.id"
                 class="co-pulse-card"
-                :class="{ 'is-recurring': co.isRecurring }"
+                :class="{
+                  'is-recurring':
+                    co.isRecurring &&
+                    co.outcome !== 'COMPLETED' &&
+                    co.outcome !== 'CANCELLED',
+                }"
               >
                 <div class="co-pulse-top">
                   <div class="co-badges">
@@ -1065,7 +1070,20 @@ onMounted(() => {
                       {{ formatCarryOverBadgeLabel(co.carryOverDaysCount) }}
                     </span>
                     <span
-                      v-if="!co.hasActiveBlocker && co.isRecurring"
+                      v-if="co.outcome === 'COMPLETED'"
+                      class="pill green"
+                      data-testid="co-resolved-pill"
+                    >
+                      Selesai Hari Ini
+                    </span>
+                    <span
+                      v-else-if="co.outcome === 'CANCELLED'"
+                      class="pill neutral"
+                    >
+                      Dibatalkan
+                    </span>
+                    <span
+                      v-else-if="!co.hasActiveBlocker && co.isRecurring"
                       class="pill red"
                     >
                       Tanpa Blocker Sah
@@ -1218,7 +1236,12 @@ onMounted(() => {
               v-for="item in selectedMemberOutput.items"
               :key="item.id"
               class="member-work-card"
-              :class="{ 'is-recurring': isRecurringCarryOver(item.carryOverDaysCount) }"
+              :class="{
+                'is-recurring':
+                  isRecurringCarryOver(item.carryOverDaysCount) &&
+                  item.outcome !== 'COMPLETED' &&
+                  item.outcome !== 'CANCELLED',
+              }"
             >
               <div class="mw-top">
                 <div class="mw-badges">

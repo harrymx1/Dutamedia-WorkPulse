@@ -306,10 +306,16 @@ const statusSuggestion = computed<{ status: 'GREEN' | 'AMBER' | 'RED'; reason: s
     }
   }
 
-  if (commitments.value.some((c) => c.carryOverDaysCount >= 2)) {
+  if (
+    commitments.value.some(
+      (c) =>
+        c.carryOverDaysCount >= 2 &&
+        (c.outcome === 'PARTIALLY_COMPLETED' || c.outcome === 'NOT_COMPLETED'),
+    )
+  ) {
     return {
       status: 'AMBER',
-      reason: 'Terdapat komitmen berlanjut 2 hari berturut-turut atau lebih (Carry-Over #2+).',
+      reason: 'Terdapat komitmen berlanjut 2 hari berturut-turut atau lebih (Carry-Over #2+) yang belum selesai penuh.',
     };
   }
 
@@ -342,9 +348,14 @@ const statusSuggestion = computed<{ status: 'GREEN' | 'AMBER' | 'RED'; reason: s
   }
 
   if (items.length > 0 && items.every((i) => i.outcome === 'COMPLETED')) {
+    const hasResolvedRecurringCarryOver = commitments.value.some(
+      (c) => c.carryOverDaysCount >= 2 && c.outcome === 'COMPLETED',
+    );
     return {
       status: 'GREEN',
-      reason: 'Seluruh pekerjaan hari ini selesai penuh dan tidak ada blocker aktif.',
+      reason: hasResolvedRecurringCarryOver
+        ? 'Seluruh pekerjaan hari ini selesai penuh (termasuk penyelesaian tugas berlanjut) dan tidak ada blocker aktif.'
+        : 'Seluruh pekerjaan hari ini selesai penuh dan tidak ada blocker aktif.',
     };
   }
 
@@ -1020,7 +1031,12 @@ onMounted(() => {
               v-for="c in commitments"
               :key="c.id"
               class="eval-card"
-              :class="{ 'recurring-carryover-card': isRecurringCarryOver(c.carryOverDaysCount) }"
+              :class="{
+                'recurring-carryover-card':
+                  isRecurringCarryOver(c.carryOverDaysCount) &&
+                  c.outcome !== 'COMPLETED' &&
+                  c.outcome !== 'CANCELLED',
+              }"
             >
               <div class="eval-header">
                 <div class="eval-title-group">
@@ -1042,9 +1058,26 @@ onMounted(() => {
                   </span>
                 </div>
               </div>
-              <div v-if="isRecurringCarryOver(c.carryOverDaysCount)" class="carryover-recurring-alert" data-testid="carry-over-recurring-alert">
+              <div
+                v-if="
+                  isRecurringCarryOver(c.carryOverDaysCount) &&
+                  (c.outcome === 'PARTIALLY_COMPLETED' || c.outcome === 'NOT_COMPLETED')
+                "
+                class="carryover-recurring-alert"
+                data-testid="carry-over-recurring-alert"
+              >
                 <AlertTriangle :size="14" />
                 <span>{{ formatCarryOverReminder(c.carryOverDaysCount) }}</span>
+              </div>
+              <div
+                v-else-if="isRecurringCarryOver(c.carryOverDaysCount) && c.outcome === 'COMPLETED'"
+                class="carryover-recurring-resolved"
+                data-testid="carry-over-resolved-note"
+              >
+                <CheckCircle2 :size="14" />
+                <span>
+                  Tugas berlanjut Hari ke-{{ c.carryOverDaysCount }} ini ditandai selesai hari ini — pastikan bukti hasil penyelesaian (After) sudah dilampirkan.
+                </span>
               </div>
 
               <!-- Radio Outcome Selection -->
@@ -1142,7 +1175,12 @@ onMounted(() => {
               class="eod-summary-card"
               :class="[
                 getSummaryBorderClass(c.outcome),
-                { 'recurring-carryover-card': isRecurringCarryOver(c.carryOverDaysCount) },
+                {
+                  'recurring-carryover-card':
+                    isRecurringCarryOver(c.carryOverDaysCount) &&
+                    c.outcome !== 'COMPLETED' &&
+                    c.outcome !== 'CANCELLED',
+                },
               ]"
             >
               <div class="summary-card-top">
@@ -2795,6 +2833,20 @@ textarea.input-control {
   background: #FFF7ED;
   border: 1px solid #FDBA74;
   color: #9A3412;
+  font-size: 0.78rem;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.carryover-recurring-resolved {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  color: #065F46;
   font-size: 0.78rem;
   font-weight: 600;
   margin-bottom: 10px;

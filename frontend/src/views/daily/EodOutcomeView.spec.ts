@@ -1297,4 +1297,103 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
     );
     expect(window.localStorage.getItem(storageKey)).toBeNull();
   });
+
+  it('menyarankan GREEN dan menyembunyikan peringatan blocker ketika Carry-Over Hari ke-2+ berhasil diselesaikan penuh di EOD, dan langsung berubah ke YELLOW jika diubah ke Sebagian', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: {
+            workDate: '2026-12-07',
+            currentTime: '16:30',
+            cutoffTimings: {
+              isMorningLocked: true,
+              eodOnTimeCutoff: '17:00',
+              eodLockCutoff: '21:00',
+              isEodLocked: false,
+            },
+            myActiveBlockers: [],
+            record: {
+              id: 'rec-co-resolved',
+              commitments: [
+                {
+                  id: 'c-co-3',
+                  sequenceNo: 1,
+                  taskText: 'Integrasi filter ekspor laporan CSV klien PRJ-PORTAL',
+                  initialRisk: 'AMBER',
+                  carryOverDaysCount: 3,
+                  outcome: 'COMPLETED',
+                  beforeEvidences: [],
+                  afterEvidences: [],
+                  noBeforeEvidenceDeclared: true,
+                },
+                {
+                  id: 'c-co-1',
+                  sequenceNo: 2,
+                  taskText: 'Merapikan komponen tabel responsif',
+                  initialRisk: 'GREEN',
+                  carryOverDaysCount: 1,
+                  outcome: 'COMPLETED',
+                  beforeEvidences: [],
+                  afterEvidences: [],
+                  noBeforeEvidenceDeclared: true,
+                },
+              ],
+              additionalWorks: [],
+              finalDailyStatus: null,
+              eodSubmittedAt: null,
+            },
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ success: true, data: {} }),
+      });
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(EodOutcomeView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    // Saat Carry-Over #3 sudah Selesai dan semua tugas lain Selesai tanpa blocker aktif -> Saran GREEN
+    const suggestionBox = wrapper.find('[data-testid="status-suggestion-box"]');
+    expect(suggestionBox.exists()).toBe(true);
+    expect(suggestionBox.text()).toContain('GREEN');
+    expect(suggestionBox.text()).not.toContain('YELLOW');
+    expect(wrapper.find('[data-testid="carry-over-resolved-note"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="carry-over-recurring-alert"]').exists()).toBe(false);
+
+    // Ubah ke Sebagian -> Saran langsung berubah ke YELLOW & muncul banner pengingat blocker
+    await wrapper.find('input[name="outcome-c-co-3"][value="PARTIALLY_COMPLETED"]').setValue();
+    expect(wrapper.find('[data-testid="status-suggestion-box"]').text()).toContain('YELLOW');
+    expect(wrapper.find('[data-testid="carry-over-recurring-alert"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="carry-over-resolved-note"]').exists()).toBe(false);
+
+    // Kembalikan ke Selesai -> Saran kembali GREEN, kirim langsung tanpa popup konfirmasi mismatch
+    await wrapper.find('input[name="outcome-c-co-3"][value="COMPLETED"]').setValue();
+    expect(wrapper.find('[data-testid="status-suggestion-box"]').text()).toContain('GREEN');
+
+    for (const input of wrapper.findAll('.eu-link-input')) {
+      await input.setValue('https://staging-portal.dutamedia.co.id/ok');
+    }
+    for (const btn of wrapper.findAll('.eu-add-link-btn')) {
+      await btn.trigger('click');
+    }
+    await wrapper.find('[data-testid="btn-submit-eod"]').trigger('click');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(wrapper.find('[data-testid="status-mismatch-confirm"]').exists()).toBe(false);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/daily/eod'),
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.stringContaining('"finalDailyStatus":"GREEN"'),
+      }),
+    );
+  });
 });
