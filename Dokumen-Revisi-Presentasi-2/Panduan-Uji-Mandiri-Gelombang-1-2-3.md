@@ -1,98 +1,132 @@
-# Panduan Uji Mandiri Lengkap — Hasil Gelombang 1, 2A, 2B, & 3 (Termasuk Efek Lintas Modul)
+# Panduan Uji Coba Lengkap — Dutamedia WorkPulse (Gelombang 1, 2, & 3)
 
-> **Tujuan:** Memandu Harry menguji secara langsung dan menyeluruh seluruh hasil pengerjaan **Gelombang 1, 2A, 2B, dan 3** beserta seluruh modul yang ikut terdampak — tanpa satu pun fitur, validasi, tombol, filter, RBAC, atau kasus tepi yang terlewat.  
-> **Aplikasi Live:** `https://dutamedia-workpulse.vercel.app`  
-> **Data Seed Khusus:** Sudah disiapkan melalui skrip idempoten `npm run seed:test-g1-g3` (`backend/prisma/seed-uat-g1-g3.ts`) — aman dijalankan ulang kapan saja bila ingin mengulang uji dari awal.
+> **Siapa yang bisa memakai panduan ini?** Siapa saja — tidak perlu latar belakang IT. Cukup ikuti urutan langkah dari atas ke bawah, klik tombol sesuai nama yang tertulis, lalu beri tanda **LULUS** atau **PERLU PERBAIKAN** pada setiap poin.  
+> **Alamat Aplikasi:** `https://dutamedia-workpulse.vercel.app`  
+> **Perkiraan Durasi Uji Penuh:** ± 30–45 menit (16 Skenario Uji, `UJI-01` s.d. `UJI-16`).
 
 ---
 
-## PERSIAPAN — Reset Seed & Buka 5 Jendela Browser (Semua Sandi: `Password123!`)
+## CARA MENGGUNAKAN PANDUAN INI
 
-### 1. (Opsional jika ingin mengulang dari nol) Jalankan Seed Uji Gelombang 1–3
-Data seed **sudah dijalankan ke database Supabase**. Jika nanti ingin mengulang pengujian dari awal dengan kondisi bersih, jalankan di PowerShell:
+1. **Kerjakan berurutan** dari **Persiapan → UJI-01 → UJI-16** karena data hasil klik di langkah awal akan dipakai ulang di langkah berikutnya.
+2. **Setiap skenario memiliki 4 bagian tetap:**
+   - **🎯 Apa yang Diuji:** penjelasan singkat tujuan pengetesan.
+   - **📋 Langkah-Langkah:** instruksi klik satu per satu sesuai teks tombol asli di layar, lengkap dengan teks siap salin–tempel (*copy–paste*).
+   - **✅ Nyatakan LULUS jika:** syarat konkret yang wajib terlihat di layar.
+   - **❌ Nyatakan PERLU PERBAIKAN jika:** tanda-tanda ada bug/kesalahan. Bila terjadi, **ambil screenshot** dan tulis catatannya di **Lembar Rekap Hasil Uji** paling bawah.
+3. **Catatan loading pertama:** Saat pertama kali login, server kadang butuh 30–50 detik untuk bangun. Tunggu saja sampai masuk — setelah itu semua halaman akan cepat.
+
+---
+
+## PERSIAPAN AWAL (WAJIB SEBELUM MULAI)
+
+### 1. Pastikan Data Uji Sudah Segar
+Data uji untuk hari ini sudah disiapkan di database. Jika suatu saat Anda ingin mengulang seluruh tes dari awal dengan kondisi bersih, minta admin/Harry menjalankan perintah ini di PowerShell:
 ```powershell
 cd "d:\PKL Duta Media\Dutamedia-WorkPulse\backend"
 npm run seed:test-g1-g3
 ```
-**✅ Pastikan muncul:** `✅ Seluruh data seed Pengujian Mandiri Gelombang 1–3 berhasil disiapkan!`
+Tunggu sampai muncul tulisan: `✅ Seluruh data seed Pengujian Mandiri Gelombang 1–3 berhasil disiapkan!`
 
-### 2. Buka & Login 5 Jendela Browser Sekaligus
-Buka **`https://dutamedia-workpulse.vercel.app/login`** di 5 profil/jendela terpisah, lalu tekan `F5` sekali sebelum mulai agar server Render sudah hangat. **Semua sandi sama: `Password123!`**
+### 2. Buka 5 Jendela Browser & Login Sekaligus (Supaya Tidak Bolak-Balik Keluar-Masuk)
+Buka **`https://dutamedia-workpulse.vercel.app/login`** di **5 profil Chrome / jendela terpisah** (atau 4 Chrome Profile + 1 jendela Incognito/Tamu).  
+**Kata sandi semua akun sama persis:** `Password123!`
 
-| Jendela | Akun | Peran & Fokus Pengujian | Email |
+| Jendela | Nama & Jabatan | Email Login | Dipakai di Skenario |
 |---|---|---|---|
-| **Jendela 1** | **Hendra Wijaya** | Direktur — Kebijakan, Hari Libur, Pulse seluruh divisi, 4 Tab Laporan + 4 CSV, Evaluasi Eskalasi | `direktur@dutamedia.com` |
-| **Jendela 2** | **Aditya Nugroho** | Frontend Dev — Carry-Over Hari ke-1 & Hari ke-3, Morning/EOD/History, Lapor & Edit Blocker (`Jam Kerja` vs `Darurat 24/7`) | `dev.frontend@dutamedia.com` |
-| **Jendela 3** | **Dewi Lestari** | HRGA — Master Kategori 2 Tingkat (tanpa Kode Sistem, geser kelompok), Dampak Baru, Hari Libur | `hrga@dutamedia.com` |
-| **Jendela 4** | **Bambang Pratama** | Technical Lead / PIC — Antrean Blocker, Keterkaitan, Anti-Siklus, Jeda/Lanjut Adil | `lead.tech@dutamedia.com` |
-| **Jendela 5 (Incognito)** | **Arif Budiman** *(nanti 1x pindah ke Reza Mahendra)* | Head of Engineering — Isolasi RBAC ketat (`/dashboard` & `/reports`), `Ubah Mode Waktu`, `/blockers/aging`, Notifikasi Eskalasi | `head.eng@dutamedia.com` → *(1x)* `network.infra@dutamedia.com` |
+| **Jendela 1** | **Hendra Wijaya** *(Direktur)* | `direktur@dutamedia.com` | UJI-00, 02, 05, 06, 08, 09, 10, 12, 16 |
+| **Jendela 2** | **Aditya Nugroho** *(Frontend Developer)* | `dev.frontend@dutamedia.com` | UJI-02, 03, 04, 13 |
+| **Jendela 3** | **Dewi Lestari** *(HRGA)* | `hrga@dutamedia.com` | UJI-01, 02 |
+| **Jendela 4** | **Bambang Pratama** *(Technical Lead / PIC)* | `lead.tech@dutamedia.com` | UJI-04 |
+| **Jendela 5 (Incognito)** | Awal: **Reza Mahendra** *(Infra)* → nanti di akhir UJI-04 keluar 1x lalu masuk sebagai **Arif Budiman** *(Head of Engineering)* | Awal: `network.infra@dutamedia.com` → lalu `head.eng@dutamedia.com` | UJI-04 (Reza), lalu UJI-07, 11, 14, 15, 16 (Arif) |
 
-📁 **2 file bukti siap upload** di folder `Demo-Revisi-Stakeholder\assets\`:
-`bukti-before-error-checkout.png` & `bukti-after-checkout-berhasil.png`
+### 3. Siapkan 2 File Gambar Bukti (Sudah Tersedia di Komputer)
+Buka folder `Demo-Revisi-Stakeholder\assets\` dan pastikan Anda tahu letak 2 gambar ini (akan diunggah di **UJI-03**):
+- `bukti-before-error-checkout.png` *(contoh bukti kondisi sebelum)*
+- `bukti-after-checkout-berhasil.png` *(contoh bukti kondisi sesudah)*
 
 ---
 
-## BABAK 0 — Cek Jam Saat Ini & Longgarkan Cut-Off Pagi *(Lewati jika sekarang sebelum 09:30 WIB)*
+## UJI-00 — Penyesuaian Sementara Batas Jam Pagi *(KHUSUS JIKA SEKARANG LEWAT PUKUL 09:30 WIB)*
+
+> **Lewati bagian ini** jika Anda sedang menguji **sebelum pukul 09:30 WIB**, lalu langsung lompat ke **UJI-01**.  
+> Jika sekarang sudah lewat 09:30 WIB, formulir komitmen pagi otomatis terkunci. Longgarkan sementara supaya **UJI-03** bisa dijalankan.
 
 🪟 **Jendela 1 (Hendra Wijaya — `direktur@dutamedia.com`)**  
-📍 **Administration → Kebijakan & Cut-off** (`/admin/policies`)
+📍 Menu kiri: **Administration → Kebijakan & Cut-off**
 
-*(Jika Anda menguji sebelum pukul 09:30 WIB, lewati Babak 0 dan langsung ke Babak 1. Jika sudah lewat 09:30 WIB, longgarkan sementara agar Babak 2 Morning Commitment Aditya bisa diisi.)*
-1. Klik **`+ Buat Versi Kebijakan Baru`**.
-2. Isi:
-   - **Kategori Kebijakan *:** `Jam Kerja & Batas Pengiriman (Cut-Off)`
-   - **Batas Tepat Waktu Pagi *:** `16:00` · **Batas Kunci Pengisian Pagi (Cut-Off) *:** `16:30`
-   - **Batas Tepat Waktu Sore (EOD) *:** `17:00` · **Batas Kunci Pengisian Sore (Cut-Off) *:** `21:00`
-   - **Tanggal Mulai Berlaku *:** *(biarkan hari ini)* · **Tanggal Berakhir:** *(kosongkan)*
-   - **Alasan Perubahan Kebijakan *:**
+1. Di pojok kanan atas halaman, klik tombol **`+ Buat Versi Kebijakan Baru`**.
+2. Pada popup yang muncul, isi kolom berikut satu per satu:
+   - **Kategori Kebijakan *:** pilih **`Jam Kerja & Batas Pengiriman (Cut-Off)`**.
+   - **Batas Tepat Waktu Pagi *:** ubah menjadi **`16:00`**.
+   - **Batas Kunci Pengisian Pagi (Cut-Off) *:** ubah menjadi **`16:30`**.
+   - **Batas Tepat Waktu Sore (EOD) *:** pastikan **`17:00`**.
+   - **Batas Kunci Pengisian Sore (Cut-Off) *:** pastikan **`21:00`**.
+   - **Tanggal Mulai Berlaku *:** biarkan tanggal hari ini. **Tanggal Berakhir:** kosongkan.
+   - **Alasan Perubahan Kebijakan *:** salin–tempel teks berikut:
 ```text
-Penyesuaian sementara jam cut-off pagi untuk pengujian mandiri menyeluruh Gelombang 1 sampai 3
+Penyesuaian sementara batas waktu pagi untuk pelaksanaan uji coba lengkap Gelombang 1 sampai 3
 ```
-3. Klik **`Simpan & Terapkan Versi Baru`** (✅ cek toast hijau muncul).
+3. Klik tombol **`Simpan & Terapkan Versi Baru`** di kanan bawah popup.
+4. **✅ Cek:** Muncul notifikasi hijau sukses dan jam batas pagi berubah menjadi `16:00 / 16:30`.
 
 ---
 
-## BABAK 1 — Gelombang 1A: Master Kategori 2 Tingkat, Tanpa "Kode Sistem", & Sinkron Lintas Halaman
+# BAGIAN A — UJI GELOMBANG 1 (Kategori 2 Tingkat, Sorotan Tugas Berlanjut, & Bahasa Keterkaitan)
 
-### 1A — Uji Hapus Kolom `"Kode Sistem"`, Auto-Generate Anti-Bentrok, & Kelompok Baru
+---
+
+## UJI-01 — Tambah Kategori & Dampak Baru Tanpa Kolom "Kode Sistem" + Kelompok Baru
+
+🎯 **Apa yang Diuji:** Memastikan HRGA dapat menambah kategori kendala, kelompok baru, dan dampak baru **tanpa harus mengetik "Kode Sistem"**, sistem membuatkan kode otomatis tanpa bentrok, dan kelompok `5. Lainnya` selalu terkunci di paling bawah.
+
 🪟 **Jendela 3 (Dewi Lestari — `hrga@dutamedia.com`)**  
-📍 **Administration → Kategori & Dampak Blocker** (`/admin/blocker-taxonomy`)
+📍 Menu kiri: **Administration → Kategori & Dampak Blocker**
 
-1. Cek 5 seksi kelompok tampil rapi berurutan (`Kelompok #1` s.d. `Kelompok #5`) dengan tombol **`↑ Naik`** dan **`↓ Turun`** di header Kelompok #1–#4, sementara **`5. Lainnya`** menampilkan **`Posisi akhir baku`** (tanpa tombol geser).
-2. **Uji Tambah Kategori Tanpa Kode Sistem:** klik **`+ Tambah Kategori`**.
-   - **✅ Cek:** Kolom input **`Kode Sistem`** sudah **TIDAK ADA**. Yang ada hanya `Nama Kategori *`, `Kelompok Kategori *`, `Contoh Nyata Lintas Divisi *`, `Divisi Tujuan Cadangan (Opsional)`, dan `Urutan di Dalam Kelompok`.
-   - Isi:
+### 📋 Langkah-Langkah
+1. Perhatikan daftar kategori yang tampil. Lihat bahwa seluruh kategori dikelompokkan dalam 5 blok berurutan (`Kelompok #1` sampai `Kelompok #5`).
+2. Perhatikan bagian kanan atas setiap blok kelompok:
+   - Kelompok #1 sampai #4 memiliki tombol **`↑ Naik`** dan **`↓ Turun`**.
+   - Kelompok paling bawah (**`5. Lainnya`**) **tidak** memiliki tombol Naik/Turun, melainkan tulisan **`Posisi akhir baku`**.
+3. **Tes 1 — Tambah Kategori di Kelompok yang Sudah Ada:**
+   - Di kanan atas halaman, klik tombol **`+ Tambah Kategori`**.
+   - Periksa seluruh kolom di dalam popup: **pastikan kolom input "Kode Sistem" sudah tidak ada**.
+   - Isi formulir dengan data berikut:
      - **Nama Kategori *:**
 ```text
 Audit Akses & Keamanan Data
 ```
-     - **Kelompok Kategori *:** pilih `4. Pihak Luar, Uang & Hukum`
+     - **Kelompok Kategori *:** pilih **`4. Pihak Luar, Uang & Hukum`**.
      - **Contoh Nyata Lintas Divisi *:**
 ```text
 Permintaan audit izin akses folder sensitif atau penghapusan data pribadi klien
 ```
-     - **Divisi Tujuan Cadangan (Opsional):** `HRGA & Legal`
-     - **Urutan di Dalam Kelompok:** *(biarkan angka otomatis kelanjutan kelompok 4)*
-   - Klik **`Tambah Kategori`** → **✅ Cek:** Kode dibuat otomatis (`AUDIT_AKSES_KEAMANAN_DATA`), kartu masuk rapi di dalam **Kelompok 4** (sebelum `5. Lainnya`).
-3. **Uji Anti-Bentrok Kode Otomatis + Buat Kelompok Baru:** klik **`+ Tambah Kategori`** lagi, isi:
-   - **Nama Kategori *:**
+     - **Divisi Tujuan Cadangan (Opsional):** pilih **`HRGA & Legal`**.
+     - **Urutan di Dalam Kelompok:** biarkan angka yang sudah terisi otomatis.
+   - Klik tombol **`Tambah Kategori`**.
+4. **Tes 2 — Tambah Kategori Kedua dengan Nama Mirip & Buat Kelompok Baru:**
+   - Klik lagi tombol **`+ Tambah Kategori`**.
+   - Isi formulir:
+     - **Nama Kategori *:**
 ```text
 Audit Akses & Keamanan Data Uji
 ```
-   - **Kelompok Kategori *:** pilih **`+ Buat Kelompok Baru...`** → ketik:
+     - **Kelompok Kategori *:** pilih **`+ Buat Kelompok Baru...`** (pilihan paling bawah di dropdown).
+     - Pada kotak teks baru yang muncul di bawahnya, ketik:
 ```text
 6. Operasional Lapangan Uji
 ```
-   - **Contoh Nyata Lintas Divisi *:**
+     - **Contoh Nyata Lintas Divisi *:**
 ```text
-Kendala pengiriman perangkat demo ke lokasi klien atau akses gedung proyek lapangan
+Kendala pengiriman perangkat demo ke lokasi klien atau izin akses gedung proyek lapangan
 ```
-   - Klik **`Tambah Kategori`** → **✅ Cek:**
-     - Tidak gagal *unique constraint* (kode dibangkitkan unik otomatis).
-     - Kelompok baru `6. Operasional Lapangan Uji` otomatis ditempatkan **SEBELUM `5. Lainnya`** (`5. Lainnya` tetap terkunci di posisi paling bawah!).
-4. **Uji Tambah Dampak Tanpa Kode Sistem:** klik tab **`Dampak Kendala`** → klik **`+ Tambah Dampak`**.
-   - **✅ Cek:** Kolom input **`Kode Sistem`** sudah **TIDAK ADA**.
-   - Isi:
+     - **Divisi Tujuan Cadangan (Opsional):** biarkan default.
+   - Klik tombol **`Tambah Kategori`**.
+5. **Tes 3 — Tambah Dampak Baru Tanpa "Kode Sistem":**
+   - Klik tab **`Dampak Kendala`** (di sebelah kanan tab `Kategori Kendala`).
+   - Klik tombol **`+ Tambah Dampak`**.
+   - Periksa isi popup: **pastikan kolom input "Kode Sistem" sudah tidak ada**.
+   - Isi formulir:
      - **Nama Jenis Dampak *:**
 ```text
 Reputasi & Publikasi Media Uji
@@ -103,352 +137,664 @@ Berisiko memengaruhi citra publik atau kepercayaan calon klien terhadap perusaha
 ```
      - **Contoh Nyata Sehari-hari *:**
 ```text
-Website publik bermasalah saat acara peluncuran produk resmi berlangsung.
+Website publik mengalami gangguan saat acara peluncuran produk resmi sedang berlangsung.
 ```
-   - Klik **`Tambah Dampak`** → **✅ Cek:** Masuk rapi dengan kode otomatis.
+   - Klik tombol **`Tambah Dampak`**.
 
-### 1B — Uji Geser Urutan 2 Tingkat (`Kelompok` & `Individu`) → Cek Sinkron ke `/raise-blockers` & `/reports`
-🪟 **Tetap di Jendela 3 (Dewi Lestari — tab `Kategori Kendala`)**
-1. Pada header **`2. Kantor & Perangkat`**, klik **`↑ Naik`** → **✅ Cek:** Toast sukses muncul dan `2. Kantor & Perangkat` langsung naik menjadi **Kelompok #1** di atas `1. Teknis & Sistem`!
-2. Pada kategori **`Audit Akses & Keamanan Data`** di Kelompok 4, klik **`Ubah`** → ganti **`Urutan di Dalam Kelompok`** menjadi `1` → klik **`Simpan Perubahan`** → **✅ Cek:** Kartu langsung naik ke urutan pertama **hanya di dalam Kelompok 4** tanpa merusak urutan kelompok lain.
-3. **Cek Efek Riak #1 — Form Karyawan (`/raise-blockers`):**
-   - Pindah ke 🪟 **Jendela 2 (Aditya Nugroho)** → 📍 **Workspace → Lapor Blocker** → tekan **`F5`**.
-   - Buka dropdown **`Kategori Kendala *`** → **✅ Cek 4 hal sekaligus:**
-     1. Kelompok paling atas sekarang adalah **`2. Kantor & Perangkat`** (sinkron dengan geseran HRGA!).
-     2. Di dalam Kelompok 4, **`Audit Akses & Keamanan Data`** ada di urutan pertama.
-     3. Kelompok **`6. Operasional Lapangan Uji`** tampil sebelum **`5. Lainnya`**, dan **`5. Lainnya`** tetap di paling bawah.
-     4. Gulir ke kotak centang **Dampak Kendala** → **`Reputasi & Publikasi Media Uji`** langsung muncul!
-4. **Cek Efek Riak #2 — Dropdown Filter Laporan (`/reports`):**
-   - Pindah ke 🪟 **Jendela 1 (Hendra Wijaya)** → 📍 **Management → Laporan Manajemen** (`/reports`) → klik tab **`Kategori & Eskalasi`** → buka dropdown **`Filter Kategori`**.
-   - **✅ Cek:** Urutan kategori & kategori baru mengikuti pengurutan 2 tingkat dari Master Kategori!
-5. **Kembalikan urutan kelompok normal:** balik ke 🪟 **Jendela 3 (Dewi)** → pada **`2. Kantor & Perangkat`**, klik **`↓ Turun`** agar `1. Teknis & Sistem` kembali ke Kelompok #1 (✅ cek toast sukses).
+### ✅ Nyatakan LULUS jika:
+- Di popup Tambah Kategori dan Tambah Dampak, kolom input `"Kode Sistem"` **sudah hilang**.
+- Kedua kategori baru tersimpan tanpa error bentrok dan masing-masing mendapat kode otomatis (tampil di kotak kecil di samping nama kategori).
+- Kelompok baru **`6. Operasional Lapangan Uji`** muncul **DI ATAS** `5. Lainnya` (bukan di bawahnya). `5. Lainnya` tetap paling bawah dengan keterangan **`Posisi akhir baku`**.
+- Dampak **`Reputasi & Publikasi Media Uji`** berhasil tersimpan dan muncul di daftar tab Dampak Kendala.
+
+### ❌ Nyatakan PERLU PERBAIKAN jika:
+- Kolom `"Kode Sistem"` masih muncul, muncul pesan error saat menyimpan nama mirip, atau kelompok baru muncul di bawah `5. Lainnya`.
 
 ---
 
-## BABAK 2 — Gelombang 1B: Sorotan Carry-Over Hari ke-1 vs Berulang Hari ke-3 di 3 Layar Harian
+## UJI-02 — Ubah Urutan 2 Tingkat (`Kelompok` & `Kategori`) dan Cek Pengaruhnya di Halaman Lain
+
+🎯 **Apa yang Diuji:** Memastikan saat HRGA menggeser urutan kelompok atau urutan kategori di dalam kelompok, perubahannya langsung terlihat persis sama di halaman **Lapor Blocker** (karyawan) dan **Laporan Eksekutif** (pimpinan).
+
+🪟 **Mulai dari Jendela 3 (Dewi Lestari — `hrga@dutamedia.com`)**  
+📍 Tetap di **Administration → Kategori & Dampak Blocker**
+
+### 📋 Langkah-Langkah
+1. Klik kembali tab **`Kategori Kendala`**.
+2. Cari blok **`2. Kantor & Perangkat`** (Kelompok #2), lalu klik tombol **`↑ Naik`** di pojok kanan atas blok tersebut.
+   - Tunggu muncul notifikasi hijau *"Urutan kelompok ... berhasil diperbarui"*.
+   - Lihat bahwa **`2. Kantor & Perangkat`** kini naik menjadi **Kelompok #1**, di atas `1. Teknis & Sistem`.
+3. Gulir ke blok **`4. Pihak Luar, Uang & Hukum`**, cari kartu **`Audit Akses & Keamanan Data`**, lalu klik tombol **`Ubah`** pada kartu tersebut.
+4. Di dalam popup, ubah kolom **`Urutan di Dalam Kelompok`** menjadi angka **`1`**, lalu klik **`Simpan Perubahan`**.
+   - Lihat bahwa **`Audit Akses & Keamanan Data`** langsung naik ke urutan pertama **khusus di dalam Kelompok 4** saja (tidak mengganggu kelompok lain).
+5. **Cek Dampaknya di Halaman Karyawan (`Lapor Blocker`):**
+   - Pindah ke 🪟 **Jendela 2 (Aditya Nugroho)**.
+   - Klik menu kiri: **Workspace → Lapor Blocker**, lalu tekan **`F5`** (muat ulang halaman).
+   - Klik dropdown **`Kategori Kendala *`** dan periksa urutannya dari atas ke bawah.
+   - Tutup dropdown, lalu gulir ke bawah ke bagian kotak centang **`Dampak Kendala *`** dan lihat pilihan paling bawah.
+6. **Cek Dampaknya di Halaman Pimpinan (`Laporan Eksekutif`):**
+   - Pindah ke 🪟 **Jendela 1 (Hendra Wijaya)**.
+   - Klik menu kiri: **Management → Laporan Eksekutif**, lalu tekan **`F5`**.
+   - Klik tab ke-3: **`Kategori & Eskalasi`**.
+   - Klik dropdown **`Semua Kategori Kendala`** (di kanan baris filter) dan periksa urutan kelompok dan kategorinya.
+7. **Kembalikan urutan kelompok ke posisi awal:**
+   - Pindah kembali ke 🪟 **Jendela 3 (Dewi Lestari)**.
+   - Pada blok **`2. Kantor & Perangkat`** (yang sekarang di posisi #1), klik tombol **`↓ Turun`** agar **`1. Teknis & Sistem`** kembali menjadi Kelompok #1.
+
+### ✅ Nyatakan LULUS jika:
+- Di **Jendela 2 (`Lapor Blocker`)**:
+  - Kelompok paling atas di dropdown adalah **`2. Kantor & Perangkat`** (mengikuti geseran HRGA).
+  - Di dalam Kelompok 4, **`Audit Akses & Keamanan Data`** berada di baris pertama.
+  - Kelompok **`6. Operasional Lapangan Uji`** berada sebelum `5. Lainnya`.
+  - Kotak centang **`Reputasi & Publikasi Media Uji`** muncul di daftar Dampak Kendala.
+- Di **Jendela 1 (`Laporan Eksekutif → tab Kategori & Eskalasi`)**: urutan dropdown kategori juga ikut berubah persis sama.
+- Saat tombol **`↓ Turun`** diklik kembali oleh Dewi, `1. Teknis & Sistem` kembali ke posisi paling atas tanpa error.
+
+### ❌ Nyatakan PERLU PERBAIKAN jika:
+- Urutan di `Lapor Blocker` atau `Laporan Eksekutif` tidak berubah setelah tekan `F5`, atau `5. Lainnya` berpindah ke tengah daftar.
+
+---
+
+## UJI-03 — Sorotan Tugas Berlanjut (`Carry-Over`) di 3 Halaman Harian (`Pagi`, `Sore`, & `Riwayat`)
+
+🎯 **Apa yang Diuji:** Memastikan tugas yang tertunda **1 hari** dan tugas yang tertunda **berulang (≥ 2 hari)** dibedakan tampilannya secara jelas di halaman **Komitmen Pagi**, **Evaluasi Sore (EOD)**, dan **Riwayat Saya**.
 
 🪟 **Jendela 2 (Aditya Nugroho — `dev.frontend@dutamedia.com`)**  
-📍 **Workspace → My Today** (`/daily/morning`) → tekan **`F5`**
+📍 Menu kiri: **Workspace → My Today** (tekan **`F5`** dulu supaya data & jam terbaru terbaca)
 
-### 2A — Copy-Forward & Morning Commitment
-1. **✅ Cek Panel Copy-Forward (`Tugas Berlanjut dari Hari Kerja Sebelumnya`):** klik buka panelnya → tersedia **2 draf carry-over** hasil seed H-1:
-   - `Merapikan komponen tabel responsif halaman katalog produk PRJ-PORTAL` → badge netral **`Carry-Over · Hari ke-1`**.
-   - `Integrasi filter ekspor laporan CSV klien PRJ-PORTAL` → badge sorotan mencolok **`Carry-Over Berulang · Hari ke-3`**!
-2. Centang **keduanya** → klik **`Terapkan yang Dipilih`** → **✅ Cek di 2 slot formulir:**
-   - **Slot #1 (`Hari ke-1`):** tampil badge netral-hangat **`Carry-Over · Hari ke-1`**, tanpa banner peringatan merah/oranye.
-   - **Slot #2 (`Hari ke-3`):** kartu punya **tepi aksen sorotan khusus**, badge mencolok **`Carry-Over Berulang · Hari ke-3`**, saran risiko otomatis ke **`YELLOW`**, dan tampil kotak pengingat lembut: *"Tugas ini sudah tertunda 3 hari berturut-turut — jika ada hambatan, segera lapor Blocker agar cepat dibantu."*
-3. Lengkapi bukti *Before* & uraian risiko untuk kedua slot:
-   - **Slot #1:** centang **`Belum ada berkas/tautan awal (tugas baru dari nol atau koordinasi lisan)`** (biarkan risiko `GREEN`).
-   - **Slot #2:** unggah **`bukti-before-error-checkout.png`** (bisa klik, *drag & drop*, atau `Ctrl+V`), pastikan risiko **`YELLOW`**, isi **Uraian Risiko**:
+### 📋 Langkah-Langkah
+1. **Cek Panel Tugas Berlanjut dari Kemarin:**
+   - Di bagian atas formulir Komitmen Pagi, lihat kotak berjudul **`Draf Tugas Berlanjut dari Kemarin`** dengan lencana **`2 Tersedia`**.
+   - Klik tombol **`Lihat Draf`** di kanan kotak tersebut untuk membukanya.
+   - Amati perbedaan 2 kartu tugas yang muncul:
+     - Tugas 1: `Merapikan komponen tabel responsif halaman katalog produk PRJ-PORTAL` → memiliki lencana warna netral/kuning lembut **`Carry-Over · Hari ke-1`**.
+     - Tugas 2: `Integrasi filter ekspor laporan CSV klien PRJ-PORTAL` → memiliki lencana mencolok **`Carry-Over Berulang · Hari ke-3`** beserta tulisan **`Tugas berlanjut 2+ hari berturut-turut — Disarankan YELLOW (Waspada)`**.
+2. **Salin Kedua Tugas ke Slot Hari Ini:**
+   - Centang kotak centang di sebelah kiri **kedua** tugas tersebut.
+   - Klik tombol **`Gunakan Item Terpilih ke Slot Hari Ini`**.
+   - Gulir ke bawah melihat Slot #1 dan Slot #2 yang otomatis terisi:
+     - Perhatikan **Slot #2 (`Hari ke-3`)**: kartunya memiliki **garis tepi sorotan khusus**, lencana **`Carry-Over Berulang · Hari ke-3`**, dan kotak pengingat: *"Tugas ini sudah tertunda 3 hari berturut-turut — jika ada hambatan, segera lapor Blocker agar cepat dibantu."*
+3. **Lengkapi dan Kirim Komitmen Pagi:**
+   - Pada **Slot #1** (`Merapikan komponen tabel responsif...`):
+     - Di kotak **Bukti Kondisi Sebelum (Before)**, centang **`Belum ada berkas/tautan awal (tugas baru dari nol atau koordinasi lisan)`**.
+     - Biarkan tingkat risiko di **`GREEN`**.
+   - Pada **Slot #2** (`Integrasi filter ekspor laporan CSV...`):
+     - Di kotak **Bukti Kondisi Sebelum (Before)**, unggah file **`bukti-before-error-checkout.png`** (klik tombol unggah atau seret file).
+     - Pastikan tingkat risiko berada di **`YELLOW`**.
+     - Di kolom wajib **Uraian Risiko atau Potensi Kendala**, salin–tempel:
 ```text
 Menunggu verifikasi format angka ribuan ekspor CSV lintas browser bersama tim QA
 ```
-4. Klik **`Kirim Morning Commitment`** → **✅ Cek kartu ringkasan sesudah kirim:** badge **`Carry-Over · Hari ke-1`** dan **`Carry-Over Berulang · Hari ke-3`** tetap tampil jelas pada ringkasan!
-
-### 2B — Additional Work & EOD Outcome (Cek Sorotan Carry-Over di Layar Sore)
-1. Klik tab **`2 Additional Work`**:
-   - **Deskripsi:**
+   - Klik tombol **`Kirim Morning Commitment`** di paling bawah.
+   - Periksa kartu ringkasan Komitmen Pagi setelah terkirim: pastikan kedua lencana (`Hari ke-1` dan `Berulang · Hari ke-3`) tetap tampil jelas.
+4. **Tambah 1 Tugas Tambahan (`Additional Work`):**
+   - Di tab bagian atas halaman `My Today`, klik tab **`2 Additional Work`**.
+   - Isi formulir:
+     - **Deskripsi Pekerjaan Tambahan *:**
 ```text
-Menyesuaikan label tombol ekspor laporan CSV sesuai revisi tim produk
+Menyesuaikan label tombol ekspor laporan CSV sesuai revisi mendadak tim produk
 ```
-   - **Alasan:** `Pengalihan Prioritas Kerja` · **Proyek:** `[PRJ-PORTAL] Dutamedia Client Portal v2.4`
-   - **Bukti Before (Tautan):** tempel lalu klik `+ Tautan`:
+     - **Alasan Pekerjaan Tambahan *:** pilih **`Pengalihan Prioritas Kerja`**.
+     - **Proyek Terkait (Opsional):** pilih **`[PRJ-PORTAL] Dutamedia Client Portal v2.4`**.
+     - **Bukti Kondisi Sebelum (Before):** tempel tautan berikut di kotak tautan lalu klik **`+ Tautan`**:
 ```text
 https://docs.dutamedia.co.id/prj-portal/revisi-label-csv
 ```
    - Klik **`+ Tambahkan Pekerjaan`**.
-2. Klik tab **`3 EOD Outcome`**:
-   - **✅ Cek Efek Riak di Layar EOD:** kartu Komitmen #2 ikut menampilkan badge sorotan mencolok **`Carry-Over Berulang · Hari ke-3`** beserta tepi aksen & pengingat lembutnya!
-   - Pilih radio **`Selesai`** pada Komitmen #1, Komitmen #2, & Pekerjaan Tambahan #1.
-   - Lengkapi bukti *After*:
-     - Komitmen #1: tempel tautan `https://staging-portal.dutamedia.co.id/katalog-mobile` → klik `+ Tautan`.
-     - Komitmen #2: unggah **`bukti-after-checkout-berhasil.png`**.
-     - Pekerjaan Tambahan #1: tempel tautan `https://staging-portal.dutamedia.co.id/csv-export-ok` → klik `+ Tautan`.
-   - Pilih status akhir hari **`GREEN`** → klik **`Kirim Evaluasi EOD`** (✅ cek ringkasan baca-saja EOD tampil lengkap dengan preview gambar Before–After).
+5. **Cek Tampilan di Evaluasi Sore (`EOD Outcome`) dan Kirim:**
+   - Di tab bagian atas halaman `My Today`, klik tab **`3 EOD Outcome`**.
+   - **Perhatikan kartu Komitmen #2** di layar Evaluasi Sore: pastikan lencana **`Carry-Over Berulang · Hari ke-3`** dan sorotan kartunya ikut tampil!
+   - Pilih radio **`Selesai`** untuk Komitmen #1, Komitmen #2, dan Pekerjaan Tambahan #1.
+   - Lengkapi **Bukti Hasil Penyelesaian (After)** untuk ketiganya:
+     - Komitmen #1: tempel tautan `https://staging-portal.dutamedia.co.id/katalog-mobile` → klik **`+ Tautan`**.
+     - Komitmen #2: unggah file **`bukti-after-checkout-berhasil.png`**.
+     - Pekerjaan Tambahan #1: tempel tautan `https://staging-portal.dutamedia.co.id/csv-export-ok` → klik **`+ Tautan`**.
+   - Pilih status refleksi akhir hari **`GREEN`**, lalu klik **`Kirim Evaluasi EOD`**.
+6. **Cek Dampaknya di Halaman `Riwayat Saya`:**
+   - Klik menu kiri: **Workspace → Riwayat Saya**, lalu tekan **`F5`**.
+   - Periksa catatan hari ini dan hari kerja sebelumnya (kemarin): pastikan lencana **`Carry-Over Berulang · Hari ke-3`** (hari ini) dan **`Carry-Over Berulang · Hari ke-2`** (kemarin) muncul rapi!
 
-### 2C — Cek Efek Riak di Riwayat Harian (`/history`)
-1. 📍 **Workspace → Riwayat Saya** (`/history`) → tekan **`F5`**.
-2. **✅ Cek:** Pada catatan hari ini dan H-1, komitmen berulang milik Aditya menampilkan badge **`Carry-Over Berulang · Hari ke-3`** dan **`Carry-Over Berulang · Hari ke-2`** secara konsisten!
+### ✅ Nyatakan LULUS jika:
+- Di panel draf kemarin, formulir Komitmen Pagi, ringkasan Komitmen Pagi, halaman Evaluasi Sore (EOD), dan halaman **Riwayat Saya**, tugas berulang **Hari ke-3** selalu tersorot mencolok (`Carry-Over Berulang · Hari ke-3`) dan berbeda jelas dari tugas **Hari ke-1**.
+- Seluruh pengiriman (Morning, Additional Work, EOD) berhasil tanpa error.
+
+### ❌ Nyatakan PERLU PERBAIKAN jika:
+- Panel draf kemarin tidak muncul, lencana Hari ke-1 & Hari ke-3 terlihat sama saja, kotak pengingat tidak muncul di Hari ke-3, atau lencana hilang saat masuk ke EOD / Riwayat Saya.
 
 ---
 
-## BABAK 3 — Gelombang 1C + Regresi Dependensi: Bahasa Baru Keterkaitan, Anti-Siklus, & Auto-Resume Jam Kerja
+## UJI-04 — Bahasa Baru Keterkaitan Kendala, Tolak Saling Menunggu, & Lanjut Otomatis (*Auto-Resume*)
 
-### 3A — Cek Bahasa Dropdown Keterkaitan di Form Lapor Blocker
-🪟 **Jendela 2 (Aditya Nugroho)**  
-📍 **Workspace → Lapor Blocker** (`/raise-blockers`) → tekan **`F5`**
+🎯 **Apa yang Diuji:** Memastikan pilihan jenis keterkaitan sudah seragam memakai bahasa baru (**`Menunggu kendala tersebut selesai dulu`** dan **`Sekadar berkaitan`**), sistem tetap menolak kendala saling menunggu (2 & 3 tingkat), dan kendala yang menunggu otomatis aktif kembali saat prasyaratnya selesai.
 
-1. Isi tiket baru untuk menguji keterkaitan + bahasa dropdown baru:
+### Langkah Bagian 4A — Buat Tiket dengan Bahasa Keterkaitan Baru
+🪟 **Jendela 2 (Aditya Nugroho — `dev.frontend@dutamedia.com`)**  
+📍 Menu kiri: **Workspace → Lapor Blocker** (tekan **`F5`**)
+
+1. Isi **Bagian 1 dari 2**:
    - **Judul Kendala *:**
 ```text
 [UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi
 ```
-   - **Kategori Kendala *:** `Teknis & Kode Program`
-   - **Dampak Kendala *:** centang `Target & Tenggat Waktu` & `Kepuasan & Hubungan Klien`
-   - **Tingkat Keparahan *:** `High` *(✅ cek sekaligus: kotak `Darurat 24/7` TIDAK muncul untuk `High`!)*
+   - **Kategori Kendala *:** pilih **`Teknis & Kode Program`**.
+   - **Dampak Kendala *:** centang **`Target & Tenggat Waktu`** dan **`Kepuasan & Hubungan Klien`**.
+   - **Tingkat Keparahan *:** pilih **`High`** *(cek sekilas: kotak pilihan `Darurat 24/7` **TIDAK BOLEH** muncul pada tingkat `High`!)*.
    - **Deskripsi Kendala & Upaya Mandiri *:**
 ```text
-Pengujian akhir halaman checkout portal klien gagal karena respons API pembayaran staging selalu mengembalikan error 502. Validasi lokal berjalan normal.
+Pengujian akhir halaman checkout portal klien gagal karena respons API pembayaran di server staging selalu mengembalikan error 502. Tampilan lokal sudah berjalan normal.
 ```
    - **Bantuan Konkret yang Diharapkan:**
 ```text
-Sinkronisasi pemulihan jalur API pembayaran staging agar pengujian checkout dapat diselesaikan
+Koordinasi pemulihan jalur API pembayaran staging agar pengujian checkout dapat dilanjutkan
 ```
-2. Buka Panel 3 (**Keterkaitan dengan Kendala Lain**) → klik **`+ Tautkan Kendala (0)`**:
-   - **✅ Cek Bahasa Baru Gelombang 1:** Buka dropdown jenis keterkaitan → pastikan **PERSIS hanya 2 pilihan**:
+2. Gulir ke **Panel 3 (`Keterkaitan dengan Kendala Lain (Opsional)`)**, klik tombol **`+ Tautkan Kendala (0)`**.
+3. Buka dropdown **Jenis Keterkaitan** dan periksa isi pilihannya:
+   - Pastikan isinya **PERSIS 2 pilihan berikut**:
      1. **`Menunggu kendala tersebut selesai dulu`**
-     2. **`Sekadar berkaitan`** *(tidak lagi berbunyi "Hanya saling terkait (tidak saling menahan)")*
-   - **Tautan 1:** pilih `API Pembayaran Staging Gagal Merespons` · jenis **`Menunggu kendala tersebut selesai dulu`** · catatan `Menunggu API staging normal` → klik **`+ Tambahkan`**.
-   - **Tautan 2:** pilih `Skenario Uji Transaksi QA Portal Pembayaran` · jenis **`Sekadar berkaitan`** → klik **`+ Tambahkan`**.
-   - **✅ Cek chip pratinjau:** bertuliskan **`Menunggu selesai dulu`** dan **`Sekadar berkaitan`**.
-3. Klik **`Kirim Laporan Blocker`** → klik **`Lihat di Blocker Saya`**.
-4. Pada kartu `[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi`, klik pil **`2 Keterkaitan Blocker ▾`** → **✅ Cek:** tampil rapi *Sedang Menunggu Kendala Lain* & *Sekadar Berkaitan / Terkait Lintas Tim*.
+     2. **`Sekadar berkaitan`** *(tidak boleh lagi bertuliskan "Hanya saling terkait")*.
+4. Tambahkan 2 tautan berikut:
+   - **Tautan 1:** pilih tiket **`API Pembayaran Staging Gagal Merespons`** · jenis **`Menunggu kendala tersebut selesai dulu`** · catatan `Menunggu API staging normal` → klik **`+ Tambahkan`**.
+   - **Tautan 2:** pilih tiket **`Skenario Uji Transaksi QA Portal Pembayaran`** · jenis **`Sekadar berkaitan`** → klik **`+ Tambahkan`**.
+   - Periksa label pil di daftar pratinjau tautan: bertuliskan **`Menunggu selesai dulu`** dan **`Sekadar berkaitan`**.
+5. Klik **`Kirim Laporan Blocker`**, lalu pada layar sukses klik **`Lihat di Blocker Saya`**.
+6. Pada kartu paling atas (`[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi`), klik tombol **`2 Keterkaitan Blocker ▾`** dan pastikan kedua tautan tampil rapi dengan kategori masing-masing.
 
-### 3B — Cek Bahasa di Panel Detail `/blockers`, Anti-Siklus 2 & 3 Tingkat, & Auto-Resume dengan Jam Kerja Adil
-1. 🪟 **Jendela 4 (Bambang Pratama — `lead.tech@dutamedia.com`)** → 📍 **Management → Antrean Blocker** (`/blockers`) → tekan **`F5`**:
-   - Klik tiket `[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi` → klik **`Terima & Tangani`**.
-   - Klik kartu tautan **`API Pembayaran Staging Gagal Merespons`** → melompat ke Tiket B (`PAUSED`).
-   - Klik **`+ Tambah Keterkaitan`** → **✅ Cek dropdown bahasa baru** (`Menunggu kendala tersebut selesai dulu` & `Sekadar berkaitan`) → pilih `[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi` dengan `Menunggu kendala tersebut selesai dulu` → klik **`Simpan Keterkaitan`** → **✅ Cek:** ditolak anti-siklus 2 tingkat! Klik **`Batal`**.
-2. 🪟 **Jendela 5 (Sementara Login Reza Mahendra — `network.infra@dutamedia.com`)** → 📍 **Management → Antrean Blocker**:
-   - Klik **`Server Gateway Staging Error 502`** (status `PAUSED` menunggu Vendor Midtrans).
-   - Uji anti-siklus 3 tingkat: klik **`+ Tambah Keterkaitan`** → pilih `[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi` (`Menunggu kendala tersebut selesai dulu`) → **✅ Cek:** ditolak sebagai rantai saling menunggu 3 tingkat! Klik **`Batal`**.
-   - **Uji Efek Riak Gelombang 3 × Jeda/Lanjut Adil:** Catat jam **`TARGET BATAS PENANGANAN`** saat ini → klik **`Lanjutkan Penanganan`** → **✅ Cek:** target waktu bergeser maju secara adil sesuai **Mode Jam Kerja (`09:00–17:00 WIB`)**!
-   - Klik **`Terima & Tangani`** → klik **`Selesaikan`** → isi resolusi:
+### Langkah Bagian 4B — Cek Bahasa di `Antrean Blocker`, Tes Tolak Saling Menunggu (2 & 3 Tingkat), & Lanjut Otomatis
+1. Pindah ke 🪟 **Jendela 4 (Bambang Pratama — `lead.tech@dutamedia.com`)** · 📍 **Management → Antrean Blocker** → tekan **`F5`**.
+2. Di daftar sebelah kiri, klik tiket **`[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi`**, lalu di kanan atas klik **`Terima & Tangani`**.
+3. Gulir ke panel **Keterkaitan & Dependensi Kendala** di bagian bawah detail tiket, lalu klik langsung kartu **`API Pembayaran Staging Gagal Merespons`** (layar otomatis berpindah ke tiket tersebut yang berstatus *Dijeda Sementara*).
+4. **Tes Tolak Saling Menunggu (2 Tingkat):**
+   - Klik tombol **`+ Tambah Keterkaitan`**.
+   - Buka dropdown jenis keterkaitan → pastikan pilihannya juga persis **`Menunggu kendala tersebut selesai dulu`** dan **`Sekadar berkaitan`**.
+   - Biarkan di **`Menunggu kendala tersebut selesai dulu`**, pilih tiket **`[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi`**, lalu klik **`Simpan Keterkaitan`**.
+   - Pastikan sistem **MENOLAK** dengan pesan peringatan yang mudah dipahami bahwa kedua tiket akan saling menunggu. Klik **`Batal`**.
+5. **Tes Tolak Saling Menunggu (3 Tingkat) & Selesaikan Akar Masalah:**
+   - Pindah ke 🪟 **Jendela 5 (Reza Mahendra — `network.infra@dutamedia.com`)** · 📍 **Management → Antrean Blocker**.
+   - Di daftar kiri, klik tiket **`Server Gateway Staging Error 502`** (berstatus *Dijeda Sementara* menunggu Vendor Midtrans).
+   - Klik **`+ Tambah Keterkaitan`** → biarkan **`Menunggu kendala tersebut selesai dulu`** → pilih **`[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi`** → klik **`Simpan Keterkaitan`** → pastikan **DITOLAK** (rantai 3 tingkat saling menunggu). Klik **`Batal`**.
+   - **Catat jam pada tulisan `TARGET BATAS PENANGANAN`** saat ini, lalu klik tombol hijau **`Lanjutkan Penanganan`** (lihat jam target waktu otomatis bergeser maju secara adil sesuai jam kerja kantor `09:00–17:00 WIB`).
+   - Klik **`Terima & Tangani`**, lalu klik **`Selesaikan`**.
+   - Isi **Catatan Resolusi / Tindakan Perbaikan *:**
 ```text
-IP server staging telah didaftarkan oleh Vendor Midtrans dan jalur API gateway kembali merespons 200 OK.
+Vendor Midtrans sudah memasukkan IP server staging ke daftar izin dan pengujian jalur gateway kini merespons 200 OK normal.
 ```
    - Klik **`Kirim Solusi`**.
-3. Balik ke 🪟 **Jendela 4 (Bambang Pratama)** → tekan **`F5`** → klik **`API Pembayaran Staging Gagal Merespons`**:
-   - **✅ Cek Auto-Resume + Target Jam Kerja Adil:** status otomatis kembali **`Sedang Ditangani`** (tanpa diklik manual!), target waktu otomatis dihitung ulang sesuai jam kerja operasional, dan muncul kartu hijau **`Dilanjutkan Otomatis (Prasyarat Selesai)`**!
-4. 🪟 **Jendela 5:** Logout dari Reza → **Login sebagai Arif Budiman (`head.eng@dutamedia.com` / `Password123!`)** untuk seluruh babak berikutnya.
+6. **Cek Lanjut Otomatis (*Auto-Resume*):**
+   - Pindah kembali ke 🪟 **Jendela 4 (Bambang Pratama)**, tekan **`F5`**, lalu klik **`API Pembayaran Staging Gagal Merespons`**.
+   - Pastikan status tiket tersebut **otomatis berubah menjadi `Sedang Ditangani`** tanpa perlu diklik manual oleh Bambang, dan di Riwayat Penanganan muncul catatan hijau **`Dilanjutkan Otomatis (Prasyarat Selesai)`**.
+7. **Ganti Akun Jendela 5 (hanya 1 kali ini saja):**
+   - Di 🪟 **Jendela 5 (Reza Mahendra)**, klik tombol **Keluar** di pojok kiri bawah sidebar.
+   - Login sebagai **Arif Budiman** (`head.eng@dutamedia.com` / `Password123!`). *(Jendela 5 akan terus memakai akun Arif hingga selesai!)*
+
+### ✅ Nyatakan LULUS jika:
+- Pilihan keterkaitan di `Lapor Blocker` dan `Antrean Blocker` persis berbunyi **`Menunggu kendala tersebut selesai dulu`** & **`Sekadar berkaitan`**.
+- Saling menunggu 2 tingkat dan 3 tingkat sama-sama ditolak dengan pesan yang jelas.
+- Setelah Reza menyelesaikan `Server Gateway Staging Error 502`, tiket `API Pembayaran Staging Gagal Merespons` di layar Bambang otomatis aktif kembali dan jam targetnya bergeser maju dengan rapi.
+
+### ❌ Nyatakan PERLU PERBAIKAN jika:
+- Masih ada kalimat lama *"Hanya saling terkait"*, sistem memperbolehkan saling menunggu, atau tiket Bambang tetap *Dijeda Sementara* setelah prasyaratnya selesai.
 
 ---
 
-## BABAK 4 — Gelombang 2A: Daily Team Pulse Lengkap, 4 Warning, Bukti Before–After, & Isolasi RBAC
+# BAGIAN B — UJI GELOMBANG 2A (Pantauan Tim Harian / `Pulse Dashboard` & Peringatan Otomatis)
 
-### 4A — Tampilan Menyeluruh Direktur (`/dashboard`)
+---
+
+## UJI-05 — Filter Periode & 4 Jenis Peringatan Otomatis (Termasuk Indikasi Risiko Disembunyikan)
+
+🎯 **Apa yang Diuji:** Memastikan Direktur dapat memantau kesehatan tim berdasarkan 3 periode waktu (`Hari Ini`, `7 Hari`, `1 Bulan`) tanpa error/angka aneh (`NaN`), dan ke-4 jenis peringatan otomatis menyala akurat.
+
 🪟 **Jendela 1 (Hendra Wijaya — `direktur@dutamedia.com`)**  
-📍 **Management → Pulse Dashboard** (`/dashboard`) → tekan **`F5`**
+📍 Menu kiri: **Management → Pulse Dashboard** (tekan **`F5`**)
 
-1. **Uji 3 Filter Periode:** klik bergantian **`Hari Ini`** → **`Pekan Ini (7 Hari)`** → **`1 Bulan Terakhir (30 Hari)`** → lalu kembali ke **`Hari Ini`**.
-   - **✅ Cek:** Angka KPI (**Rasio Penyelesaian Output Tim %**, **Carry-Over Berulang (≥ 2 Hari)**, **Peringatan Otomatis**) ikut berubah responsif tanpa error & tidak pernah tampil `NaN%`.
-2. **Uji Panel `Peringatan Otomatis & Risiko Keterbukaan` (PASTIKAN KE-4 JENIS WARNING TAMPIL!):**
-   - ✅ **Warning 1 (`HIDDEN_RISK_SUSPECTED` — Merah):** **`Indikasi Risiko Disembunyikan (Perlu Verifikasi Atasan)`** milik **Siti Rahma** (*"Optimasi query laporan rekonsiliasi transaksi harian PRJ-CORE"* sebelumnya dilaporkan `GREEN` tanpa kendala lalu berakhir `Belum Selesai`!).
-   - ✅ **Warning 2 (`RECURRING_CARRY_OVER_NO_BLOCKER` — Kuning):** **`Carry-Over Berulang (Hari ke-2) Tanpa Blocker`** milik **Siti Rahma** (dan **Aditya Nugroho Hari ke-3** jika belum ditautkan ke blocker!).
-   - ✅ **Warning 3 (`SLA_CRITICAL_OR_BREACHED` — Merah):** **`Blocker Melewati Batas Waktu`** / **`Blocker Kritis Aktif`** dari tiket kritis/lewat batas waktu hasil seed.
-   - ✅ **Warning 4 (`MISSING_SUBMISSIONS` — Kuning):** **`N Anggota Belum Lengkap Mengisi Laporan`** (menyebutkan **Bayu Santoso**, **Eko Prasetyo**, dkk.) → klik tombol **`Lihat Daftar`** → langsung melompat ke tab **`Belum Submit`**.
-3. **Uji 3 Tab Operasional Daily Team Pulse:**
-   - **Tab `Output Tim Lengkap`:**
-     - Cek baris **Siti Rahma** & **Aditya Nugroho** → klik tombol **`Detail Output (N)`** pada **Siti Rahma**.
-     - **✅ Cek Modal Detail Output:** menampilkan daftar komitmen (termasuk carry-over Hari ke-2 & status `Belum Selesai`) + 2 tugas tambahan + **thumbnail bukti gambar `Before` (`HTTP 502`) & `After` (`HTTP 200 OK`)** yang bisa diklik preview langsung! Tutup modal.
-     - Cek juga **`Detail Output`** milik **Aditya Nugroho** → menampilkan hasil EOD & gambar Before–After yang baru Anda submit di Babak 2!
-   - **Tab `Belum Submit`:**
-     - **✅ Cek 2 Pengecualian Kritis:**
-       1. **Hendra Wijaya (CEO)** & **Sistem Administrator** **TIDAK** muncul di daftar Belum Submit.
-       2. **Raka Pratama (`intern.frontend`)** yang hari ini **Cuti Resmi Disetujui** **TIDAK** muncul di daftar Belum Submit!
-       3. **Bayu Santoso** & **Eko Prasetyo** (yang memang belum lapor hari ini) **MUNCUL** dengan status `Belum Morning & EOD`.
-   - **Tab `Carry-Over`:**
-     - **✅ Cek urutan & status blocker:** diurutkan dari hari carry-over tertinggi lebih dulu; perhatikan kontras **Nadia Kusuma (Hari ke-3 — terhubung Blocker aktif)** vs **Siti Rahma (Hari ke-2 — Tanpa Blocker Aktif)**.
-4. **Cek Efek Riak Gelombang 3 — Kebersihan `Riwayat Bantuan Tim`:**
-   - Gulir ke kolom kanan **`Riwayat Bantuan Tim`**.
-   - **✅ Cek:** Menampilkan 4 bantuan nyata (*Reza Mahendra*, *Bambang Pratama*, *Gilang Ramadhan*) — **100% BERSIH tanpa bocoran** catatan sistem `[SLA_MODE_CHANGED]` maupun `[TIKET_DIJEDA]`!
+### 📋 Langkah-Langkah
+1. **Uji 3 Filter Periode:**
+   - Di bagian atas halaman, cari dropdown pemilih periode waktu.
+   - Ganti secara bergantian: **`Hari Ini`** → **`Pekan Ini (7 Hari)`** → **`1 Bulan Terakhir (30 Hari)`** → lalu kembalikan ke **`Hari Ini`**.
+   - Pada setiap perpindahan periode, perhatikan 3 kartu angka utama: **Rasio Penyelesaian Output Tim (%)**, **Carry-Over Berulang (≥ 2 Hari)**, dan **Peringatan Otomatis (Warnings)**. Pastikan angkanya masuk akal dan **tidak pernah muncul tulisan `NaN%`**.
+2. **Periksa Kotak Merah-Kuning `Peringatan Otomatis & Risiko Keterbukaan`:**
+   - Gulir sedikit ke kotak panel peringatan tersebut dan pastikan **KE-4 jenis peringatan berikut muncul nyata**:
+     1. **Peringatan Merah — `Indikasi Risiko Disembunyikan (Perlu Verifikasi Atasan)`:** menyebut nama **Siti Rahma** dan tugas `"Optimasi query laporan rekonsiliasi transaksi harian PRJ-CORE"` *(karena 2 hari sebelumnya dilaporkan Hijau mulus tanpa kendala, lalu hari ini mendadak Belum Selesai / Merah)*.
+     2. **Peringatan Kuning — `Carry-Over Berulang (Hari ke-2) Tanpa Blocker`:** menyebut nama **Siti Rahma** *(tugas berlanjut tanpa tiket kendala aktif)*.
+     3. **Peringatan Merah — `Blocker Melewati Batas Waktu` / `Blocker Kritis Aktif`:** menyebut tiket kritis/lewat batas waktu yang sedang aktif.
+     4. **Peringatan Kuning — `... Anggota Belum Lengkap Mengisi Laporan`:** menyebut nama anggota yang belum isi hari ini (seperti **Bayu Santoso**, **Eko Prasetyo**, dkk.).
+3. Klik tombol **`Lihat Daftar`** pada peringatan ke-4 (*Anggota Belum Lengkap Mengisi Laporan*) → pastikan layar otomatis melompat/membuka tab **`Belum Submit`**.
 
-### 4B — Uji Isolasi RBAC Ketat Head Divisi (`/dashboard`)
-🪟 **Jendela 5 (Arif Budiman — `head.eng@dutamedia.com`)**  
-📍 **Management → Pulse Dashboard** (`/dashboard`) → tekan **`F5`**
+### ✅ Nyatakan LULUS jika:
+- Ketiga pilihan periode berjalan mulus tanpa error dan tanpa `NaN%`.
+- Ke-4 jenis peringatan otomatis tampil lengkap, terutama kartu merah **`Indikasi Risiko Disembunyikan`** untuk **Siti Rahma**.
+- Tombol **`Lihat Daftar`** langsung membawa ke daftar anggota yang belum melapor.
 
-1. **✅ Cek RBAC Ketat:**
-   - Di tab **`Output Tim Lengkap`**, HANYA anggota **Divisi Engineering** (*Arif Budiman, Bambang Pratama, Aditya Nugroho, Siti Rahma, Raka Pratama*) — **TIDAK ADA** anggota Delivery (*Nadia/Dimas*), Finance (*Ratna/Intan*), atau Sales (*Bayu*).
-   - Di tab **`Belum Submit`**, **Bayu Santoso** & **Eko Prasetyo** TIDAK bocor masuk; **Raka Pratama** (sedang Cuti) TIDAK masuk Belum Submit!
-   - Di panel **Peringatan Otomatis**, Arif tetap langsung melihat warning merah **`Indikasi Risiko Disembunyikan`** milik **Siti Rahma** (anggota divisinya) & bisa membuka **`Detail Output`** + preview foto Before–After milik Siti & Aditya!
+### ❌ Nyatakan PERLU PERBAIKAN jika:
+- Salah satu dari 4 jenis peringatan tidak muncul, muncul angka `NaN%`, atau mengganti periode menyebabkan layar error/kosong terus-menerus.
 
 ---
 
-## BABAK 5 — Gelombang 2B: 4 Tab Laporan Manajemen, 4 Ekspor CSV, & Isolasi RBAC (`/reports`)
+## UJI-06 — 3 Tab Pantauan Tim, Preview Foto Bukti Kerja, & Pengecualian Cuti / Pimpinan
 
-### 5A — Pengujian Penuh Ke-4 Tab sebagai Direktur
+🎯 **Apa yang Diuji:** Memastikan atasan bisa membuka detail tugas & bukti foto Sebelum–Sesudah setiap anggota, daftar *Belum Submit* mengecualikan karyawan yang sedang cuti resmi serta CEO/Admin, dan daftar *Carry-Over* diurutkan dari yang terlama.
+
+🪟 **Tetap di Jendela 1 (Hendra Wijaya — `direktur@dutamedia.com`)**  
+📍 Tetap di **Management → Pulse Dashboard** (pastikan periode di **`Hari Ini`**)
+
+### 📋 Langkah-Langkah
+1. **Tab 1 — `Output Tim Lengkap` & Modal `Detail Output`:**
+   - Klik tab **`Output Tim Lengkap`**.
+   - Cari baris **Siti Rahma**, lalu klik tombol **`Detail Output (...)`** di kolom paling kanan.
+   - Di dalam popup yang terbuka, periksa:
+     - Tampil daftar 3 komitmen Siti (termasuk yang berstatus *Belum Selesai* & *Carry-Over Hari ke-2*) dan 2 tugas tambahan.
+     - Pada komitmen *"Perbaikan format respons API checkout portal klien PRJ-PORTAL"*, tampil thumbnail gambar **Before** dan **After**. **Klik kedua gambar tersebut** untuk memastikan gambar terbuka jelas (`HTTP 502` vs `HTTP 200 OK`). Tutup preview dan tutup popup.
+   - Cari baris **Aditya Nugroho**, klik **`Detail Output (...)`** → pastikan tugas pagi, tugas tambahan, hasil EOD, serta 2 foto bukti yang baru Anda kirim di **UJI-03** langsung tampil di sini! Tutup popup.
+2. **Tab 2 — `Belum Submit` (Cek 2 Pengecualian Penting):**
+   - Klik tab **`Belum Submit`**.
+   - Periksa seluruh nama yang ada di daftar tersebut:
+     - **Pastikan TIDAK ADA** nama **Hendra Wijaya** *(Direktur/CEO)* dan **Sistem Administrator**.
+     - **Pastikan TIDAK ADA** nama **Raka Pratama** *(karyawan magang Engineering yang hari ini sedang Cuti Resmi Disetujui HRGA)*.
+     - **Pastikan ADA** nama **Bayu Santoso** dan **Eko Prasetyo** *(yang memang belum mengisi laporan hari ini)*.
+3. **Tab 3 — `Carry-Over`:**
+   - Klik tab **`Carry-Over`**.
+   - Perhatikan urutan daftar: tugas dengan jumlah hari tertunda terbanyak (**Hari ke-3**) tampil di bagian atas.
+   - Bandingkan **Nadia Kusuma** *(Hari ke-3 — ada keterangan terhubung Blocker aktif)* dengan **Siti Rahma** *(Hari ke-2 — bertanda Tanpa Blocker Aktif)*.
+4. **Cek Kolom Kanan (`Riwayat Bantuan Tim`):**
+   - Gulir ke panel **`Riwayat Bantuan Tim`** di bagian bawah/kanan halaman.
+   - Periksa entri-entri yang tampil: hanya berisi aksi bantuan nyata dari rekan/PIC (*Reza Mahendra*, *Bambang Pratama*, *Gilang Ramadhan*). **Pastikan TIDAK ADA tulisan teknis berkode `[SLA_MODE_CHANGED]` atau `[TIKET_DIJEDA]` di daftar ini!**
+
+### ✅ Nyatakan LULUS jika:
+- Modal `Detail Output` Siti Rahma & Aditya Nugroho terbuka rapi dan foto bukti Before–After bisa diklik perbesar.
+- CEO, System Admin, dan **Raka Pratama (sedang cuti)** tidak masuk daftar *Belum Submit*, sedangkan Bayu & Eko masuk.
+- Tab `Carry-Over` rapi dari hari terbanyak & membedakan tugas yang punya Blocker aktif vs tanpa Blocker.
+- `Riwayat Bantuan Tim` bersih dari catatan teknis sistem (`[SLA_MODE_CHANGED]` / `[TIKET_DIJEDA]`).
+
+### ❌ Nyatakan PERLU PERBAIKAN jika:
+- Gambar bukti gagal dimuat/rusak, Raka Pratama atau CEO muncul di *Belum Submit*, atau catatan `[SLA_MODE_CHANGED]` bocor muncul di `Riwayat Bantuan Tim`.
+
+---
+
+## UJI-07 — Uji Pembatasan Akses Kepala Divisi di `Pulse Dashboard`
+
+🎯 **Apa yang Diuji:** Memastikan seorang Kepala Divisi (**Head of Engineering**) **HANYA** bisa melihat data anggota divisinya sendiri dan tidak bisa mengintip laporan/output anggota divisi lain.
+
+🪟 **Jendela 5 (Arif Budiman — `head.eng@dutamedia.com`)**  
+📍 Menu kiri: **Management → Pulse Dashboard** (tekan **`F5`**)
+
+### 📋 Langkah-Langkah
+1. Di tab **`Output Tim Lengkap`**, periksa satu per satu nama yang tampil.
+   - Hanya boleh tampil anggota **Divisi Engineering** (*Arif Budiman, Bambang Pratama, Aditya Nugroho, Siti Rahma, Raka Pratama*).
+   - **Tidak boleh ada** nama dari divisi lain (*Nadia Kusuma, Dimas Prakoso, Ratna Sari, Intan Permata, Bayu Santoso, Eko Prasetyo*).
+2. Klik tab **`Belum Submit`**:
+   - Pastikan **Bayu Santoso** & **Eko Prasetyo** (divisi lain) **tidak muncul**.
+   - Pastikan **Raka Pratama** (anggota Engineering yang sedang Cuti Resmi hari ini) **juga tidak muncul**.
+3. Periksa kotak **Peringatan Otomatis** di bagian atas:
+   - Pastikan Arif tetap melihat peringatan merah **`Indikasi Risiko Disembunyikan`** milik **Siti Rahma** (anggota divisinya sendiri).
+4. Klik **`Detail Output`** pada baris **Siti Rahma** untuk memastikan Arif bisa membuka bukti foto kerja anggota divisinya.
+
+### ✅ Nyatakan LULUS jika:
+- Seluruh angka, peringatan, daftar *Output Tim*, dan daftar *Belum Submit* di layar Arif **100% hanya berisi Divisi Engineering** tanpa kebocoran data divisi lain.
+
+### ❌ Nyatakan PERLU PERBAIKAN jika:
+- Ada satu saja nama dari divisi Delivery, Finance, Commercial, atau HRGA yang muncul di layar Arif.
+
+---
+
+# BAGIAN C — UJI GELOMBANG 2B (4 Tab `Laporan Eksekutif`, Filter, Unduh CSV, & Batas Akses)
+
+---
+
+## UJI-08 — Laporan Tab 1 (`Kepatuhan`) & Tab 2 (`Bantuan Lintas Tim`) + Unduh CSV
+
+🎯 **Apa yang Diuji:** Memastikan laporan Kepatuhan tetap berjalan baik, tab baru **Bantuan Lintas Tim** menghitung bantuan nyata lintas divisi secara akurat tanpa bocoran log sistem, dan tombol ekspor CSV berhasil mengunduh berkas rapi.
+
 🪟 **Jendela 1 (Hendra Wijaya — `direktur@dutamedia.com`)**  
-📍 **Management → Laporan Manajemen** (`/reports`) → tekan **`F5`**
+📍 Menu kiri: **Management → Laporan Eksekutif** (tekan **`F5`**)
 
-1. **Tab 1 — `Kepatuhan & Kendala Unit Kerja`:**
-   - Uji filter periode **`Hari Ini`** vs **`Pekan Ini`** vs **`Bulan Ini`**, filter **Divisi**, dan filter **Status Karyawan** (`Tetap / Kontrak / Magang`).
-   - Klik **`Unduh CSV`** → **✅ Cek:** file `workpulse-report-*.csv` terunduh rapi tanpa error.
-2. **Tab 2 — `Bantuan Lintas Tim` (`Cross-Team Support`):**
-   - Pastikan periode di **`Bulan Ini`**.
-   - **✅ Cek KPI & 3 Tabel:**
-     - **Matriks Bantuan per Divisi:** tampil bantuan lintas divisi (*Operations & Infrastructure → Engineering*, *Engineering → Delivery*, *Operations & Infrastructure → Commercial*) dan sesama divisi (*Engineering → Engineering*).
-     - **Rekap Karyawan Penolong:** *Bambang Pratama*, *Reza Mahendra*, *Gilang Ramadhan*.
-     - **Log Rinci Bantuan:** tampil tepat 4 bantuan nyata — **PASTIKAN catatan sistem `[SLA_MODE_CHANGED]` dan `[TIKET_DIJEDA]` TIDAK ADA di sini!**
-   - Klik **`Unduh CSV`** → **✅ Cek:** file `workpulse-bantuan-lintas-tim-*.csv` terunduh & saat dibuka datanya rapi.
-3. **Tab 3 — `Kategori & Eskalasi`:**
-   - Pastikan periode di **`Bulan Ini`**.
-   - **✅ Cek Ringkasan per Kategori:**
-     - **`Server & Rilis Sistem` (`INFRA`)**, **`Teknis & Kode Program` (`TECHNICAL`)**, dan **`Klien & Calon Klien` (`CLIENT`)** menyala penanda **`Berulang (≥ 2x)`**!
-     - **`Daftar Kasus Berulang & Siap Eskalasi`:** menampilkan tiket lewat batas waktu (`Sinkronisasi Replika Database Staging Tertunda` — **Eskalasi Otomatis Lv. 1**), tiket kritis `Layanan Callback Pembayaran Produksi Timeout`, dan tiket `CLIENT` terbuka > 24 jam (*Calon Klien Belum Kirim Revisi...*).
-   - **Uji Filter Kategori Spesifik:** pilih **`Server & Rilis Sistem`** di dropdown kategori → **✅ Cek:** KPI & tabel menyaring khusus kategori `INFRA`, lalu kembalikan ke `Semua Kategori`.
-   - Klik **`Unduh CSV`** → **✅ Cek:** file `workpulse-analisis-kategori-*.csv` terunduh rapi.
-4. **Tab 4 — `Beban Kerja Tim` (`Team Workload`):**
-   - Pilih periode **`Pekan Ini`** (lalu coba juga **`Hari Ini`**).
-   - **✅ Cek KE-3 Tingkat Beban Kerja Tampil Bersanding:**
-     - **Engineering** → badge merah/oranye **`Tinggi / Padat`** (karena 3 komitmen/hari + tugas tambahan + PIC blocker aktif + carry-over).
-     - **Delivery** → badge biru/hijau **`Normal / Seimbang`** (2 komitmen/hari).
-     - **Finance** → badge lembut **`Rendah / Longgar`** (1 komitmen/hari, 0 PIC blocker — tampil keterangan *berkapasitas membantu tim lain bila dibutuhkan*!).
-   - **Uji Ekspansi Baris Anggota:** klik baris **`Engineering`** → **✅ Cek rincian per anggota** muncul (*Bambang Pratama*, *Siti Rahma*, *Aditya Nugroho*, *Arif Budiman*, serta **Raka Pratama** pada periode `Hari Ini` bertanda **`Cuti / Dikecualikan`**).
-   - Uji filter **Status Karyawan** → pilih **`Magang`** → **✅ Cek:** menyaring hanya karyawan magang (*Raka Pratama*, *Nisa Amelia*) tanpa `NaN`, lalu kembalikan ke `Semua Status`.
-   - Klik **`Unduh CSV`** → **✅ Cek:** file `workpulse-beban-kerja-*.csv` terunduh rapi.
+### 📋 Langkah-Langkah
+1. **Cek Tab 1 (`Kepatuhan & Kendala Unit Kerja`):**
+   - Coba klik tombol periode **`Hari Ini`** → **`Pekan Ini`** → **`Bulan Ini`**.
+   - Coba pilih filter **`Semua Divisi`** → ganti ke **`Engineering`**, lalu kembalikan ke **`Semua Divisi`**.
+   - Klik tombol **`Unduh Laporan (CSV)`** di pojok kanan atas → pastikan 1 berkas CSV (`workpulse-report-...csv`) terunduh.
+2. **Cek Tab 2 (`Bantuan Lintas Tim`):**
+   - Klik tab ke-2: **`Bantuan Lintas Tim`**.
+   - Pastikan tombol periode aktif di **`Bulan Ini`**.
+   - Periksa **3 bagian laporan** dari atas ke bawah:
+     1. **Matriks / Rekap Bantuan Antar Divisi:** menampilkan alur bantuan lintas divisi (*Operations & Infrastructure → Engineering*, *Engineering → Delivery*, *Operations & Infrastructure → Commercial*) dan sesama divisi (*Engineering → Engineering*).
+     2. **Rekap Karyawan Penolong:** menampilkan nama *Bambang Pratama*, *Reza Mahendra*, dan *Gilang Ramadhan* beserta jumlah bantuannya.
+     3. **Log Rinci Bantuan:** menampilkan daftar bantuan nyata. **Periksa teliti:** pastikan **TIDAK ADA** baris bertuliskan `[SLA_MODE_CHANGED]` atau `[TIKET_DIJEDA]` di log ini!
+3. Klik tombol **`Unduh Laporan (CSV)`** di pojok kanan atas.
+4. Buka berkas CSV yang baru terunduh (`workpulse-bantuan-lintas-tim-...csv`) dengan Excel atau Notepad → pastikan kolom judul dan isinya rapi terbaca.
 
-### 5B — Uji Isolasi RBAC Ketat Head Divisi (`/reports`)
-🪟 **Jendela 5 (Arif Budiman — `head.eng@dutamedia.com`)**  
-📍 **Management → Laporan Manajemen** (`/reports`) → tekan **`F5`**
+### ✅ Nyatakan LULUS jika:
+- Kedua tab menampilkan data lengkap tanpa `NaN`, matriks & log bantuan hanya berisi bantuan nyata (0 log sistem teknis), dan kedua file CSV berhasil terunduh serta terbaca rapi.
 
-1. **✅ Cek di seluruh 4 Tab:**
-   - Filter Divisi **terkunci ke `Engineering`** (tidak ada dropdown pilihan divisi lain).
-   - **Tab 2 (`Bantuan Lintas Tim`):** hanya menampilkan bantuan yang melibatkan Engineering (penolong atau pelapor) — bantuan *Gilang (Ops) → Bayu (Commercial)* **TIDAK muncul**.
-   - **Tab 3 (`Kategori & Eskalasi`):** kategori `CLIENT` milik Commercial (*Bayu Santoso*) **TIDAK muncul**.
-   - **Tab 4 (`Beban Kerja Tim`):** HANYA menampilkan baris **`Engineering`** (tidak bisa mengintip detail anggota Delivery atau Finance).
+### ❌ Nyatakan PERLU PERBAIKAN jika:
+- Log bantuan menampilkan catatan sistem `[SLA_MODE_CHANGED]`/`[TIKET_DIJEDA]`, tabel kosong padahal data seed ada, atau tombol **`Unduh Laporan (CSV)`** gagal/error.
 
 ---
 
-## BABAK 6 — Gelombang 3A: Pengaturan Jam Kerja Operasional & CRUD Hari Libur Kantor (`/admin/policies`)
+## UJI-09 — Laporan Tab 3 (`Kategori & Eskalasi`) — Kasus Berulang, Filter Kategori, & CSV
 
-🪟 **Jendela 1 (Hendra Wijaya — `direktur@dutamedia.com`)** *(juga bisa diuji dari Jendela 3 Dewi HRGA)*  
-📍 **Administration → Kebijakan & Cut-off** (`/admin/policies`) → tekan **`F5`**
+🎯 **Apa yang Diuji:** Memastikan manajemen bisa melihat kategori kendala mana yang sering berulang, melihat daftar tiket macet yang perlu segera dieskalasi, menyaring 1 kategori spesifik, dan mengunduh CSV-nya.
 
-1. **Cek Kartu Jam Kerja & Bahasa Bersih Tanpa Jargon `"SLA"`:**
-   - Gulir ke seksi **2. Target Waktu Respon & Eskalasi Berjenjang Kendala**.
-   - **✅ Cek:** Tampil kartu **`Jam Kerja Perhitungan Waktu`**: `Senin–Jumat`, `09:00–17:00 WIB`, dan seluruh teks halaman memakai bahasa kantor sehari-hari tanpa kata `"SLA"`.
-2. **Uji Validasi & Edit Jam Kerja Operasional:**
-   - Klik **`+ Buat Versi Kebijakan Baru`** → pilih kategori **`Target Waktu Respon & Eskalasi Kendala`**.
-   - Coba ubah `Jam Mulai` = `17:00`, `Jam Selesai` = `09:00` → klik simpan → **✅ Cek:** sistem menolak karena jam selesai harus lebih besar dari jam mulai!
-   - Ubah jadi `Jam Mulai` = `08:30`, `Jam Selesai` = `17:30`, alasan:
+🪟 **Tetap di Jendela 1 (Hendra Wijaya — `direktur@dutamedia.com`)**  
+📍 Tetap di **Management → Laporan Eksekutif**
+
+### 📋 Langkah-Langkah
+1. Klik tab ke-3: **`Kategori & Eskalasi`**.
+2. Pastikan tombol periode aktif di **`Bulan Ini`**.
+3. Periksa tabel **Ringkasan per Kategori**:
+   - Pastikan kategori **`Server & Rilis Sistem`**, **`Teknis & Kode Program`**, dan **`Klien & Calon Klien`** menampilkan penanda **`Berulang`** (karena masing-masing memiliki ≥ 2 tiket dalam 1 bulan terakhir).
+4. Gulir ke bawah ke bagian **Daftar Kasus Berulang & Siap Eskalasi**:
+   - Pastikan tiket-tiket bermasalah langsung terdeteksi, antara lain:
+     - `Sinkronisasi Replika Database Staging Tertunda` (disertai alasan melewati batas waktu & **Eskalasi otomatis Level 1**).
+     - `Layanan Callback Pembayaran Produksi Timeout` (kritis / melewati batas waktu).
+     - `Calon Klien Belum Kirim Revisi Dokumen Ruang Lingkup` (terbuka > 24 jam & kategori berulang).
+5. **Uji Filter 1 Kategori Spesifik:**
+   - Di kanan baris filter atas, buka dropdown **`Semua Kategori Kendala`**, lalu pilih **`Server & Rilis Sistem`**.
+   - Periksa bahwa kartu KPI dan tabel langsung menyaring **khusus** kategori `Server & Rilis Sistem` saja.
+   - Klik tombol **`Tampilkan Semua`** (atau kembalikan ke `Semua Kategori Kendala`).
+6. Klik tombol **`Unduh Laporan (CSV)`** → pastikan berkas `workpulse-analisis-kategori-...csv` terunduh rapi.
+
+### ✅ Nyatakan LULUS jika:
+- Kategori yang punya ≥ 2 tiket ditandai **Berulang**, daftar kasus siap eskalasi tampil lengkap dengan alasan jelas, filter 1 kategori bekerja akurat, dan CSV terunduh bersih.
+
+### ❌ Nyatakan PERLU PERBAIKAN jika:
+- Filter kategori tidak menyaring data, tiket berulang tidak ditandai, muncul `NaN`, atau CSV gagal diunduh.
+
+---
+
+## UJI-10 — Laporan Tab 4 (`Beban Kerja Tim`) — 3 Tingkat Beban, Rincian Anggota, & CSV
+
+🎯 **Apa yang Diuji:** Memastikan manajemen bisa membedakan tim yang bebannya **Tinggi / Padat**, **Normal / Seimbang**, dan **Rendah / Longgar**, melihat rincian tiap anggota (termasuk yang sedang cuti), menyaring status karyawan, dan mengunduh CSV.
+
+🪟 **Tetap di Jendela 1 (Hendra Wijaya — `direktur@dutamedia.com`)**  
+📍 Tetap di **Management → Laporan Eksekutif**
+
+### 📋 Langkah-Langkah
+1. Klik tab ke-4: **`Beban Kerja Tim`**.
+2. Klik tombol periode **`Pekan Ini`** dan periksa tabel per divisi:
+   - **Engineering** → tampil lencana **`Tinggi / Padat`** *(karena rata-rata 3 komitmen/hari + tugas tambahan + banyak tanggungan PIC blocker + carry-over)*.
+   - **Delivery** → tampil lencana **`Normal / Seimbang`** *(rata-rata 2 komitmen/hari)*.
+   - **Finance** → tampil lencana **`Rendah / Longgar`** *(rata-rata 1 komitmen/hari, 0 tanggungan PIC blocker — disertai keterangan berkapasitas membantu tim lain bila dibutuhkan)*.
+3. **Buka Rincian Anggota per Divisi:**
+   - Klik baris **`Engineering`** untuk membuka rincian anggotanya → pastikan tampil daftar anggota (*Bambang Pratama, Siti Rahma, Aditya Nugroho, Arif Budiman, Raka Pratama*) lengkap dengan angka komitmen/hari, tugas tambahan, PIC blocker, dan alasan indeks bebannya.
+4. **Cek Status Cuti Hari Ini pada Periode `Hari Ini`:**
+   - Klik tombol periode **`Hari Ini`**, lalu buka kembali baris **`Engineering`** → pastikan **Raka Pratama** ditandai sedang dikecualikan/cuti (tidak merusak rata-rata tim).
+   - Kembalikan periode ke **`Pekan Ini`**.
+5. **Uji Filter Status Karyawan:**
+   - Buka dropdown filter status karyawan (di sebelah filter divisi), pilih **`Magang`** (`Intern`).
+   - Pastikan tabel menyaring hanya karyawan berstatus magang (*Raka Pratama* di Engineering & *Nisa Amelia* di Finance) tanpa muncul `NaN`.
+   - Kembalikan ke **`Semua Status`**.
+6. Klik tombol **`Unduh Laporan (CSV)`** → pastikan berkas `workpulse-beban-kerja-...csv` terunduh rapi.
+
+### ✅ Nyatakan LULUS jika:
+- Ketiga tingkat beban (**Tinggi / Padat**, **Normal / Seimbang**, **Rendah / Longgar**) tampil jelas bersanding.
+- Klik baris divisi membuka rincian anggota dengan angka masuk akal (0 `NaN`), Raka tampil dikecualikan pada periode `Hari Ini`, filter `Magang` akurat, dan CSV berhasil terunduh.
+
+### ❌ Nyatakan PERLU PERBAIKAN jika:
+- Semua divisi tampil sama rata tanpa alasan, baris divisi tidak bisa dibuka rinciannya, filter `Magang` error/kosong, atau muncul `NaN`.
+
+---
+
+## UJI-11 — Uji Pembatasan Akses Kepala Divisi di Seluruh 4 Tab `Laporan Eksekutif`
+
+🎯 **Apa yang Diuji:** Memastikan Kepala Divisi (**Head of Engineering**) terkunci pada divisinya sendiri di semua 4 tab laporan dan tidak bisa melihat data internal divisi lain.
+
+🪟 **Jendela 5 (Arif Budiman — `head.eng@dutamedia.com`)**  
+📍 Menu kiri: **Management → Laporan Eksekutif** (tekan **`F5`**)
+
+### 📋 Langkah-Langkah
+1. Periksa bagian baris filter atas: pastikan **tidak ada dropdown pilihan divisi lain**, melainkan lencana terkunci bertuliskan **`Divisi: Engineering`**.
+2. Buka satu per satu ke-4 tab dengan periode **`Bulan Ini`**:
+   - **Tab 1 (`Kepatuhan & Kendala Unit Kerja`):** hanya muncul baris **Engineering**.
+   - **Tab 2 (`Bantuan Lintas Tim`):** hanya muncul bantuan di mana penolong atau pelapor berasal dari Engineering. **Pastikan bantuan Gilang Ramadhan (Ops) → Bayu Santoso (Commercial) TIDAK muncul.**
+   - **Tab 3 (`Kategori & Eskalasi`):** **pastikan tiket `Klien & Calon Klien` milik Bayu Santoso (Commercial) TIDAK muncul.**
+   - **Tab 4 (`Beban Kerja Tim`):** hanya muncul baris **Engineering** — **tidak ada baris Delivery maupun Finance**.
+
+### ✅ Nyatakan LULUS jika:
+- Di seluruh 4 tab, tampil lencana **`Divisi: Engineering`** dan tidak ada satu pun data internal divisi lain yang bocor.
+
+### ❌ Nyatakan PERLU PERBAIKAN jika:
+- Arif bisa mengganti dropdown ke divisi lain atau melihat baris/tiket internal milik divisi Commercial, Delivery, atau Finance.
+
+---
+
+# BAGIAN D — UJI GELOMBANG 3 (Jam Kerja Adil vs Darurat 24/7, Hari Libur, & Eskalasi Otomatis)
+
+---
+
+## UJI-12 — Atur Jam Kerja Operasional & Tambah/Hapus Hari Libur Kantor (`/admin/policies`)
+
+🎯 **Apa yang Diuji:** Memastikan Direktur/HRGA bisa mengatur jam operasional perhitungan waktu kerja (`09:00–17:00 WIB`), sistem menolak input jam terbalik, teks halaman bebas jargon `"SLA"`, serta daftar Hari Libur Kantor bisa ditambah, menolak tanggal ganda, dan dihapus.
+
+🪟 **Jendela 1 (Hendra Wijaya — `direktur@dutamedia.com`)**  
+📍 Menu kiri: **Administration → Kebijakan & Cut-off** (tekan **`F5`**)
+
+### 📋 Langkah-Langkah
+1. **Cek Kartu Jam Kerja & Bahasa Bebas Jargon `"SLA"`:**
+   - Gulir ke bagian **2. Target Waktu Respon & Eskalasi Berjenjang Kendala**.
+   - Pastikan tampil kartu **`Jam Kerja Perhitungan Waktu`** bertuliskan `Senin–Jumat`, **`09:00–17:00 WIB`**.
+   - Periksa sekilas teks halaman ini (boleh pakai `Ctrl+F` ketik `SLA`): **harus 0 hasil** (seluruh halaman menggunakan bahasa Indonesia kantor yang ramah).
+2. **Uji Validasi Jam Salah & Ubah Jam Operasional:**
+   - Gulir ke atas, klik tombol **`+ Buat Versi Kebijakan Baru`**.
+   - Pada dropdown **Kategori Kebijakan ***, pilih **`Target Waktu Penanganan Kendala`**.
+   - **Tes tolak jam terbalik:** ubah **`Jam Mulai Operasional (WIB) *`** menjadi **`17:00`** dan **`Jam Selesai Operasional (WIB) *`** menjadi **`09:00`**, isi alasan apa saja (≥ 10 huruf), lalu klik **`Simpan & Terapkan Versi Baru`**.
+     - Pastikan **DITOLAK** dengan pesan merah *"Jam Selesai Operasional harus lebih lambat daripada Jam Mulai Operasional."*
+   - **Tes ubah jam yang benar:** ubah **`Jam Mulai Operasional (WIB) *`** menjadi **`08:30`** dan **`Jam Selesai Operasional (WIB) *`** menjadi **`17:30`**, isi alasan:
 ```text
-Uji penyesuaian jam kerja operasional Gelombang 3 sementara
+Uji perubahan sementara jam operasional kantor untuk pengecekan Gelombang 3
 ```
-   - Simpan → **✅ Cek:** kartu `Jam Kerja Perhitungan Waktu` langsung berubah menjadi **`08:30–17:30 WIB`**!
-   - Langsung kembalikan lagi ke **`09:00–17:00`** (alasan: `Kembalikan jam kerja operasional standar kantor 09:00 sampai 17:00 WIB`).
-3. **Uji CRUD Panel `Daftar Hari Libur Kantor & Tanggal Merah`:**
-   - Gulir ke panel **`Daftar Hari Libur Kantor & Tanggal Merah`** (16 libur nasional 2026 tampil rapi).
-   - **Tambah Hari Libur:** isi tanggal **`2026-12-26`**, nama:
+   - Klik **`Simpan & Terapkan Versi Baru`** → pastikan kartu **`Jam Kerja Perhitungan Waktu`** langsung berubah menjadi **`08:30–17:30 WIB`**.
+   - **Kembalikan ke jam standar kantor:** klik **`+ Buat Versi Kebijakan Baru`** → pilih **`Target Waktu Penanganan Kendala`** → ubah kembali ke **`09:00`** dan **`17:00`** → alasan `Kembalikan jam kerja operasional standar kantor 09:00 sampai 17:00 WIB` → klik **`Simpan & Terapkan Versi Baru`**.
+3. **Uji Tambah, Tolak Duplikat, & Hapus Hari Libur Kantor:**
+   - Gulir ke bawah hingga menemukan kotak **`Daftar Hari Libur Kantor & Tanggal Merah`** (sudah terisi 16 hari libur nasional 2026).
+   - **Tambah 1 hari libur uji:**
+     - Kolom tanggal: pilih **`2026-12-26`** (26 Desember 2026).
+     - Kolom nama hari libur: ketik:
 ```text
 Cuti Bersama Akhir Tahun Uji G3
 ```
-     → klik **`Tambah`** → **✅ Cek:** Toast sukses muncul & `26 Des 2026 — Cuti Bersama Akhir Tahun Uji G3` masuk ke tabel!
-   - **Uji Tolak Duplikat Tanggal:** masukkan lagi tanggal **`2026-12-26`** dengan nama lain → klik **`Tambah`** → **✅ Cek:** ditolak dengan pesan ramah bahwa tanggal tersebut sudah terdaftar!
-   - **Hapus Hari Libur Uji:** klik tombol **Hapus** pada baris `2026-12-26` → **✅ Cek:** hilang bersih dari daftar (dan tercatat di Audit Trail!).
+     - Klik tombol **`Tambah Libur`**.
+     - Pastikan muncul notifikasi hijau sukses dan baris **`26 Des 2026 — Cuti Bersama Akhir Tahun Uji G3`** tampil di tabel.
+   - **Tes tolak tanggal ganda:**
+     - Masukkan kembali tanggal yang sama (**`2026-12-26`**), ketik nama `Tes Tanggal Kembar`, lalu klik **`Tambah Libur`**.
+     - Pastikan **DITOLAK** dengan pesan error bahwa tanggal tersebut sudah terdaftar.
+   - **Hapus hari libur uji:**
+     - Cari baris **`26 Des 2026 — Cuti Bersama Akhir Tahun Uji G3`**, klik tombol **`Hapus`** di sebelah kanannya → pastikan baris tersebut langsung hilang dari tabel.
+
+### ✅ Nyatakan LULUS jika:
+- Tidak ada istilah `"SLA"` di halaman `/admin/policies`.
+- Jam operasional terbalik ditolak, perubahan `08:30–17:30` langsung terlihat, dan bisa dikembalikan ke `09:00–17:00`.
+- Hari libur berhasil ditambah, menolak duplikat tanggal yang sama, dan berhasil dihapus bersih.
+
+### ❌ Nyatakan PERLU PERBAIKAN jika:
+- Jam `17:00–09:00` lolos disimpan, tanggal libur kembar berhasil masuk dua kali, atau tombol `Hapus` tidak menghapus data.
 
 ---
 
-## BABAK 7 — Gelombang 3B: Mode `Jam Kerja` vs `Darurat 24/7`, Override Mode, Eskalasi Otomatis, & Radar Penuaan
+## UJI-13 — Buat 2 Tiket Kritis Berbeda (`Jam Kerja` vs `Darurat 24/7`) & Uji Ubah di `Edit Tiket`
 
-### 7A — Auto-Toggle & Pembuatan 2 Tiket Kontras + Uji Modal Edit di `Blocker Saya`
+🎯 **Apa yang Diuji:** Memastikan pada kendala tingkat `Critical`, sistem membedakan **Kritis Jam Kerja** (melompati malam/libur) vs **Darurat 24/7** (non-stop), otomatis mencentang `Darurat 24/7` bila dampak `Layanan Langsung Pengguna` dipilih, dan pelapor bisa mengubahnya lewat `Edit Tiket`.
+
 🪟 **Jendela 2 (Aditya Nugroho — `dev.frontend@dutamedia.com`)**  
-📍 **Workspace → Lapor Blocker** (`/raise-blockers`) → tekan **`F5`**
+📍 Menu kiri: **Workspace → Lapor Blocker** (tekan **`F5`**)
 
-1. **Uji Perilaku Toggle Cerdas `Darurat 24/7`:**
-   - Pilih Tingkat Keparahan **`Critical`** → **✅ Cek:** kotak centang **`Darurat 24/7 (Non-Stop) — Harus segera ditangani walau di luar jam kantor / hari libur`** muncul (default: **TIDAK tercentang** = Mode Jam Kerja).
-   - Centang dampak **`Layanan Langsung Pengguna`** (`PRODUCTION`) → **✅ Cek:** kotak `Darurat 24/7` **otomatis tercentang**!
-   - Lepas centang **`Layanan Langsung Pengguna`**, lalu centang **`Target & Tenggat Waktu`** → **✅ Cek:** kotak `Darurat 24/7` **otomatis kembali tidak tercentang**!
-2. **Buat Tiket Uji Kontras 1 (`Kritis Jam Kerja`):**
-   - **Judul *:**
+### 📋 Langkah-Langkah
+1. **Tes Centang Otomatis `Darurat 24/7`:**
+   - Pada kolom **Tingkat Keparahan ***, pilih **`Critical`**.
+   - Pastikan langsung muncul kotak centang bertuliskan **`Darurat 24/7 (Non-Stop) — Harus segera ditangani walau di luar jam kantor / hari libur`** dalam kondisi **belum tercentang** (default = Jam Kerja).
+   - Pada daftar **Dampak Kendala ***, centang **`Layanan Langsung Pengguna`** → perhatikan kotak **`Darurat 24/7 (Non-Stop)`** langsung **otomatis tercentang sendiri**!
+   - Lepas centang **`Layanan Langsung Pengguna`**, lalu centang **`Target & Tenggat Waktu`** → perhatikan kotak **`Darurat 24/7 (Non-Stop)`** **otomatis kembali tidak tercentang**!
+2. **Buat Tiket Kritis #1 (Mode Jam Kerja):**
+   - **Judul Kendala *:**
 ```text
 [UJI-G13] Kritis Jam Kerja — Revisi Laporan Audit Internal
 ```
-   - **Kategori *:** `Teknis & Kode Program` · **Tingkat *:** `Critical` · **Dampak *:** `Target & Tenggat Waktu` · **Kotak `Darurat 24/7`: TIDAK dicentang**.
-   - **Deskripsi *:**
+   - **Kategori Kendala *:** pilih **`Teknis & Kode Program`**.
+   - **Dampak Kendala *:** biarkan hanya **`Target & Tenggat Waktu`** yang tercentang.
+   - **Tingkat Keparahan *:** **`Critical`** · pastikan kotak **`Darurat 24/7 (Non-Stop)` TIDAK dicentang**.
+   - **Deskripsi Kendala & Upaya Mandiri *:**
 ```text
-Pengolahan data laporan audit internal perlu perbaikan segera pada jam kerja kantor namun tidak berdampak ke layanan publik malam hari.
+Pengolahan data laporan audit internal perlu perbaikan segera pada jam kerja kantor namun tidak mengganggu layanan langsung pengguna malam hari.
 ```
-   - Klik **`Kirim Laporan Blocker`**.
-3. **Buat Tiket Uji Kontras 2 (`Kritis Darurat 24/7`):**
-   - **Judul *:**
+   - Klik **`Kirim Laporan Blocker`**, lalu klik tombol untuk membuat laporan baru lagi (`Buat Laporan Baru` / tab `Buat Laporan Blocker`).
+3. **Buat Tiket Kritis #2 (Mode Darurat 24/7):**
+   - **Judul Kendala *:**
 ```text
 [UJI-G13] Kritis Darurat 24/7 — Aplikasi Utama Klien Down
 ```
-   - **Kategori *:** `Teknis & Kode Program` · **Tingkat *:** `Critical` · **Dampak *:** `Layanan Langsung Pengguna` *(✅ pastikan kotak `Darurat 24/7` otomatis tercentang!)*.
-   - **Deskripsi *:**
+   - **Kategori Kendala *:** pilih **`Teknis & Kode Program`**.
+   - **Tingkat Keparahan *:** pilih **`Critical`**.
+   - **Dampak Kendala *:** centang **`Layanan Langsung Pengguna`** *(pastikan kotak **`Darurat 24/7 (Non-Stop)` otomatis tercentang**!)*.
+   - **Deskripsi Kendala & Upaya Mandiri *:**
 ```text
 Halaman transaksi utama aplikasi produksi tidak dapat diakses pelanggan saat ini dan harus segera ditangani non-stop tanpa menunggu jam kantor.
 ```
-   - Klik **`Kirim Laporan Blocker`** → klik **`Lihat di Blocker Saya`**.
-4. **Cek Tab `Blocker Saya` (`/raise-blockers?tab=mine`) & Uji Modal Edit:**
-   - **✅ Cek Kontras Badge & Waktu:** `[UJI-G13] Kritis Jam Kerja` menampilkan badge **`Jam Kerja`**, sedangkan `[UJI-G13] Kritis Darurat 24/7` menampilkan badge merah **`Darurat 24/7`**. *(Jika Anda menguji di luar 09:00–17:00 WIB atau mendekati 17:00 WIB, perbedaan sisa waktu keduanya langsung tampak kontras karena `Jam Kerja` melompati malam/akhir pekan!)*
-   - **Uji Modal Edit Tiket:** klik **`Ubah`** pada `[UJI-G13] Kritis Jam Kerja` → centang **`Darurat 24/7 (Non-Stop)`** di dalam modal Edit → simpan → **✅ Cek:** badge berubah ke **`Darurat 24/7`**. Klik **`Ubah`** lagi → lepas centang → simpan agar kembali ke **`Jam Kerja`**.
+   - Klik **`Kirim Laporan Blocker`**, lalu klik **`Lihat di Blocker Saya`**.
+4. **Bandingkan Kedua Tiket di `Blocker Saya` & Uji Modal `Edit Tiket`:**
+   - Perhatikan kedua kartu paling atas:
+     - `[UJI-G13] Kritis Jam Kerja...` menampilkan lencana **`Jam Kerja`**.
+     - `[UJI-G13] Kritis Darurat 24/7...` menampilkan lencana merah **`Darurat 24/7`**.
+     - *(Jika Anda menguji sebelum jam 09:00 WIB atau mendekati/lewat jam 17:00 WIB, sisa waktu keduanya langsung berbeda mencolok karena `Jam Kerja` menghitung mulai jam masuk kerja, sedangkan `Darurat 24/7` langsung jalan 2 jam dari detik ini!)*
+   - Pada kartu `[UJI-G13] Kritis Jam Kerja...`, klik tombol **`Edit Tiket`**.
+   - Di dalam popup, centang kotak **`Darurat 24/7 (Non-Stop)`**, lalu klik **`Simpan Perubahan`** → pastikan lencana kartu berubah menjadi merah **`Darurat 24/7`**.
+   - Klik **`Edit Tiket`** sekali lagi, **lepas** centang **`Darurat 24/7 (Non-Stop)`**, lalu klik **`Simpan Perubahan`** → pastikan kembali ke lencana **`Jam Kerja`**.
 
-### 7B — Antrean Blocker, Badge `Jeda Luar Jam Kantor`, & Override `Ubah Mode Waktu` + Anti-Bocor Laporan
+### ✅ Nyatakan LULUS jika:
+- Kotak `Darurat 24/7` otomatis tercentang saat `Layanan Langsung Pengguna` dipilih dan otomatis lepas saat diganti dampak lain.
+- Kedua tiket Kritis tampil dengan lencana berbeda (`Jam Kerja` vs `Darurat 24/7`).
+- Perubahan mode melalui modal **`Edit Tiket`** berhasil mengubah lencana secara langsung.
+
+### ❌ Nyatakan PERLU PERBAIKAN jika:
+- Kotak `Darurat 24/7` tidak otomatis mengikuti pilihan dampak `Layanan Langsung Pengguna`, atau perubahan di `Edit Tiket` tidak tersimpan.
+
+---
+
+## UJI-14 — Bandingkan Target Waktu & Uji Tombol `Ubah Mode Waktu` oleh Atasan (`/blockers`)
+
+🎯 **Apa yang Diuji:** Memastikan atasan/Head dapat melihat jelas perbedaan target waktu `Jam Kerja` vs `Darurat 24/7`, melihat penanda `Jeda Luar Jam Kantor` saat di luar 09:00–17:00 WIB, serta bisa mengubah mode waktu dengan alasan wajib min. 10 huruf sehingga target waktu langsung terhitung ulang.
+
 🪟 **Jendela 5 (Arif Budiman — `head.eng@dutamedia.com`)**  
-📍 **Management → Antrean Blocker** (`/blockers`) → tekan **`F5`**
+📍 Menu kiri: **Management → Antrean Blocker** (tekan **`F5`**)
 
-1. Bandingkan 2 tiket `[UJI-G13]` yang baru dibuat (serta tiket seed `Validasi Skema Laporan Tutup Buku Bulanan Gagal` vs `Layanan Callback Pembayaran Produksi Timeout`):
-   - **✅ Cek pada panel detail kanan:**
-     - Tiket Jam Kerja tampil badge **`Jam Kerja (09:00–17:00 WIB)`** *(plus badge **`Jeda Luar Jam Kantor`** bila Anda sedang menguji sebelum 09:00 WIB, sesudah 17:00 WIB, atau di akhir pekan/tanggal merah!)*.
-     - Tiket Darurat tampil badge merah **`Darurat 24/7 (Non-Stop)`**.
-     - Bandingkan **`TARGET BATAS PENANGANAN`** keduanya!
-2. **Uji Tombol `Ubah Mode Waktu` + Validasi Alasan + Hitung Ulang Tenggat:**
-   - Klik tiket **`[UJI-G13] Kritis Jam Kerja — Revisi Laporan Audit Internal`** → catat **`TARGET BATAS PENANGANAN`** awalnya.
-   - Klik tombol **`Ubah Mode Waktu`** di kanan atas.
-   - **Uji tolak < 10 karakter:** pilih `Darurat 24/7`, ketik alasan singkat `Darurat` → klik simpan → **✅ Cek:** ditolak minimal 10 karakter!
-   - Isi alasan lengkap:
+### 📋 Langkah-Langkah
+1. Di daftar sebelah kiri, klik secara bergantian:
+   - **`[UJI-G13] Kritis Jam Kerja — Revisi Laporan Audit Internal`** → di panel kanan atas lihat lencana **`Jam Kerja (09:00–17:00 WIB)`** *(jika saat ini sebelum 09:00 WIB atau sesudah 17:00 WIB, tampil pula lencana **`Jeda Luar Jam Kantor`**)* dan catat jam **`TARGET BATAS PENANGANAN`**-nya.
+   - **`[UJI-G13] Kritis Darurat 24/7 — Aplikasi Utama Klien Down`** → lihat lencana merah **`Darurat 24/7 (Non-Stop)`** dan bandingkan **`TARGET BATAS PENANGANAN`**-nya.
+   - *(Anda juga bisa membandingkan tiket bawaan seed: `Validasi Skema Laporan Tutup Buku Bulanan Gagal` [Jam Kerja] vs `Layanan Callback Pembayaran Produksi Timeout` [Darurat 24/7].)*
+2. **Uji Tombol `Ubah Mode Waktu` + Validasi Alasan < 10 Huruf:**
+   - Klik kembali tiket **`[UJI-G13] Kritis Jam Kerja — Revisi Laporan Audit Internal`**.
+   - Di kanan atas detail tiket, klik tombol **`Ubah Mode Waktu`**.
+   - Pada popup **`Ubah Mode Waktu SLA`**:
+     - Dropdown **`Mode Waktu Baru`**: pilih **`Darurat 24/7 (Berjalan terus-menerus tanpa jeda jam kantor)`**.
+     - Kotak **`Alasan Perubahan Mode *`**: ketik teks pendek kurang dari 10 huruf, misal **`Darurat`**, lalu klik **`Simpan Mode Waktu`**.
+     - Pastikan sistem **MENOLAK** dengan peringatan minimal 10 karakter!
+3. **Ubah Mode Waktu dengan Alasan Lengkap:**
+   - Ganti isi **`Alasan Perubahan Mode *`** dengan teks berikut:
 ```text
 Ditingkatkan ke Darurat 24/7 karena laporan audit wajib disetor malam ini atas permintaan klien
 ```
-   - Klik simpan → **✅ Cek 4 hal sekaligus:**
-     1. Toast sukses muncul.
-     2. Badge langsung berubah menjadi **`Darurat 24/7 (Non-Stop)`**.
-     3. Di detail tiket tampil **`Catatan penyesuaian mode: Ditingkatkan ke Darurat 24/7...`** dan di Riwayat tampil entri **`[SLA_MODE_CHANGED]`**.
-     4. **`TARGET BATAS PENANGANAN`** otomatis terhitung ulang menggunakan perhitungan 24/7!
-3. **Cek Efek Riak Anti-Bocor Setelah Override Mode:**
-   - Buka 📍 **Management → Pulse Dashboard** (`/dashboard`) → cek **`Riwayat Bantuan Tim`**, DAN buka 📍 **Management → Laporan Manajemen** (`/reports` → tab **`Bantuan Lintas Tim`**).
-   - **✅ Cek:** Entri sistem `[SLA_MODE_CHANGED]` yang baru saja dibuat **100% TIDAK bocor** masuk ke statistik maupun log bantuan!
+   - Klik **`Simpan Mode Waktu`**.
+   - Periksa 4 perubahan langsung di layar detail tiket:
+     1. Muncul notifikasi hijau sukses.
+     2. Lencana berubah menjadi merah **`Darurat 24/7 (Non-Stop)`**.
+     3. Di bawah lencana muncul keterangan: **`Catatan penyesuaian mode: Ditingkatkan ke Darurat 24/7...`**, dan di bagian **Riwayat Penanganan** di bawah muncul entri perubahan mode tersebut.
+     4. Jam **`TARGET BATAS PENANGANAN`** terhitung ulang otomatis (jika saat ini di luar jam kerja atau menjelang 17:00 WIB, target langsung maju menjadi +2 jam dari waktu laporan!).
 
-### 7C — Uji Radar Penuaan (`/blockers/aging`), Notifikasi Eskalasi, & Background Escalation Worker (Acknowledge-and-Stall)
-1. 🪟 **Tetap di Jendela 5 (Arif Budiman)** → 📍 **Management → Penuaan & Eskalasi** (`/blockers/aging`) → tekan **`F5`**:
-   - **✅ Cek:**
-     - Tiket **`Sinkronisasi Replika Database Staging Tertunda`** tampil dengan badge **`Jam Kerja`** + **`Eskalasi Otomatis Lv. 1`** + status **`Lewat Batas Waktu`**.
-     - Tiket **`Layanan Callback Pembayaran Produksi Timeout`** (*Acknowledge-and-Stall*) tampil dengan badge merah **`Darurat 24/7`** + **`Lewat Batas Waktu`**!
-     - *(Jika cron 5 menitan Render sudah berjalan sejak seed ditanam — atau tunggu maksimal 5 menit lalu klik **`Segarkan Data`** — perhatikan tiket **`Layanan Callback Pembayaran Produksi Timeout`** otomatis naik menjadi **`Eskalasi Otomatis Lv. 2`** bahkan jika sedang di luar jam kantor!)*
-     - Tidak ada `NaN` di seluruh tabel, dan kartu KPI **`Dijeda Sementara`** tetap terpisah rapi (tiket `PAUSED` tidak ikut tereskalasi).
-2. **Cek Notifikasi Eskalasi:** klik 📍 **Workspace → Notifikasi** (`/notifications`) di Jendela 5 (Arif Budiman) → **✅ Cek:** tampil notifikasi **`Eskalasi Otomatis Level 1: Sinkronisasi Replika Database Staging Tertunda`** (plus notifikasi **Level 2** begitu worker selesai menaikkan tiket `Layanan Callback Pembayaran Produksi Timeout`!).
-3. *(Opsional — Pemicu Instan Worker + Uji Idempoten oleh Direktur tanpa menunggu 5 menit)*:
-   - Di 🪟 **Jendela 1 (Hendra Wijaya — sudah login)**, buka DevTools Console (`F12` → tab *Console*) lalu jalankan perintah satu baris ini **2 kali berturut-turut** (ambil CSRF token dari cookie otomatis):
-```javascript
-fetch('/api/blockers/escalation/evaluate', { method: 'POST', credentials: 'include', headers: { 'x-csrf-token': document.cookie.match(/workpulse_csrf=([^;]+)/)?.[1] || '' } }).then(r => r.json()).then(console.log);
-```
-   - **✅ Cek Bukti Idempoten:**
-     - Panggilan **ke-1:** `escalatedCount >= 1` (tiket `Layanan Callback Pembayaran Produksi Timeout` naik ke **Lv. 2**; jika sedang di luar jam kantor, `skippedOutsideHoursCount` > 0 membuktikan tiket `Jam Kerja` tidak disentuh di luar jam kantor!).
-     - Panggilan **ke-2 (langsung setelahnya):** `escalatedCount: 0` → membuktikan worker **100% idempoten** dan tidak pernah mengirim notifikasi eskalasi ganda!
+### ✅ Nyatakan LULUS jika:
+- Alasan < 10 karakter ditolak dengan pesan jelas.
+- Perubahan mode berhasil, lencana berubah ke `Darurat 24/7 (Non-Stop)`, catatan alasan tampil di detail & riwayat tiket, dan target batas penanganan ikut terhitung ulang.
+
+### ❌ Nyatakan PERLU PERBAIKAN jika:
+- Alasan pendek berhasil disimpan, lencana tidak berubah, catatan alasan tidak tampil, atau jam target waktu tidak dihitung ulang.
 
 ---
 
-## BABAK 8 — Penutupan & Pembersihan Data Uji
+## UJI-15 — Cek Dampak Setelah Mengubah Mode Waktu (Catatan Sistem TIDAK Boleh Bocor ke Laporan)
 
-Pilih salah satu cara cepat berikut setelah selesai menguji:
-- **Cara Tercepat (1 Perintah — Direkomendasikan):** jalankan kembali `npm run seed:test-g1-g3` di folder `backend/` (otomatis membersihkan seluruh kategori/dampak/tiket/libur uji tambahan & mereset ulang ke kondisi bersih), lalu jika tadi sempat melonggarkan jam cut-off di Babak 0, kembalikan `CHECKIN_TIMING` ke `09:00 / 09:30` & `17:00 / 21:00` di `/admin/policies`.
-- **Atau secara manual dari UI:**
-  1. 🪟 **Jendela 3 (Dewi):** di `/admin/blocker-taxonomy` nonaktifkan `Audit Akses & Keamanan Data`, `Audit Akses & Keamanan Data Uji`, dan `Reputasi & Publikasi Media Uji`.
-  2. 🪟 **Jendela 2 (Aditya):** di `/raise-blockers?tab=mine` hapus tiket `[UJI-G13]` yang dibuat saat uji.
-  3. 🪟 **Jendela 1 (Hendra):** jika Babak 0 dijalankan, kembalikan jam cut-off pagi ke `09:00 / 09:30` di `/admin/policies`.
+🎯 **Apa yang Diuji:** Memastikan tindakan `Ubah Mode Waktu` yang baru saja Anda lakukan di **UJI-14** **TIDAK** ikut tercatat seolah-olah sebagai "Bantuan Lintas Tim" di `Pulse Dashboard` maupun `Laporan Eksekutif`.
+
+🪟 **Tetap di Jendela 5 (Arif Budiman — `head.eng@dutamedia.com`)** *(boleh juga dicek di Jendela 1 Hendra)*
+
+### 📋 Langkah-Langkah
+1. Klik menu kiri: **Management → Pulse Dashboard**, tekan **`F5`**, lalu gulir ke panel **`Riwayat Bantuan Tim`** di sebelah kanan/bawah.
+   - Pastikan **TIDAK ADA** entri bertuliskan `[SLA_MODE_CHANGED]` atau judul `[UJI-G13] Kritis Jam Kerja — Revisi Laporan Audit Internal` di sana.
+2. Klik menu kiri: **Management → Laporan Eksekutif**, klik tab **`Bantuan Lintas Tim`**, pilih periode **`Hari Ini`** dan **`Bulan Ini`**.
+   - Periksa tabel **Log Rinci Bantuan**: pastikan **TIDAK ADA** catatan perubahan mode waktu dari UJI-14 yang masuk ke statistik atau log bantuan!
+
+### ✅ Nyatakan LULUS jika:
+- Baik di `Riwayat Bantuan Tim` (`Pulse Dashboard`) maupun `Bantuan Lintas Tim` (`Laporan Eksekutif`), catatan sistem perubahan mode **0% bocor** (tidak muncul sama sekali).
+
+### ❌ Nyatakan PERLU PERBAIKAN jika:
+- Perubahan mode waktu di UJI-14 muncul di `Riwayat Bantuan Tim` atau menambah angka total bantuan di `Laporan Eksekutif`.
 
 ---
 
-## LAMPIRAN — Checklist Ringkas "Pastikan 0 Terlewat" (18 Area Uji Gelombang 1–3)
+## UJI-16 — Radar `Penuaan & Eskalasi`, Notifikasi Eskalasi, & Eskalasi Otomatis Tiket Macet
 
-| No | Gelombang | Area & Efek Lintas Modul yang Diuji | Babak | Status |
+🎯 **Apa yang Diuji:** Memastikan halaman **Penuaan & Eskalasi** menampilkan lencana mode waktu & level eskalasi dengan rapi tanpa `NaN`, notifikasi eskalasi masuk ke atasan, dan tiket Darurat 24/7 yang dibiarkan macet otomatis naik ke Eskalasi Level 2 oleh mesin latar belakang.
+
+🪟 **Jendela 5 (Arif Budiman — `head.eng@dutamedia.com`)**
+
+### 📋 Langkah-Langkah
+1. Klik menu kiri: **Management → Penuaan & Eskalasi**, lalu tekan **`F5`**.
+2. Periksa tabel tiket yang tampil:
+   - Cari **`Sinkronisasi Replika Database Staging Tertunda`** → pastikan tampil lencana **`Jam Kerja`** + **`Eskalasi Otomatis Lv. 1`** + status **`Lewat Batas Waktu`**.
+   - Cari **`Layanan Callback Pembayaran Produksi Timeout`** *(tiket Darurat 24/7 yang sudah diterima PIC namun dibiarkan macet > 2,5 jam)* → pastikan tampil lencana merah **`Darurat 24/7`** + **`Lewat Batas Waktu`**.
+   - **Cek kartu KPI `Dijeda Sementara`:** pastikan tiket yang sedang dijeda (seperti `API Pembayaran Staging` bila masih dijeda, atau tiket paused lain) terpisah rapi dan tidak ikut kena eskalasi otomatis.
+   - Pastikan di seluruh tabel **tidak ada tulisan `NaN`** dan layar tidak meluber ke kanan (tidak ada *scroll* horizontal aneh).
+3. **Cek Mesin Eskalasi Otomatis Berjalan:**
+   - Mesin eskalasi otomatis berjalan otomatis setiap **5 menit**. Jika sejak persiapan tadi sudah lewat ≥ 5 menit (atau tunggu maksimal 5 menit lalu klik tombol **`Segarkan Data`** di pojok kanan atas):
+   - Perhatikan baris **`Layanan Callback Pembayaran Produksi Timeout`** → otomatis naik menampilkan lencana **`Eskalasi Otomatis Lv. 2`** (tetap berjalan walau sedang sebelum 09:00 WIB atau sesudah 17:00 WIB karena bertipe `Darurat 24/7`!).
+4. **Cek Notifikasi Masuk ke Atasan:**
+   - Klik menu kiri: **Workspace → Notifikasi**.
+   - Pastikan tampil notifikasi **`Eskalasi Otomatis Level 1: Sinkronisasi Replika Database Staging Tertunda`** (dan notifikasi **Level 2** untuk `Layanan Callback Pembayaran Produksi Timeout` setelah mesin 5 menitan berjalan).
+   - Cek juga di 🪟 **Jendela 1 (Hendra Wijaya — Direktur)** → **Workspace → Notifikasi**: notifikasi eskalasi **Level 2** otomatis masuk ke Direktur!
+
+> **Catatan Opsional (Khusus Penguji Teknis — bila tidak ingin menunggu 5 menit):**  
+> Di **Jendela 1 (Direktur)**, tekan `F12` → tab `Console`, jalankan baris berikut **2 kali berturut-turut** untuk memicu mesin eskalasi seketika dan membuktikan tidak mengirim peringatan ganda:
+> ```javascript
+> fetch('/api/blockers/escalation/evaluate', { method: 'POST', credentials: 'include', headers: { 'x-csrf-token': document.cookie.match(/workpulse_csrf=([^;]+)/)?.[1] || '' } }).then(r => r.json()).then(console.log);
+> ```
+> Hasil klik ke-1: `escalatedCount >= 1` (`Layanan Callback Pembayaran Produksi Timeout` naik ke Lv. 2). Hasil klik ke-2 langsung setelahnya: `escalatedCount: 0` (terbukti tidak mengirim notifikasi ganda!).
+
+### ✅ Nyatakan LULUS jika:
+- Halaman `Penuaan & Eskalasi` rapi, menampilkan lencana `Jam Kerja`, `Darurat 24/7`, dan `Eskalasi Otomatis Lv. 1 / Lv. 2` tanpa `NaN` dan tanpa layar meluber ke samping.
+- Tiket `Layanan Callback Pembayaran Produksi Timeout` otomatis naik ke **Eskalasi Level 2** (dalam ≤ 5 menit atau via pemicu instan) dan notifikasinya masuk ke menu **Notifikasi** atasan/Direktur.
+
+### ❌ Nyatakan PERLU PERBAIKAN jika:
+- Tiket Darurat 24/7 yang lewat batas waktu tidak kunjung naik level setelah > 5 menit, muncul `NaN`, atau notifikasi eskalasi masuk berulang-ulang ganda untuk tiket yang sama.
+
+---
+
+# BAGIAN E — PENUTUP & PEMBERSIHAN SETELAH SELESAI MENGUJI
+
+1. **Jika tadi Anda menjalankan UJI-00 (melonggarkan jam batas pagi):**
+   - Di 🪟 **Jendela 1 (Hendra Wijaya)** → **Administration → Kebijakan & Cut-off** → klik **`+ Buat Versi Kebijakan Baru`** → pilih **`Jam Kerja & Batas Pengiriman (Cut-Off)`** → kembalikan Pagi ke **`09:00` / `09:30`** dan Sore ke **`17:00` / `21:00`** → alasan `Kembalikan batas waktu pagi ke jadwal normal kantor setelah uji coba selesai` → klik **`Simpan & Terapkan Versi Baru`**.
+2. **Bersihkan seluruh data uji (1 perintah cepat):**
+   - Jalankan kembali `npm run seed:test-g1-g3` di folder `backend/` (otomatis membersihkan kategori, dampak, hari libur, dan tiket uji baru).
+
+---
+
+# LEMBAR REKAP HASIL UJI (DIISI OLEH PENGUJI)
+
+**Nama Penguji:** ___________________________ · **Tanggal & Jam Uji:** ___________________________
+
+Berikan tanda **`LULUS`** atau **`PERLU PERBAIKAN`** pada kolom Status. Jika **`PERLU PERBAIKAN`**, tulis singkat apa yang terjadi dan lampirkan screenshot-nya agar langsung bisa diperbaiki sebelum lanjut ke Gelombang 4.
+
+| Kode | Ringkasan Skenario Uji | Gelombang | Status (`LULUS` / `PERLU PERBAIKAN`) | Catatan Temuan / Screenshot |
 |---|---|---|---|---|
-| 1 | **G1** | Modal `+ Tambah Kategori` & `+ Tambah Dampak` tanpa kolom `Kode Sistem` + kode otomatis anti-bentrok | 1A | [ ] |
-| 2 | **G1** | Tambah kelompok baru selalu sebelum `5. Lainnya` (`Posisi akhir baku`) | 1A | [ ] |
-| 3 | **G1** | Geser urutan 2 tingkat (`↑ Naik` / `↓ Turun` kelompok & urutan dalam kelompok) sinkron ke `/raise-blockers` & `/reports` | 1B | [ ] |
-| 4 | **G1** | Sorotan `Carry-Over · Hari ke-1` vs `Carry-Over Berulang · Hari ke-3` di Morning, EOD, dan My History | 2A–2C | [ ] |
-| 5 | **G1 + Regresi** | Dropdown keterkaitan tepat 2 opsi (`Menunggu kendala tersebut selesai dulu` & `Sekadar berkaitan`) di form baru & panel detail + anti-siklus 2 & 3 tingkat | 3A–3B | [ ] |
-| 6 | **G2A** | Daily Team Pulse 3 filter periode (`Hari Ini`, `7 Hari`, `1 Bulan`) tanpa `NaN%` | 4A | [ ] |
-| 7 | **G2A** | Panel Warning menampilkan ke-4 jenis (termasuk `Indikasi Risiko Disembunyikan` Siti Rahma) | 4A | [ ] |
-| 8 | **G2A** | Modal `Detail Output` menampilkan rincian komitmen, tugas tambahan, & preview foto `Before–After` | 4A | [ ] |
-| 9 | **G2A** | Tab `Belum Submit` mengecualikan CEO, System Admin, & Raka Pratama (Cuti Resmi Disetujui) | 4A | [ ] |
-| 10 | **G2A + G2B** | Isolasi RBAC ketat Head Engineering di `/dashboard` dan seluruh 4 tab `/reports` | 4B & 5B | [ ] |
-| 11 | **G2B** | Tab `Bantuan Lintas Tim` (matriks divisi, rekap penolong, log 4 bantuan nyata, ekspor CSV) | 5A | [ ] |
-| 12 | **G2B** | Tab `Kategori & Eskalasi` (pola berulang ≥ 2x, daftar siap eskalasi, filter kategori, ekspor CSV) | 5A | [ ] |
-| 13 | **G2B** | Tab `Beban Kerja Tim` 3 tingkat (`Padat` Engineering, `Normal` Delivery, `Longgar` Finance) + ekspansi anggota + filter Magang + ekspor CSV | 5A | [ ] |
-| 14 | **G3** | `/admin/policies`: jam kerja operasional dinamis (`09:00–17:00 WIB`), validasi jam, 0 jargon `"SLA"` | 6 | [ ] |
-| 15 | **G3** | `/admin/policies`: CRUD `Daftar Hari Libur Kantor` + tolak duplikat tanggal + Audit Trail | 6 | [ ] |
-| 16 | **G3** | `/raise-blockers`: auto-toggle `Darurat 24/7` pada `Critical + PRODUCTION`, kontras target waktu vs `Jam Kerja`, & ubah mode di modal Edit `Blocker Saya` | 7A | [ ] |
-| 17 | **G3 + Efek Riak** | `/blockers`: badge `Jeda Luar Jam Kantor`, tombol `Ubah Mode Waktu` (validasi ≥ 10 karakter + hitung ulang tenggat), Jeda/Lanjut adil, & `[SLA_MODE_CHANGED]` **tidak bocor** ke Dashboard/Laporan | 3B & 7B | [ ] |
-| 18 | **G3** | `/blockers/aging` & `/notifications`: tampilan `Eskalasi Otomatis Lv. 1/Lv. 2`, worker `Acknowledge-and-Stall` 24/7, & bukti idempoten tanpa alert ganda | 7C | [ ] |
+| **UJI-01** | Tambah Kategori & Dampak tanpa "Kode Sistem", kode otomatis anti-bentrok, kelompok baru di atas `5. Lainnya` | G1 | | |
+| **UJI-02** | Geser urutan kelompok (`↑ Naik` / `↓ Turun`) & urutan kategori sinkron ke `Lapor Blocker` & `Laporan Eksekutif` | G1 | | |
+| **UJI-03** | Sorotan `Carry-Over · Hari ke-1` vs `Carry-Over Berulang · Hari ke-3` di `My Today` (Pagi & EOD) dan `Riwayat Saya` | G1 | | |
+| **UJI-04** | Bahasa keterkaitan (`Menunggu kendala tersebut selesai dulu` & `Sekadar berkaitan`), tolak saling menunggu 2–3 tingkat, & *Auto-Resume* | G1 + Regresi | | |
+| **UJI-05** | `Pulse Dashboard`: 3 filter periode (tanpa `NaN%`) & 4 jenis Peringatan Otomatis (termasuk Indikasi Risiko Disembunyikan) | G2A | | |
+| **UJI-06** | `Pulse Dashboard`: modal `Detail Output` + foto Before–After, `Belum Submit` kecualikan Raka (Cuti) & CEO/Admin, & tab `Carry-Over` | G2A | | |
+| **UJI-07** | Pembatasan akses Head Engineering di `Pulse Dashboard` (hanya lihat Divisi Engineering) | G2A | | |
+| **UJI-08** | `Laporan Eksekutif`: Tab `Kepatuhan` & `Bantuan Lintas Tim` (0 log teknis sistem) + Unduh CSV | G2B | | |
+| **UJI-09** | `Laporan Eksekutif`: Tab `Kategori & Eskalasi` (pola berulang, daftar siap eskalasi, filter 1 kategori) + Unduh CSV | G2B | | |
+| **UJI-10** | `Laporan Eksekutif`: Tab `Beban Kerja Tim` (3 tingkat: Padat/Normal/Longgar, buka rincian anggota, Raka cuti, filter Magang) + Unduh CSV | G2B | | |
+| **UJI-11** | Pembatasan akses Head Engineering di seluruh 4 tab `Laporan Eksekutif` (terkunci ke Engineering) | G2B | | |
+| **UJI-12** | `Kebijakan & Cut-off`: Jam kerja dinamis (`09:00–17:00`), tolak jam terbalik, 0 kata `"SLA"`, & Tambah–Tolak Duplikat–Hapus Hari Libur | G3 | | |
+| **UJI-13** | `Lapor Blocker`: centang otomatis `Darurat 24/7` saat `Layanan Langsung Pengguna`, kontras 2 tiket Kritis, & ubah mode di `Edit Tiket` | G3 | | |
+| **UJI-14** | `Antrean Blocker`: lencana `Jam Kerja`/`Jeda Luar Jam Kantor`/`Darurat 24/7`, tombol `Ubah Mode Waktu` (tolak < 10 huruf & hitung ulang target) | G3 | | |
+| **UJI-15** | Dampak `Ubah Mode Waktu`: catatan sistem tidak bocor ke `Riwayat Bantuan Tim` (`Pulse Dashboard`) & `Bantuan Lintas Tim` (`Laporan Eksekutif`) | G3 + Dampak | | |
+| **UJI-16** | `Penuaan & Eskalasi` & `Notifikasi`: lencana mode/eskalasi rapi (0 `NaN`), tiket Darurat macet otomatis naik ke Lv. 2 & masuk notifikasi | G3 | | |

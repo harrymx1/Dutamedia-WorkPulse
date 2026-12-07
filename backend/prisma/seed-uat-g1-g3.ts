@@ -554,7 +554,7 @@ async function main() {
     console.log(`- Membersihkan ${oldIds.length} tiket uji lama.`);
   }
 
-  // 5. Bersihkan record harian H-2, H-1, & Hari Ini untuk seluruh akun skenario uji
+  // 5. Bersihkan record harian 14 hari terakhir s.d. Hari Ini untuk seluruh akun skenario uji (mencegah data basi lintas tanggal)
   const managedUserIds = [
     aditya.id,
     siti.id,
@@ -571,7 +571,13 @@ async function main() {
     bayu.id,
     eko.id,
   ];
-  await deleteDailyRecordsSafely(managedUserIds, [todayKey, h1Key, h2Key, h3Key]);
+  const recentDateKeys: string[] = [];
+  for (let offset = 0; offset <= 14; offset += 1) {
+    const d = dateKeyToUtcMidnight(todayKey);
+    d.setUTCDate(d.getUTCDate() - offset);
+    recentDateKeys.push(d.toISOString().slice(0, 10));
+  }
+  await deleteDailyRecordsSafely(managedUserIds, recentDateKeys);
 
   // Bersihkan draf bukti orphan Aditya agar form Morning Commitment bersih
   await prisma.workEvidence.deleteMany({
@@ -586,7 +592,10 @@ async function main() {
   await prisma.leaveRequest.deleteMany({
     where: {
       userId: raka.id,
-      startDate: todayDate,
+      OR: [
+        { startDate: todayDate },
+        { reason: { contains: '[UJI-G13]' } },
+      ],
     },
   });
   await prisma.leaveRequest.create({
