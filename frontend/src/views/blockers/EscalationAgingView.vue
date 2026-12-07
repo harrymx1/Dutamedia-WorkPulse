@@ -9,6 +9,7 @@ import {
   getBlockerPauseCategoryLabel,
   getBlockerTypeInfo,
   getTicketImpactsList,
+  parseBlockerTextParts,
 } from '../../utils/blockerStatus';
 import { useBlockerTaxonomy } from '../../composables/useBlockerTaxonomy';
 import { formatTimeWib, formatShortDateTimeWib } from '../../utils/dateTime';
@@ -192,14 +193,11 @@ function formatSeverityLabel(severity: string): string {
 function formatCleanBlockerSummary(rawDescription?: string): string {
   const raw = (rawDescription || '').trim();
   if (!raw) return '-';
-  const withoutExpectation = raw.replace(/\s*\(Ekspektasi:\s*[^)]+\)\s*$/i, '').trim();
-  const match = withoutExpectation.match(/^\[(.+?)\]\s*(.*)$/s);
-  if (match) {
-    const title = match[1].trim();
-    const body = match[2].trim();
-    return body ? `${title} — ${body}` : title;
+  if (raw.startsWith('[')) {
+    const parsed = parseBlockerTextParts(raw);
+    return parsed.body ? `${parsed.title} — ${parsed.body}` : parsed.title;
   }
-  return withoutExpectation;
+  return raw.replace(/\s*\(Ekspektasi:\s*[^)]+\)\s*$/i, '').trim();
 }
 
 const { loadBlockerTaxonomy } = useBlockerTaxonomy();

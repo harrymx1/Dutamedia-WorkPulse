@@ -424,6 +424,36 @@ export const BLOCKER_SEVERITY_OPTIONS: ReadonlyArray<{
   { value: 'LOW', label: 'Low (Target 24 jam) — Kendala kecil, tidak mendesak dan risiko rendah' },
 ];
 
+export function extractBalancedBracketPrefix(
+  text: string,
+): { title: string; body: string } | null {
+  if (!text.startsWith('[')) {
+    return null;
+  }
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '[') {
+      depth += 1;
+    } else if (ch === ']') {
+      depth -= 1;
+      if (depth === 0) {
+        const title = text.slice(1, i).trim();
+        const body = text.slice(i + 1).trim();
+        return title ? { title, body } : null;
+      }
+    }
+  }
+  const fallback = text.match(/^\[(.+?)\]\s*(.*)$/s);
+  if (fallback && fallback[1]?.trim()) {
+    return {
+      title: fallback[1].trim(),
+      body: fallback[2].trim(),
+    };
+  }
+  return null;
+}
+
 export function parseBlockerTextParts(rawDescription?: string | null): {
   title: string;
   body: string;
@@ -436,11 +466,11 @@ export function parseBlockerTextParts(rawDescription?: string | null): {
   const expMatch = raw.match(/\s*\(Ekspektasi:\s*([^)]*)\)\s*$/i);
   const expectedHelp = expMatch?.[1]?.trim() || null;
   const withoutExpectation = raw.replace(/\s*\(Ekspektasi:\s*[^)]*\)\s*$/i, '').trim();
-  const bracketMatch = withoutExpectation.match(/^\[(.+?)\]\s*(.*)$/s);
-  if (bracketMatch) {
+  const parsed = extractBalancedBracketPrefix(withoutExpectation);
+  if (parsed) {
     return {
-      title: bracketMatch[1].trim() || 'Laporan Kendala',
-      body: bracketMatch[2].trim(),
+      title: parsed.title || 'Laporan Kendala',
+      body: parsed.body,
       expectedHelp,
     };
   }

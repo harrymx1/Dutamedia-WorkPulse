@@ -26,6 +26,7 @@ import {
   getWaitingForFunctionLabel,
   isActiveBlockerStatus,
   isHandlingBlockerStatus,
+  parseBlockerTextParts,
   sortBlockersByNewest,
   toggleImpactSelection,
   type BlockerDeleteReasonCategory,
@@ -469,28 +470,14 @@ function parseTicketContent(rawDescription?: string): {
   if (!raw) {
     return { title: '-', body: '', expectedHelp: null };
   }
-
-  let working = raw;
-  let expectedHelp: string | null = null;
-  const expMatch = working.match(/\s*\(Ekspektasi:\s*([^)]+)\)\s*$/i);
-  if (expMatch) {
-    expectedHelp = expMatch[1].trim();
-    working = working.slice(0, expMatch.index).trim();
+  const parsed = parseBlockerTextParts(raw);
+  if (raw.startsWith('[')) {
+    return parsed;
   }
-
-  const titleMatch = working.match(/^\[(.+?)\]\s*(.*)$/s);
-  if (titleMatch) {
-    return {
-      title: titleMatch[1].trim(),
-      body: titleMatch[2].trim(),
-      expectedHelp,
-    };
-  }
-
   return {
-    title: working,
+    title: parsed.body || raw,
     body: '',
-    expectedHelp,
+    expectedHelp: parsed.expectedHelp,
   };
 }
 

@@ -8,6 +8,7 @@ import {
   WORK_EVIDENCE_METADATA_SELECT,
   enrichWorkItemWithEvidences,
 } from '../../daily/services/work-evidence.service';
+import { extractBalancedBracketPrefix } from '../../daily/services/blocker-dependency-sla.service';
 import {
   BlockerSeverity,
   BlockerStatus,
@@ -1713,9 +1714,9 @@ export class DashboardService {
       const raw = String(rawDescription || '').trim();
       if (!raw) return 'Tiket Kendala';
       const withoutExpectation = raw.replace(/\s*\(Ekspektasi:\s*[^)]*\)\s*$/i, '').trim();
-      const match = withoutExpectation.match(/^\[(.+?)\]\s*(.*)$/s);
-      if (match && match[1]?.trim()) {
-        return match[1].trim();
+      const parsed = extractBalancedBracketPrefix(withoutExpectation);
+      if (parsed && parsed.title) {
+        return parsed.title;
       }
       return withoutExpectation.slice(0, 120);
     };
@@ -1737,11 +1738,9 @@ export class DashboardService {
     const raw = (rawDescription || '').trim();
     if (!raw) return '';
     const withoutExpectation = raw.replace(/\s*\(Ekspektasi:\s*[^)]*\)\s*$/i, '').trim();
-    const match = withoutExpectation.match(/^\[(.+?)\]\s*(.*)$/s);
-    if (match) {
-      const title = match[1].trim();
-      const body = match[2].trim();
-      return body ? `${title} — ${body}` : title;
+    const parsed = extractBalancedBracketPrefix(withoutExpectation);
+    if (parsed) {
+      return parsed.body ? `${parsed.title} — ${parsed.body}` : parsed.title;
     }
     return withoutExpectation;
   }

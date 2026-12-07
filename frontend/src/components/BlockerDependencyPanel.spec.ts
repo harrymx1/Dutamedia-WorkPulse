@@ -175,4 +175,43 @@ describe('BlockerDependencyPanel.vue (Pilar 3A — Keterkaitan & Dependensi DAG)
     await flushPromises();
     expect(wrapper.find('[data-testid="select-dependency-target"]').exists()).toBe(false);
   });
+
+  it('displays full ticket titles in candidate dropdown even when the title itself contains square brackets', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({
+          success: true,
+          data: [
+            {
+              id: 'blk-nested-1',
+              code: '#blk-nest',
+              description:
+                '[[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi] Pengujian akhir gagal (Ekspektasi: Cek API)',
+              severity: 'HIGH',
+              status: 'ACKNOWLEDGED',
+              assignedOwnerName: 'Bambang Pratama',
+            },
+          ],
+        }),
+      }),
+    );
+
+    const wrapper = mount(BlockerDependencyPanel, {
+      props: {
+        ticketId: 'blk-b',
+        dependencies: [],
+        dependents: [],
+      },
+    });
+
+    await wrapper.find('[data-testid="btn-open-add-dependency"]').trigger('click');
+    await flushPromises();
+
+    const optionText = wrapper.find('[data-testid="select-dependency-target"]').text();
+    expect(optionText).toContain('[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi');
+    expect(optionText).toContain('Penanggung Jawab: Bambang Pratama');
+  });
 });

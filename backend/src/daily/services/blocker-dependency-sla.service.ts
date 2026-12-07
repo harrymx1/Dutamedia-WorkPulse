@@ -80,6 +80,37 @@ export function formatShortBlockerCode(id?: string | null): string {
   return `#BLK-${String(id || '').slice(0, 6).toUpperCase()}`;
 }
 
+export function extractBalancedBracketPrefix(
+  text: string,
+): { title: string; body: string } | null {
+  if (!text.startsWith('[')) {
+    return null;
+  }
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === '[') {
+      depth += 1;
+    } else if (ch === ']') {
+      depth -= 1;
+      if (depth === 0) {
+        const title = text.slice(1, i).trim();
+        const body = text.slice(i + 1).trim();
+        return title ? { title, body } : null;
+      }
+    }
+  }
+  // Fallback bila tanda kurung tidak seimbang (mis. user mengetik '[' tanpa penutup)
+  const fallback = text.match(/^\[(.+?)\]\s*(.*)$/s);
+  if (fallback && fallback[1]?.trim()) {
+    return {
+      title: fallback[1].trim(),
+      body: fallback[2].trim(),
+    };
+  }
+  return null;
+}
+
 export function extractBlockerTitle(
   rawDescription?: string | null,
   fallbackId?: string | null,
@@ -87,9 +118,9 @@ export function extractBlockerTitle(
   const raw = String(rawDescription || '').trim();
   if (raw) {
     const withoutExp = raw.replace(/\s*\(Ekspektasi:\s*[^)]*\)\s*$/i, '').trim();
-    const match = withoutExp.match(/^\[(.+?)\]\s*(.*)$/s);
-    if (match && match[1]?.trim()) {
-      return match[1].trim();
+    const parsed = extractBalancedBracketPrefix(withoutExp);
+    if (parsed && parsed.title) {
+      return parsed.title;
     }
     return withoutExp.length > 80 ? `${withoutExp.slice(0, 77)}...` : withoutExp;
   }
@@ -389,8 +420,8 @@ export async function assertNoBlockerDependencyCycle(
 
         const message =
           current.path.length === 2
-            ? `Tidak bisa ditautkan sebagai "Menunggu Prasyarat" karena kedua kendala ini akan saling menunggu: "${getLabel(dependsOnBlockerId)}" sudah menunggu "${getLabel(blockerId)}". Jika hanya ingin menandai bahwa keduanya berhubungan, pilih "Terkait (Referensi Lintas Tim)".`
-            : `Tidak bisa ditautkan sebagai "Menunggu Prasyarat" karena membentuk rantai saling menunggu: ${cycleIds.map((id) => `"${getLabel(id)}"`).join(' → ')}. Jika hanya berhubungan, pilih "Terkait (Referensi Lintas Tim)".`;
+            ? `Tidak bisa ditautkan sebagai "Menunggu kendala tersebut selesai dulu" karena kedua kendala ini akan saling menunggu: "${getLabel(dependsOnBlockerId)}" sudah menunggu "${getLabel(blockerId)}". Jika hanya ingin menandai bahwa keduanya berhubungan, pilih "Sekadar berkaitan".`
+            : `Tidak bisa ditautkan sebagai "Menunggu kendala tersebut selesai dulu" karena membentuk rantai saling menunggu: ${cycleIds.map((id) => `"${getLabel(id)}"`).join(' → ')}. Jika hanya berhubungan, pilih "Sekadar berkaitan".`;
 
         throw new AppException({
           code: ErrorCode.VALIDATION_FAILED,

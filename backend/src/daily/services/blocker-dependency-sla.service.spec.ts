@@ -8,6 +8,7 @@ import {
   BlockerDependencySlaService,
   assertNoBlockerDependencyCycle,
   computeAdaptiveSlaMetrics,
+  extractBlockerTitle,
   formatWibDateTime,
 } from './blocker-dependency-sla.service';
 import { AppException } from '../../common/exceptions/app.exception';
@@ -96,6 +97,19 @@ describe('BlockerDependencySlaService (Gelombang 3 — Dependensi DAG, Pause/Res
       await expect(
         assertNoBlockerDependencyCycle(mockPrisma, 'blk-c', 'blk-d'),
       ).resolves.toBeUndefined();
+    });
+
+    it('mengekstrak judul utuh meski mengandung tanda kurung siku bertingkat seperti [[UJI-G13] ...]', () => {
+      expect(
+        extractBlockerTitle(
+          '[[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi] Pengujian akhir gagal (Ekspektasi: Cek API)',
+        ),
+      ).toBe('[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi');
+      expect(
+        extractBlockerTitle(
+          '[[PRJ-PORTAL] [P0] Error API Checkout] Deskripsi kendala lengkap',
+        ),
+      ).toBe('[PRJ-PORTAL] [P0] Error API Checkout');
     });
   });
 

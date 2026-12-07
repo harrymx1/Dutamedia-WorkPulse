@@ -266,7 +266,7 @@ https://docs.dutamedia.co.id/prj-portal/revisi-label-csv
 1. Isi **Bagian 1 dari 2**:
    - **Judul Kendala *:**
 ```text
-[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi
+Halaman Checkout Klien Gagal Uji Integrasi
 ```
    - **Kategori Kendala *:** pilih **`Teknis & Kode Program`**.
    - **Dampak Kendala *:** centang **`Target & Tenggat Waktu`** dan **`Kepuasan & Hubungan Klien`**.
@@ -289,21 +289,21 @@ Koordinasi pemulihan jalur API pembayaran staging agar pengujian checkout dapat 
    - **Tautan 2:** pilih tiket **`Skenario Uji Transaksi QA Portal Pembayaran`** · jenis **`Sekadar berkaitan`** → klik **`+ Tambahkan`**.
    - Periksa label pil di daftar pratinjau tautan: bertuliskan **`Menunggu selesai dulu`** dan **`Sekadar berkaitan`**.
 5. Klik **`Kirim Laporan Blocker`**, lalu pada layar sukses klik **`Lihat di Blocker Saya`**.
-6. Pada kartu paling atas (`[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi`), klik tombol **`2 Keterkaitan Blocker ▾`** dan pastikan kedua tautan tampil rapi dengan kategori masing-masing.
+6. Pada kartu paling atas (`Halaman Checkout Klien Gagal Uji Integrasi`), klik tombol **`2 Keterkaitan Blocker ▾`** dan pastikan kedua tautan tampil rapi dengan kategori masing-masing.
 
 ### Langkah Bagian 4B — Cek Bahasa di `Antrean Blocker`, Tes Tolak Saling Menunggu (2 & 3 Tingkat), & Lanjut Otomatis
 1. Pindah ke 🪟 **Jendela 4 (Bambang Pratama — `lead.tech@dutamedia.com`)** · 📍 **Management → Antrean Blocker** → tekan **`F5`**.
-2. Di daftar sebelah kiri, klik tiket **`[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi`**, lalu di kanan atas klik **`Terima & Tangani`**.
+2. Di daftar sebelah kiri, klik tiket **`Halaman Checkout Klien Gagal Uji Integrasi`**, lalu di kanan atas klik **`Terima & Tangani`**.
 3. Gulir ke panel **Keterkaitan & Dependensi Kendala** di bagian bawah detail tiket, lalu klik langsung kartu **`API Pembayaran Staging Gagal Merespons`** (layar otomatis berpindah ke tiket tersebut yang berstatus *Dijeda Sementara*).
 4. **Tes Tolak Saling Menunggu (2 Tingkat):**
    - Klik tombol **`+ Tambah Keterkaitan`**.
    - Buka dropdown jenis keterkaitan → pastikan pilihannya juga persis **`Menunggu kendala tersebut selesai dulu`** dan **`Sekadar berkaitan`**.
-   - Biarkan di **`Menunggu kendala tersebut selesai dulu`**, pilih tiket **`[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi`**, lalu klik **`Simpan Keterkaitan`**.
+   - Biarkan di **`Menunggu kendala tersebut selesai dulu`**, pilih tiket **`Halaman Checkout Klien Gagal Uji Integrasi`**, lalu klik **`Simpan Keterkaitan`**.
    - Pastikan sistem **MENOLAK** dengan pesan peringatan yang mudah dipahami bahwa kedua tiket akan saling menunggu. Klik **`Batal`**.
 5. **Tes Tolak Saling Menunggu (3 Tingkat) & Selesaikan Akar Masalah:**
    - Pindah ke 🪟 **Jendela 5 (Reza Mahendra — `network.infra@dutamedia.com`)** · 📍 **Management → Antrean Blocker**.
    - Di daftar kiri, klik tiket **`Server Gateway Staging Error 502`** (berstatus *Dijeda Sementara* menunggu Vendor Midtrans).
-   - Klik **`+ Tambah Keterkaitan`** → biarkan **`Menunggu kendala tersebut selesai dulu`** → pilih **`[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi`** → klik **`Simpan Keterkaitan`** → pastikan **DITOLAK** (rantai 3 tingkat saling menunggu). Klik **`Batal`**.
+   - Klik **`+ Tambah Keterkaitan`** → biarkan **`Menunggu kendala tersebut selesai dulu`** → pilih **`Halaman Checkout Klien Gagal Uji Integrasi`** → klik **`Simpan Keterkaitan`** → pastikan **DITOLAK** (rantai 3 tingkat saling menunggu). Klik **`Batal`**.
    - **Catat jam pada tulisan `TARGET BATAS PENANGANAN`** saat ini, lalu klik tombol hijau **`Lanjutkan Penanganan`** (lihat jam target waktu otomatis bergeser maju secara adil sesuai jam kerja kantor `09:00–17:00 WIB`).
    - Klik **`Terima & Tangani`**, lalu klik **`Selesaikan`**.
    - Isi **Catatan Resolusi / Tindakan Perbaikan *:**
@@ -618,7 +618,7 @@ Cuti Bersama Akhir Tahun Uji G3
 2. **Buat Tiket Kritis #1 (Mode Jam Kerja):**
    - **Judul Kendala *:**
 ```text
-[UJI-G13] Kritis Jam Kerja — Revisi Laporan Audit Internal
+Kritis Jam Kerja — Revisi Laporan Audit Internal
 ```
    - **Kategori Kendala *:** pilih **`Teknis & Kode Program`**.
    - **Dampak Kendala *:** biarkan hanya **`Target & Tenggat Waktu`** yang tercentang.
@@ -631,7 +631,7 @@ Pengolahan data laporan audit internal perlu perbaikan segera pada jam kerja kan
 3. **Buat Tiket Kritis #2 (Mode Darurat 24/7):**
    - **Judul Kendala *:**
 ```text
-[UJI-G13] Kritis Darurat 24/7 — Aplikasi Utama Klien Down
+Kritis Darurat 24/7 — Aplikasi Utama Klien Down
 ```
    - **Kategori Kendala *:** pilih **`Teknis & Kode Program`**.
    - **Tingkat Keparahan *:** pilih **`Critical`**.
@@ -643,10 +643,10 @@ Halaman transaksi utama aplikasi produksi tidak dapat diakses pelanggan saat ini
    - Klik **`Kirim Laporan Blocker`**, lalu klik **`Lihat di Blocker Saya`**.
 4. **Bandingkan Kedua Tiket di `Blocker Saya` & Uji Modal `Edit Tiket`:**
    - Perhatikan kedua kartu paling atas:
-     - `[UJI-G13] Kritis Jam Kerja...` menampilkan lencana **`Jam Kerja`**.
-     - `[UJI-G13] Kritis Darurat 24/7...` menampilkan lencana merah **`Darurat 24/7`**.
+     - `Kritis Jam Kerja...` menampilkan lencana **`Jam Kerja`**.
+     - `Kritis Darurat 24/7...` menampilkan lencana merah **`Darurat 24/7`**.
      - *(Jika Anda menguji sebelum jam 09:00 WIB atau mendekati/lewat jam 17:00 WIB, sisa waktu keduanya langsung berbeda mencolok karena `Jam Kerja` menghitung mulai jam masuk kerja, sedangkan `Darurat 24/7` langsung jalan 2 jam dari detik ini!)*
-   - Pada kartu `[UJI-G13] Kritis Jam Kerja...`, klik tombol **`Edit Tiket`**.
+   - Pada kartu `Kritis Jam Kerja...`, klik tombol **`Edit Tiket`**.
    - Di dalam popup, centang kotak **`Darurat 24/7 (Non-Stop)`**, lalu klik **`Simpan Perubahan`** → pastikan lencana kartu berubah menjadi merah **`Darurat 24/7`**.
    - Klik **`Edit Tiket`** sekali lagi, **lepas** centang **`Darurat 24/7 (Non-Stop)`**, lalu klik **`Simpan Perubahan`** → pastikan kembali ke lencana **`Jam Kerja`**.
 
@@ -669,11 +669,11 @@ Halaman transaksi utama aplikasi produksi tidak dapat diakses pelanggan saat ini
 
 ### 📋 Langkah-Langkah
 1. Di daftar sebelah kiri, klik secara bergantian:
-   - **`[UJI-G13] Kritis Jam Kerja — Revisi Laporan Audit Internal`** → di panel kanan atas lihat lencana **`Jam Kerja (09:00–17:00 WIB)`** *(jika saat ini sebelum 09:00 WIB atau sesudah 17:00 WIB, tampil pula lencana **`Jeda Luar Jam Kantor`**)* dan catat jam **`TARGET BATAS PENANGANAN`**-nya.
-   - **`[UJI-G13] Kritis Darurat 24/7 — Aplikasi Utama Klien Down`** → lihat lencana merah **`Darurat 24/7 (Non-Stop)`** dan bandingkan **`TARGET BATAS PENANGANAN`**-nya.
+   - **`Kritis Jam Kerja — Revisi Laporan Audit Internal`** → di panel kanan atas lihat lencana **`Jam Kerja (09:00–17:00 WIB)`** *(jika saat ini sebelum 09:00 WIB atau sesudah 17:00 WIB, tampil pula lencana **`Jeda Luar Jam Kantor`**)* dan catat jam **`TARGET BATAS PENANGANAN`**-nya.
+   - **`Kritis Darurat 24/7 — Aplikasi Utama Klien Down`** → lihat lencana merah **`Darurat 24/7 (Non-Stop)`** dan bandingkan **`TARGET BATAS PENANGANAN`**-nya.
    - *(Anda juga bisa membandingkan tiket contoh yang sudah tersedia: `Validasi Skema Laporan Tutup Buku Bulanan Gagal` [Jam Kerja] vs `Layanan Callback Pembayaran Produksi Timeout` [Darurat 24/7].)*
 2. **Uji Tombol `Ubah Mode Waktu` + Validasi Alasan < 10 Huruf:**
-   - Klik kembali tiket **`[UJI-G13] Kritis Jam Kerja — Revisi Laporan Audit Internal`**.
+   - Klik kembali tiket **`Kritis Jam Kerja — Revisi Laporan Audit Internal`**.
    - Di kanan atas detail tiket, klik tombol **`Ubah Mode Waktu`**.
    - Pada popup **`Ubah Mode Waktu SLA`**:
      - Dropdown **`Mode Waktu Baru`**: pilih **`Darurat 24/7 (Berjalan terus-menerus tanpa jeda jam kantor)`**.
@@ -708,7 +708,7 @@ Ditingkatkan ke Darurat 24/7 karena laporan audit wajib disetor malam ini atas p
 
 ### 📋 Langkah-Langkah
 1. Klik menu kiri: **Management → Pulse Dashboard**, tekan **`F5`**, lalu gulir ke panel **`Riwayat Bantuan Tim`** di sebelah kanan/bawah.
-   - Pastikan **TIDAK ADA** entri bertuliskan `[SLA_MODE_CHANGED]` atau judul `[UJI-G13] Kritis Jam Kerja — Revisi Laporan Audit Internal` di sana.
+   - Pastikan **TIDAK ADA** entri bertuliskan `[SLA_MODE_CHANGED]` atau judul `Kritis Jam Kerja — Revisi Laporan Audit Internal` di sana.
 2. Klik menu kiri: **Management → Laporan Eksekutif**, klik tab **`Bantuan Lintas Tim`**, pilih periode **`Hari Ini`** dan **`Bulan Ini`**.
    - Periksa tabel **Log Rinci Bantuan**: pastikan **TIDAK ADA** catatan perubahan mode waktu dari UJI-14 yang masuk ke statistik atau log bantuan!
 

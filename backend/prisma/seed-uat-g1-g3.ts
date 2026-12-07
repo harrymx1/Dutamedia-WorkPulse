@@ -534,7 +534,9 @@ async function main() {
         { id: { in: testTicketIds } },
         { description: { contains: 'SMOKE-G3', mode: 'insensitive' } },
         { description: { contains: 'UJI-G13', mode: 'insensitive' } },
-        { description: { startsWith: '[Halaman Checkout Klien Gagal Uji]' } },
+        { description: { startsWith: '[Halaman Checkout Klien Gagal Uji' } },
+        { description: { startsWith: '[Kritis Jam Kerja — Revisi Laporan Audit Internal]' } },
+        { description: { startsWith: '[Kritis Darurat 24/7 — Aplikasi Utama Klien Down]' } },
         { description: { startsWith: '[Server Gateway Staging Error 502]' } },
         { description: { startsWith: '[API Pembayaran Staging Gagal Merespons]' } },
         { description: { startsWith: '[Skenario Uji Transaksi QA Portal Pembayaran]' } },
@@ -1324,7 +1326,7 @@ async function main() {
       impact: 'PROJECT',
       impacts: ['PROJECT', 'TEAM'],
       description:
-        '[UJI-G13] Pipeline Deploy Server Staging Terhenti — Proses deploy otomatis terhenti akibat kapasitas disk kontainer penuh. (Ekspektasi: Pembersihan ruang disk dan restart runner)',
+        '[Pipeline Deploy Server Staging Terhenti] Proses deploy otomatis terhenti akibat kapasitas disk kontainer penuh. (Ekspektasi: Pembersihan ruang disk dan restart runner)',
       ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY,
       assignedOwnerId: reza.id,
       projectCodeReference: 'PRJ-CORE',
@@ -1357,7 +1359,7 @@ async function main() {
       impact: 'MILESTONE',
       impacts: ['MILESTONE', 'TEAM'],
       description:
-        '[UJI-G13] Skrip Data Dummy UAT Gagal Muat Akun Klien — Data akun uji tidak muncul di lingkungan QA setelah pembaruan skema. (Ekspektasi: Penyesuaian skrip reset data UAT)',
+        '[Skrip Data Dummy UAT Gagal Muat Akun Klien] Data akun uji tidak muncul di lingkungan QA setelah pembaruan skema. (Ekspektasi: Penyesuaian skrip reset data UAT)',
       ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY,
       assignedOwnerId: bambang.id,
       projectCodeReference: 'PRJ-PORTAL',
@@ -1391,7 +1393,7 @@ async function main() {
       impact: 'CLIENT',
       impacts: ['CLIENT', 'MILESTONE'],
       description:
-        '[UJI-G13] Sertifikat SSL Subdomain Demo Calon Klien Akan Habis — Tautan demo proposal untuk presentasi klien memunculkan peringatan keamanan browser. (Ekspektasi: Pembaruan sertifikat SSL subdomain demo)',
+        '[Sertifikat SSL Subdomain Demo Calon Klien Akan Habis] Tautan demo proposal untuk presentasi klien memunculkan peringatan keamanan browser. (Ekspektasi: Pembaruan sertifikat SSL subdomain demo)',
       ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY,
       assignedOwnerId: gilang.id,
       projectCodeReference: 'PRJ-PORTAL',
@@ -1422,7 +1424,7 @@ async function main() {
       impact: 'TASK',
       impacts: ['TASK', 'TEAM'],
       description:
-        '[UJI-G13] Optimasi Memori Ekspor Laporan Excel — Proses unduh laporan berhenti saat baris melebihi sepuluh ribu. (Ekspektasi: Arahan pola streaming ekspor)',
+        '[Optimasi Memori Ekspor Laporan Excel] Proses unduh laporan berhenti saat baris melebihi sepuluh ribu. (Ekspektasi: Arahan pola streaming ekspor)',
       ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY,
       assignedOwnerId: bambang.id,
       projectCodeReference: 'PRJ-PORTAL',
@@ -1455,7 +1457,7 @@ async function main() {
       impact: 'TEAM',
       impacts: ['TEAM', 'PROJECT'],
       description:
-        '[UJI-G13] Sinkronisasi Replika Database Staging Tertunda — Replika database baca staging tertinggal 4 jam sehingga hasil pengujian tim backend tidak akurat. (Ekspektasi: Resinkronisasi replika staging)',
+        '[Sinkronisasi Replika Database Staging Tertunda] Replika database baca staging tertinggal 4 jam sehingga hasil pengujian tim backend tidak akurat. (Ekspektasi: Resinkronisasi replika staging)',
       ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY,
       assignedOwnerId: reza.id,
       projectCodeReference: 'PRJ-CORE',
@@ -1520,7 +1522,7 @@ async function main() {
       impact: 'PRODUCTION',
       impacts: ['PRODUCTION', 'CLIENT'],
       description:
-        '[UJI-G13] Layanan Callback Pembayaran Produksi Timeout — Notifikasi status lunas pelanggan pada aplikasi live terlambat masuk dan gagal verifikasi. (Ekspektasi: Penanganan darurat jalur antrean callback produksi)',
+        '[Layanan Callback Pembayaran Produksi Timeout] Notifikasi status lunas pelanggan pada aplikasi live terlambat masuk dan gagal verifikasi. (Ekspektasi: Penanganan darurat jalur antrean callback produksi)',
       ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY,
       assignedOwnerId: bambang.id,
       projectCodeReference: 'PRJ-PORTAL',
@@ -1543,7 +1545,7 @@ async function main() {
       impact: 'CLIENT',
       impacts: ['CLIENT', 'FINANCIAL'],
       description:
-        '[UJI-G13] Calon Klien Belum Kirim Revisi Dokumen Ruang Lingkup — Finalisasi penawaran kontrak tertahan lebih dari satu hari kerja. (Ekspektasi: Eskalasi tindak lanjut langsung ke pengambil keputusan klien)',
+        '[Calon Klien Belum Kirim Revisi Dokumen Ruang Lingkup] Finalisasi penawaran kontrak tertahan lebih dari satu hari kerja. (Ekspektasi: Eskalasi tindak lanjut langsung ke pengambil keputusan klien)',
       ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY,
       assignedOwnerId: headSales.id,
       status: BlockerStatus.OPEN,
@@ -1562,7 +1564,7 @@ async function main() {
       impact: 'MILESTONE',
       impacts: ['MILESTONE'],
       description:
-        '[UJI-G13] Penjadwalan Ulang Demo Proposal Klien Enterprise — Klien meminta perubahan jadwal presentasi teknis pekan ini. (Ekspektasi: Penetapan jadwal baru bersama presales)',
+        '[Penjadwalan Ulang Demo Proposal Klien Enterprise] Klien meminta perubahan jadwal presentasi teknis pekan ini. (Ekspektasi: Penetapan jadwal baru bersama presales)',
       ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY,
       assignedOwnerId: headSales.id,
       status: BlockerStatus.RESOLVED,
@@ -1593,7 +1595,7 @@ async function main() {
       impact: 'MILESTONE',
       impacts: ['MILESTONE', 'PROJECT'],
       description:
-        '[UJI-G13] Validasi Skema Laporan Tutup Buku Bulanan Gagal — Modul penarikan laporan bulanan internal gagal validasi menjelang batas pelaporan manajemen. (Ekspektasi: Perbaikan validasi pada jam kerja operasional)',
+        '[Validasi Skema Laporan Tutup Buku Bulanan Gagal] Modul penarikan laporan bulanan internal gagal validasi menjelang batas pelaporan manajemen. (Ekspektasi: Perbaikan validasi pada jam kerja operasional)',
       ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY,
       assignedOwnerId: bambang.id,
       projectCodeReference: 'PRJ-CORE',

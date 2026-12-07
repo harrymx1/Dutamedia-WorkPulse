@@ -43,6 +43,7 @@ import {
   TICKET_PAUSED_ACTION_PREFIX,
   TICKET_RESUMED_ACTION_PREFIX,
   computeAdaptiveSlaMetrics,
+  extractBalancedBracketPrefix,
 } from './blocker-dependency-sla.service';
 import {
   OperatingHoursCalculator,
@@ -178,10 +179,10 @@ export function parseBlockerDescription(rawDescription?: string | null): ParsedB
   const expMatch = raw.match(/\s*\(Ekspektasi:\s*([^)]*)\)\s*$/i);
   const expectedHelp = expMatch?.[1]?.trim() || null;
   const withoutExpectation = raw.replace(/\s*\(Ekspektasi:\s*[^)]*\)\s*$/i, '').trim();
-  const bracketMatch = withoutExpectation.match(/^\[(.+?)\]\s*(.*)$/s);
-  if (bracketMatch) {
-    const cleanTitle = bracketMatch[1].trim() || 'Tiket Kendala';
-    const remainingBody = bracketMatch[2].trim();
+  const parsed = extractBalancedBracketPrefix(withoutExpectation);
+  if (parsed) {
+    const cleanTitle = parsed.title || 'Tiket Kendala';
+    const remainingBody = parsed.body;
     return {
       title: cleanTitle,
       body: remainingBody || withoutExpectation,

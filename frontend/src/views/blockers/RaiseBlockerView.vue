@@ -913,25 +913,17 @@ function formatDate(isoDate?: string): string {
 function getTicketTitle(ticket: any): string {
   if (ticket.title) return ticket.title;
   if (!ticket.description) return 'Laporan Kendala';
-  const match = ticket.description.match(/^\[(.*?)\]/);
-  if (match && match[1]) {
-    return match[1];
-  }
-  return ticket.description.slice(0, 50);
+  return parseBlockerTextParts(ticket.description).title;
 }
 
 function getTicketDescription(ticket: any): string {
   if (!ticket.description) return '';
-  return ticket.description
-    .replace(/\s*\(Ekspektasi:\s*[^)]+\)\s*$/i, '')
-    .replace(/^\[.*?\]\s*/, '')
-    .trim();
+  return parseBlockerTextParts(ticket.description).body;
 }
 
 function getTicketExpectedHelp(ticket: any): string | null {
   if (!ticket.description) return null;
-  const match = ticket.description.match(/\(Ekspektasi:\s*([^)]+)\)\s*$/i);
-  return match?.[1]?.trim() || null;
+  return parseBlockerTextParts(ticket.description).expectedHelp;
 }
 
 function openCloseConfirmModal(ticket: any) {
