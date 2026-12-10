@@ -19,6 +19,7 @@
     "db:seed": "prisma db seed",
     "demo:seed": "ts-node prisma/seed-demo-stakeholder.ts",
     "seed:test-g1-g3": "ts-node prisma/seed-uat-g1-g3.ts",
+    "seed:takeover": "ts-node prisma/seed-takeover-demo.ts",
     "prisma:generate": "prisma generate --schema prisma/schema.prisma"
   },
   "dependencies": {
