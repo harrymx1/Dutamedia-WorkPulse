@@ -156,12 +156,7 @@ export class DailyService {
       }
     }
 
-    // Ambil daftar proyek aktif dari ProjectAuthorityMapping (+ fallback daftar proyek standar)
-    const defaultProjects = [
-      { projectCode: 'PRJ-PORTAL', projectName: 'Website Customer Portal & Client Billing' },
-      { projectCode: 'PRJ-CORE', projectName: 'Enterprise Core Engine & Identity Sync' },
-      { projectCode: 'PRJ-MOBILE', projectName: 'WorkPulse Mobile Apps — iOS & Android' },
-    ];
+    // Ambil daftar proyek aktif murni dari ProjectAuthorityMapping di basis data
     let dbProjects: Array<{ projectCode: string; projectName: string }> = [];
     if ((this.prisma as any).projectAuthorityMapping?.findMany) {
       const mappings = await (this.prisma as any).projectAuthorityMapping.findMany({
@@ -174,9 +169,9 @@ export class DailyService {
       dbProjects = mappings || [];
     }
     const projectMap = new Map<string, string>();
-    for (const p of [...dbProjects, ...defaultProjects]) {
+    for (const p of dbProjects) {
       if (p.projectCode && !projectMap.has(p.projectCode)) {
-        projectMap.set(p.projectCode, p.projectName);
+        projectMap.set(p.projectCode, p.projectName || p.projectCode);
       }
     }
     const availableProjects = Array.from(projectMap.entries()).map(([projectCode, projectName]) => ({

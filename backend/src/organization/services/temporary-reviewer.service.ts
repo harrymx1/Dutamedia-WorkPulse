@@ -118,10 +118,7 @@ export class TemporaryReviewerService {
       });
     }
 
-    if (
-      user.email === 'admin@dutamedia.com' ||
-      user.orgAssignments?.[0]?.role === 'SYSTEM_ADMIN'
-    ) {
+    if (user.orgAssignments?.[0]?.role === 'SYSTEM_ADMIN') {
       throw new AppException({
         code: ErrorCode.VALIDATION_FAILED,
         message:

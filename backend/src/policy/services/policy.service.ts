@@ -633,7 +633,6 @@ export class PolicyService {
         where: {
           status: UserStatus.ACTIVE,
           id: { not: actorUserId },
-          email: { not: 'admin@dutamedia.com' },
           NOT: {
             orgAssignments: {
               some: {
@@ -1410,23 +1409,12 @@ export class PolicyService {
         }
       }
 
-      if (this.prisma.user?.findMany) {
+      if (this.prisma.user?.findMany && userIdsToLookup.length > 0) {
         try {
           const users = await this.prisma.user.findMany({
             where: {
               status: UserStatus.ACTIVE,
-              OR: [
-                { id: { in: userIdsToLookup } },
-                {
-                  email: {
-                    in: [
-                      'direktur@dutamedia.com',
-                      'admin@dutamedia.com',
-                      'hrga@dutamedia.com',
-                    ],
-                  },
-                },
-              ],
+              id: { in: userIdsToLookup },
             },
             select: {
               id: true,
@@ -1445,13 +1433,6 @@ export class PolicyService {
           if (Array.isArray(users)) {
             for (const u of users as any[]) {
               if (!u?.id) continue;
-              if (
-                u.email === 'direktur@dutamedia.com' ||
-                u.email === 'admin@dutamedia.com' ||
-                u.email === 'hrga@dutamedia.com'
-              ) {
-                governanceIds.add(u.id);
-              }
               if (u.fullName) {
                 userDetailMap.set(u.id, {
                   fullName: u.fullName,

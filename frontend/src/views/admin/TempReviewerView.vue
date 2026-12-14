@@ -219,7 +219,6 @@ const operationalUsers = computed(() => {
   return availableUsers.value.filter(
     (u) =>
       u.currentRole !== 'SYSTEM_ADMIN' &&
-      u.email !== 'admin@dutamedia.com' &&
       !isInternStatus(u.employmentStatus),
   );
 });

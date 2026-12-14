@@ -291,31 +291,9 @@ function getCommitmentSeqNo(
   const seq = c?.sequenceNo ?? c?.sequenceNumber;
   return seq !== undefined && seq !== null ? String(seq) : '';
 }
-const availableProjects = ref([
-  { code: 'PRJ-PORTAL', name: 'Dutamedia Client Portal v2.4' },
-  { code: 'PRJ-CORE', name: 'Core Banking Settlement Engine' },
-  { code: 'PRJ-MOBILE', name: 'Customer SuperApp Mobile' },
-  { code: 'WP-CORE', name: 'WorkPulse Platform Core 2026' },
-]);
+const availableProjects = ref<Array<{ code: string; name: string }>>([]);
 const availableUsers = ref<AvailableUser[]>([]);
-const projectAuthorities = ref<ProjectAuthorityInfo[]>([
-  {
-    projectCode: 'WP-CORE',
-    projectName: 'WorkPulse Platform Core 2026',
-  },
-  {
-    projectCode: 'PRJ-CORE',
-    projectName: 'Core Banking Settlement Engine',
-  },
-  {
-    projectCode: 'PRJ-PORTAL',
-    projectName: 'Dutamedia Client Portal v2.4',
-  },
-  {
-    projectCode: 'PRJ-MOBILE',
-    projectName: 'Customer SuperApp Mobile',
-  },
-]);
+const projectAuthorities = ref<ProjectAuthorityInfo[]>([]);
 
 // State
 const loading = ref(false);
@@ -725,7 +703,7 @@ async function loadInitialData() {
       const rawList = Array.isArray(projAuthRes.data)
         ? projAuthRes.data
         : projAuthRes.data?.data;
-      if (Array.isArray(rawList) && rawList.length > 0) {
+      if (Array.isArray(rawList)) {
         projectAuthorities.value = rawList;
         const seen = new Set<string>();
         const syncedProjects: Array<{ code: string; name: string }> = [];
@@ -738,9 +716,7 @@ async function loadInitialData() {
             });
           }
         }
-        if (syncedProjects.length > 0) {
-          availableProjects.value = syncedProjects;
-        }
+        availableProjects.value = syncedProjects;
       }
     } catch {
       // Fallback tetap menggunakan catalog awal jika endpoint belum tersedia

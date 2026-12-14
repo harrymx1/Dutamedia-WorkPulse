@@ -119,11 +119,7 @@ const isCopyForwardOpen = ref(false);
 const availableCarryOvers = ref<CarryOverDraft[]>([]);
 const selectedCarryOverIds = ref<string[]>([]);
 const draftSavedAt = ref<string | null>(null);
-const availableProjects = ref<ProjectOption[]>([
-  { projectCode: 'PRJ-PORTAL', projectName: 'Website Customer Portal & Client Billing' },
-  { projectCode: 'PRJ-CORE', projectName: 'Enterprise Core Engine & Identity Sync' },
-  { projectCode: 'PRJ-MOBILE', projectName: 'WorkPulse Mobile Apps — iOS & Android' },
-]);
+const availableProjects = ref<ProjectOption[]>([]);
 const activeBlockers = ref<ActiveBlockerOption[]>([]);
 const openBlockerPickerIndex = ref<number | null>(null);
 
@@ -263,7 +259,7 @@ async function loadTodayState() {
     isLate.value = data.currentTime > data.cutoffTimings.morningOnTimeCutoff && !data.cutoffTimings.isMorningLocked;
     availableCarryOvers.value = data.availableCarryOvers || [];
     tomorrowPriority.value = (data as any).tomorrowPriority || null;
-    if (Array.isArray(data.availableProjects) && data.availableProjects.length > 0) {
+    if (Array.isArray(data.availableProjects)) {
       availableProjects.value = data.availableProjects;
     }
     if (Array.isArray(data.activeBlockers)) {

@@ -93,11 +93,7 @@ const isEodLocked = ref(false);
 const eodLockCutoff = ref('21:00');
 const additionalWorks = ref<AdditionalWorkItem[]>([]);
 const availableManagers = ref<SimpleUser[]>([]);
-const availableProjects = ref<ProjectOption[]>([
-  { projectCode: 'PRJ-PORTAL', projectName: 'Website Customer Portal & Client Billing' },
-  { projectCode: 'PRJ-CORE', projectName: 'Enterprise Core Engine & Identity Sync' },
-  { projectCode: 'PRJ-MOBILE', projectName: 'WorkPulse Mobile Apps — iOS & Android' },
-]);
+const availableProjects = ref<ProjectOption[]>([]);
 const activeBlockers = ref<ActiveBlockerOption[]>([]);
 const isBlockerPickerOpen = ref(false);
 const editingWorkId = ref<string | null>(null);
@@ -197,7 +193,7 @@ async function loadTodayState() {
     morningLockCutoff.value = res.data.cutoffTimings?.morningLockCutoff || '09:30';
     isEodLocked.value = Boolean(res.data.cutoffTimings?.isEodLocked);
     eodLockCutoff.value = res.data.cutoffTimings?.eodLockCutoff || '21:00';
-    if (Array.isArray(res.data.availableProjects) && res.data.availableProjects.length > 0) {
+    if (Array.isArray(res.data.availableProjects)) {
       availableProjects.value = res.data.availableProjects;
     }
     if (Array.isArray(res.data.activeBlockers)) {

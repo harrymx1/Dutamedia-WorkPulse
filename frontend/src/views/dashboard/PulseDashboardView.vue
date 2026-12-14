@@ -297,11 +297,7 @@ const metrics = ref<DashboardMetrics>({
   redCommitmentsCount: 0,
   unacknowledgedBlockersCount: 0,
   completionRatePercent: 0,
-  availableProjects: [
-    { projectCode: 'PRJ-PORTAL', projectName: 'Website Customer Portal & Client Billing' },
-    { projectCode: 'PRJ-CORE', projectName: 'Enterprise Core Engine & Identity Sync' },
-    { projectCode: 'PRJ-MOBILE', projectName: 'WorkPulse Mobile Apps — iOS & Android' },
-  ],
+  availableProjects: [],
   attentionItems: [],
   outputSummary: {
     totalCommitments: 0,
@@ -335,13 +331,7 @@ const projectFilterOptions = computed<ProjectOption[]>(() => {
   ) {
     return metrics.value.ledProjects;
   }
-  return (
-    metrics.value.availableProjects || [
-      { projectCode: 'PRJ-PORTAL', projectName: 'Website Customer Portal & Client Billing' },
-      { projectCode: 'PRJ-CORE', projectName: 'Enterprise Core Engine & Identity Sync' },
-      { projectCode: 'PRJ-MOBILE', projectName: 'WorkPulse Mobile Apps — iOS & Android' },
-    ]
-  );
+  return metrics.value.availableProjects || [];
 });
 
 const feedItems = ref<SupportFeedItem[]>([]);
@@ -484,7 +474,7 @@ async function loadDashboardData() {
         redCommitmentsCount: red,
         unacknowledgedBlockersCount: unack,
         completionRatePercent: rate,
-        availableProjects: d.availableProjects || metrics.value.availableProjects,
+        availableProjects: Array.isArray(d.availableProjects) ? d.availableProjects : [],
         attentionItems: Array.isArray(d.attentionItems) ? d.attentionItems : [],
         outputSummary: d.outputSummary || metrics.value.outputSummary,
         notSubmittedList: Array.isArray(d.notSubmittedList) ? d.notSubmittedList : [],

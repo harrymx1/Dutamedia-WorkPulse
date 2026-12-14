@@ -209,7 +209,7 @@ const allChannelsLive = computed(() => liveChannelsCount.value === 3);
 
 // Test delivery state
 const testChannel = ref<'EMAIL' | 'PUSH' | 'IN_APP'>('EMAIL');
-const testRecipient = ref(auth.user?.email || 'admin@dutamedia.com');
+const testRecipient = ref(auth.user?.email || '');
 const testEventType = ref('MORNING_REMINDER');
 const testSending = ref(false);
 const testResult = ref<{
@@ -370,7 +370,7 @@ async function loadChannels() {
 function quickSelectChannel(channelKey: 'EMAIL' | 'PUSH' | 'IN_APP') {
   testChannel.value = channelKey;
   if (!testRecipient.value.trim()) {
-    testRecipient.value = auth.user?.email || 'admin@dutamedia.com';
+    testRecipient.value = auth.user?.email || '';
   }
   const el = document.getElementById('testPanelSection');
   el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });

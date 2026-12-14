@@ -90,6 +90,10 @@ describe('NotificationChannelSetupView.vue (Prototipe 19 / EP11 - Pengaturan Kan
 
     await new Promise((resolve) => setTimeout(resolve, 50));
 
+    const recipientInput = wrapper.find('.test-form input');
+    expect(recipientInput.exists()).toBe(true);
+    await recipientInput.setValue('tester@perusahaan.com');
+
     const submitBtn = wrapper.find('.test-form button[type="submit"]');
     expect(submitBtn.exists()).toBe(true);
 

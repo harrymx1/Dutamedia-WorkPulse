@@ -615,6 +615,9 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
               continuationReason: 'Menunggu hasil pengujian benchmark',
             },
           ],
+          availableProjects: [
+            { projectCode: 'PRJ-CORE', projectName: 'Proyek Inti Uji' },
+          ],
         },
       }),
     }));

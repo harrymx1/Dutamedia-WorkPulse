@@ -1376,5 +1376,15 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
         code: ErrorCode.VALIDATION_FAILED,
       });
     });
+
+    it('mengembalikan availableProjects kosong saat tidak ada proyek aktif di database (Fase 1.1)', async () => {
+      mockPrisma.projectAuthorityMapping = {
+        findMany: vi.fn().mockResolvedValue([]),
+      };
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue(null);
+
+      const state = await service.getTodayState('usr-1');
+      expect(state.availableProjects).toEqual([]);
+    });
   });
 });

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { PolicyService } from './policy.service';
-import { PolicyCategory } from '@prisma/client';
+import { CanonicalRole, PolicyCategory } from '@prisma/client';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 
@@ -224,7 +224,13 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
         expect.objectContaining({
           where: expect.objectContaining({
             id: { not: 'usr-admin' },
-            email: { not: 'admin@dutamedia.com' },
+            NOT: expect.objectContaining({
+              orgAssignments: expect.objectContaining({
+                some: expect.objectContaining({
+                  role: CanonicalRole.SYSTEM_ADMIN,
+                }),
+              }),
+            }),
           }),
         }),
       );

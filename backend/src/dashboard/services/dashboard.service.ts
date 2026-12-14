@@ -114,14 +114,7 @@ export class DashboardService {
     const today = this.clockService.currentDate();
     const range = this.resolvePeriodRange(options?.period);
 
-    // Default projects fallback
-    const defaultProjects = [
-      { projectCode: 'PRJ-PORTAL', projectName: 'Website Customer Portal & Client Billing' },
-      { projectCode: 'PRJ-CORE', projectName: 'Enterprise Core Engine & Identity Sync' },
-      { projectCode: 'PRJ-MOBILE', projectName: 'WorkPulse Mobile Apps — iOS & Android' },
-    ];
-
-    // Ambil pemetaan proyek aktif jika tersedia di Prisma
+    // Ambil pemetaan proyek aktif murni dari basis data (tanpa daftar proyek contoh bawaan)
     let projectMappings: any[] = [];
     if ((this.prisma as any).projectAuthorityMapping?.findMany) {
       projectMappings =
@@ -134,9 +127,9 @@ export class DashboardService {
     }
 
     const projectMap = new Map<string, string>();
-    for (const p of [...projectMappings, ...defaultProjects]) {
+    for (const p of projectMappings) {
       if (p.projectCode && !projectMap.has(p.projectCode)) {
-        projectMap.set(p.projectCode, p.projectName);
+        projectMap.set(p.projectCode, p.projectName || p.projectCode);
       }
     }
     const availableProjects = Array.from(projectMap.entries()).map(([projectCode, projectName]) => ({

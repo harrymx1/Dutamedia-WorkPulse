@@ -56,30 +56,7 @@ export async function ensurePolicyOwnersBaselineSynced(
       }
     }
 
-    let fallbackUsers: Array<{ id: string; email: string }> = [];
-    if (prisma.user?.findMany) {
-      const rawUsers = await prisma.user.findMany({
-        where: {
-          status: UserStatus.ACTIVE,
-          email: {
-            in: [
-              'direktur@dutamedia.com',
-              'admin@dutamedia.com',
-              'hrga@dutamedia.com',
-            ],
-          },
-        },
-        select: { id: true, email: true },
-      });
-      if (Array.isArray(rawUsers)) {
-        fallbackUsers = rawUsers.filter(
-          (u: any) =>
-            u && typeof u.id === 'string' && typeof u.email === 'string',
-        );
-      }
-    }
-
-    // Urutkan agar Direktur, Admin, lalu HRGA konsisten
+    // Urutkan berdasarkan peran tata kelola resmi (Direktur, Admin, lalu HRGA)
     const orderedIds: string[] = [];
     const addUnique = (id?: string) => {
       if (id && !orderedIds.includes(id)) orderedIds.push(id);
@@ -88,27 +65,17 @@ export async function ensurePolicyOwnersBaselineSynced(
     const dirRole = roleAssignments.find(
       (r) => r.role === CanonicalRole.CEO_MANAGEMENT,
     );
-    const dirEmail = fallbackUsers.find(
-      (u) => u.email === 'direktur@dutamedia.com',
-    );
-    addUnique(dirRole?.userId || dirEmail?.id);
+    addUnique(dirRole?.userId);
 
     const admRole = roleAssignments.find(
       (r) => r.role === CanonicalRole.SYSTEM_ADMIN,
     );
-    const admEmail = fallbackUsers.find(
-      (u) => u.email === 'admin@dutamedia.com',
-    );
-    addUnique(admRole?.userId || admEmail?.id);
+    addUnique(admRole?.userId);
 
     const hrgaRole = roleAssignments.find((r) => r.role === CanonicalRole.HRGA);
-    const hrgaEmail = fallbackUsers.find(
-      (u) => u.email === 'hrga@dutamedia.com',
-    );
-    addUnique(hrgaRole?.userId || hrgaEmail?.id);
+    addUnique(hrgaRole?.userId);
 
     for (const r of roleAssignments) addUnique(r.userId);
-    for (const u of fallbackUsers) addUnique(u.id);
 
     if (orderedIds.length === 0) {
       return;

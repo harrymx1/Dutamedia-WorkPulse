@@ -1,0 +1,287 @@
+# Rencana Master 7 Fase & Aturan Wajib Pengerjaan Menuju *Launch* Resmi — Dutamedia WorkPulse
+
+**Nama Proyek:** Dutamedia WorkPulse — Sistem Akuntabilitas Kerja Harian, Penanganan Kendala (*Blocker*), & Sistem Poin Performa  
+**Organisasi:** PT Dutamedia Mandiri Pratama  
+**Tanggal Pengesahan Rencana:** 14 Desember 2026  
+**Sumber Acuan:** Masukan Rapat Presentasi #3 (11/12/2026 — 12 Poin), Hasil Audit Kode Kelayakan Produksi (5 Syarat *Launch*), serta Keputusan Analisis Kombinasi Kejadian bersama Harry (14/12/2026 — 10 Kombinasi)  
+**Status Dokumen:** **DOKUMEN ACUAN RESMI & WAJIB DIPATUHI PENUH DI SETIAP FASE SAMPAI *LAUNCH***
+
+---
+
+## 1. Dasbor Pelacakan Kemajuan 7 Fase
+
+| Fase | Fokus Utama | Cakupan Item | Ketergantungan Luar | Status | Commit & Bukti Uji |
+|---|---|---|---|---|---|
+| **Fase 1** | Pembersihan Kode Contoh, Reset Kata Sandi, Batas Komitmen per Divisi, Pemeriksaan `0 Komitmen`, & Aturan Tanggal Merah / Sabtu–Minggu | `R-01`, `R-04`, `L-01`, `L-02`, `K-03B`, `K-04`, `K-10` | **Tidak ada** *(langsung siap dikerjakan)* | `BERJALAN (1.1 SELESAI & TERUJI)` | **1.1 (`L-01`):** 6 berkas backend & 6 berkas frontend bersih dari proyek/email contoh; backend 39/39 (`339 passed`) + `nest build` 0 error; frontend 41/41 (`294 passed`) + `vue-tsc/vite build` 0 error |
+| **Fase 2** | Pembaruan Dokumen Resmi Aturan Sistem Poin ke Versi Final Hasil Rapat (**v2.0** — MD & PDF) | `R-04` s.d. `R-11`, `K-01` s.d. `K-10` | **Tidak ada** *(langsung siap dikerjakan)* | `BELUM DIMULAI` | — |
+| **Fase 3** | Pembangunan Kode Sistem Poin Performa + Tabel 10 Contoh per Bobot per Divisi + **Mode 1 (Persetujuan & Revisi Atasan — Siap *Launch*)** | `R-05` s.d. `R-11` (Mode 1), `K-01` s.d. `K-07`, `K-09` | **Tidak ada** *(langsung siap dikerjakan)* | `BELUM DIMULAI` | — |
+| **Fase 4** | Pembangunan Modul Rekomendasi Bobot dengan AI API (**Mode 2** — Gemini Flash / DeepSeek + Peralihan Otomatis ke Mode 1) | `R-08`, `R-09` (Mode 2), `K-08` | Kode siap dibangun penuh; aktif live saat `AI_API_KEY` perusahaan diisi | `BELUM DIMULAI` | — |
+| **Fase 5** | Pemindahan Penyimpanan Berkas Bukti ke Penyimpanan File (*Object Storage*) & Penguatan Keamanan/Kestabilan Server Produksi 24 Jam | `L-03`, `L-04` | Bucket penyimpanan file & server aktif 24 jam untuk *Go-Live* | `BELUM DIMULAI` | — |
+| **Fase 6** | Integrasi Koneksi Telegram Bot & Email SMTP (Termasuk Kirim Otomatis Token Aktivasi Akun, Reset Kata Sandi, Peringatan Kritis, & Pengingat Harian) | `R-02`, `L-02` (kirim otomatis) | Token Bot Telegram & kredensial Email SMTP kantor | `BELUM DIMULAI` | — |
+| **Fase 7** | Pemasukan Data Asli Perusahaan dari Excel HR, Pembuatan Diagram Teknis (DFD/ERD), Infografis Pengguna, Buku Panduan Terbarui, & Uji Nyata Pra-*Launch* | `R-03`, `R-12`, `L-05` | File Excel data asli HR selesai diisi & 10 contoh tugas per bobot dari tiap Kepala Divisi | `BELUM DIMULAI` | — |
+
+---
+
+## 2. Matriks Pelacakan Penuh (*Zero-Gap Traceability*)
+
+### A. Pemetaan 12 Poin Masukan Rapat (11 Desember 2026)
+
+| Kode | Isi Masukan Rapat | Keputusan Final | Masuk ke |
+|---|---|---|---|
+| **`R-01`** | Jumlah minimal dan maksimal `Daily Commitment` disesuaikan dengan masing-masing divisi (*configurable*) | Diatur per divisi di menu `Kebijakan` (menggantikan batas tetap `3` di kode). Opsi `0 Komitmen` tetap dibuka dengan aturan universal wajib alasan & wajib diperiksa atasan (`K-04`). | **Fase 1** |
+| **`R-02`** | Pemberian token aktivasi akun disambungkan ke koneksi Telegram / Email | Dibangun bersama modul pengiriman reset kata sandi dan notifikasi luar pada tahap integrasi Telegram & Email menjelang akhir. | **Fase 6** |
+| **`R-03`** | Mengganti seluruh nama, email, divisi, dan jabatan *dummy* dengan data asli perusahaan | Data sedang dikumpulkan lewat `Formulir-Data-Perusahaan-Divisi-dan-Karyawan-v2.xlsx`; kode dibersihkan dari data contoh di Fase 1 dan data asli dimasukkan penuh di Fase 7. | **Fase 1 & Fase 7** |
+| **`R-04`** | Opsi tetap bisa mengisi `Daily Commitment` di tanggal merah + pengaturan bagian/peran/orang/divisi yang diwajarkan masuk di hari libur vs Sabtu & Minggu | Dibuka pengaturan fleksibel (per Divisi, Peran, atau Individu) di menu `Kebijakan`, tombol tetap isi di tanggal merah untuk karyawan biasa, jam batas pagi terpisah yang *configurable*, serta Sabtu/Minggu boleh isi tanpa wajib lapor. | **Fase 1 & Fase 3** |
+| **`R-05`** | Karyawan boleh langsung lembur tanpa izin awal, tetapi poin tambahan lemburnya wajib dicek & disetujui atasan dulu baru masuk ke akun | Centang `Klaim Lembur` langsung tersedia; poin dasar tugas berjalan sesuai aturan, sedangkan poin tambahan lembur (`+5`, *configurable*) berstatus `Menunggu Persetujuan Atasan` sampai disetujui. | **Fase 2 & Fase 3** |
+| **`R-06`** | Poin / ukuran bobot pekerjaan dapat direvisi atau diganti oleh atasan (naik atau turun) bila tidak sesuai kenyataan | Atasan dapat mengubah ukuran bobot disertai alasan singkat; sistem otomatis menghitung ulang selisih poin dasar, bonus prioritas, dan selisih cicilan `Carry-Over`. | **Fase 2 & Fase 3** |
+| **`R-07`** | Mengganti istilah ukuran bobot poin yang lebih sesuai pengganti `S / M / L / XL` | Dikunci murni: **`Low`**, **`Medium`**, **`High`**, **`Very High`** *(tanpa tambahan kata Ringan/Sedang/Berat/Sangat Berat)*. | **Fase 2, Fase 3, & Fase 4** |
+| **`R-08`** | Tabel sampel contoh pekerjaan untuk masing-masing divisi/peran pada setiap ukuran bobot (misal ±10 contoh pekerjaan per bobot) | Dibuat tabel master `work_weight_examples` di database & menu `Kebijakan` (mendukung ±10 contoh × 4 ukuran = ±40 contoh per divisi/peran), tampil di samping formulir karyawan & menjadi acuan langsung AI. | **Fase 2, Fase 3, Fase 4, & Fase 7** |
+| **`R-09`** | Dua pilihan validasi bobot selain tabel contoh: **(1)** Atasan wajib cek/approve/revisi setiap bobot (*backup* saat *launch*), atau **(2)** Rekomendasi AI API (Gemini Flash / DeepSeek) berbasis sampel contoh sehingga hanya yang memilih berbeda dari rekomendasi AI yang butuh approval atasan | Dibangun keduanya dalam **1 sistem 2 Mode**: **Mode 1** selesai penuh di Fase 3 sebagai *backup* resmi siap *launch* (dilengkapi tombol setujui cepat 1 klik), dan **Mode 2 (AI)** dibangun di Fase 4 dengan peralihan otomatis ke Mode 1 bila API belum aktif atau gangguan. | **Fase 2, Fase 3, & Fase 4** |
+| **`R-10`** | Ketika ada libur nasional maka target poin bulanan disesuaikan (sesuai hari kerja, bukan libur) | Target poin bulanan otomatis dihitung proporsional terhadap hari kerja aktif (Senin–Jumat dikurangi Tanggal Merah Nasional, Cuti Resmi, & Dispensasi Resmi) secara setara untuk seluruh karyawan. | **Fase 2 & Fase 3** |
+| **`R-11`** | Daftar hari libur dipakai mengkalkulasi target bulanan & tambahan poin kerja tanggal merah, kecuali Sabtu/Minggu dan kecuali orang/peran/divisi yang diwajarkan masuk tanggal merah | Sabtu/Minggu = `0` bonus libur; Kelompok Diwajarkan Masuk Tanggal Merah = `0` bonus libur (tetap dapat poin dasar & target bulanan tetap dikurangi tanggal merah); Karyawan Biasa masuk Tanggal Merah = dapat tambahan poin tanggal merah (`+5`, *configurable*) setelah disetujui atasan. | **Fase 2 & Fase 3** |
+| **`R-12`** | Sebelum *launch* & sosialisasi: buat *Data Flow Diagram* / diagram teknis, infografis visual bagi pengguna baru, serta kelengkapan Buku Panduan Pengguna | Dibuat lengkap pada Fase 7 setelah seluruh tampilan dan aturan Fase 1–6 selesai sehingga 100% akurat sesuai aplikasi akhir. | **Fase 7** |
+
+---
+
+### B. Pemetaan 5 Syarat Wajib Kelayakan Produksi (*Launch Readiness*)
+
+| Kode | Temuan Audit Kode / Syarat Produksi | Bukti Lokasi di Kode Saat Ini | Solusi Wajib | Masuk ke |
+|---|---|---|---|---|
+| **`L-01`** | Data contoh (*dummy*) masih tertanam langsung di kode produksi | • `defaultProjects` (`PRJ-PORTAL`, `PRJ-CORE`, `PRJ-MOBILE`) di `daily.service.ts`, `dashboard.service.ts`, `RaiseBlockerView.vue`, `MorningCommitmentView.vue`, `AdditionalWorkView.vue`, `PulseDashboardView.vue`<br>• `ensureSeedEvents()` (`Siti Rahma`) di `compliance.service.ts`<br>• Cek email `admin@dutamedia.com` / `direktur@dutamedia.com` / `hrga@dutamedia.com` di `policy.service.ts`, `policy-owner-sync.util.ts`, `temporary-reviewer.service.ts`, `TempReviewerView.vue` | Hapus seluruh *fallback* proyek & email contoh dari kode produksi; murni baca tabel database & peran (`CanonicalRole`). | **Fase 1** |
+| **`L-02`** | Belum ada fitur **Lupa Kata Sandi / Reset Kata Sandi** | `auth.controller.ts` & `admin-users.controller.ts` baru memiliki `activate` dan `change-password` (wajib tahu sandi lama). | Tambah fitur **Reset Kata Sandi oleh Admin/HRGA** (terbitkan token 72 jam + cabut sesi lama) & halaman `/reset-password`; di Fase 6 disambung kirim otomatis ke Telegram/Email. | **Fase 1 & Fase 6** |
+| **`L-03`** | File foto/dokumen bukti disimpan sebagai biner (`Bytes`) di dalam tabel PostgreSQL | `schema.prisma` model `WorkEvidence` kolom `fileData Bytes?` (berisiko memenuhi batas kapasitas database). | Pindahkan penyimpanan berkas bukti ke penyimpanan file khusus (*Object Storage* Supabase Storage / S3 / disk server) dan simpan metadata/path di PostgreSQL. | **Fase 5** |
+| **`L-04`** | Backend masih berjalan di server gratis yang berhenti saat tidak diakses 15 menit & `CORS` masih membuka `*.vercel.app` | `main.ts` baris 56 (`origin.endsWith('.vercel.app')`); worker eskalasi 5 menit ikut berhenti saat server gratis mati sementara. | Kunci `CORS` produksi hanya ke domain resmi perusahaan, siapkan konfigurasi server aktif 24 jam penuh, rotasi kunci rahasia, & jadwal *backup* database harian. | **Fase 5** |
+| **`L-05`** | Uji operasional menyeluruh dengan struktur organisasi & skenario nyata kantor | Saat ini pengujian masih memakai 25 akun contoh. | Jalankan simulasi nyata lintas divisi setelah data asli HRGA diimpor sebelum undangan resmi disebar ke seluruh karyawan. | **Fase 7** |
+
+---
+
+### C. Pemetaan 10 Aturan Penanganan Kombinasi Kejadian Lapangan
+
+| Kode | Kombinasi Kejadian yang Ditangani | Inti Keputusan & Solusi Sistem | Masuk ke |
+|---|---|---|---|
+| **`K-01`** | Karyawan dalam 1 hari memicu beberapa persetujuan sekaligus (bobot tugas + kerja tanggal merah / lembur) | **1 notifikasi gabungan per karyawan saat `Evaluasi Sore` terkirim**, tetapi di dalam layar pemeriksaan atasan **tombol keputusannya tetap terpisah per unsur** (`Bobot` vs `Tambahan Lembur/Tanggal Merah`). Khusus `0 Komitmen` tetap dikirim langsung saat pagi. | **Fase 1 & Fase 3** |
+| **`K-02`** | Tugas memiliki `Bobot` + `Prioritas Tinggi` + `Lembur / Tanggal Merah`, lalu sebagian direvisi atau ditolak atasan | Bonus `Prioritas Tinggi` otomatis mengikuti bobot final keputusan atasan; penolakan Lembur/Tanggal Merah hanya mengubah tambahan `+5` menjadi `0` tanpa menghapus poin dasar; di Tanggal Merah sistem hanya menampilkan 1 jenis klaim tambahan waktu (anti-dobel dengan lembur). | **Fase 3** |
+| **`K-03`** | Tugas berlanjut (`Carry-Over` / `Sebagian`) bertemu revisi bobot atasan di hari berikutnya, lompatan akhir pekan/libur, atau klaim lembur berulang | **(A)** Bobot mengikat 1 rantai tugas dan otomatis menghitung selisih dari cicilan poin yang sudah cair; **(B)** Libur/akhir pekan tidak menambah hari keterlambatan tetapi tugas Sabtu/Libur berstatus `Lanjutkan Besok` tetap ditarik Senin; **(C)** Tampil peringatan di layar atasan jika tugas lanjutan yang sama sudah pernah disetujui lembur sebelumnya. | **Fase 1 & Fase 3** |
+| **`K-04`** | Pagi `0 Komitmen`, lalu siang hari muncul `Pekerjaan Tambahan` mendadak ATAU pagi itu juga `0 Komitmen` ditolak atasan | Tab `Pekerjaan Tambahan` tetap terbuka walau pagi `0 Komitmen` (jika ada tugas tambahan, sore wajib EOD). Saat menolak `0 Komitmen` di hari yang sama, atasan punya 2 pilihan: **`Tolak & Minta Isi Komitmen Sekarang`** (buka kunci 60 menit, status `Terlambat`) atau **`Tolak sebagai Pelanggaran`** (pengurangan poin + Kepatuhan + Coaching). | **Fase 1 & Fase 3** |
+| **`K-05`** | Karyawan mengajukan `Koreksi Laporan` setelah atasan sudah menyetujui atau merevisi poin | Koreksi Minor (ejaan teks) tidak mengubah keputusan poin; Koreksi Material langsung menyertakan konfirmasi/penyesuaian bobot di layar `Review Koreksi` dan otomatis menghitung selisih poin (`+` / `-`). | **Fase 3** |
+| **`K-06`** | Atasan langsung sedang cuti, lupa memeriksa berhari-hari, atau mendekati `Tutup Buku Akhir Bulan` | Saat cuti otomatis dialihkan ke `Reviewer Sementara` atau naik ke atasan tingkat atasnya (`Head → Direktur`); pengingat otomatis di Hari Kerja ke-2 dan eskalasi ke Head/HRGA di Hari Kerja ke-4; `Tutup Buku` menahan penguncian & memperingatkan Head/Direktur bila masih ada item bawahan yang belum diputuskan. | **Fase 1 & Fase 3** |
+| **`K-07`** | Tugas ditautkan ke tiket `Blocker` sekaligus dikerjakan Lembur / di Tanggal Merah | Poin dasar diambil salah satu yang tertinggi (anti-poin dasar ganda), tetapi tambahan `+5` Lembur / Tanggal Merah yang disetujui atasan **tetap ditambahkan** di atasnya. | **Fase 3** |
+| **`K-08`** | Karyawan merangkai kalimat tugas agar AI memberi rekomendasi `High / Very High` supaya lolos tanpa cek atasan di Mode 2 | Tiga pengaman tetap aktif di Mode 2: **(1)** `Very High` selalu wajib disetujui atasan walau cocok dengan AI; **(2)** Pola bobot tinggi tidak wajar (`≥ 2` tugas `High` baru/hari atau `> 60%` `High+Very High`/minggu) tetap wajib dicek atasan; **(3)** Atasan tetap bisa merevisi bobot dari `Detail Output` setelah melihat bukti foto *Before–After*. | **Fase 4** |
+| **`K-09`** | Lembur malam hari kerja melewati pukul `21:00 WIB` dan menyeberang ke Tanggal Merah / akhir pekan | Pekerjaan lembur susulan wajib mengisi **`Tanggal Aktual Pengerjaan`**; jenis klaim tambahan mengikuti tanggal aktual dimulainya pekerjaan tersebut dan ditampilkan jelas ke atasan. | **Fase 3** |
+| **`K-10`** | Admin mengubah batas minimal/maksimal komitmen divisi atau kebijakan jam di tengah hari setelah karyawan sudah mengirim laporan pagi | Setiap laporan yang sudah terkirim menyimpan aturan saat dikirim (`policySnapshot`) sehingga tetap sah; aturan baru berlaku untuk pengiriman berikutnya / hari berikutnya. | **Fase 1** |
+
+---
+
+## 3. Aturan Wajib Bahasa, Disiplin Eksekusi, & Standar Kualitas
+
+Seluruh ketentuan di Bagian 3 ini **wajib dipatuhi tanpa pengecualian** pada setiap diskusi, penulisan teks antarmuka aplikasi, pesan error, dokumen, maupun penulisan kode dari Fase 1 sampai Fase 7.
+
+### A. Aturan Bahasa & Empati Pengguna
+1. **Bahasa Indonesia yang simpel, langsung, harfiah (makna sebenarnya), konkret, dan tidak berbelit-belit.**
+2. **Dilarang keras memakai kata konotatif, kiasan, atau perumpamaan (analogi)** — baik saat berdiskusi dengan Harry, di dalam dokumen, maupun di teks layar aplikasi. Gunakan nama menu, nama tombol, angka, dan kejadian kerja nyata apa adanya.
+3. **Dilarang menampilkan kode teknis mentah di layar pengguna** (seperti `PARTIALLY_COMPLETED`, `BUSINESS_HOURS`, `PENDING_APPROVAL`, `NaN`, `null`, atau `undefined`). Seluruh label layar wajib memakai bahasa kerja kantor sehari-hari yang langsung dipahami karyawan non-IT, kecuali 4 nama ukuran bobot yang memang ditetapkan resmi: **`Low`**, **`Medium`**, **`High`**, **`Very High`**.
+4. **Mulai penjelasan dari kesimpulan / jawaban utama dulu**, baru diikuti alasan dan rincian langkah secara runtut.
+
+### B. Disiplin Pengerjaan Bertahap & Persetujuan Perubahan
+1. Pengerjaan dilakukan **1 Fase demi 1 Fase secara berurutan (`Fase 1 → Fase 7`)**. Dilarang melompati fase atau mencampur kode fase berikutnya sebelum fase berjalan lulus pengujian 100%.
+2. Jika di tengah pengerjaan suatu fase ditemukan kondisi baru yang mengharuskan penyesuaian aturan bisnis di luar dokumen ini, **wajib didiskusikan dan disetujui Harry terlebih dahulu** sebelum diubah.
+3. **4 berkas UAT lama yang terproteksi dilarang disentuh, diubah, atau ikut di-*commit***:
+   - `UAT-Manual-Test-Cases.md`
+   - `UAT/UAT-Execution-Checklist.md`
+   - `UAT/UAT-Execution-Log.csv`
+   - `UAT/UAT-Manual-Test-Cases.md`
+
+### C. Tujuh Langkah Wajib (*SOP Eksekusi*) di Setiap Fase
+1. **Langkah 1 — Audit Konteks Kode Nyata:** Baca langsung `schema.prisma`, service, controller, DTO, komponen Vue, dan file unit test yang terdampak. Dilarang menebak nama field atau perilaku fungsi.
+2. **Langkah 2 — Migrasi Database Non-Destruktif *(bila ada perubahan skema)*:** Pastikan migrasi SQL aman terhadap data yang sudah ada (*default value* / *backfill* lengkap), tidak melanggar trigger PostgreSQL, lalu jalankan `npx prisma migrate deploy` dan `npx prisma generate`.
+3. **Langkah 3 — Implementasi Backend & Unit Test:** Bangun validasi input, logika bisnis, perlindungan hak akses (`RBAC`), pencatatan `AuditLog`, serta unit test lengkap untuk skenario normal maupun kondisi batas (*edge cases*).
+4. **Langkah 4 — Implementasi Frontend & Unit Test:** Bangun tampilan Vue yang bersih, responsif di layar laptop maupun ponsel, bebas teks terpotong, beserta unit test komponennya.
+5. **Langkah 5 — Pemeriksaan Kualitas Otomatis (*Quality Gate* Wajib 100% Lulus):**
+   - `npm run test:backend` → 100% lulus (`0` gagal)
+   - `npm run build:backend` → `0` error TypeScript
+   - `npm run test:frontend` → 100% lulus (`0` gagal)
+   - `npm run build:frontend` → `0` error TypeScript / Vite
+6. **Langkah 6 — Verifikasi Visual & Fungsional Nyata di Browser:** Uji langsung seluruh alur fitur baru dan kombinasi kejadiannya di browser untuk memastikan tidak ada cacat tampilan, error konsol, atau regresi pada fitur lama.
+7. **Langkah 7 — Pembaruan Status Dokumen & Laporan Ringkas ke Harry:** Perbarui status fase pada tabel Bagian 1 dokumen ini menjadi `SELESAI & TERUJI`, lalu laporkan hasilnya kepada Harry untuk persetujuan commit/push dan lanjut ke fase berikutnya.
+
+### D. Enam Aturan Inti Sistem Lama yang Wajib Tetap Terjaga
+1. **Eskalasi Cuti Vertikal (`DEC-014`):** Saat penanggung jawab atau pemeriksa sedang tercatat Cuti Resmi aktif, tugas/persetujuan tidak boleh turun ke rekan sejawat atau bawahan tanpa mandat — wajib beralih ke `Reviewer Sementara` aktif atau naik vertikal ke atasan langsungnya (`N+1 → Head → Direktur`).
+2. **Penanggung Jawab Kategori (`DEC-017`):** Pengarahan 16 kategori kendala ke spesialis tetap berjalan lewat `blocker_category_owners` dan penanda `isCategoryOwner`.
+3. **Isolasi Hak Akses Divisi (`RBAC`):** Kepala Divisi (`HEAD`) hanya dapat melihat dan menyetujui data anggota divisinya sendiri; `CEO_MANAGEMENT`, `SYSTEM_ADMIN`, dan pemegang `Pengecualian Permanen` selalu bebas dari kewajiban laporan harian dan daftar `Belum Submit`.
+4. **Zona Waktu Tunggal `Asia/Jakarta` (`WIB`):** Seluruh penentuan tanggal kerja (`workDate`), jam batas pagi/sore, perhitungan hari libur, dan penutupan buku bulanan wajib memakai zona waktu `Asia/Jakarta` (`UTC+07:00`) secara konsisten.
+5. **Pemisahan Catatan Sistem vs Bantuan Rekan:** Log sistem pada tiket kendala (`[SLA_MODE_CHANGED]`, `[TIKET_DIJEDA]`) tidak boleh pernah terhitung sebagai kontribusi bantuan rekan kerja.
+6. **Trigger Anti-Backdating Database (`trg_no_backdating`):** Tetap aktif menjaga keutuhan tanggal catatan akuntabilitas; pencatatan lembur lintas tengah malam diselesaikan melalui kolom terpisah `overtimeWorkDate` (tanggal aktual pelaksanaan) pada laporan hari kerja pencatatan, bukan dengan memanipulasi `workDate` masa lalu.
+
+---
+
+## 4. Rujukan Aturan Bisnis Baru yang Sudah Dikunci
+
+### A. Tabel Perbandingan Resmi 4 Kondisi Hari Kerja
+
+| Kondisi Hari & Kelompok Karyawan | Pengaruh ke Target Poin Bulanan | Jika Tidak Mengisi Laporan Hari Itu | Batas Jam `Komitmen Pagi` (*Configurable*) | Poin Dasar Tugas jika Bekerja & Selesai | Poin Tambahan Hari Libur |
+|---|---|---|---|---|---|
+| **1. Hari Kerja Normal** *(Senin–Jumat bukan Tanggal Merah)* | Dihitung sebagai hari kerja aktif | Terhitung **`Tidak Lapor`** (masuk Kepatuhan & pengurangan poin sesuai aturan) | Bawaan: Tepat Waktu `09:00` · Kunci `09:30 WIB` | **Dapat penuh** (`Low +5`, `Medium +10`, `High +20`, `Very High +30`) | Tidak berlaku *(adanya Klaim Lembur `+5` jika bekerja di luar jam kerja & disetujui atasan)* |
+| **2. Hari Sabtu & Minggu** *(Semua Karyawan — Bukan Tanggal Merah)* | **Tidak** menambah target bulanan | **Aman** (`0` pelanggaran, tidak masuk `Belum Submit`) | Bawaan: Longgar s.d. batas kunci sore `21:00 WIB` *(bisa diubah di Kebijakan)* | **Dapat penuh** *(boleh masuk & isi kegiatan harian biasa)* | **`+0`** *(tidak ada tambahan poin libur)* |
+| **3. Tanggal Merah Resmi — Kelompok Diwajarkan Masuk** *(Divisi / Peran / Individu yang terdaftar)* | Tanggal merah **tetap mengurangi target bulanan** setara karyawan lain | **Aman** (`0` penalti otomatis bila hari itu sedang tidak bertugas) | Bawaan tersendiri: **`12:00 WIB`** *(bisa diubah di Kebijakan)* | **Dapat penuh** | **`+0`** *(tidak dapat tambahan poin tanggal merah)* |
+| **4. Tanggal Merah Resmi — Karyawan Biasa** *(Tidak termasuk kelompok diwajarkan masuk)* | Tanggal merah **mengurangi target bulanan** | **Aman** (`0` pelanggaran, tampil info hari libur resmi) | Bawaan: Longgar s.d. batas kunci sore `21:00 WIB` *(setelah klik tombol `Tetap Isi di Hari Libur`)* | **Dapat penuh** | **Dapat `+5` / tugas (*configurable*)** setelah **disetujui atasan** *(tidak dobel dengan lembur)* |
+
+### B. Ringkasan Angka Dasar Sistem Poin (Seluruhnya *Configurable* di Menu `Kebijakan`)
+- **4 Ukuran Bobot Pekerjaan (Poin Dasar `Selesai`):**
+  - **`Low`** = **`+5`** *(cicilan `Sebagian` maks: `2 + 3 = 5`)*
+  - **`Medium`** = **`+10`** *(cicilan `Sebagian` maks: `3 + 3 + 4 = 10`)*
+  - **`High`** = **`+20`** *(cicilan `Sebagian` maks: `6 + 6 + 8 = 20`)*
+  - **`Very High`** = **`+30`** *(cicilan `Sebagian` maks: `9 + 9 + 12 = 30`)*
+- **Bonus Prioritas Tinggi** *(mengikuti bobot final setelah verifikasi/revisi atasan)*: `+5` untuk `Low / Medium` (tuntas di hari yang sama), `+10` untuk `High / Very High` (tuntas maks. 2 hari kerja atau tertahan Blocker aktif sah).
+- **Tambahan Waktu di Luar Hari/Jam Normal** *(hanya boleh salah satu per tugas, wajib **disetujui atasan** sebelum masuk ke saldo poin)*:
+  - **Tambahan Lembur (Hari Kerja di luar jam operasional):** bawaan **`+5 poin` / tugas** (*configurable*).
+  - **Tambahan Kerja Tanggal Merah (Khusus Karyawan Biasa di `CompanyHoliday`):** bawaan **`+5 poin` / tugas** (*configurable* pada kolom terpisah dari lembur).
+
+---
+
+## 5. Spesifikasi Rinci Pengerjaan per Fase (Fase 1 s.d. Fase 7)
+
+---
+
+### FASE 1 — Pembersihan Kode Contoh, Reset Kata Sandi, Batas Komitmen per Divisi, Pemeriksaan `0 Komitmen`, & Aturan Tanggal Merah / Akhir Pekan
+
+#### 1.1. Pembersihan Data Contoh di Kode Produksi (`L-01`)
+- **`daily.service.ts` & `dashboard.service.ts`:** Hapus array `defaultProjects` (`PRJ-PORTAL`, `PRJ-CORE`, `PRJ-MOBILE`). Daftar `availableProjects` murni berasal dari `projectAuthorityMapping` aktif di database (jika belum ada proyek di database, kembalikan array kosong `[]` dengan rapi).
+- **`RaiseBlockerView.vue`, `MorningCommitmentView.vue`, `AdditionalWorkView.vue`, `PulseDashboardView.vue`:** Hapus seluruh daftar proyek *hardcoded* `PRJ-PORTAL` dkk.; ambil daftar proyek aktif dari endpoint backend sehingga 100% dinamis.
+- **`compliance.service.ts`:** Hapus fungsi `ensureSeedEvents()` yang menyisipkan `Siti Rahma` / `Nadia` secara diam-diam, dan ganti pencarian `hrga@dutamedia.com` menjadi pencarian user aktif berperannya `CanonicalRole.HRGA` atau `SYSTEM_ADMIN`.
+- **`policy.service.ts`, `policy-owner-sync.util.ts`, `temporary-reviewer.service.ts`, `TempReviewerView.vue`:** Ganti seluruh pengecekan string email `admin@dutamedia.com`, `direktur@dutamedia.com`, `hrga@dutamedia.com` menjadi pengecekan `role` (`SYSTEM_ADMIN`, `CEO_MANAGEMENT`, `HRGA`). *(Data contoh tetap hanya berada di dalam file seeder `prisma/seed.ts` dan `prisma/seed-takeover-demo.ts`, tidak pernah di kode aplikasi produksi).*
+
+#### 1.2. Fitur Reset Kata Sandi oleh Admin & HRGA (`L-02`)
+- **Database (`schema.prisma`):** Tambahkan tabel `password_reset_tokens` (atau perluas mekanisme token aman 64 karakter di-hash SHA-256 dengan masa berlaku 72 jam, `usedAt`, `revokedAt`, `createdByUserId`).
+- **Backend (`AdminUsersController`, `AuthController`, `AuthService`):**
+  - `POST /api/v1/admin/users/:userId/reset-password` (khusus `SYSTEM_ADMIN`, `HRGA`, `CEO_MANAGEMENT`): mencabut token reset lama yang belum terpakai, memutus seluruh sesi login aktif pengguna tersebut, mencatat `AuditLog`, dan mengembalikan tautan/token reset sekali pakai.
+  - `GET /api/v1/auth/reset-password-preview?token=...` & `POST /api/v1/auth/reset-password` (publik, ber-rate-limit): memvalidasi token aktif dan menyimpan hash kata sandi baru Argon2id.
+- **Frontend:**
+  - Tombol **`Reset Kata Sandi`** pada baris pengguna aktif di `/admin/users` lengkap dengan modal salin token/tautan reset.
+  - Halaman publik `/reset-password` serta keterangan bantuan *"Lupa Kata Sandi? Hubungi HRGA / Admin untuk mendapatkan tautan atur ulang kata sandi"* pada halaman `/login`.
+
+#### 1.3. Batas Minimal & Maksimal `Daily Commitment` per Divisi (`R-01`, `K-10`)
+- **Kebijakan (`PolicyCategory.COMPLIANCE_THRESHOLD`):**
+  - Tambahkan objek `divisionCommitmentLimits: Record<string, { minCommitmentsPerDay: number; maxCommitmentsPerDay: number }>` dengan nilai bawaan `{ minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 }` untuk seluruh divisi (rentang yang diizinkan: `min` `1–10`, `max` `1–10`, `min <= max`).
+- **Backend (`DailyService` & `PolicyService`):**
+  - `GET /api/daily/today` mengirimkan `commitmentLimits: { min, max, division }` sesuai divisi aktif pengguna hari itu.
+  - `POST /api/daily/morning` memvalidasi: jika bukan `0 Komitmen`, maka `commitments.length` wajib berada di antara `min` s.d. `max` divisi pengguna, lalu menyimpan `commitmentLimits` tersebut ke dalam `policySnapshot`.
+- **Frontend (`PolicySettingsView.vue` & `MorningCommitmentView.vue`):**
+  - Tabel pengaturan `Minimal` & `Maksimal` komitmen per divisi pada modal edit kebijakan `Ambang Batas Kepatuhan`.
+  - Formulir `MorningCommitmentView.vue` menyesuaikan jumlah slot awal (= `min`) dan batas tombol `+ Tambah Komitmen` (= `max`) secara dinamis sesuai divisi pengguna.
+
+#### 1.4. Pemeriksaan `0 Komitmen` oleh Atasan (`R-01`, `K-04`, `K-06`)
+- **Database (`schema.prisma`):**
+  - Tambahkan kolom status pemeriksaan `0 Komitmen` pada `DailyAccountabilityRecord`: `zeroCommitmentReviewStatus` (`PENDING` / `APPROVED` / `REJECTED_REOPENED` / `REJECTED_VIOLATION`), `zeroCommitmentReviewedById`, `zeroCommitmentReviewedAt`, `zeroCommitmentReviewNote`, serta `morningReopenedUntil` (`Timestamptz?` untuk pembukaan kunci sementara 60 menit).
+- **Backend (`DailyService`, `DashboardService`):**
+  - Saat karyawan mengirim `0 Komitmen`: status otomatis `PENDING`, kirim notifikasi pagi itu juga ke atasan langsung (atau `Reviewer Sementara` / atasan N+1 jika atasan sedang cuti resmi).
+  - Endpoint keputusan atasan `POST /api/daily/records/:id/review-zero-commitment`:
+    1. `APPROVE`: sah, karyawan tidak wajib kirim `Evaluasi Sore` kosong hari itu (kecuali ia menambahkan `Pekerjaan Tambahan` siang hari).
+    2. `REJECT_AND_REOPEN`: hanya berlaku di hari yang sama sebelum batas kunci sore; membuka kunci pengisian `Komitmen Pagi` karyawan selama 60 menit (`morningReopenedUntil = now + 60 menit`), mengirim notifikasi ke karyawan untuk segera mengisi komitmen, dan saat dikirim status waktunya dicatat `LATE`.
+    3. `REJECT_AS_VIOLATION`: mencatat peristiwa pelanggaran di `ComplianceEvent` (`NO_SUBMISSION`), mengirim notifikasi ke karyawan & HRGA, serta menyiapkan pemicu pengurangan poin untuk Fase 3.
+  - Pastikan `POST /api/daily/additional-work` tetap mengizinkan penambahan `Pekerjaan Tambahan` meskipun rekaman pagi hari itu awalnya `0 Komitmen`.
+- **Frontend (`PulseDashboardView.vue` & `MorningCommitmentView.vue`):**
+  - Kartu/baris persetujuan cepat `0 Komitmen` di `Pulse Dashboard` atasan dengan ke-3 tombol keputusan.
+  - Status `0 Komitmen` (`Menunggu Pemeriksaan Atasan` / `Disetujui Atasan` / `Diminta Mengisi Komitmen Ulang` / `Ditolak sebagai Pelanggaran`) tampil jelas di `My Today` karyawan.
+
+#### 1.5. Pengaturan Tanggal Merah, Akhir Pekan, & Kelompok Diwajarkan Masuk Tanggal Merah (`R-04`, `K-03B`)
+- **Database & Kebijakan:**
+  - Pada `PolicyCategory.CHECKIN_TIMING`, tambahkan parameter *configurable*:
+    - `holidayExpectedMorningOnTimeCutoff` (bawaan `"12:00"`), `holidayExpectedMorningLockCutoff` (bawaan `"12:30"`),
+    - `optionalWorkdayMorningLockCutoff` (bawaan `"21:00"` — mengikuti jam kunci sore untuk Sabtu/Minggu dan karyawan biasa yang masuk sukarela di Tanggal Merah).
+  - Buat pengaturan **Kelompok Diwajarkan Masuk Tanggal Merah** (disimpan terstruktur pada konfigurasi kebijakan hari libur / tabel `holiday_work_expectations` atau kolom JSON tervalidasi pada kebijakan & `CompanyHoliday` untuk pengecualian per tanggal libur): mendukung daftar `divisions` (`CanonicalFunction[]`), `roles` (`CanonicalRole[]`), dan `userIds` (`string[]`), plus *override* opsional per baris `CompanyHoliday`.
+- **Backend (`DailyService`, `WorkdayService`, `DashboardService`, `ReportsService`):**
+  - `GET /api/daily/today` mengembalikan konteks kalender hari ini: `dayCategory` (`REGULAR_WORKDAY` | `WEEKEND` | `HOLIDAY_EXPECTED_WORK` | `HOLIDAY_OPTIONAL_WORK`), `holidayName`, serta batas jam pagi/sore yang berlaku untuk kategori hari tersebut.
+  - Pada `WEEKEND` dan `HOLIDAY_OPTIONAL_WORK` (maupun `HOLIDAY_EXPECTED_WORK` yang tidak sedang bertugas): pengguna **tidak pernah** dimasukkan ke daftar `Belum Submit` atau peristiwa pelanggaran `NO_SUBMISSION`.
+  - Perbarui `WorkdayService.getPreviousWorkday`: cari rekaman harian terakhir pengguna; jika pengguna memiliki rekaman kerja pada hari Sabtu/Minggu/Tanggal Merah di antara hari kerja terakhir dan hari ini yang memuat tugas `continuation = CONTINUE`, tarik draf `Carry-Over` tersebut agar tidak terlewat di hari Senin, sementara hari libur/akhir pekan kosong tidak pernah menambah `carryOverDaysCount`.
+- **Frontend (`PolicySettingsView.vue` & `MorningCommitmentView.vue`):**
+  - Pengaturan jam batas pagi khusus Tanggal Merah / Akhir Pekan dan pemilih **Divisi / Peran / Nama Karyawan yang Diwajarkan Masuk Tanggal Merah** di `/admin/policies`.
+  - Tampilan ramah di `MorningCommitmentView.vue`:
+    - Pada Tanggal Merah bagi karyawan biasa: tampil kartu pemberitahuan *"Hari Ini Tanggal Merah Resmi ([Nama Libur]) — Anda tidak wajib mengisi laporan harian"* disertai tombol **`Tetap Isi Komitmen Kerja di Hari Libur`**.
+    - Pada Sabtu/Minggu: tampil penanda *"Akhir Pekan (Sabtu/Minggu) — Tidak wajib lapor, namun formulir tetap terbuka jika Anda bekerja hari ini"*.
+
+---
+
+### FASE 2 — Pembaruan Dokumen Resmi Aturan Sistem Poin ke Versi Final Hasil Rapat (v2.0)
+
+1. Memperbarui penuh `Dokumen-Sistem-Poin/Proposal-Metode-dan-Aturan-Sistem-Poin-WorkPulse.md` ke **Versi 2.0** sesuai seluruh keputusan di Bagian 2 & Bagian 4 dokumen ini:
+   - Mengganti seluruh `Ringan (S) / Sedang (M) / Berat (L) / Sangat Berat (XL)` menjadi murni **`Low` / `Medium` / `High` / `Very High`**.
+   - Memperbarui ketentuan sampel contoh pekerjaan menjadi **±10 contoh per tingkat bobot per divisi/peran**.
+   - Memasukkan tabel resmi 4 kondisi hari kerja (Hari Biasa, Sabtu–Minggu, Tanggal Merah Kelompok Diwajarkan Masuk, Tanggal Merah Karyawan Biasa), penyesuaian target bulanan saat libur nasional, wajib approval atasan untuk tambahan lembur & tambahan tanggal merah, wewenang revisi bobot atasan, skema **Mode 1 (*Backup* Wajib Approval Atasan)** vs **Mode 2 (Rekomendasi AI API)**, serta seluruh **10 aturan kombinasi kejadian (`K-01` s.d. `K-10`)**.
+2. Menghasilkan ulang `Dokumen-Sistem-Poin/Proposal-Metode-dan-Aturan-Sistem-Poin-WorkPulse.pdf` (menggunakan encoding stream ASCII85 yang tahan korupsi UTF-8) dan memverifikasi visual seluruh halamannya lewat mesin render PDF Windows.
+
+---
+
+### FASE 3 — Pembangunan Kode Sistem Poin Performa + Tabel 10 Contoh Divisi + Mode 1 (Persetujuan & Revisi Atasan Siap *Launch*)
+
+1. **Skema Database Baru (`schema.prisma` & Migrasi SQL):**
+   - Tambah `POINT_SYSTEM` pada enum `PolicyCategory`.
+   - Buat enum `WorkWeight` (`LOW`, `MEDIUM`, `HIGH`, `VERY_HIGH`), `TaskPriorityLevel` (`NORMAL`, `HIGH`), dan `PointApprovalStatus` (`PENDING`, `APPROVED`, `REVISED`, `REJECTED`).
+   - Buat tabel **`work_weight_examples`** (`id`, `function`, `jobTitlePattern?`, `weight`, `exampleText`, `sortOrder`, `isActive`, `sourceCorrectionId?`, `createdByUserId`).
+   - Tambah kolom pada `Commitment` & `AdditionalWork`: `weight` (`WorkWeight`), `approvedWeight` (`WorkWeight?`), `weightApprovalStatus` (`PointApprovalStatus`), `priorityLevel` (`TaskPriorityLevel`), `isOvertimeClaim` (`Boolean`), `overtimeWorkDate` (`Date?`), `overtimeApprovalStatus` (`PointApprovalStatus?`), `isHolidayWorkClaim` (`Boolean`), `holidayApprovalStatus` (`PointApprovalStatus?`), `aiRecommendedWeight` (`WorkWeight?`), `aiConfidence` (`Int?`), `aiReason` (`Text?`), `originAdditionalWorkId` (`Uuid?`).
+   - Tambah kolom `reporterDecision` & `decidedAt` pada `SupportContribution`.
+   - Buat 3 tabel pencatatan poin:
+     - **`point_ledger_entries`** (*append-only*, `idempotencyKey` unik, mencatat setiap transaksi `+` dan `-`, referensi entitas, aktor pemberi persetujuan/revisi, dan alasan),
+     - **`point_disputes`** (pengajuan klarifikasi karyawan dalam 2 hari kerja & keputusan peninjau),
+     - **`monthly_point_closings`** (rekap terkunci per pengguna per bulan pada Hari Kerja ke-3 bulan berikutnya).
+2. **Backend Mesin Hitung Poin & Antrean Pemeriksaan Terpadu (`points/` module):**
+   - Perhitungan poin dasar & cicilan `Sebagian` (`Low: 2+3=5`, `Medium: 3+3+4=10`, `High: 6+6+8=20`, `Very High: 9+9+12=30`) termasuk rekonsiliasi otomatis selisih cicilan saat atasan merevisi bobot tugas `Carry-Over` (`K-03A`).
+   - Perhitungan poin PIC `Blocker`, bonus cepat tanggap (`≤ 50%` waktu aktif), `Lanjut dengan Mitigasi` (`50%`), `Beri Bantuan` (+ lintas divisi `+5`), disiplin harian (`+2`), tambahan lembur (`+5`, *configurable*), tambahan tanggal merah (`+5`, *configurable*, khusus `HOLIDAY_OPTIONAL_WORK`), serta 5 kategori pengurangan poin (termasuk `0 Komitmen` yang ditolak sebagai pelanggaran dan `Carry-Over` berulang tanpa Blocker aktif).
+   - Aturan anti-poin dasar ganda `Blocker` + tugas harian yang tetap mempertahankan tambahan Lembur / Tanggal Merah yang disetujui (`K-07`).
+   - Pengiriman **1 notifikasi gabungan per karyawan saat `Evaluasi Sore` terkirim** (`K-01`), endpoint persetujuan/revisi per unsur & tombol **`Setujui Sekaligus Pengajuan Hari Ini`**, integrasi penyesuaian poin pada `Review Koreksi` (`K-05`), pengalihan saat atasan cuti (`K-06`), serta kalkulator **Target Poin Bulanan Dinamis** yang otomatis dikurangi Tanggal Merah Nasional, Cuti Resmi, dan Dispensasi Resmi (`R-10`, `R-11`).
+3. **Frontend Sistem Poin & Mode 1:**
+   - Pengaturan lengkap `Sistem Poin` & pengelolaan **Tabel 10 Contoh Pekerjaan per Bobot per Divisi** di `/admin/policies`.
+   - Pemilih bobot `Low / Medium / High / Very High` + panel **Contoh Pekerjaan Divisi Anda** + klaim Lembur / Tanggal Merah (saling eksklusif, `K-02C`) + input `Tanggal Aktual Pengerjaan` untuk lembur susulan (`K-09`) pada formulir harian karyawan.
+   - Halaman/tab **`Pemeriksaan Poin Tim`** untuk Atasan/Head/Reviewer Sementara (1 layar dengan bukti *Before–After*, keputusan terpisah Bobot vs Lembur/Tanggal Merah, peringatan lembur berulang `Carry-Over`, dan tombol setujui sekaligus 1 klik).
+   - Halaman **`Rapor Poin Saya`** (karyawan) & **`Rekap Poin & Beban Kerja Tim`** (Head/HRGA/Direktur) beserta alur klarifikasi 2 hari kerja dan ekspor CSV/PDF.
+
+---
+
+### FASE 4 — Modul Rekomendasi Bobot Pekerjaan Berbasis AI API (Mode 2 — Gemini Flash / DeepSeek)
+
+1. **Backend (`AiWeightRecommendationService`):**
+   - Mendukung konfigurasi `AI_PROVIDER` (`gemini` | `deepseek`) dan `AI_API_KEY` melalui variabel lingkungan server.
+   - Menyusun konteks terstruktur yang memuat: Divisi, Jabatan, Deskripsi Tugas, serta seluruh sampel contoh aktif divisi tersebut dari `work_weight_examples` (`Low / Medium / High / Very High`).
+   - Pemanggilan HTTP berbatas waktu 5 detik, `temperature = 0`, validasi JSON keluaran (`recommendedWeight`, `confidence`, `reason`), penyimpanan cache 24 jam berbasis hash `(divisi + jabatan + teks tugas)`, dan batas pemakaian harian wajar per pengguna.
+   - **Peralihan Cadangan Otomatis (*Auto-Fallback*):** bila `AI_API_KEY` kosong, kuota habis, atau koneksi gagal, kembalikan status `FALLBACK_MANUAL` secara halus sehingga tugas diproses memakai Mode 1 tanpa menggagalkan pengiriman karyawan.
+2. **Aturan Persetujuan Cerdas di Mode 2 (`R-09`, `K-08`):**
+   - Saat Mode 2 diaktifkan di menu `Kebijakan`, bobot tugas otomatis disahkan saat EOD **hanya jika**: `pilihan karyawan == rekomendasi AI` **DAN** `confidence >= 75` **DAN** `bobot != VERY_HIGH` **DAN** tidak melanggar ambang pola bobot tinggi tidak wajar (`≥ 2` `High` baru/hari atau `> 60%` `High+Very High`/minggu).
+   - Di luar syarat tersebut (terutama bila karyawan memilih berbeda dari rekomendasi AI), bobot tugas masuk antrean `Pemeriksaan Poin Tim` atasan lengkap dengan label pembanding `Pilihan Karyawan` vs `Rekomendasi AI + Alasan`.
+   - Pada saat atasan merevisi bobot tugas di `Pemeriksaan Poin Tim`, tersedia kotak centang opsional **`Simpan ke Daftar Contoh Acuan Divisi`** agar standar nyata atasan langsung memperkaya referensi AI berikutnya.
+
+---
+
+### FASE 5 — Pemindahan Penyimpanan Berkas Bukti & Penguatan Server Produksi 24 Jam
+
+1. **Penyimpanan Berkas Bukti ke *Object Storage* (`L-03`):**
+   - Tambahkan kolom `storageKey` / `storageProvider` pada `WorkEvidence` (tetap bisa membaca `fileData` lama agar tidak ada data rusak).
+   - Simpan unggahan bukti baru ke bucket penyimpanan file (Supabase Storage S3/REST API atau direktori volume persisten server yang dikonfigurasi lewat `.env`), lengkap dengan validasi tipe berkas, ukuran maks. 5 MB, dan pengunduhan terotentikasi sesuai cakupan `RBAC`.
+2. **Pengamanan Konfigurasi Produksi (`L-04`):**
+   - Perketat `CORS` di `backend/src/main.ts` agar saat `ALLOW_VERCEL_WILDCARD` tidak diaktifkan di produksi resmi, hanya origin yang terdaftar di `FRONTEND_URL` yang diizinkan.
+   - Siapkan skrip pemeriksaan kesehatan server (*healthcheck*), konfigurasi server aktif 24 jam (tanpa berhenti sementara otomatis setelah 15 menit tidak diakses), dan panduan/skrip *backup* PostgreSQL terjadwal.
+
+---
+
+### FASE 6 — Integrasi Koneksi Telegram Bot & Email SMTP (`R-02`, `L-02`)
+
+1. **Database & Konfigurasi Pengguna:**
+   - Tambah `TELEGRAM` pada `NotificationChannel` serta kolom `telegramChatId` / `telegramUsername` pada `User` (dapat diisi saat impor HR, dari `/admin/users`, atau dari `/profile`).
+2. **Layanan Pengirim Luar (`TelegramNotifierService` & `EmailNotifierService`):**
+   - Pengiriman *non-blocking* (batas waktu 5 detik, karakter HTML di-*escape* aman, pencatatan status `SENT / FAILED` di tabel `Notification`).
+   - **Pengiriman Otomatis Token Aktivasi Akun Baru & Token Reset Kata Sandi (`R-02`, `L-02`)** langsung ke Email dan/atau Telegram pengguna begitu diterbitkan HRGA/Admin.
+   - **Peringatan Kritis & Operasional:** tiket `Blocker Critical/High` & `Darurat 24/7`, eskalasi otomatis tiket macet, pengajuan `0 Komitmen` pagi, ringkasan sore pengajuan poin/lembur/tanggal merah yang menunggu persetujuan atasan, serta *scheduled job* pengingat pagi & sore bagi karyawan wajib lapor yang belum mengisi menjelang jam batas.
+3. **Antarmuka `/admin/notifications`:**
+   - Status koneksi nyata Telegram Bot & SMTP serta pengujian kirim langsung ke akun tujuan.
+
+---
+
+### FASE 7 — Data Asli Perusahaan, Diagram Teknis, Infografis, Buku Panduan, & Uji Nyata Pra-*Launch* (`R-03`, `R-12`, `L-05`)
+
+1. **Penyesuaian Identitas Perusahaan, Divisi Asli, & Impor Data Master HR (`R-03`):**
+   - Menyesuaikan nama perusahaan, logo, jam operasional, serta daftar divisi sistem sesuai isian final `Formulir-Data-Perusahaan-Divisi-dan-Karyawan-v2.xlsx`.
+   - Skrip pembersihan aman seluruh data contoh & skrip impor tervalidasi untuk memasukkan seluruh karyawan tetap/kontrak/magang asli, struktur atasan langsung, proyek aktif, PIC 16 kategori kendala, kalender tanggal merah kantor, kelompok diwajarkan masuk tanggal merah, serta ±10 contoh pekerjaan per bobot untuk tiap divisi.
+2. **Paket Diagram Teknis, Infografis Visual Pengguna Baru, & Buku Panduan Terbarui (`R-12`):**
+   - **Dokumen Diagram Teknis:** *Data Flow Diagram* (DFD Level 0 & Level 1), Diagram Arsitektur Produksi, ERD Database Lengkap, dan Diagram Alur Persetujuan Sistem Poin (Mode 1 & Mode 2).
+   - **Infografis Visual Sosialisasi:** panduan visual ringkas langkah pemakaian harian untuk karyawan baru & atasan.
+   - **Pembaruan Buku Panduan Pengguna & Pimpinan (`.md` & `.pdf`):** mencerminkan 100% fitur akhir Fase 1–6.
+3. **Simulasi Uji Nyata Pra-*Launch* (`L-05`):**
+   - Pengujian menyeluruh 1 putaran penuh menggunakan struktur organisasi asli perusahaan sebelum pembagian undangan aktivasi resmi (*Go-Live*).
