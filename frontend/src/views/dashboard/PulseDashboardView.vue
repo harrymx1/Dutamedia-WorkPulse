@@ -163,6 +163,26 @@ interface ProjectOption {
   projectName: string;
 }
 
+interface ZeroCommitmentReviewItem {
+  recordId: string;
+  userId: string;
+  fullName: string;
+  jobTitle: string;
+  function: string;
+  workDate: string;
+  morningSubmittedAt: string | null;
+  zeroCommitmentReason: string;
+  reviewStatus: 'PENDING' | 'APPROVED' | 'REJECTED_REOPENED' | 'REJECTED_VIOLATION';
+  reviewedByName: string | null;
+  reviewedAt: string | null;
+  reviewNote: string | null;
+  morningReopenedUntil: string | null;
+  isReopenExpired: boolean;
+  canReopenToday: boolean;
+  canReview: boolean;
+  additionalWorksCount: number;
+}
+
 interface DashboardMetrics {
   totalEmployees: number;
   exemptedOrLeaveCount?: number;
@@ -182,6 +202,7 @@ interface DashboardMetrics {
   carryOverList?: CarryOverPulseItem[];
   warnings?: PulseWarningItem[];
   teamOutputs?: TeamMemberOutput[];
+  zeroCommitmentReviews?: ZeroCommitmentReviewItem[];
 }
 
 interface SupportFeedItem {
@@ -481,6 +502,7 @@ async function loadDashboardData() {
         carryOverList: Array.isArray(d.carryOverList) ? d.carryOverList : [],
         warnings: Array.isArray(d.warnings) ? d.warnings : [],
         teamOutputs: Array.isArray(d.teamOutputs) ? d.teamOutputs : [],
+        zeroCommitmentReviews: Array.isArray(d.zeroCommitmentReviews) ? d.zeroCommitmentReviews : [],
       };
     }
 
@@ -538,6 +560,78 @@ const scopeSubtitle = computed(() => {
 
 function formatRelativeTime(dateStr: string) {
   return formatTimeWib(dateStr);
+}
+
+const zeroReviewNotes = ref<Record<string, string>>({});
+const zeroReviewSubmittingId = ref<string | null>(null);
+
+const zeroCommitmentReviewsList = computed<ZeroCommitmentReviewItem[]>(() => {
+  return metrics.value.zeroCommitmentReviews || [];
+});
+
+const pendingZeroCommitmentCount = computed(() =>
+  zeroCommitmentReviewsList.value.filter(
+    (item) =>
+      item.reviewStatus === 'PENDING' ||
+      (item.reviewStatus === 'REJECTED_REOPENED' && item.isReopenExpired),
+  ).length,
+);
+
+function getZeroReviewBadge(item: ZeroCommitmentReviewItem): { label: string; cls: string } {
+  if (item.reviewStatus === 'APPROVED') {
+    return { label: 'Disetujui Atasan', cls: 'green' };
+  }
+  if (item.reviewStatus === 'REJECTED_VIOLATION') {
+    return { label: 'Ditolak sebagai Pelanggaran', cls: 'red' };
+  }
+  if (item.reviewStatus === 'REJECTED_REOPENED') {
+    return item.isReopenExpired
+      ? { label: 'Jendela 60 Menit Berakhir', cls: 'red' }
+      : {
+          label: `Diminta Isi Ulang (s.d. ${item.morningReopenedUntil ? formatTimeWib(item.morningReopenedUntil) : '—'} WIB)`,
+          cls: 'amber',
+        };
+  }
+  return { label: 'Menunggu Pemeriksaan', cls: 'amber' };
+}
+
+function canActOnZeroReview(item: ZeroCommitmentReviewItem): boolean {
+  if (!item.canReview) return false;
+  if (item.reviewStatus === 'PENDING') return true;
+  if (item.reviewStatus === 'REJECTED_REOPENED' && item.isReopenExpired) return true;
+  return false;
+}
+
+async function handleReviewZeroCommitment(
+  item: ZeroCommitmentReviewItem,
+  decision: 'APPROVE' | 'REJECT_AND_REOPEN' | 'REJECT_AS_VIOLATION',
+) {
+  const note = (zeroReviewNotes.value[item.recordId] || '').trim();
+  if ((decision === 'REJECT_AND_REOPEN' || decision === 'REJECT_AS_VIOLATION') && note.length < 5) {
+    showToast('Catatan atau alasan penolakan wajib diisi minimal 5 karakter.', true);
+    return;
+  }
+
+  zeroReviewSubmittingId.value = item.recordId;
+  try {
+    const res = await apiClient<{ message?: string }>(
+      `/daily/records/${item.recordId}/review-zero-commitment`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          decision,
+          note: note || undefined,
+        }),
+      },
+    );
+    showToast(res.data?.message || 'Keputusan pemeriksaan 0 Komitmen berhasil disimpan.');
+    zeroReviewNotes.value[item.recordId] = '';
+    await loadDashboardData();
+  } catch (err: any) {
+    showToast(err.message || 'Gagal menyimpan keputusan pemeriksaan 0 Komitmen.', true);
+  } finally {
+    zeroReviewSubmittingId.value = null;
+  }
 }
 
 onMounted(() => {
@@ -859,6 +953,119 @@ onMounted(() => {
               <AccessLink v-else :to="w.actionUrl" class="btn btn-secondary btn-sm">
                 {{ w.actionLabel }}
               </AccessLink>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel Pemeriksaan Pengajuan 0 Komitmen (Fase 1.4 / R-01, K-04, K-06) -->
+      <section
+        v-if="zeroCommitmentReviewsList.length > 0"
+        class="panel zero-review-panel"
+        data-testid="zero-commitment-review-panel"
+      >
+        <div class="panel-head zero-review-head">
+          <div class="warnings-title-row">
+            <ClipboardList :size="18" class="text-amber" />
+            <div>
+              <h2>
+                Pemeriksaan Pengajuan 0 Komitmen
+                <span v-if="pendingZeroCommitmentCount > 0">
+                  ({{ pendingZeroCommitmentCount }} Menunggu)
+                </span>
+              </h2>
+              <p class="panel-subtitle">
+                Setiap pengajuan 0 Komitmen wajib diperiksa atasan: setujui, buka ulang pengisian 60 menit (hari sama), atau catat sebagai pelanggaran.
+              </p>
+            </div>
+          </div>
+        </div>
+        <div class="panel-body zero-review-list">
+          <div
+            v-for="item in zeroCommitmentReviewsList"
+            :key="item.recordId"
+            class="zero-review-card"
+            :data-testid="`zero-review-card-${item.recordId}`"
+          >
+            <div class="zero-review-top">
+              <div>
+                <div class="zero-review-name">
+                  <strong>{{ item.fullName }}</strong>
+                  <span class="zero-review-role">
+                    {{ item.jobTitle }} · {{ divisionLabelMap[item.function] || item.function }}
+                  </span>
+                </div>
+                <div class="zero-review-meta">
+                  Tanggal: <strong>{{ item.workDate }}</strong>
+                  <span v-if="item.morningSubmittedAt"> · Dikirim pukul {{ formatTimeWib(item.morningSubmittedAt) }} WIB</span>
+                  <span v-if="item.additionalWorksCount > 0">
+                    · Memiliki {{ item.additionalWorksCount }} Pekerjaan Tambahan
+                  </span>
+                </div>
+              </div>
+              <span class="pill" :class="getZeroReviewBadge(item).cls">
+                {{ getZeroReviewBadge(item).label }}
+              </span>
+            </div>
+
+            <div class="zero-review-reason-box">
+              <span class="zero-review-label">Alasan Karyawan:</span>
+              <span>"{{ item.zeroCommitmentReason }}"</span>
+            </div>
+
+            <div v-if="item.reviewNote && !canActOnZeroReview(item)" class="zero-review-decided-note">
+              <strong>Catatan Pemeriksa{{ item.reviewedByName ? ` (${item.reviewedByName})` : '' }}:</strong>
+              "{{ item.reviewNote }}"
+            </div>
+
+            <div v-if="canActOnZeroReview(item)" class="zero-review-actions-wrap">
+              <input
+                v-model="zeroReviewNotes[item.recordId]"
+                type="text"
+                class="zero-review-note-input"
+                maxlength="500"
+                :placeholder="
+                  item.reviewStatus === 'PENDING'
+                    ? 'Catatan pemeriksaan (opsional untuk Setujui, wajib min. 5 karakter untuk Tolak)...'
+                    : 'Catatan alasan pencatatan pelanggaran (wajib min. 5 karakter)...'
+                "
+                :data-testid="`zero-review-note-${item.recordId}`"
+                :disabled="zeroReviewSubmittingId === item.recordId"
+              />
+              <div class="zero-review-btns">
+                <button
+                  v-if="item.reviewStatus === 'PENDING'"
+                  type="button"
+                  class="btn btn-zero-approve"
+                  :disabled="zeroReviewSubmittingId === item.recordId"
+                  :data-testid="`btn-zero-approve-${item.recordId}`"
+                  @click="handleReviewZeroCommitment(item, 'APPROVE')"
+                >
+                  <CheckCircle2 :size="14" />
+                  <span>Setujui</span>
+                </button>
+                <button
+                  v-if="item.reviewStatus === 'PENDING' && item.canReopenToday"
+                  type="button"
+                  class="btn btn-zero-reopen"
+                  :disabled="zeroReviewSubmittingId === item.recordId"
+                  :data-testid="`btn-zero-reopen-${item.recordId}`"
+                  @click="handleReviewZeroCommitment(item, 'REJECT_AND_REOPEN')"
+                >
+                  <Clock :size="14" />
+                  <span>Tolak &amp; Minta Isi Komitmen Sekarang</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-zero-violation"
+                  :disabled="zeroReviewSubmittingId === item.recordId"
+                  :data-testid="`btn-zero-violation-${item.recordId}`"
+                  @click="handleReviewZeroCommitment(item, 'REJECT_AS_VIOLATION')"
+                >
+                  <AlertCircle :size="14" />
+                  <span>Tolak sebagai Pelanggaran</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -2345,5 +2552,152 @@ h1 {
   .panel-body {
     padding: 14px;
   }
+}
+
+.zero-review-panel {
+  border-color: var(--color-status-amber-border);
+}
+
+.zero-review-head {
+  background: #FFFBEB;
+}
+
+.zero-review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.zero-review-card {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.zero-review-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.zero-review-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  color: var(--color-text-primary);
+}
+
+.zero-review-role {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.zero-review-meta {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin-top: 2px;
+}
+
+.zero-review-reason-box {
+  background: var(--color-surface-subtle);
+  border-left: 3px solid var(--color-status-amber-border);
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: var(--color-text-primary);
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.zero-review-label {
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+
+.zero-review-decided-note {
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+}
+
+.zero-review-actions-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.zero-review-note-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+}
+
+.zero-review-btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-zero-approve {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--color-status-green-border);
+  background: var(--color-status-green-bg);
+  color: var(--color-status-green-fg);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-zero-reopen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--color-status-amber-border);
+  background: var(--color-status-amber-bg);
+  color: var(--color-status-amber-fg);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-zero-violation {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--color-status-red-border);
+  background: var(--color-status-red-bg);
+  color: var(--color-status-red-fg);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-zero-approve:disabled,
+.btn-zero-reopen:disabled,
+.btn-zero-violation:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 </style>

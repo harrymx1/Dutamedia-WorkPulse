@@ -17,8 +17,10 @@ import { ErrorCode } from '../../common/constants/error-codes';
 import { assertUserIsNotIntern } from '../../organization/utils/employment-status.util';
 import {
   AdditionalWorkReason,
+  CanonicalRole,
   CommitmentOutcome,
   CommitmentRisk,
+  ComplianceEventStage,
   ContinuationStatus,
   DailyRiskStatus,
   EvidenceStage,
@@ -27,10 +29,14 @@ import {
   NotificationStatus,
   PolicyCategory,
   TimingStatus,
+  UserStatus,
+  ZeroCommitmentReviewStatus,
 } from '@prisma/client';
 import { SubmitMorningCheckinDto } from '../dto/submit-morning-checkin.dto';
 import { SubmitAdditionalWorkDto } from '../dto/submit-additional-work.dto';
 import { SubmitEodOutcomeDto } from '../dto/submit-eod-outcome.dto';
+import { ReviewZeroCommitmentDto } from '../dto/review-zero-commitment.dto';
+import { ScopeResolverService } from '../../organization/services/scope-resolver.service';
 
 @Injectable()
 export class DailyService {
@@ -40,6 +46,7 @@ export class DailyService {
     private readonly policyService: PolicyService,
     private readonly workdayService: WorkdayService,
     @Optional() private readonly workEvidenceService?: WorkEvidenceService,
+    @Optional() private readonly scopeResolver?: ScopeResolverService,
   ) {}
 
   /**
@@ -130,6 +137,9 @@ export class DailyService {
         },
       },
       include: {
+        zeroCommitmentReviewedBy: {
+          select: { id: true, fullName: true },
+        },
         commitments: {
           orderBy: { sequenceNo: 'asc' },
           include: {
@@ -323,6 +333,17 @@ export class DailyService {
         : null;
     const commitmentLimits = snapLimits || liveCommitmentLimits;
 
+    const now = this.clockService.now();
+    const isMorningReopenedActive = Boolean(
+      record &&
+        record.zeroCommitmentReviewStatus === ZeroCommitmentReviewStatus.REJECTED_REOPENED &&
+        record.morningReopenedUntil != null &&
+        new Date(record.morningReopenedUntil) > now &&
+        record.eodSubmittedAt == null &&
+        currentTimeStr <= eodLockCutoff,
+    );
+    const effectiveMorningLocked = isMorningReopenedActive ? false : isMorningLocked;
+
     return {
       workDate: todayStr,
       currentTime: currentTimeStr,
@@ -331,8 +352,12 @@ export class DailyService {
         morningLockCutoff,
         eodOnTimeCutoff,
         eodLockCutoff,
-        isMorningLocked,
+        isMorningLocked: effectiveMorningLocked,
         isEodLocked,
+        isMorningReopenedActive,
+        morningReopenedUntil: record?.morningReopenedUntil
+          ? new Date(record.morningReopenedUntil).toISOString()
+          : null,
       },
       commitmentLimits,
       activeLeave: activeLeave
@@ -403,8 +428,37 @@ export class DailyService {
         hour12: false,
       });
 
-    // Penegakan DEC-002: Penguncian cut-off
-    if (currentTimeStr > (timingConfig.morningLockCutoff || '09:30')) {
+    // Periksa apakah ada record yang sudah terbuka ulang melalui keputusan REJECT_AND_REOPEN (K-04)
+    const existing = await this.prisma.dailyAccountabilityRecord.findUnique({
+      where: {
+        userId_workDate: {
+          userId,
+          workDate,
+        },
+      },
+    });
+
+    const now = this.clockService.now();
+    const eodLockCutoff = timingConfig.eodLockCutoff || '21:00';
+    const isReopenedWindow = Boolean(
+      existing &&
+        existing.zeroCommitmentReviewStatus === ZeroCommitmentReviewStatus.REJECTED_REOPENED &&
+        existing.morningReopenedUntil != null &&
+        new Date(existing.morningReopenedUntil) > now &&
+        existing.eodSubmittedAt == null &&
+        currentTimeStr <= eodLockCutoff,
+    );
+
+    if (existing && existing.morningSubmittedAt != null && !isReopenedWindow) {
+      throw new AppException({
+        code: ErrorCode.BUSINESS_RULE_ALREADY_SUBMITTED,
+        message: 'Morning Commitment hari ini telah diserahkan dan terkunci. Perubahan data wajib melalui alur permohonan koreksi resmi.',
+        statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+    }
+
+    // Penegakan DEC-002: Penguncian cut-off (dikecualikan selama jendela buka ulang 60 menit aktif)
+    if (currentTimeStr > (timingConfig.morningLockCutoff || '09:30') && !isReopenedWindow) {
       throw new AppException({
         code: ErrorCode.BUSINESS_RULE_CUTOFF_LOCKED,
         message: `Batas waktu pengisian Morning Commitment telah terlewati (${timingConfig.morningLockCutoff || '09:30'} WIB) dan formulir terkunci. Silakan ajukan permohonan koreksi jika diperlukan.`,
@@ -437,8 +491,16 @@ export class DailyService {
       });
     }
 
-    // Kasus 0 Komitmen (tetap dibuka secara universal dengan syarat wajib alasan)
+    // Kasus 0 Komitmen (tetap dibuka secara universal dengan syarat wajib alasan, kecuali pada jendela isi ulang pasca-penolakan)
     if (dto.commitments.length === 0) {
+      if (isReopenedWindow) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Pengajuan 0 Komitmen Anda telah ditolak atasan. Pada jendela pengisian ulang ini, Anda wajib mengisi komitmen kerja harian sesuai batas divisi Anda.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
       if (!dto.zeroCommitmentReason || dto.zeroCommitmentReason.trim().length < 10) {
         throw new AppException({
           code: ErrorCode.VALIDATION_FAILED,
@@ -461,9 +523,10 @@ export class DailyService {
       });
     }
 
-    // Evaluasi status timing (On-Time vs Late)
-    const morningTiming =
-      currentTimeStr <= (timingConfig.morningOnTimeCutoff || '09:00')
+    // Evaluasi status timing (On-Time vs Late; pengisian ulang pasca penolakan 0 Komitmen selalu dicatat LATE sesuai K-04)
+    const morningTiming = isReopenedWindow
+      ? TimingStatus.LATE
+      : currentTimeStr <= (timingConfig.morningOnTimeCutoff || '09:00')
         ? TimingStatus.ON_TIME
         : TimingStatus.LATE;
 
@@ -621,27 +684,16 @@ export class DailyService {
       (orgContextSnapshot as any).commitmentMeta = commitmentMeta;
     }
 
-    // 1. Periksa keberadaan record di luar transaksi terlebih dahulu
-    const existing = await this.prisma.dailyAccountabilityRecord.findUnique({
-      where: {
-        userId_workDate: {
-          userId,
-          workDate,
-        },
-      },
-    });
-
-    if (existing && existing.morningSubmittedAt != null) {
-      throw new AppException({
-        code: ErrorCode.BUSINESS_RULE_ALREADY_SUBMITTED,
-        message: 'Morning Commitment hari ini telah diserahkan dan terkunci. Perubahan data wajib melalui alur permohonan koreksi resmi.',
-        statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
-      });
-    }
-
     let savedRecord: any;
 
-    // Jika record sudah ada dengan morningSubmittedAt == null (misal dari pre-seeding atau cuti)
+    const isZeroSubmission = resolvedCommitments.length === 0;
+    const nextZeroReviewStatus = isZeroSubmission
+      ? ZeroCommitmentReviewStatus.PENDING
+      : isReopenedWindow
+        ? ZeroCommitmentReviewStatus.REJECTED_REOPENED
+        : null;
+
+    // Jika record sudah ada dengan morningSubmittedAt == null atau sedang dalam jendela buka ulang (K-04)
     if (existing) {
       savedRecord = await this.executeMorningUpdate(
         existing.id,
@@ -650,8 +702,12 @@ export class DailyService {
         orgContextSnapshot,
         morningTiming,
         initialDailyStatus,
-        dto.zeroCommitmentReason,
+        isReopenedWindow ? undefined : dto.zeroCommitmentReason,
         resolvedCommitments,
+        {
+          isReopenedWindow,
+          zeroCommitmentReviewStatus: nextZeroReviewStatus,
+        },
       );
     } else {
       // 2. Jika record belum ada: jalankan transaksi pembuatan baru dengan proteksi P2002 bersih di luar tx
@@ -667,6 +723,7 @@ export class DailyService {
               morningTiming,
               initialDailyStatus,
               zeroCommitmentReason: dto.zeroCommitmentReason ? dto.zeroCommitmentReason.trim() : null,
+              zeroCommitmentReviewStatus: nextZeroReviewStatus,
             },
           });
 
@@ -745,6 +802,10 @@ export class DailyService {
               initialDailyStatus,
               dto.zeroCommitmentReason,
               resolvedCommitments,
+              {
+                isReopenedWindow: false,
+                zeroCommitmentReviewStatus: nextZeroReviewStatus,
+              },
             );
           } else {
             throw new AppException({
@@ -763,10 +824,19 @@ export class DailyService {
       await this.notifyZeroCommitmentToManager({
         actorUserId: userId,
         directManagerId: orgContextSnapshot.directManagerId,
+        functionName: orgContextSnapshot.function,
         jobTitle: orgContextSnapshot.jobTitle,
         workDate,
-        workDateStr: dto.workDate,
+        workDateStr: inputWorkDate,
         reason: dto.zeroCommitmentReason.trim(),
+        recordId: savedRecord.id,
+      });
+    } else if (isReopenedWindow && existing?.zeroCommitmentReviewedById) {
+      await this.notifyReopenedMorningResubmitted({
+        actorUserId: userId,
+        reviewerUserId: existing.zeroCommitmentReviewedById,
+        workDateStr: inputWorkDate,
+        commitmentCount: resolvedCommitments.length,
         recordId: savedRecord.id,
       });
     }
@@ -808,18 +878,36 @@ export class DailyService {
       carryOverDaysCount: number;
       originCommitmentId?: string;
     }>,
+    reopenOptions?: {
+      isReopenedWindow?: boolean;
+      zeroCommitmentReviewStatus?: ZeroCommitmentReviewStatus | null;
+    },
   ) {
+    const now = this.clockService.now();
+    const isReopened = Boolean(reopenOptions?.isReopenedWindow);
     return this.prisma.$transaction(async (tx) => {
+      const updateWhere = isReopened
+        ? {
+            id: recordId,
+            zeroCommitmentReviewStatus: ZeroCommitmentReviewStatus.REJECTED_REOPENED,
+            morningReopenedUntil: { gt: now },
+          }
+        : {
+            id: recordId,
+            morningSubmittedAt: null, // ATOMIC GUARD: Hanya update jika belum pernah disubmit
+          };
+
       const updateResult = await tx.dailyAccountabilityRecord.updateMany({
-        where: {
-          id: recordId,
-          morningSubmittedAt: null, // ATOMIC GUARD: Hanya update jika belum pernah disubmit
-        },
+        where: updateWhere,
         data: {
-          morningSubmittedAt: this.clockService.now(),
+          morningSubmittedAt: now,
           morningTiming,
           initialDailyStatus,
           zeroCommitmentReason: zeroCommitmentReason ? zeroCommitmentReason.trim() : null,
+          ...(reopenOptions?.zeroCommitmentReviewStatus !== undefined
+            ? { zeroCommitmentReviewStatus: reopenOptions.zeroCommitmentReviewStatus }
+            : {}),
+          morningReopenedUntil: null,
           policySnapshot: timingConfig,
           orgContextSnapshot,
         },
@@ -1124,16 +1212,132 @@ export class DailyService {
     }
   }
 
+  private async isUserOnApprovedLeave(userId: string, workDate: Date): Promise<boolean> {
+    if (!(this.prisma as any).leaveRequest?.findFirst) return false;
+    try {
+      const leave = await (this.prisma as any).leaveRequest.findFirst({
+        where: {
+          userId,
+          status: LeaveStatus.APPROVED,
+          startDate: { lte: workDate },
+          endDate: { gte: workDate },
+        },
+        select: { id: true },
+      });
+      return Boolean(leave);
+    } catch {
+      return false;
+    }
+  }
+
+  private async resolveZeroCommitmentReviewRecipients(params: {
+    actorUserId: string;
+    directManagerId?: string | null;
+    functionName?: string | null;
+    workDate: Date;
+  }): Promise<string[]> {
+    const recipientIds = new Set<string>();
+
+    // 1. Cari Reviewer Sementara aktif untuk divisi karyawan (DEC-014 / K-06)
+    if (
+      params.functionName &&
+      (this.prisma as any).temporaryReviewerAssignment?.findMany
+    ) {
+      try {
+        const delegations = await (this.prisma as any).temporaryReviewerAssignment.findMany({
+          where: {
+            targetFunction: params.functionName,
+            effectiveDate: { lte: params.workDate },
+            expiryDate: { gte: params.workDate },
+          },
+          select: { delegateUserId: true },
+        });
+        for (const del of delegations || []) {
+          if (del?.delegateUserId && del.delegateUserId !== params.actorUserId) {
+            const delegateOnLeave = await this.isUserOnApprovedLeave(
+              del.delegateUserId,
+              params.workDate,
+            );
+            if (!delegateOnLeave) {
+              recipientIds.add(del.delegateUserId);
+            }
+          }
+        }
+      } catch {
+        // Abaikan jika lookup delegasi gagal
+      }
+    }
+
+    // 2. Cek atasan langsung; bila sedang cuti resmi, naik vertikal N+1 -> Head -> CEO (DEC-014)
+    let cursorManagerId = params.directManagerId || null;
+    const visited = new Set<string>([params.actorUserId]);
+    let depth = 0;
+
+    while (cursorManagerId && !visited.has(cursorManagerId) && depth < 5) {
+      visited.add(cursorManagerId);
+      depth += 1;
+      const managerOnLeave = await this.isUserOnApprovedLeave(cursorManagerId, params.workDate);
+      if (!managerOnLeave) {
+        recipientIds.add(cursorManagerId);
+        break;
+      }
+
+      // Atasan sedang cuti -> cari atasan tingkat di atasnya
+      if ((this.prisma as any).organizationalAssignment?.findFirst) {
+        try {
+          const upperOrg = await (this.prisma as any).organizationalAssignment.findFirst({
+            where: {
+              userId: cursorManagerId,
+              effectiveDate: { lte: params.workDate },
+              OR: [{ endDate: null }, { endDate: { gte: params.workDate } }],
+            },
+            orderBy: { effectiveDate: 'desc' },
+            select: { directManagerId: true },
+          });
+          cursorManagerId = upperOrg?.directManagerId || null;
+        } catch {
+          cursorManagerId = null;
+        }
+      } else {
+        cursorManagerId = null;
+      }
+    }
+
+    // 3. Fallback terakhir ke Direktur (CEO_MANAGEMENT) bila belum ada penerima aktif
+    if (recipientIds.size === 0 && (this.prisma as any).organizationalAssignment?.findMany) {
+      try {
+        const ceoAssignments = await (this.prisma as any).organizationalAssignment.findMany({
+          where: {
+            role: CanonicalRole.CEO_MANAGEMENT,
+            effectiveDate: { lte: params.workDate },
+            OR: [{ endDate: null }, { endDate: { gte: params.workDate } }],
+            user: { status: UserStatus.ACTIVE },
+          },
+          select: { userId: true },
+        });
+        for (const c of ceoAssignments || []) {
+          if (c?.userId && c.userId !== params.actorUserId) {
+            recipientIds.add(c.userId);
+          }
+        }
+      } catch {
+        // Abaikan jika lookup CEO gagal
+      }
+    }
+
+    return Array.from(recipientIds);
+  }
+
   private async notifyZeroCommitmentToManager(params: {
     actorUserId: string;
     directManagerId?: string | null;
+    functionName?: string | null;
     jobTitle: string;
     workDate: Date;
     workDateStr: string;
     reason: string;
     recordId: string;
   }) {
-    if (!params.directManagerId || params.directManagerId === params.actorUserId) return;
     if (!(this.prisma as any).notification?.create) return;
 
     let actorName = 'Anggota Tim';
@@ -1151,31 +1355,18 @@ export class DailyService {
       }
     }
 
-    const recipientIds = new Set<string>([params.directManagerId]);
-    if ((this.prisma as any).temporaryReviewer?.findMany) {
-      try {
-        const activeDelegations = await (this.prisma as any).temporaryReviewer.findMany({
-          where: {
-            originalManagerId: params.directManagerId,
-            status: 'ACTIVE',
-            startDate: { lte: params.workDate },
-            endDate: { gte: params.workDate },
-          },
-          select: { reviewerUserId: true },
-        });
-        for (const del of activeDelegations || []) {
-          if (del?.reviewerUserId && del.reviewerUserId !== params.actorUserId) {
-            recipientIds.add(del.reviewerUserId);
-          }
-        }
-      } catch {
-        // Abaikan jika lookup delegasi gagal
-      }
-    }
+    const recipientIds = await this.resolveZeroCommitmentReviewRecipients({
+      actorUserId: params.actorUserId,
+      directManagerId: params.directManagerId,
+      functionName: params.functionName,
+      workDate: params.workDate,
+    });
 
-    const rawTitle = `0 Komitmen Dilaporkan: ${actorName}`;
+    if (recipientIds.length === 0) return;
+
+    const rawTitle = `Perlu Pemeriksaan 0 Komitmen: ${actorName}`;
     const safeTitle = rawTitle.length <= 200 ? rawTitle : `${rawTitle.slice(0, 197)}...`;
-    const message = `${actorName} (${params.jobTitle}) melaporkan 0 Komitmen (Bebas Komitmen) untuk tanggal ${params.workDateStr} dengan alasan: "${params.reason}"`;
+    const message = `${actorName} (${params.jobTitle}) mengajukan 0 Komitmen untuk tanggal ${params.workDateStr} dengan alasan: "${params.reason}". Silakan periksa di Pulse Dashboard untuk menyetujui, membuka ulang pengisian komitmen (60 menit), atau mencatat sebagai pelanggaran.`;
 
     for (const recipientUserId of recipientIds) {
       try {
@@ -1197,6 +1388,447 @@ export class DailyService {
         // Abaikan jika pembuatan notifikasi gagal agar operasi utama tetap aman
       }
     }
+  }
+
+  private async notifyReopenedMorningResubmitted(params: {
+    actorUserId: string;
+    reviewerUserId: string;
+    workDateStr: string;
+    commitmentCount: number;
+    recordId: string;
+  }) {
+    if (!(this.prisma as any).notification?.create) return;
+    if (!params.reviewerUserId || params.reviewerUserId === params.actorUserId) return;
+
+    let actorName = 'Anggota Tim';
+    if ((this.prisma as any).user?.findUnique) {
+      try {
+        const actor = await (this.prisma as any).user.findUnique({
+          where: { id: params.actorUserId },
+          select: { fullName: true },
+        });
+        if (actor?.fullName) actorName = actor.fullName;
+      } catch {
+        // Gunakan nama bawaan
+      }
+    }
+
+    try {
+      await (this.prisma as any).notification.create({
+        data: {
+          recipientUserId: params.reviewerUserId,
+          triggerType: 'ZERO_COMMITMENT_REOPENED_SUBMITTED',
+          channel: NotificationChannel.IN_APP_CENTER,
+          title: `Komitmen Ulang Terkirim: ${actorName}`,
+          message: `${actorName} telah mengisi ${params.commitmentCount} Komitmen Pagi pada tanggal ${params.workDateStr} setelah pembukaan ulang pengisian (tercatat status Terlambat).`,
+          actionUrl: '/dashboard',
+          relatedEntityType: 'daily_accountability_records',
+          relatedEntityId: params.recordId,
+          status: NotificationStatus.SENT,
+          sentAt: this.clockService.now(),
+        },
+      });
+    } catch {
+      // Abaikan jika notifikasi gagal
+    }
+  }
+
+  /**
+   * Pemeriksaan & keputusan atasan atas pengajuan 0 Komitmen (Fase 1.4 / R-01, K-04, K-06):
+   * 1. APPROVE: disetujui, bebas kewajiban EOD kosong kecuali ada Pekerjaan Tambahan.
+   * 2. REJECT_AND_REOPEN: membuka ulang formulir Komitmen Pagi selama 60 menit di hari yang sama.
+   * 3. REJECT_AS_VIOLATION: mencatat pelanggaran NO_SUBMISSION ke ComplianceEvent & notifikasi HRGA.
+   */
+  async reviewZeroCommitment(
+    reviewerUserId: string,
+    recordId: string,
+    dto: ReviewZeroCommitmentDto,
+  ) {
+    const record = await this.prisma.dailyAccountabilityRecord.findUnique({
+      where: { id: recordId },
+      include: {
+        user: { select: { id: true, fullName: true } },
+        commitments: { select: { id: true } },
+        additionalWorks: { select: { id: true } },
+      },
+    });
+
+    if (!record) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Catatan harian tidak ditemukan.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    if (record.userId === reviewerUserId) {
+      throw new AppException({
+        code: ErrorCode.AUTH_FORBIDDEN_ROLE,
+        message: 'Anda tidak dapat memeriksa atau menyetujui pengajuan 0 Komitmen milik Anda sendiri.',
+        statusCode: HttpStatus.FORBIDDEN,
+      });
+    }
+
+    if (this.scopeResolver) {
+      await this.scopeResolver.enforceReviewerScope(
+        reviewerUserId,
+        record.userId,
+        new Date(record.workDate),
+      );
+    }
+
+    if (
+      record.morningSubmittedAt == null ||
+      record.initialDailyStatus !== DailyRiskStatus.NOT_APPLICABLE_NO_COMMITMENT ||
+      (record.commitments && record.commitments.length > 0)
+    ) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Catatan harian ini bukan merupakan pengajuan 0 Komitmen yang dapat diperiksa.',
+        statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+    }
+
+    const now = this.clockService.now();
+    const currentStatus = record.zeroCommitmentReviewStatus;
+    const isReopenExpired =
+      currentStatus === ZeroCommitmentReviewStatus.REJECTED_REOPENED &&
+      record.morningReopenedUntil != null &&
+      new Date(record.morningReopenedUntil) <= now;
+
+    const canDecide =
+      currentStatus === null ||
+      currentStatus === ZeroCommitmentReviewStatus.PENDING ||
+      (isReopenExpired && dto.decision === 'REJECT_AS_VIOLATION');
+
+    if (!canDecide) {
+      throw new AppException({
+        code: ErrorCode.BUSINESS_RULE_ALREADY_SUBMITTED,
+        message: 'Pengajuan 0 Komitmen ini sudah diputuskan sebelumnya.',
+        statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+    }
+
+    const trimmedNote = dto.note?.trim() || '';
+    if (
+      (dto.decision === 'REJECT_AND_REOPEN' || dto.decision === 'REJECT_AS_VIOLATION') &&
+      trimmedNote.length < 5
+    ) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Alasan atau catatan penolakan wajib diisi minimal 5 karakter.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const todayStr = this.clockService.todayString('Asia/Jakarta');
+    const recordDateStr = new Date(record.workDate).toISOString().split('T')[0];
+
+    const timingPolicy = await this.policyService.getActivePolicy(
+      PolicyCategory.CHECKIN_TIMING,
+      new Date(recordDateStr),
+    );
+    const timingConfig = timingPolicy.configurationValues;
+    const { currentTimeStr, eodLockCutoff } = this.formatWibTime(timingConfig);
+
+    let reviewerName = 'Atasan';
+    if ((this.prisma as any).user?.findUnique) {
+      try {
+        const rev = await (this.prisma as any).user.findUnique({
+          where: { id: reviewerUserId },
+          select: { fullName: true },
+        });
+        if (rev?.fullName) reviewerName = rev.fullName;
+      } catch {
+        // Gunakan label bawaan
+      }
+    }
+
+    const employeeName = (record as any).user?.fullName || 'Karyawan';
+
+    if (dto.decision === 'APPROVE') {
+      const updated = await this.prisma.$transaction(async (tx: any) => {
+        const saved = await tx.dailyAccountabilityRecord.update({
+          where: { id: record.id },
+          data: {
+            zeroCommitmentReviewStatus: ZeroCommitmentReviewStatus.APPROVED,
+            zeroCommitmentReviewedById: reviewerUserId,
+            zeroCommitmentReviewedAt: now,
+            zeroCommitmentReviewNote: trimmedNote || null,
+            morningReopenedUntil: null,
+          },
+        });
+
+        if (tx.auditLog?.create) {
+          await tx.auditLog.create({
+            data: {
+              actorUserId: reviewerUserId,
+              actionCode: 'ZERO_COMMITMENT_APPROVED',
+              relatedEntityType: 'daily_accountability_records',
+              relatedEntityId: record.id,
+              valueAfter: {
+                targetUserId: record.userId,
+                workDate: recordDateStr,
+                decision: dto.decision,
+                note: trimmedNote || null,
+              },
+            },
+          });
+        }
+        return saved;
+      });
+
+      if ((this.prisma as any).notification?.create) {
+        try {
+          await (this.prisma as any).notification.create({
+            data: {
+              recipientUserId: record.userId,
+              triggerType: 'ZERO_COMMITMENT_APPROVED',
+              channel: NotificationChannel.IN_APP_CENTER,
+              title: 'Pengajuan 0 Komitmen Disetujui',
+              message: `Pengajuan 0 Komitmen Anda pada ${recordDateStr} telah disetujui oleh ${reviewerName}.${trimmedNote ? ` Catatan: "${trimmedNote}"` : ''} Anda tidak wajib mengirim Evaluasi Sore kosong hari ini kecuali ada Pekerjaan Tambahan.`,
+              actionUrl: '/daily/morning',
+              relatedEntityType: 'daily_accountability_records',
+              relatedEntityId: record.id,
+              status: NotificationStatus.SENT,
+              sentAt: now,
+            },
+          });
+        } catch {
+          // Abaikan error notifikasi
+        }
+      }
+
+      return {
+        recordId: updated.id,
+        reviewStatus: ZeroCommitmentReviewStatus.APPROVED,
+        reviewedAt: now.toISOString(),
+        reviewNote: trimmedNote || null,
+        morningReopenedUntil: null,
+        message: `Pengajuan 0 Komitmen milik ${employeeName} telah disetujui.`,
+      };
+    }
+
+    if (dto.decision === 'REJECT_AND_REOPEN') {
+      if (recordDateStr !== todayStr || record.eodSubmittedAt != null || currentTimeStr > eodLockCutoff) {
+        throw new AppException({
+          code: ErrorCode.BUSINESS_RULE_CUTOFF_LOCKED,
+          message:
+            'Pembukaan ulang pengisian Komitmen Pagi hanya berlaku di hari yang sama sebelum batas kunci Evaluasi Sore. Gunakan pilihan "Tolak sebagai Pelanggaran" jika hari kerja sudah berakhir.',
+          statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+        });
+      }
+
+      const [eodHour, eodMin] = eodLockCutoff.split(':').map((v) => Number(v) || 0);
+      const eodCutoffDate = new Date(
+        `${recordDateStr}T${String(eodHour).padStart(2, '0')}:${String(eodMin).padStart(2, '0')}:00+07:00`,
+      );
+      const plus60Min = new Date(now.getTime() + 60 * 60 * 1000);
+      const reopenedUntil = plus60Min < eodCutoffDate ? plus60Min : eodCutoffDate;
+
+      const reopenDeadlineWib = reopenedUntil.toLocaleTimeString('en-GB', {
+        timeZone: 'Asia/Jakarta',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+
+      const updated = await this.prisma.$transaction(async (tx: any) => {
+        const saved = await tx.dailyAccountabilityRecord.update({
+          where: { id: record.id },
+          data: {
+            zeroCommitmentReviewStatus: ZeroCommitmentReviewStatus.REJECTED_REOPENED,
+            zeroCommitmentReviewedById: reviewerUserId,
+            zeroCommitmentReviewedAt: now,
+            zeroCommitmentReviewNote: trimmedNote,
+            morningReopenedUntil: reopenedUntil,
+          },
+        });
+
+        if (tx.auditLog?.create) {
+          await tx.auditLog.create({
+            data: {
+              actorUserId: reviewerUserId,
+              actionCode: 'ZERO_COMMITMENT_REJECTED_REOPENED',
+              relatedEntityType: 'daily_accountability_records',
+              relatedEntityId: record.id,
+              valueAfter: {
+                targetUserId: record.userId,
+                workDate: recordDateStr,
+                decision: dto.decision,
+                note: trimmedNote,
+                morningReopenedUntil: reopenedUntil.toISOString(),
+              },
+            },
+          });
+        }
+        return saved;
+      });
+
+      if ((this.prisma as any).notification?.create) {
+        try {
+          await (this.prisma as any).notification.create({
+            data: {
+              recipientUserId: record.userId,
+              triggerType: 'ZERO_COMMITMENT_REJECTED_REOPENED',
+              channel: NotificationChannel.IN_APP_CENTER,
+              title: '0 Komitmen Ditolak — Segera Isi Komitmen Pagi',
+              message: `${reviewerName} menolak pengajuan 0 Komitmen Anda (${recordDateStr}) dan membuka kembali formulir Komitmen Pagi selama 60 menit hingga pukul ${reopenDeadlineWib} WIB. Catatan atasan: "${trimmedNote}". Pengiriman akan tercatat dengan status Terlambat.`,
+              actionUrl: '/daily/morning',
+              relatedEntityType: 'daily_accountability_records',
+              relatedEntityId: record.id,
+              status: NotificationStatus.SENT,
+              sentAt: now,
+            },
+          });
+        } catch {
+          // Abaikan error notifikasi
+        }
+      }
+
+      return {
+        recordId: updated.id,
+        reviewStatus: ZeroCommitmentReviewStatus.REJECTED_REOPENED,
+        reviewedAt: now.toISOString(),
+        reviewNote: trimmedNote,
+        morningReopenedUntil: reopenedUntil.toISOString(),
+        message: `Formulir Komitmen Pagi milik ${employeeName} dibuka kembali hingga pukul ${reopenDeadlineWib} WIB.`,
+      };
+    }
+
+    // Branch 3: REJECT_AS_VIOLATION
+    const updated = await this.prisma.$transaction(async (tx: any) => {
+      const saved = await tx.dailyAccountabilityRecord.update({
+        where: { id: record.id },
+        data: {
+          zeroCommitmentReviewStatus: ZeroCommitmentReviewStatus.REJECTED_VIOLATION,
+          zeroCommitmentReviewedById: reviewerUserId,
+          zeroCommitmentReviewedAt: now,
+          zeroCommitmentReviewNote: trimmedNote,
+          morningReopenedUntil: null,
+        },
+      });
+
+      // Catat peristiwa pelanggaran NO_SUBMISSION ke ComplianceEvent (idempoten per dailyRecord)
+      if (tx.complianceEvent?.create) {
+        const existingEvent = tx.complianceEvent.findFirst
+          ? await tx.complianceEvent.findFirst({
+              where: {
+                relatedDailyRecordId: record.id,
+                stage: ComplianceEventStage.NO_SUBMISSION,
+              },
+              select: { id: true },
+            })
+          : null;
+
+        if (!existingEvent) {
+          await tx.complianceEvent.create({
+            data: {
+              userId: record.userId,
+              eventDate: new Date(recordDateStr),
+              stage: ComplianceEventStage.NO_SUBMISSION,
+              relatedDailyRecordId: record.id,
+              policySnapshot: {
+                source: 'ZERO_COMMITMENT_REJECTED_VIOLATION',
+                reviewedByUserId: reviewerUserId,
+                reviewerName,
+                reviewNote: trimmedNote,
+                pointDeductionEligible: true,
+              },
+              followUpStatus: 'OPEN',
+            },
+          });
+        }
+      }
+
+      if (tx.auditLog?.create) {
+        await tx.auditLog.create({
+          data: {
+            actorUserId: reviewerUserId,
+            actionCode: 'ZERO_COMMITMENT_REJECTED_VIOLATION',
+            relatedEntityType: 'daily_accountability_records',
+            relatedEntityId: record.id,
+            valueAfter: {
+              targetUserId: record.userId,
+              workDate: recordDateStr,
+              decision: dto.decision,
+              note: trimmedNote,
+              complianceStage: ComplianceEventStage.NO_SUBMISSION,
+            },
+          },
+        });
+      }
+
+      return saved;
+    });
+
+    // Notifikasi ke karyawan dan seluruh tim HRGA aktif
+    if ((this.prisma as any).notification?.create) {
+      try {
+        await (this.prisma as any).notification.create({
+          data: {
+            recipientUserId: record.userId,
+            triggerType: 'ZERO_COMMITMENT_VIOLATION',
+            channel: NotificationChannel.IN_APP_CENTER,
+            title: '0 Komitmen Ditolak sebagai Pelanggaran',
+            message: `${reviewerName} menolak pengajuan 0 Komitmen Anda (${recordDateStr}) dan mencatatnya sebagai pelanggaran kepatuhan (Tidak Lapor). Catatan atasan: "${trimmedNote}".`,
+            actionUrl: '/daily/morning',
+            relatedEntityType: 'daily_accountability_records',
+            relatedEntityId: record.id,
+            status: NotificationStatus.SENT,
+            sentAt: now,
+          },
+        });
+      } catch {
+        // Abaikan error notifikasi
+      }
+
+      if ((this.prisma as any).organizationalAssignment?.findMany) {
+        try {
+          const hrgaRows = await (this.prisma as any).organizationalAssignment.findMany({
+            where: {
+              role: CanonicalRole.HRGA,
+              effectiveDate: { lte: new Date(todayStr) },
+              OR: [{ endDate: null }, { endDate: { gte: new Date(todayStr) } }],
+              user: { status: UserStatus.ACTIVE },
+            },
+            select: { userId: true },
+          });
+          const hrgaIds = new Set<string>(
+            (hrgaRows || [])
+              .map((h: any) => h?.userId)
+              .filter((id: any) => Boolean(id) && id !== record.userId && id !== reviewerUserId),
+          );
+          for (const hrgaUserId of hrgaIds) {
+            await (this.prisma as any).notification.create({
+              data: {
+                recipientUserId: hrgaUserId,
+                triggerType: 'ZERO_COMMITMENT_VIOLATION',
+                channel: NotificationChannel.IN_APP_CENTER,
+                title: `Pelanggaran 0 Komitmen: ${employeeName}`,
+                message: `${reviewerName} menolak pengajuan 0 Komitmen milik ${employeeName} (${recordDateStr}) sebagai pelanggaran (Tidak Lapor). Catatan: "${trimmedNote}". Peristiwa telah masuk ke Antrean Kepatuhan HRGA.`,
+                actionUrl: '/hrga/compliance',
+                relatedEntityType: 'daily_accountability_records',
+                relatedEntityId: record.id,
+                status: NotificationStatus.SENT,
+                sentAt: now,
+              },
+            });
+          }
+        } catch {
+          // Abaikan error notifikasi HRGA
+        }
+      }
+    }
+
+    return {
+      recordId: updated.id,
+      reviewStatus: ZeroCommitmentReviewStatus.REJECTED_VIOLATION,
+      reviewedAt: now.toISOString(),
+      reviewNote: trimmedNote,
+      morningReopenedUntil: null,
+      message: `Pengajuan 0 Komitmen milik ${employeeName} ditolak dan dicatat ke Antrean Kepatuhan HRGA.`,
+    };
   }
 
   async submitTodayAdditionalWork(userId: string, dto: SubmitAdditionalWorkDto) {
@@ -1763,6 +2395,9 @@ export class DailyService {
         },
       },
       include: {
+        zeroCommitmentReviewedBy: {
+          select: { id: true, fullName: true },
+        },
         commitments: {
           include: {
             evidences: {
@@ -2037,6 +2672,9 @@ export class DailyService {
         },
       },
       include: {
+        zeroCommitmentReviewedBy: {
+          select: { id: true, fullName: true },
+        },
         commitments: {
           orderBy: { sequenceNo: 'asc' },
           include: {

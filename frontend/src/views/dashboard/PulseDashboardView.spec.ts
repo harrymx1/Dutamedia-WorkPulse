@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils';
 import PulseDashboardView from './PulseDashboardView.vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { createRouter, createWebHistory } from 'vue-router';
+import { useAuthStore } from '../../stores/auth';
 
 describe('PulseDashboardView.vue (Prototipe 08 / EP12 - Pulse Dashboard & Exception Radar)', () => {
   let router: any;
@@ -592,5 +593,115 @@ describe('PulseDashboardView.vue (Prototipe 08 / EP12 - Pulse Dashboard & Except
     expect(panelText).toContain('Carry-Over Berulang · Hari ke-3');
     expect(panelText).toContain('Selesai Hari Ini');
     expect(panelText).not.toContain('Tanpa Blocker Sah');
+  });
+
+  it('renders zero-commitment review panel with 3 decision buttons and submits manager review decision (Fase 1.4 / K-04)', async () => {
+    const auth = useAuthStore();
+    auth.user = {
+      id: 'u-head',
+      fullName: 'Arif Budiman',
+      email: 'head.eng@dutamedia.com',
+      role: 'HEAD',
+      function: 'Engineering',
+      status: 'ACTIVE',
+    };
+
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (String(url).includes('/daily/records/rec-z-1/review-zero-commitment') && init?.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: {
+              recordId: 'rec-z-1',
+              reviewStatus: 'REJECTED_REOPENED',
+              message: 'Formulir Komitmen Pagi dibuka kembali hingga pukul 11:00 WIB.',
+            },
+          }),
+        });
+      }
+      if (String(url).includes('/dashboard/metrics')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: {
+              date: '2026-12-14',
+              period: 'today',
+              totalEmployees: 3,
+              submittedCount: 1,
+              noSubmissionCount: 2,
+              amberCommitmentsCount: 0,
+              redCommitmentsCount: 0,
+              unacknowledgedBlockersCount: 0,
+              completionRatePercent: 33,
+              warnings: [],
+              notSubmittedList: [],
+              carryOverList: [],
+              teamOutputs: [],
+              attentionItems: [],
+              zeroCommitmentReviews: [
+                {
+                  recordId: 'rec-z-1',
+                  userId: 'u-budi',
+                  fullName: 'Budi Santoso',
+                  jobTitle: 'Backend Developer',
+                  function: 'Engineering',
+                  workDate: '2026-12-14',
+                  morningSubmittedAt: '2026-12-14T01:30:00.000Z',
+                  zeroCommitmentReason: 'Pelatihan internal seharian penuh',
+                  reviewStatus: 'PENDING',
+                  reviewedByName: null,
+                  reviewedAt: null,
+                  reviewNote: null,
+                  morningReopenedUntil: null,
+                  isReopenExpired: false,
+                  canReopenToday: true,
+                  canReview: true,
+                  additionalWorksCount: 0,
+                },
+              ],
+            },
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ success: true, data: [] }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(PulseDashboardView, {
+      global: { plugins: [router], stubs: { RouterLink: true } },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    const panel = wrapper.find('[data-testid="zero-commitment-review-panel"]');
+    expect(panel.exists()).toBe(true);
+    expect(panel.text()).toContain('Budi Santoso');
+    expect(panel.text()).toContain('Pelatihan internal seharian penuh');
+    expect(wrapper.find('[data-testid="btn-zero-approve-rec-z-1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="btn-zero-reopen-rec-z-1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="btn-zero-violation-rec-z-1"]').exists()).toBe(true);
+
+    // Isi catatan lalu klik Tolak & Minta Isi Komitmen Sekarang
+    await wrapper
+      .find('[data-testid="zero-review-note-rec-z-1"]')
+      .setValue('Pelatihan baru mulai jam 13.00, silakan isi komitmen pagi');
+    await wrapper.find('[data-testid="btn-zero-reopen-rec-z-1"]').trigger('click');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const reviewCall = fetchMock.mock.calls.find(
+      ([u, o]) => String(u).includes('/daily/records/rec-z-1/review-zero-commitment') && o?.method === 'POST',
+    );
+    expect(reviewCall).toBeDefined();
+    expect(JSON.parse(String(reviewCall?.[1]?.body))).toEqual({
+      decision: 'REJECT_AND_REOPEN',
+      note: 'Pelatihan baru mulai jam 13.00, silakan isi komitmen pagi',
+    });
   });
 });

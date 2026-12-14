@@ -210,6 +210,7 @@ export class DashboardService {
           orderBy: { createdAt: 'asc' },
         },
         user: { select: { id: true, fullName: true } },
+        zeroCommitmentReviewedBy: { select: { id: true, fullName: true } },
       },
       orderBy: { workDate: 'desc' },
     });
@@ -822,8 +823,15 @@ export class DashboardService {
       const hasSubmittedMorning = Boolean(
         endDateRec && (endDateRec.isMorningSubmitted || endDateRec.morningSubmittedAt),
       );
+      const isApprovedZeroNoAddWork = Boolean(
+        endDateRec &&
+          endDateRec.initialDailyStatus === 'NOT_APPLICABLE_NO_COMMITMENT' &&
+          endDateRec.zeroCommitmentReviewStatus === 'APPROVED' &&
+          ((endDateRec as any).additionalWorks?.length || 0) === 0,
+      );
       const hasSubmittedEod = Boolean(
-        endDateRec && (endDateRec.isEodSubmitted || endDateRec.eodSubmittedAt),
+        (endDateRec && (endDateRec.isEodSubmitted || endDateRec.eodSubmittedAt)) ||
+          (hasSubmittedMorning && isApprovedZeroNoAddWork),
       );
 
       if (!hasSubmittedMorning || !hasSubmittedEod) {
@@ -1274,6 +1282,87 @@ export class DashboardService {
         a.fullName.localeCompare(b.fullName),
     );
 
+    // Daftar pemeriksaan pengajuan 0 Komitmen (Fase 1.4 / R-01, K-04, K-06)
+    const nowInstant =
+      typeof this.clockService.now === 'function' ? this.clockService.now() : new Date();
+    const todayWibStr =
+      typeof this.clockService.todayString === 'function'
+        ? this.clockService.todayString('Asia/Jakarta')
+        : range.endStr;
+    const currentWibTimeStr = nowInstant.toLocaleTimeString('en-GB', {
+      timeZone: 'Asia/Jakarta',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+
+    const zeroCommitmentReviews = (todayRecords as any[])
+      .filter(
+        (r) =>
+          r.morningSubmittedAt != null &&
+          r.initialDailyStatus === 'NOT_APPLICABLE_NO_COMMITMENT' &&
+          (!Array.isArray(r.commitments) || r.commitments.length === 0),
+      )
+      .map((r) => {
+        const uid = String(r.userId || '');
+        const a = assignmentByUserId.get(uid);
+        const uInfo = userJobMap.get(uid);
+        const workDateStr = toDateKey(r.workDate) || todayWibStr;
+        const reviewStatus = String(r.zeroCommitmentReviewStatus || 'PENDING');
+        const reopenedUntilIso = r.morningReopenedUntil
+          ? new Date(r.morningReopenedUntil).toISOString()
+          : null;
+        const isReopenExpired =
+          reviewStatus === 'REJECTED_REOPENED' &&
+          r.morningReopenedUntil != null &&
+          new Date(r.morningReopenedUntil) <= nowInstant;
+        const eodLockCutoff = String(
+          (r.policySnapshot as any)?.eodLockCutoff || '21:00',
+        );
+        const canReopenToday =
+          workDateStr === todayWibStr &&
+          !r.eodSubmittedAt &&
+          currentWibTimeStr <= eodLockCutoff;
+
+        return {
+          recordId: r.id,
+          userId: uid,
+          fullName: r.user?.fullName || a?.user?.fullName || uInfo?.fullName || 'Karyawan',
+          jobTitle: a?.jobTitle || (r.orgContextSnapshot as any)?.jobTitle || uInfo?.jobTitle || 'Staf',
+          function: a?.function || (r.orgContextSnapshot as any)?.function || uInfo?.function || 'Engineering',
+          workDate: workDateStr,
+          morningSubmittedAt: r.morningSubmittedAt
+            ? new Date(r.morningSubmittedAt).toISOString()
+            : null,
+          zeroCommitmentReason: r.zeroCommitmentReason || '',
+          reviewStatus,
+          reviewedByName: r.zeroCommitmentReviewedBy?.fullName || null,
+          reviewedAt: r.zeroCommitmentReviewedAt
+            ? new Date(r.zeroCommitmentReviewedAt).toISOString()
+            : null,
+          reviewNote: r.zeroCommitmentReviewNote || null,
+          morningReopenedUntil: reopenedUntilIso,
+          isReopenExpired,
+          canReopenToday,
+          canReview: Boolean(!options?.userId || uid !== options.userId),
+          additionalWorksCount: Array.isArray(r.additionalWorks) ? r.additionalWorks.length : 0,
+        };
+      });
+
+    const zeroReviewOrderRank = (item: { reviewStatus: string; isReopenExpired: boolean }) => {
+      if (item.reviewStatus === 'PENDING') return 0;
+      if (item.reviewStatus === 'REJECTED_REOPENED' && item.isReopenExpired) return 1;
+      if (item.reviewStatus === 'REJECTED_REOPENED') return 2;
+      if (item.reviewStatus === 'REJECTED_VIOLATION') return 3;
+      return 4;
+    };
+    zeroCommitmentReviews.sort(
+      (a, b) =>
+        zeroReviewOrderRank(a) - zeroReviewOrderRank(b) ||
+        b.workDate.localeCompare(a.workDate) ||
+        a.fullName.localeCompare(b.fullName),
+    );
+
     return {
       date: range.endStr,
       period: range.period,
@@ -1303,6 +1392,7 @@ export class DashboardService {
       carryOverList,
       warnings,
       teamOutputs,
+      zeroCommitmentReviews,
       commitments: {
         total: allCommitments.length,
         greenCount,

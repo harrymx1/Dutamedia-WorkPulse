@@ -26,6 +26,7 @@ import {
   SubmitAdditionalWorkDto,
 } from '../dto/submit-additional-work.dto';
 import { SubmitEodOutcomeDto } from '../dto/submit-eod-outcome.dto';
+import { ReviewZeroCommitmentDto } from '../dto/review-zero-commitment.dto';
 import { AuthGuard } from '../../auth/guards/auth.guard';
 import { CsrfGuard } from '../../auth/guards/csrf.guard';
 import { ScopeResolverService } from '../../organization/services/scope-resolver.service';
@@ -98,6 +99,15 @@ export class DailyController {
   @Post('morning')
   async submitMorningCheckin(@Req() req: any, @Body() dto: SubmitMorningCheckinDto) {
     return this.dailyService.submitMorningCheckin(req.user.id, dto);
+  }
+
+  @Post('records/:id/review-zero-commitment')
+  async reviewZeroCommitment(
+    @Req() req: any,
+    @Param('id') recordId: string,
+    @Body() dto: ReviewZeroCommitmentDto,
+  ) {
+    return this.dailyService.reviewZeroCommitment(req.user.id, recordId, dto);
   }
 
   @Post('records/:id/additional-work')

@@ -1515,5 +1515,224 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
         divisionLabel: 'Engineering',
       });
     });
+
+    it('menetapkan status PENDING saat 0 Komitmen dikirim & mengalihkan notifikasi ke Reviewer Sementara + Atasan N+1 bila atasan cuti (Fase 1.4 / DEC-014, K-06)', async () => {
+      mockPrisma.organizationalAssignment.findFirst
+        .mockResolvedValueOnce({
+          role: 'EMPLOYEE',
+          function: 'Engineering',
+          jobTitle: 'Backend Developer',
+          directManagerId: 'mgr-cuti',
+        })
+        .mockResolvedValueOnce({
+          directManagerId: 'head-eng',
+        });
+
+      mockPrisma.leaveRequest = {
+        findFirst: vi.fn().mockImplementation(async ({ where }: any) => {
+          if (where?.userId === 'mgr-cuti') return { id: 'lv-mgr' };
+          return null;
+        }),
+      };
+      mockPrisma.temporaryReviewerAssignment = {
+        findMany: vi.fn().mockResolvedValue([{ delegateUserId: 'temp-rev-1' }]),
+      };
+      mockPrisma.user = {
+        findUnique: vi.fn().mockResolvedValue({ fullName: 'Budi Santoso' }),
+      };
+      mockPrisma.notification = {
+        create: vi.fn().mockResolvedValue({ id: 'notif-1' }),
+      };
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue(null);
+      mockPrisma.dailyAccountabilityRecord.create.mockResolvedValue({ id: 'rec-zero-1' });
+      mockPrisma.dailyAccountabilityRecord.findUniqueOrThrow.mockResolvedValue({
+        id: 'rec-zero-1',
+        initialDailyStatus: DailyRiskStatus.NOT_APPLICABLE_NO_COMMITMENT,
+        zeroCommitmentReviewStatus: 'PENDING',
+        commitments: [],
+        additionalWorks: [],
+      });
+
+      await service.submitMorningCheckin('usr-1', {
+        workDate: '2026-10-28',
+        commitments: [],
+        zeroCommitmentReason: 'Mengikuti pelatihan keamanan jaringan eksternal seharian penuh',
+      });
+
+      expect(mockPrisma.dailyAccountabilityRecord.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            zeroCommitmentReviewStatus: 'PENDING',
+          }),
+        }),
+      );
+
+      const notifiedRecipients = mockPrisma.notification.create.mock.calls.map(
+        (c: any) => c[0]?.data?.recipientUserId,
+      );
+      expect(notifiedRecipients).toContain('temp-rev-1');
+      expect(notifiedRecipients).toContain('head-eng');
+      expect(notifiedRecipients).not.toContain('mgr-cuti');
+    });
+
+    it('menangani 3 keputusan pemeriksaan 0 Komitmen (APPROVE, REJECT_AND_REOPEN + isi ulang LATE, REJECT_AS_VIOLATION) serta izin Additional Work (Fase 1.4 / K-04)', async () => {
+      mockPrisma.user = {
+        findUnique: vi.fn().mockResolvedValue({ fullName: 'Arif Budiman' }),
+      };
+      mockPrisma.notification = {
+        create: vi.fn().mockResolvedValue({ id: 'n-1' }),
+      };
+      mockPrisma.auditLog = {
+        create: vi.fn().mockResolvedValue({ id: 'aud-1' }),
+      };
+      mockPrisma.complianceEvent = {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: 'ce-1' }),
+      };
+      mockPrisma.organizationalAssignment.findMany = vi
+        .fn()
+        .mockResolvedValue([{ userId: 'hrga-1' }]);
+
+      const baseZeroRecord = {
+        id: 'rec-zero-review',
+        userId: 'usr-emp',
+        workDate: new Date('2026-10-28T00:00:00.000Z'),
+        morningSubmittedAt: new Date('2026-10-28T01:20:00.000Z'),
+        eodSubmittedAt: null,
+        initialDailyStatus: DailyRiskStatus.NOT_APPLICABLE_NO_COMMITMENT,
+        zeroCommitmentReason: 'Alasan tidak menetapkan komitmen',
+        zeroCommitmentReviewStatus: 'PENDING',
+        morningReopenedUntil: null,
+        user: { id: 'usr-emp', fullName: 'Siti Rahayu' },
+        commitments: [],
+        additionalWorks: [],
+      };
+
+      // 0. Tolak self-approval
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValueOnce(baseZeroRecord);
+      await expect(
+        service.reviewZeroCommitment('usr-emp', 'rec-zero-review', { decision: 'APPROVE' }),
+      ).rejects.toThrow('milik Anda sendiri');
+
+      // 1. APPROVE
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValueOnce(baseZeroRecord);
+      mockPrisma.dailyAccountabilityRecord.update.mockResolvedValueOnce({
+        ...baseZeroRecord,
+        zeroCommitmentReviewStatus: 'APPROVED',
+      });
+      const approvedRes = await service.reviewZeroCommitment('mgr-1', 'rec-zero-review', {
+        decision: 'APPROVE',
+        note: 'Silakan ikuti pelatihan sampai selesai',
+      });
+      expect(approvedRes.reviewStatus).toBe('APPROVED');
+
+      // 1B. Additional Work tetap diizinkan walau pagi 0 Komitmen (K-04)
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+        ...baseZeroRecord,
+        zeroCommitmentReviewStatus: 'APPROVED',
+      });
+      mockPrisma.additionalWork.create.mockResolvedValue({
+        id: 'aw-1',
+        taskText: 'Bantu perbaikan bug mendadak dari klien',
+        reason: 'OPERATIONAL_INCIDENT',
+      });
+      const addWorkRes = await service.submitTodayAdditionalWork('usr-emp', {
+        taskText: 'Bantu perbaikan bug mendadak dari klien',
+        reason: 'OPERATIONAL_INCIDENT' as any,
+        noBeforeEvidenceDeclared: true,
+      });
+      expect(addWorkRes.id).toBe('aw-1');
+
+      // 2. REJECT_AND_REOPEN -> membuka ulang 60 menit -> isi ulang komitmen pasca cut-off tercatat LATE
+      mockClock.now = vi.fn(() => new Date('2026-10-28T03:00:00.000Z')); // 10:00 WIB (lewat cut-off 09:30)
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValueOnce(baseZeroRecord);
+      mockPrisma.dailyAccountabilityRecord.update.mockResolvedValueOnce({
+        ...baseZeroRecord,
+        zeroCommitmentReviewStatus: 'REJECTED_REOPENED',
+      });
+      const reopenRes = await service.reviewZeroCommitment('mgr-1', 'rec-zero-review', {
+        decision: 'REJECT_AND_REOPEN',
+        note: 'Pelatihan baru mulai jam 13.00, silakan isi komitmen pagi dulu',
+      });
+      expect(reopenRes.reviewStatus).toBe('REJECTED_REOPENED');
+      expect(reopenRes.morningReopenedUntil).toBe('2026-10-28T04:00:00.000Z'); // +60 menit
+
+      // Karyawan mengirim komitmen ulang pada 10:15 WIB (dalam jendela 60 menit)
+      mockClock.now = vi.fn(() => new Date('2026-10-28T03:15:00.000Z'));
+      const reopenedRecord = {
+        ...baseZeroRecord,
+        zeroCommitmentReviewStatus: 'REJECTED_REOPENED',
+        zeroCommitmentReviewedById: 'mgr-1',
+        morningReopenedUntil: new Date('2026-10-28T04:00:00.000Z'),
+      };
+      // Tolak bila karyawan coba kirim 0 Komitmen lagi saat jendela isi ulang
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValueOnce(reopenedRecord);
+      await expect(
+        service.submitMorningCheckin('usr-emp', {
+          workDate: '2026-10-28',
+          commitments: [],
+          zeroCommitmentReason: 'Tetap coba kirim nol komitmen lagi',
+        }),
+      ).rejects.toThrow('wajib mengisi komitmen kerja harian');
+
+      // Terima komitmen nyata & catat LATE
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValueOnce(reopenedRecord);
+      mockPrisma.commitment.create.mockResolvedValue({ id: 'c-reopen-1' });
+      mockPrisma.dailyAccountabilityRecord.findUniqueOrThrow.mockResolvedValue({
+        id: 'rec-zero-review',
+        morningTiming: 'LATE',
+        initialDailyStatus: DailyRiskStatus.GREEN,
+        commitments: [{ id: 'c-reopen-1', taskText: 'Selesaikan PR modul autentikasi' }],
+        additionalWorks: [],
+      });
+
+      const resubmitted = await service.submitMorningCheckin('usr-emp', {
+        workDate: '2026-10-28',
+        commitments: [
+          {
+            taskText: 'Selesaikan PR modul autentikasi',
+            initialRisk: CommitmentRisk.GREEN,
+            noBeforeEvidenceDeclared: true,
+          },
+        ],
+      });
+      expect(resubmitted.morningTiming).toBe('LATE');
+      expect(mockPrisma.dailyAccountabilityRecord.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            morningTiming: 'LATE',
+            morningReopenedUntil: null,
+          }),
+        }),
+      );
+
+      // 3. REJECT_AS_VIOLATION -> mencatat ComplianceEvent NO_SUBMISSION & kirim notif ke karyawan + HRGA
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValueOnce(baseZeroRecord);
+      mockPrisma.dailyAccountabilityRecord.update.mockResolvedValueOnce({
+        ...baseZeroRecord,
+        zeroCommitmentReviewStatus: 'REJECTED_VIOLATION',
+      });
+      mockPrisma.notification.create.mockClear();
+
+      const violationRes = await service.reviewZeroCommitment('mgr-1', 'rec-zero-review', {
+        decision: 'REJECT_AS_VIOLATION',
+        note: 'Tidak ada jadwal pelatihan maupun penugasan yang disetujui hari ini',
+      });
+      expect(violationRes.reviewStatus).toBe('REJECTED_VIOLATION');
+      expect(mockPrisma.complianceEvent.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            userId: 'usr-emp',
+            stage: 'NO_SUBMISSION',
+            relatedDailyRecordId: 'rec-zero-review',
+          }),
+        }),
+      );
+      const violationNotifTargets = mockPrisma.notification.create.mock.calls.map(
+        (c: any) => c[0]?.data?.recipientUserId,
+      );
+      expect(violationNotifTargets).toContain('usr-emp');
+      expect(violationNotifTargets).toContain('hrga-1');
+    });
   });
 });

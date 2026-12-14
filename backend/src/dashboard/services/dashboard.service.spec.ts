@@ -840,4 +840,113 @@ describe('DashboardService (WP-EP12 / Executive Pulse Dashboard & Project Risk R
     );
     expect(falseRecurringWarn).toBeUndefined();
   });
+
+  it('returns zeroCommitmentReviews queue and exempts APPROVED 0-commitment without additional work from missing EOD (Fase 1.4 / K-04)', async () => {
+    mockClock.todayString = vi.fn(() => '2026-12-14');
+    mockClock.now = vi.fn(() => new Date('2026-12-14T03:00:00.000Z')); // 10:00 WIB
+    mockPrisma.user.count.mockResolvedValue(3);
+    mockPrisma.organizationalAssignment = {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          userId: 'u-pending',
+          role: 'EMPLOYEE',
+          function: 'Engineering',
+          jobTitle: 'Backend Developer',
+          employmentStatus: 'PERMANENT',
+          user: { id: 'u-pending', fullName: 'Budi Pending' },
+        },
+        {
+          userId: 'u-approved-clean',
+          role: 'EMPLOYEE',
+          function: 'Engineering',
+          jobTitle: 'Frontend Developer',
+          employmentStatus: 'PERMANENT',
+          user: { id: 'u-approved-clean', fullName: 'Siti Disetujui' },
+        },
+        {
+          userId: 'u-approved-addwork',
+          role: 'EMPLOYEE',
+          function: 'Engineering',
+          jobTitle: 'QA Engineer',
+          employmentStatus: 'PERMANENT',
+          user: { id: 'u-approved-addwork', fullName: 'Raka Tambahan' },
+        },
+      ]),
+    };
+    mockPrisma.dailyAccountabilityRecord.findMany.mockResolvedValue([
+      {
+        id: 'rec-pending',
+        userId: 'u-pending',
+        workDate: new Date('2026-12-14T00:00:00.000Z'),
+        morningSubmittedAt: new Date('2026-12-14T01:30:00.000Z'),
+        eodSubmittedAt: null,
+        initialDailyStatus: 'NOT_APPLICABLE_NO_COMMITMENT',
+        zeroCommitmentReason: 'Pelatihan internal seharian',
+        zeroCommitmentReviewStatus: 'PENDING',
+        policySnapshot: { eodLockCutoff: '21:00' },
+        user: { id: 'u-pending', fullName: 'Budi Pending' },
+        commitments: [],
+        additionalWorks: [],
+      },
+      {
+        id: 'rec-approved-clean',
+        userId: 'u-approved-clean',
+        workDate: new Date('2026-12-14T00:00:00.000Z'),
+        morningSubmittedAt: new Date('2026-12-14T01:25:00.000Z'),
+        eodSubmittedAt: null,
+        initialDailyStatus: 'NOT_APPLICABLE_NO_COMMITMENT',
+        zeroCommitmentReason: 'Workshop arsitektur klien seharian',
+        zeroCommitmentReviewStatus: 'APPROVED',
+        zeroCommitmentReviewedBy: { id: 'u-head', fullName: 'Arif Budiman' },
+        policySnapshot: { eodLockCutoff: '21:00' },
+        user: { id: 'u-approved-clean', fullName: 'Siti Disetujui' },
+        commitments: [],
+        additionalWorks: [],
+      },
+      {
+        id: 'rec-approved-addwork',
+        userId: 'u-approved-addwork',
+        workDate: new Date('2026-12-14T00:00:00.000Z'),
+        morningSubmittedAt: new Date('2026-12-14T01:20:00.000Z'),
+        eodSubmittedAt: null,
+        initialDailyStatus: 'NOT_APPLICABLE_NO_COMMITMENT',
+        zeroCommitmentReason: 'Awalnya pelatihan pagi, siang ada tugas dadakan',
+        zeroCommitmentReviewStatus: 'APPROVED',
+        policySnapshot: { eodLockCutoff: '21:00' },
+        user: { id: 'u-approved-addwork', fullName: 'Raka Tambahan' },
+        commitments: [],
+        additionalWorks: [
+          {
+            id: 'aw-1',
+            taskText: 'Bantu verifikasi bug produksi',
+            reason: 'OPERATIONAL_INCIDENT',
+            evidences: [],
+          },
+        ],
+      },
+    ]);
+    mockPrisma.blockerTicket.findMany.mockResolvedValue([]);
+
+    const pulse = await service.getPulseMetrics({
+      userId: 'u-head',
+      userRole: 'HEAD',
+      userFunction: 'Engineering',
+      scope: 'function',
+      period: 'today',
+    });
+
+    // 1. zeroCommitmentReviews menampilkan ketiganya dengan PENDING di urutan pertama
+    expect(pulse.zeroCommitmentReviews).toHaveLength(3);
+    expect(pulse.zeroCommitmentReviews[0]).toMatchObject({
+      recordId: 'rec-pending',
+      reviewStatus: 'PENDING',
+      canReopenToday: true,
+      canReview: true,
+    });
+
+    // 2. Siti (APPROVED tanpa tugas tambahan) TIDAK masuk notSubmittedList; Raka (APPROVED + tugas tambahan) MASUK sebagai EOD_ONLY
+    const missingUserIds = pulse.notSubmittedList.map((m) => m.userId);
+    expect(missingUserIds).not.toContain('u-approved-clean');
+    expect(missingUserIds).toContain('u-approved-addwork');
+  });
 });

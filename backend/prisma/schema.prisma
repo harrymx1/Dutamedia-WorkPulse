@@ -136,6 +136,7 @@ model User {
   createdBlockerDependencies BlockerDependency[]          @relation("CreatedBlockerDependencies")
   blockerPauseActions        BlockerPauseLog[]            @relation("BlockerPauseActor")
   blockerResumeActions       BlockerPauseLog[]            @relation("BlockerResumeActor")
+  reviewedZeroCommitments    DailyAccountabilityRecord[]  @relation("ReviewedZeroCommitments")
 
   @@map("users")
 }
@@ -528,32 +529,48 @@ enum LeaveStatus {
   @@map("leave_status_enum")
 }
 
-model DailyAccountabilityRecord {
-  id                    String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId                String          @map("user_id") @db.Uuid
-  workDate              DateTime        @map("work_date") @db.Date
-  orgContextSnapshot    Json            @map("org_context_snapshot") @db.JsonB
-  policySnapshot        Json            @map("policy_snapshot") @db.JsonB
-  morningSubmittedAt    DateTime?       @map("morning_submitted_at") @db.Timestamptz()
-  eodSubmittedAt        DateTime?       @map("eod_submitted_at") @db.Timestamptz()
-  morningTiming         TimingStatus    @default(NO_SUBMISSION) @map("morning_timing")
-  eodTiming             TimingStatus    @default(NO_SUBMISSION) @map("eod_timing")
-  initialDailyStatus    DailyRiskStatus @default(NOT_APPLICABLE_NO_COMMITMENT) @map("initial_daily_status")
-  finalDailyStatus      DailyRiskStatus? @map("final_daily_status")
-  zeroCommitmentReason  String?         @map("zero_commitment_reason") @db.Text
-  morningCutoffLockedAt DateTime?       @map("morning_cutoff_locked_at") @db.Timestamptz()
-  eodCutoffLockedAt     DateTime?       @map("eod_cutoff_locked_at") @db.Timestamptz()
-  overrideReason        String?         @map("override_reason") @db.Text
-  createdAt             DateTime        @default(now()) @map("created_at") @db.Timestamptz()
-  updatedAt             DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+enum ZeroCommitmentReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED_REOPENED
+  REJECTED_VIOLATION
 
-  user             User              @relation(fields: [userId], references: [id], onDelete: Restrict)
-  commitments      Commitment[]
-  additionalWorks  AdditionalWork[]
-  complianceEvents ComplianceEvent[]
+  @@map("zero_commitment_review_status_enum")
+}
+
+model DailyAccountabilityRecord {
+  id                         String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId                     String                      @map("user_id") @db.Uuid
+  workDate                   DateTime                    @map("work_date") @db.Date
+  orgContextSnapshot         Json                        @map("org_context_snapshot") @db.JsonB
+  policySnapshot             Json                        @map("policy_snapshot") @db.JsonB
+  morningSubmittedAt         DateTime?                   @map("morning_submitted_at") @db.Timestamptz()
+  eodSubmittedAt             DateTime?                   @map("eod_submitted_at") @db.Timestamptz()
+  morningTiming              TimingStatus                @default(NO_SUBMISSION) @map("morning_timing")
+  eodTiming                  TimingStatus                @default(NO_SUBMISSION) @map("eod_timing")
+  initialDailyStatus         DailyRiskStatus             @default(NOT_APPLICABLE_NO_COMMITMENT) @map("initial_daily_status")
+  finalDailyStatus           DailyRiskStatus?            @map("final_daily_status")
+  zeroCommitmentReason       String?                     @map("zero_commitment_reason") @db.Text
+  zeroCommitmentReviewStatus ZeroCommitmentReviewStatus? @map("zero_commitment_review_status")
+  zeroCommitmentReviewedById String?                     @map("zero_commitment_reviewed_by_id") @db.Uuid
+  zeroCommitmentReviewedAt   DateTime?                   @map("zero_commitment_reviewed_at") @db.Timestamptz()
+  zeroCommitmentReviewNote   String?                     @map("zero_commitment_review_note") @db.Text
+  morningReopenedUntil       DateTime?                   @map("morning_reopened_until") @db.Timestamptz()
+  morningCutoffLockedAt      DateTime?                   @map("morning_cutoff_locked_at") @db.Timestamptz()
+  eodCutoffLockedAt          DateTime?                   @map("eod_cutoff_locked_at") @db.Timestamptz()
+  overrideReason             String?                     @map("override_reason") @db.Text
+  createdAt                  DateTime                    @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt                  DateTime                    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  user                     User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  zeroCommitmentReviewedBy User?             @relation("ReviewedZeroCommitments", fields: [zeroCommitmentReviewedById], references: [id], onDelete: SetNull)
+  commitments              Commitment[]
+  additionalWorks          AdditionalWork[]
+  complianceEvents         ComplianceEvent[]
 
   @@unique([userId, workDate], map: "uq_user_work_date")
   @@index([userId, workDate], map: "idx_dar_user_date")
+  @@index([zeroCommitmentReviewStatus, workDate], map: "idx_dar_zero_review_status")
   @@map("daily_accountability_records")
 }
 

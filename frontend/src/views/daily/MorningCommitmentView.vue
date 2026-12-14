@@ -117,6 +117,13 @@ const activeExemption = ref<ActiveExemption | null>(null);
 
 const isZeroCommitment = ref(false);
 const zeroCommitmentReason = ref('');
+const zeroCommitmentReviewStatus = ref<
+  'PENDING' | 'APPROVED' | 'REJECTED_REOPENED' | 'REJECTED_VIOLATION' | null
+>(null);
+const zeroCommitmentReviewNote = ref<string | null>(null);
+const zeroCommitmentReviewedByName = ref<string | null>(null);
+const isMorningReopenedActive = ref(false);
+const morningReopenedUntil = ref<string | null>(null);
 
 const isCopyForwardOpen = ref(false);
 const availableCarryOvers = ref<CarryOverDraft[]>([]);
@@ -166,10 +173,52 @@ const errorMessage = ref<string | null>(null);
 const isSubmittedSuccess = ref(false);
 
 const hasSubmittedMorning = computed(() => {
-  return morningSubmittedAt.value !== null && morningSubmittedAt.value !== '';
+  return (
+    morningSubmittedAt.value !== null &&
+    morningSubmittedAt.value !== '' &&
+    !isMorningReopenedActive.value
+  );
 });
 const isAutoExempted = computed(() => Boolean(activeLeave.value || activeExemption.value));
 const isFormLocked = computed(() => isMorningLocked.value || hasSubmittedMorning.value || isAutoExempted.value);
+
+const zeroCommitmentStatusMeta = computed(() => {
+  switch (zeroCommitmentReviewStatus.value) {
+    case 'APPROVED':
+      return {
+        badgeClass: 'badge-active',
+        badgeText: 'Disetujui Atasan',
+        headline: 'Pengajuan 0 Komitmen Anda telah disetujui atasan.',
+        detail:
+          'Anda tidak wajib mengirimkan Evaluasi Sore kosong hari ini, kecuali Anda mencatat Pekerjaan Tambahan di siang hari.',
+      };
+    case 'REJECTED_REOPENED':
+      return {
+        badgeClass: 'badge-warning',
+        badgeText: 'Diminta Mengisi Komitmen Ulang',
+        headline: 'Jendela pengisian ulang 60 menit telah berakhir.',
+        detail:
+          'Pengajuan 0 Komitmen Anda sebelumnya ditolak dan sempat dibuka ulang selama 60 menit. Hubungi atasan Anda jika perlu tindak lanjut.',
+      };
+    case 'REJECTED_VIOLATION':
+      return {
+        badgeClass: 'badge-danger',
+        badgeText: 'Ditolak sebagai Pelanggaran',
+        headline: 'Pengajuan 0 Komitmen Anda ditolak dan dicatat sebagai pelanggaran.',
+        detail:
+          'Catatan ketidakhadiran laporan pagi telah diteruskan ke Antrean Kepatuhan HRGA untuk tindak lanjut pembinaan.',
+      };
+    case 'PENDING':
+    default:
+      return {
+        badgeClass: 'badge-warning',
+        badgeText: 'Menunggu Pemeriksaan Atasan',
+        headline: 'Pengajuan 0 Komitmen Anda sedang menunggu pemeriksaan atasan.',
+        detail:
+          'Atasan Anda telah menerima notifikasi untuk menyetujui, membuka ulang formulir komitmen (60 menit), atau mencatatnya sebagai pelanggaran. Jika siang hari muncul tugas mendadak, Anda tetap dapat mencatatnya di tab Pekerjaan Tambahan.',
+      };
+  }
+});
 
 function formatLeaveType(type?: string): string {
   switch (type) {
@@ -259,6 +308,8 @@ async function loadTodayState() {
         morningOnTimeCutoff: string;
         morningLockCutoff: string;
         isMorningLocked: boolean;
+        isMorningReopenedActive?: boolean;
+        morningReopenedUntil?: string | null;
       };
       commitmentLimits?: {
         min: number;
@@ -281,8 +332,12 @@ async function loadTodayState() {
     currentTime.value = data.currentTime;
     morningOnTimeCutoff.value = data.cutoffTimings.morningOnTimeCutoff;
     morningLockCutoff.value = data.cutoffTimings.morningLockCutoff;
+    isMorningReopenedActive.value = Boolean(data.cutoffTimings.isMorningReopenedActive);
+    morningReopenedUntil.value = data.cutoffTimings.morningReopenedUntil || null;
     isMorningLocked.value = data.cutoffTimings.isMorningLocked;
-    isLate.value = data.currentTime > data.cutoffTimings.morningOnTimeCutoff && !data.cutoffTimings.isMorningLocked;
+    isLate.value =
+      isMorningReopenedActive.value ||
+      (data.currentTime > data.cutoffTimings.morningOnTimeCutoff && !data.cutoffTimings.isMorningLocked);
     availableCarryOvers.value = data.availableCarryOvers || [];
     tomorrowPriority.value = (data as any).tomorrowPriority || null;
     if (Array.isArray(data.availableProjects)) {
@@ -313,8 +368,15 @@ async function loadTodayState() {
       morningSubmittedAt.value = data.record.morningSubmittedAt
         ? new Date(data.record.morningSubmittedAt).toISOString()
         : null;
+      zeroCommitmentReviewStatus.value = data.record.zeroCommitmentReviewStatus || null;
+      zeroCommitmentReviewNote.value = data.record.zeroCommitmentReviewNote || null;
+      zeroCommitmentReviewedByName.value = data.record.zeroCommitmentReviewedBy?.fullName || null;
 
-      if (data.record.initialDailyStatus === 'NOT_APPLICABLE_NO_COMMITMENT') {
+      if (isMorningReopenedActive.value) {
+        isZeroCommitment.value = false;
+        zeroCommitmentReason.value = '';
+        commitmentSlots.value = Array.from({ length: minCommitments.value }, () => createEmptySlot());
+      } else if (data.record.initialDailyStatus === 'NOT_APPLICABLE_NO_COMMITMENT') {
         isZeroCommitment.value = true;
         zeroCommitmentReason.value = data.record.zeroCommitmentReason || '';
       } else if (data.record.commitments && data.record.commitments.length > 0) {
@@ -337,17 +399,23 @@ async function loadTodayState() {
           noBeforeEvidenceDeclared: Boolean(c.noBeforeEvidenceDeclared),
         }));
       }
-      isSubmittedSuccess.value = !!morningSubmittedAt.value;
+      isSubmittedSuccess.value = !!morningSubmittedAt.value && !isMorningReopenedActive.value;
     } else {
       morningSubmittedAt.value = null;
+      zeroCommitmentReviewStatus.value = null;
+      zeroCommitmentReviewNote.value = null;
+      zeroCommitmentReviewedByName.value = null;
       isSubmittedSuccess.value = false;
     }
 
     // Pemulihan atau pembersihan draf lokal sesuai status formulir
-    if (morningSubmittedAt.value || isMorningLocked.value || isAutoExempted.value) {
+    if (hasSubmittedMorning.value || isMorningLocked.value || isAutoExempted.value) {
       clearLocalDraft(true);
     } else {
       restoreLocalDraft();
+      if (isMorningReopenedActive.value) {
+        isZeroCommitment.value = false;
+      }
       ensureMinimumSlots();
       pendingScrollTarget = await applyReturnedLinkedBlocker();
     }
@@ -1012,6 +1080,22 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <!-- Alert Banner jika 0 Komitmen ditolak & dibuka ulang selama 60 menit (Fase 1.4 / K-04) -->
+      <div
+        v-else-if="isMorningReopenedActive"
+        class="alert-banner late"
+        role="alert"
+        data-testid="zero-reopened-banner"
+      >
+        <AlertTriangle :size="20" />
+        <div>
+          <strong>Diminta Mengisi Komitmen Ulang (Terbuka hingga {{ formatTime(morningReopenedUntil) }} WIB):</strong>
+          Pengajuan 0 Komitmen Anda ditolak{{ zeroCommitmentReviewedByName ? ` oleh ${zeroCommitmentReviewedByName}` : ' oleh atasan' }}.
+          <span v-if="zeroCommitmentReviewNote"> Catatan atasan: "{{ zeroCommitmentReviewNote }}".</span>
+          Silakan isi komitmen kerja harian Anda sekarang. Pengiriman pada jendela ini akan tercatat dengan status <strong>Terlambat (LATE)</strong>.
+        </div>
+      </div>
+
       <!-- Alert Banner jika terkunci karena cut-off waktu -->
       <div v-else-if="isMorningLocked" class="alert-banner locked" role="alert">
         <Lock :size="20" />
@@ -1042,16 +1126,29 @@ onUnmounted(() => {
               <div class="kicker">Komitmen Harian Resmi</div>
               <h2>Status 0 Komitmen (Bebas Komitmen Kerja Hari Ini)</h2>
             </div>
-            <span class="badge badge-neutral">0 KOMITMEN (RESMI)</span>
+            <span class="badge" :class="zeroCommitmentStatusMeta.badgeClass" data-testid="zero-review-status-badge">
+              {{ zeroCommitmentStatusMeta.badgeText }}
+            </span>
           </div>
           <div class="panel-body">
             <div class="zero-summary-card">
               <div class="zero-summary-badge-row">
-                <span class="badge badge-neutral">Bebas Komitmen (Disetujui)</span>
+                <span class="badge" :class="zeroCommitmentStatusMeta.badgeClass">
+                  {{ zeroCommitmentStatusMeta.badgeText }}
+                </span>
+                <span v-if="zeroCommitmentReviewedByName" class="zero-reviewer-hint">
+                  Diperiksa oleh {{ zeroCommitmentReviewedByName }}
+                </span>
               </div>
+              <p class="zero-status-headline">
+                <strong>{{ zeroCommitmentStatusMeta.headline }}</strong> {{ zeroCommitmentStatusMeta.detail }}
+              </p>
               <div class="zero-summary-label">Alasan Tidak Menetapkan Komitmen:</div>
               <div class="zero-summary-reason">
                 "{{ zeroCommitmentReason }}"
+              </div>
+              <div v-if="zeroCommitmentReviewNote" class="zero-review-note-box" data-testid="zero-review-note-display">
+                <strong>Catatan Atasan:</strong> "{{ zeroCommitmentReviewNote }}"
               </div>
               <div class="zero-summary-note">
                 <CheckCircle2 :size="16" class="text-green" />
@@ -1194,8 +1291,8 @@ onUnmounted(() => {
 
       <!-- Mode 2: Formulir Pengisian Komitmen Pagi (Sebelum Submit) -->
       <template v-else>
-        <!-- Zero Commitment Option Box (IMP-029) -->
-        <div class="zero-box">
+        <!-- Zero Commitment Option Box (IMP-029 & Fase 1.4) -->
+        <div v-if="!isMorningReopenedActive" class="zero-box">
         <label class="zero-label">
           <input
             type="checkbox"
@@ -1220,7 +1317,7 @@ onUnmounted(() => {
             required
           ></textarea>
           <span class="field-sub" data-testid="zero-commitment-subtext">
-            Hari Anda akan dicatat resmi sebagai <strong>Bebas Komitmen (Disetujui)</strong>, sehingga Anda tetap aman dan terbebas dari catatan Pelanggaran Pengisian (No Submission).
+            Pengajuan 0 Komitmen akan langsung dikirim ke atasan Anda untuk diperiksa (<strong>Menunggu Pemeriksaan Atasan</strong>). Jika disetujui, hari Anda dicatat resmi sebagai <strong>Bebas Komitmen (Disetujui)</strong> dan terbebas dari catatan Pelanggaran Pengisian (No Submission).
           </span>
         </div>
       </div>
@@ -3364,6 +3461,33 @@ select.input-control {
   font-size: 0.78rem;
   font-weight: 600;
   margin-bottom: 10px;
+}
+
+.zero-reviewer-hint {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin-left: 8px;
+}
+
+.zero-status-headline {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+  margin: 8px 0 12px;
+}
+
+.zero-status-headline strong {
+  color: var(--color-text-primary);
+}
+
+.zero-review-note-box {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 6px;
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border-subtle);
+  font-size: 12.5px;
+  color: var(--color-text-primary);
 }
 
 </style>

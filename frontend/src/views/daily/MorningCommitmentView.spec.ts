@@ -1385,4 +1385,90 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     expect(addBtn().exists()).toBe(false);
     expect(wrapper.text()).toContain('Batas maksimal 5 komitmen harian telah tercapai.');
   });
+
+  it('menampilkan status 0 Komitmen (Menunggu / Disetujui / Ditolak Pelanggaran) dan membuka ulang formulir saat REJECTED_REOPENED aktif (Fase 1.4 / K-04)', async () => {
+    // 1. Status PENDING -> tampil badge Menunggu Pemeriksaan Atasan
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          workDate: '2026-12-14',
+          currentTime: '08:45',
+          cutoffTimings: {
+            morningOnTimeCutoff: '09:00',
+            morningLockCutoff: '09:30',
+            isMorningLocked: false,
+            isMorningReopenedActive: false,
+          },
+          record: {
+            id: 'rec-z-1',
+            morningSubmittedAt: '2026-12-14T01:40:00.000Z',
+            initialDailyStatus: 'NOT_APPLICABLE_NO_COMMITMENT',
+            zeroCommitmentReason: 'Mengikuti pelatihan sistem internal seharian penuh',
+            zeroCommitmentReviewStatus: 'PENDING',
+            commitments: [],
+            additionalWorks: [],
+          },
+          availableCarryOvers: [],
+          activeBlockers: [],
+        },
+      }),
+    }));
+
+    const wrapperPending = mount(MorningCommitmentView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(wrapperPending.find('[data-testid="zero-review-status-badge"]').text()).toContain(
+      'Menunggu Pemeriksaan Atasan',
+    );
+
+    // 2. Status REJECTED_REOPENED aktif -> banner buka ulang tampil & formulir komitmen terbuka kembali
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          workDate: '2026-12-14',
+          currentTime: '10:15',
+          cutoffTimings: {
+            morningOnTimeCutoff: '09:00',
+            morningLockCutoff: '09:30',
+            isMorningLocked: false,
+            isMorningReopenedActive: true,
+            morningReopenedUntil: '2026-12-14T04:00:00.000Z',
+          },
+          commitmentLimits: { min: 1, max: 3, division: 'Engineering', divisionLabel: 'Engineering' },
+          record: {
+            id: 'rec-z-1',
+            morningSubmittedAt: '2026-12-14T01:40:00.000Z',
+            initialDailyStatus: 'NOT_APPLICABLE_NO_COMMITMENT',
+            zeroCommitmentReason: 'Mengikuti pelatihan sistem internal seharian penuh',
+            zeroCommitmentReviewStatus: 'REJECTED_REOPENED',
+            zeroCommitmentReviewNote: 'Pelatihan baru mulai siang, isi komitmen pagi dulu',
+            zeroCommitmentReviewedBy: { id: 'mgr-1', fullName: 'Arif Budiman' },
+            morningReopenedUntil: '2026-12-14T04:00:00.000Z',
+            commitments: [],
+            additionalWorks: [],
+          },
+          availableCarryOvers: [],
+          activeBlockers: [],
+        },
+      }),
+    }));
+
+    const wrapperReopen = mount(MorningCommitmentView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const reopenBanner = wrapperReopen.find('[data-testid="zero-reopened-banner"]');
+    expect(reopenBanner.exists()).toBe(true);
+    expect(reopenBanner.text()).toContain('Diminta Mengisi Komitmen Ulang');
+    expect(reopenBanner.text()).toContain('Pelatihan baru mulai siang');
+    // Formulir slot terbuka (tidak terkunci) dan checkbox 0 Komitmen disembunyikan selama jendela isi ulang
+    expect(wrapperReopen.find('[data-testid="zero-commitment-checkbox"]').exists()).toBe(false);
+    expect(wrapperReopen.findAll('[data-testid^="commitment-slot-card-"]').length).toBe(1);
+  });
 });
