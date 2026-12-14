@@ -831,5 +831,108 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
       const deleted = await service.deleteCompanyHoliday('usr-1', 'hol-1');
       expect(deleted).toEqual({ deleted: true, id: 'hol-1' });
     });
+
+    it('validates divisionCommitmentLimits on COMPLIANCE_THRESHOLD and includes diff in notification (Fase 1.3 / R-01)', async () => {
+      // Tolak min > max
+      await expect(
+        service.createPolicyVersion('usr-1', {
+          category: PolicyCategory.COMPLIANCE_THRESHOLD,
+          configurationValues: {
+            carryOverAmberDays: 3,
+            allowGreenWithCarryOver: true,
+            divisionCommitmentLimits: {
+              Engineering: { minCommitmentsPerDay: 4, maxCommitmentsPerDay: 2 },
+            },
+          },
+          effectiveDate: '2026-10-28',
+          changeJustification: 'Uji batas minimal lebih besar daripada maksimal',
+        }),
+      ).rejects.toMatchObject({ status: 400, code: ErrorCode.VALIDATION_FAILED });
+
+      // Tolak angka di luar 1-10
+      await expect(
+        service.createPolicyVersion('usr-1', {
+          category: PolicyCategory.COMPLIANCE_THRESHOLD,
+          configurationValues: {
+            carryOverAmberDays: 3,
+            allowGreenWithCarryOver: true,
+            divisionCommitmentLimits: {
+              Finance: { minCommitmentsPerDay: 0, maxCommitmentsPerDay: 12 },
+            },
+          },
+          effectiveDate: '2026-10-28',
+          changeJustification: 'Uji batas di luar rentang 1 sampai 10',
+        }),
+      ).rejects.toMatchObject({ status: 400, code: ErrorCode.VALIDATION_FAILED });
+
+      // Tolak kode divisi tidak dikenal
+      await expect(
+        service.createPolicyVersion('usr-1', {
+          category: PolicyCategory.COMPLIANCE_THRESHOLD,
+          configurationValues: {
+            carryOverAmberDays: 3,
+            allowGreenWithCarryOver: true,
+            divisionCommitmentLimits: {
+              DivisiPalsu: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+            },
+          },
+          effectiveDate: '2026-10-28',
+          changeJustification: 'Uji kode divisi yang tidak valid',
+        }),
+      ).rejects.toMatchObject({ status: 400, code: ErrorCode.VALIDATION_FAILED });
+
+      // Terima perubahan sah dan tampilkan ringkasan perubahan divisi di notifikasi
+      mockPrisma.policy.findFirst.mockResolvedValueOnce({
+        id: 'old-comp-1',
+        category: PolicyCategory.COMPLIANCE_THRESHOLD,
+        configurationValues: {
+          carryOverAmberDays: 3,
+          allowGreenWithCarryOver: true,
+          divisionCommitmentLimits: {
+            Engineering: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+            OperationsInfrastructure: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+          },
+        },
+        isIllustrative: false,
+        effectiveDate: new Date('2026-10-01'),
+        endDate: null,
+      });
+
+      mockPrisma.policy.create.mockResolvedValueOnce({
+        id: 'new-comp-2',
+        category: PolicyCategory.COMPLIANCE_THRESHOLD,
+        configurationValues: {
+          carryOverAmberDays: 3,
+          allowGreenWithCarryOver: true,
+          divisionCommitmentLimits: {
+            Engineering: { minCommitmentsPerDay: 2, maxCommitmentsPerDay: 5 },
+            OperationsInfrastructure: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 6 },
+          },
+        },
+        effectiveDate: new Date('2026-10-28'),
+        createdBy: { id: 'usr-1', fullName: 'Hendra Wijaya', email: 'direktur@dutamedia.com' },
+      });
+
+      await service.createPolicyVersion('usr-1', {
+        category: PolicyCategory.COMPLIANCE_THRESHOLD,
+        configurationValues: {
+          carryOverAmberDays: 3,
+          allowGreenWithCarryOver: true,
+          divisionCommitmentLimits: {
+            Engineering: { minCommitmentsPerDay: 2, maxCommitmentsPerDay: 5 },
+            OperationsInfrastructure: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 6 },
+          },
+        },
+        effectiveDate: '2026-10-28',
+        changeJustification: 'Penyesuaian batas komitmen harian Engineering dan Ops Infra',
+      });
+
+      const notif = mockPrisma.notification.createMany.mock.calls.at(-1)?.[0]?.data?.[0];
+      expect(notif.title).toContain('Batas Komitmen Divisi');
+      expect(notif.message).toContain('Batas Komitmen Engineering: 1–3 → 2–5 komitmen/hari');
+      expect(notif.message).toContain(
+        'Batas Komitmen Operations & Infrastructure: 1–3 → 1–6 komitmen/hari',
+      );
+    });
   });
 });

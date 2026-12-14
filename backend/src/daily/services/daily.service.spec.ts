@@ -1386,5 +1386,134 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
       const state = await service.getTodayState('usr-1');
       expect(state.availableProjects).toEqual([]);
     });
+
+    it('menegakkan batas minimal & maksimal komitmen per divisi serta menyimpan policySnapshot (Fase 1.3 / R-01 & K-10)', async () => {
+      mockPrisma.organizationalAssignment.findFirst.mockResolvedValue({
+        role: 'EMPLOYEE',
+        function: 'Engineering',
+        jobTitle: 'Backend Developer',
+        directManagerId: 'mgr-1',
+      });
+
+      mockPolicy.getActivePolicy.mockImplementation(async (cat: string) => {
+        if (cat === 'COMPLIANCE_THRESHOLD') {
+          return {
+            configurationValues: {
+              carryOverAmberDays: 3,
+              allowGreenWithCarryOver: true,
+              divisionCommitmentLimits: {
+                Engineering: { minCommitmentsPerDay: 2, maxCommitmentsPerDay: 5 },
+              },
+            },
+          };
+        }
+        return {
+          configurationValues: {
+            morningOnTimeCutoff: '09:00',
+            morningLockCutoff: '09:30',
+            eodOnTimeCutoff: '17:00',
+            eodLockCutoff: '21:00',
+            timezone: 'Asia/Jakarta',
+          },
+        };
+      });
+
+      // 1. getTodayState mengembalikan batas aktif divisi Engineering (2-5)
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue(null);
+      const todayState = await service.getTodayState('usr-1');
+      expect(todayState.commitmentLimits).toEqual({
+        min: 2,
+        max: 5,
+        division: 'Engineering',
+        divisionLabel: 'Engineering',
+      });
+
+      // 2. Tolak jika jumlah komitmen < minimal divisi (1 < 2)
+      await expect(
+        service.submitMorningCheckin('usr-1', {
+          workDate: '2026-10-28',
+          commitments: [
+            {
+              taskText: 'Hanya satu tugas saja',
+              initialRisk: CommitmentRisk.GREEN,
+              noBeforeEvidenceDeclared: true,
+            },
+          ],
+        }),
+      ).rejects.toThrow('antara 2 hingga 5 tugas');
+
+      // 3. Tolak jika jumlah komitmen > maksimal divisi (6 > 5)
+      await expect(
+        service.submitMorningCheckin('usr-1', {
+          workDate: '2026-10-28',
+          commitments: Array.from({ length: 6 }, (_, i) => ({
+            taskText: `Tugas ke-${i + 1}`,
+            initialRisk: CommitmentRisk.GREEN,
+            noBeforeEvidenceDeclared: true,
+          })),
+        }),
+      ).rejects.toThrow('antara 2 hingga 5 tugas');
+
+      // 4. Terima 4 komitmen (melampaui batas lama 3) & simpan commitmentLimits ke policySnapshot
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue(null);
+      mockPrisma.dailyAccountabilityRecord.create.mockResolvedValue({ id: 'rec-4items' });
+      mockPrisma.commitment.create.mockImplementation(async ({ data }: any) => ({
+        id: `c-${data.sequenceNo}`,
+        ...data,
+      }));
+      mockPrisma.dailyAccountabilityRecord.findUniqueOrThrow.mockResolvedValue({
+        id: 'rec-4items',
+        commitments: [],
+        additionalWorks: [],
+      });
+
+      await service.submitMorningCheckin('usr-1', {
+        workDate: '2026-10-28',
+        commitments: Array.from({ length: 4 }, (_, i) => ({
+          taskText: `Tugas Engineering #${i + 1}`,
+          initialRisk: CommitmentRisk.GREEN,
+          noBeforeEvidenceDeclared: true,
+        })),
+      });
+
+      expect(mockPrisma.dailyAccountabilityRecord.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            policySnapshot: expect.objectContaining({
+              commitmentLimits: {
+                min: 2,
+                max: 5,
+                division: 'Engineering',
+                divisionLabel: 'Engineering',
+              },
+            }),
+          }),
+        }),
+      );
+
+      // 5. K-10: Jika laporan pagi sudah terkirim dengan snapshot 1-3, getTodayState mempertahankan snapshot walau kebijakan diubah ke 2-5
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValueOnce({
+        id: 'rec-locked',
+        morningSubmittedAt: new Date('2026-10-28T01:20:00.000Z'),
+        policySnapshot: {
+          morningOnTimeCutoff: '09:00',
+          commitmentLimits: {
+            min: 1,
+            max: 3,
+            division: 'Engineering',
+            divisionLabel: 'Engineering',
+          },
+        },
+        commitments: [],
+        additionalWorks: [],
+      });
+      const lockedState = await service.getTodayState('usr-1');
+      expect(lockedState.commitmentLimits).toEqual({
+        min: 1,
+        max: 3,
+        division: 'Engineering',
+        divisionLabel: 'Engineering',
+      });
+    });
   });
 });

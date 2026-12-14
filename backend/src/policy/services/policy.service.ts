@@ -12,7 +12,11 @@ import {
 import { CreatePolicyVersionDto } from '../dto/create-policy-version.dto';
 import { AssignPolicyOwnerDto } from '../dto/assign-policy-owner.dto';
 import { UpdatePolicyOwnerDto } from '../dto/update-policy-owner.dto';
-import { CANONICAL_POLICY_FALLBACKS } from '../policy.constants';
+import {
+  CANONICAL_DIVISION_KEYS,
+  CANONICAL_POLICY_FALLBACKS,
+  formatCanonicalDivisionLabel,
+} from '../policy.constants';
 import { ensurePolicyOwnersBaselineSynced } from '../policy-owner-sync.util';
 import { assertUserIsNotIntern } from '../../organization/utils/employment-status.util';
 
@@ -272,6 +276,66 @@ export class PolicyService {
       if (cfg.allowGreenWithCarryOver === undefined) {
         cfg.allowGreenWithCarryOver = true;
       }
+      if (cfg.divisionCommitmentLimits !== undefined && cfg.divisionCommitmentLimits !== null) {
+        if (
+          typeof cfg.divisionCommitmentLimits !== 'object' ||
+          Array.isArray(cfg.divisionCommitmentLimits)
+        ) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Pengaturan batas komitmen per divisi harus berupa daftar objek divisi yang valid.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+
+        const normalizedLimits: Record<
+          string,
+          { minCommitmentsPerDay: number; maxCommitmentsPerDay: number }
+        > = {};
+
+        for (const [divKey, rawLimit] of Object.entries(cfg.divisionCommitmentLimits)) {
+          if (!CANONICAL_DIVISION_KEYS.includes(divKey as any)) {
+            throw new AppException({
+              code: ErrorCode.VALIDATION_FAILED,
+              message: `Kode divisi "${divKey}" tidak dikenali dalam pengaturan batas komitmen.`,
+              statusCode: HttpStatus.BAD_REQUEST,
+            });
+          }
+          if (!rawLimit || typeof rawLimit !== 'object' || Array.isArray(rawLimit)) {
+            throw new AppException({
+              code: ErrorCode.VALIDATION_FAILED,
+              message: `Pengaturan batas komitmen untuk divisi ${formatCanonicalDivisionLabel(divKey)} tidak valid.`,
+              statusCode: HttpStatus.BAD_REQUEST,
+            });
+          }
+          const divLabel = formatCanonicalDivisionLabel(divKey);
+          const minVal = assertIntInRange(
+            (rawLimit as any).minCommitmentsPerDay,
+            1,
+            10,
+            `Batas Minimal Komitmen Divisi ${divLabel}`,
+          );
+          const maxVal = assertIntInRange(
+            (rawLimit as any).maxCommitmentsPerDay,
+            1,
+            10,
+            `Batas Maksimal Komitmen Divisi ${divLabel}`,
+          );
+          if (minVal > maxVal) {
+            throw new AppException({
+              code: ErrorCode.VALIDATION_FAILED,
+              message: `Batas Minimal Komitmen Divisi ${divLabel} (${minVal}) tidak boleh lebih besar daripada Batas Maksimalnya (${maxVal}).`,
+              statusCode: HttpStatus.BAD_REQUEST,
+            });
+          }
+          normalizedLimits[divKey] = {
+            minCommitmentsPerDay: minVal,
+            maxCommitmentsPerDay: maxVal,
+          };
+        }
+
+        cfg.divisionCommitmentLimits = normalizedLimits;
+      }
       return;
     }
 
@@ -521,9 +585,18 @@ export class PolicyService {
         const prevCfg = (currentActive.configurationValues as Record<string, any>) || {};
         const nextCfg = (dto.configurationValues as Record<string, any>) || {};
         const nextKeys = Object.keys(nextCfg);
+        const serializeForCompare = (val: any): string => {
+          if (val === null || val === undefined) return String(val);
+          if (Array.isArray(val)) return `[${val.map(serializeForCompare).join(',')}]`;
+          if (typeof val === 'object') {
+            const sortedKeys = Object.keys(val).sort();
+            return `{${sortedKeys.map((sk) => `${JSON.stringify(sk)}:${serializeForCompare(val[sk])}`).join(',')}}`;
+          }
+          return String(val);
+        };
         const isIdentical =
           nextKeys.length > 0 &&
-          nextKeys.every((k) => String(prevCfg[k]) === String(nextCfg[k]));
+          nextKeys.every((k) => serializeForCompare(prevCfg[k]) === serializeForCompare(nextCfg[k]));
 
         if (isIdentical) {
           throw new AppException({
@@ -807,27 +880,57 @@ export class PolicyService {
 
     if (category === PolicyCategory.COMPLIANCE_THRESHOLD) {
       const days = after.carryOverAmberDays ?? 3;
+      const beforeLimits = before.divisionCommitmentLimits || {};
+      const afterLimits = after.divisionCommitmentLimits || {};
+      const changedDivisionLines: string[] = [];
+
+      for (const divKey of CANONICAL_DIVISION_KEYS) {
+        const bLim = beforeLimits[divKey] || { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 };
+        const aLim = afterLimits[divKey];
+        if (!aLim) continue;
+        const bStr = `${bLim.minCommitmentsPerDay ?? 1}–${bLim.maxCommitmentsPerDay ?? 3}`;
+        const aStr = `${aLim.minCommitmentsPerDay ?? 1}–${aLim.maxCommitmentsPerDay ?? 3}`;
+        if (bStr !== aStr) {
+          changedDivisionLines.push(
+            `• Batas Komitmen ${formatCanonicalDivisionLabel(divKey)}: ${bStr} → ${aStr} komitmen/hari`,
+          );
+        }
+      }
+
+      const hasLimitChanges = changedDivisionLines.length > 0;
       const intro = isEffectiveToday
-        ? `Mulai hari ini (${effDateLabel}, berlaku mulai sekarang), aturan Ambang Batas Tugas Berlanjut (Carry-Over) telah diperbarui.`
-        : `Mulai ${effDateLabel}, aturan Ambang Batas Tugas Berlanjut (Carry-Over) akan disesuaikan.`;
+        ? `Mulai hari ini (${effDateLabel}, berlaku mulai sekarang), aturan Ambang Batas Kepatuhan & Komitmen Harian telah diperbarui.`
+        : `Mulai ${effDateLabel}, aturan Ambang Batas Kepatuhan & Komitmen Harian akan disesuaikan.`;
 
       const paramLines = buildChangedLines([
         { label: 'Ambang Peringatan Saran YELLOW', oldVal: before.carryOverAmberDays, newVal: days, unit: 'Hari Berturut-turut' },
       ]);
 
+      const meaningLines = [
+        `Artinya bagi Anda: Tugas yang berlanjut selama ${days} hari berturut-turut akan memunculkan saran status YELLOW (Kuning / Waspada) sebagai bahan refleksi mandiri.`,
+      ];
+      if (hasLimitChanges) {
+        meaningLines.push(
+          'Jumlah minimal dan maksimal Komitmen Pagi di formulir harian Anda otomatis menyesuaikan aturan terbaru divisi Anda.',
+        );
+      }
+
       const message = [
         intro,
-        'Kategori Kebijakan: Ambang Batas Carry-Over Berulang',
+        'Kategori Kebijakan: Ambang Batas Kepatuhan & Komitmen Harian',
         `Mulai Berlaku: ${effectiveDisplay}`,
         ...paramLines,
+        ...changedDivisionLines,
         'Proteksi Hak Opsi GREEN: Bebas Dipilih (Tidak Terkunci)',
-        `Artinya bagi Anda: Tugas yang berlanjut selama ${days} hari berturut-turut akan memunculkan saran status YELLOW (Kuning / Waspada) sebagai bahan refleksi mandiri.`,
+        ...meaningLines,
         `Alasan Perubahan: "${changeJustification}"`,
         `Diubah Oleh: ${issuerName}`,
       ].join('\n');
 
       return {
-        title: 'Perubahan Kebijakan Ambang Batas Tugas Berlanjut',
+        title: hasLimitChanges
+          ? 'Perubahan Kebijakan Batas Komitmen Divisi & Kepatuhan'
+          : 'Perubahan Kebijakan Ambang Batas Tugas Berlanjut',
         message,
         actionUrl: null,
       };

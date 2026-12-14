@@ -2,6 +2,7 @@ import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClockService } from '../../common/time/clock.service';
 import { PolicyService } from '../../policy/services/policy.service';
+import { resolveDivisionCommitmentLimit } from '../../policy/policy.constants';
 import { WorkdayService } from './workday.service';
 import {
   WORK_EVIDENCE_METADATA_SELECT,
@@ -40,6 +41,43 @@ export class DailyService {
     private readonly workdayService: WorkdayService,
     @Optional() private readonly workEvidenceService?: WorkEvidenceService,
   ) {}
+
+  /**
+   * Resolusi batas minimal dan maksimal Komitmen Pagi sesuai divisi aktif pengguna
+   * berdasarkan kebijakan COMPLIANCE_THRESHOLD yang berlaku pada tanggal kerja (R-01, K-10).
+   */
+  private async resolveUserCommitmentLimits(
+    userId: string,
+    workDate: Date,
+    activeOrgOverride?: { function?: string | null } | null,
+  ): Promise<{ min: number; max: number; division: string | null; divisionLabel: string }> {
+    let complianceConfig: Record<string, any> = {};
+    try {
+      const compliancePolicy = await this.policyService.getActivePolicy(
+        PolicyCategory.COMPLIANCE_THRESHOLD,
+        workDate,
+      );
+      complianceConfig = compliancePolicy?.configurationValues || {};
+    } catch {
+      complianceConfig = {};
+    }
+
+    let divisionKey: string | null = activeOrgOverride?.function || null;
+    if (activeOrgOverride === undefined && this.prisma.organizationalAssignment?.findFirst) {
+      const activeOrg = await this.prisma.organizationalAssignment.findFirst({
+        where: {
+          userId,
+          effectiveDate: { lte: workDate },
+          OR: [{ endDate: null }, { endDate: { gte: workDate } }],
+        },
+        orderBy: { effectiveDate: 'desc' },
+        select: { function: true },
+      });
+      divisionKey = activeOrg?.function || null;
+    }
+
+    return resolveDivisionCommitmentLimit(complianceConfig, divisionKey);
+  }
 
   /**
    * Mengambil status komitmen harian user (hari ini), status cutoff jam kerja,
@@ -274,6 +312,17 @@ export class DailyService {
       };
     }
 
+    // Resolusi batas minimal & maksimal komitmen per divisi (R-01, K-10)
+    const liveCommitmentLimits = await this.resolveUserCommitmentLimits(userId, todayDate);
+    const snapLimits =
+      record?.morningSubmittedAt != null &&
+      (record.policySnapshot as any)?.commitmentLimits &&
+      Number.isInteger(Number((record.policySnapshot as any).commitmentLimits.min)) &&
+      Number.isInteger(Number((record.policySnapshot as any).commitmentLimits.max))
+        ? (record.policySnapshot as any).commitmentLimits
+        : null;
+    const commitmentLimits = snapLimits || liveCommitmentLimits;
+
     return {
       workDate: todayStr,
       currentTime: currentTimeStr,
@@ -285,6 +334,7 @@ export class DailyService {
         isMorningLocked,
         isEodLocked,
       },
+      commitmentLimits,
       activeLeave: activeLeave
         ? {
             id: activeLeave.id,
@@ -362,16 +412,32 @@ export class DailyService {
       });
     }
 
-    // Validasi jumlah komitmen (0 hingga 3)
-    if (!dto.commitments || dto.commitments.length > 3) {
+    // Ambil snapshot konteks organisasi user saat ini terlebih dahulu untuk resolusi batas divisi (R-01)
+    const activeOrg = await this.prisma.organizationalAssignment.findFirst({
+      where: {
+        userId,
+        effectiveDate: { lte: workDate },
+        OR: [{ endDate: null }, { endDate: { gte: workDate } }],
+      },
+      orderBy: { effectiveDate: 'desc' },
+    });
+
+    const commitmentLimits = await this.resolveUserCommitmentLimits(
+      userId,
+      workDate,
+      activeOrg || null,
+    );
+
+    // Validasi daftar komitmen sesuai batas divisi aktif (R-01)
+    if (!Array.isArray(dto.commitments)) {
       throw new AppException({
         code: ErrorCode.VALIDATION_FAILED,
-        message: 'Jumlah komitmen harian harus berada di antara 0 hingga 3 tugas.',
+        message: 'Daftar komitmen harian wajib berupa array yang valid.',
         statusCode: HttpStatus.BAD_REQUEST,
       });
     }
 
-    // Kasus 0 Komitmen
+    // Kasus 0 Komitmen (tetap dibuka secara universal dengan syarat wajib alasan)
     if (dto.commitments.length === 0) {
       if (!dto.zeroCommitmentReason || dto.zeroCommitmentReason.trim().length < 10) {
         throw new AppException({
@@ -380,6 +446,19 @@ export class DailyService {
           statusCode: HttpStatus.BAD_REQUEST,
         });
       }
+    } else if (
+      dto.commitments.length < commitmentLimits.min ||
+      dto.commitments.length > commitmentLimits.max
+    ) {
+      const rangeMsg =
+        commitmentLimits.min === commitmentLimits.max
+          ? `wajib tepat ${commitmentLimits.min} tugas`
+          : `harus berada di antara ${commitmentLimits.min} hingga ${commitmentLimits.max} tugas`;
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `Jumlah komitmen harian untuk divisi ${commitmentLimits.divisionLabel} ${rangeMsg} (atau pilih 0 Komitmen dengan alasan sah).`,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
     }
 
     // Evaluasi status timing (On-Time vs Late)
@@ -404,20 +483,16 @@ export class DailyService {
       }
     }
 
-    // Ambil snapshot konteks organisasi user saat ini
-    const activeOrg = await this.prisma.organizationalAssignment.findFirst({
-      where: {
-        userId,
-        effectiveDate: { lte: workDate },
-        OR: [{ endDate: null }, { endDate: { gte: workDate } }],
-      },
-    });
-
     const orgContextSnapshot = {
       role: activeOrg?.role || 'EMPLOYEE',
-      function: activeOrg?.function || 'ENGINEERING',
+      function: activeOrg?.function || 'Engineering',
       jobTitle: activeOrg?.jobTitle || 'Anggota Tim',
       directManagerId: activeOrg?.directManagerId || null,
+    };
+
+    const morningPolicySnapshot = {
+      ...timingConfig,
+      commitmentLimits,
     };
 
     // Validasi & resolusi copy-forward komitmen (DEC-013)
@@ -571,7 +646,7 @@ export class DailyService {
       savedRecord = await this.executeMorningUpdate(
         existing.id,
         userId,
-        timingConfig,
+        morningPolicySnapshot,
         orgContextSnapshot,
         morningTiming,
         initialDailyStatus,
@@ -587,7 +662,7 @@ export class DailyService {
               userId,
               workDate,
               orgContextSnapshot,
-              policySnapshot: timingConfig,
+              policySnapshot: morningPolicySnapshot,
               morningSubmittedAt: this.clockService.now(),
               morningTiming,
               initialDailyStatus,
@@ -664,7 +739,7 @@ export class DailyService {
             savedRecord = await this.executeMorningUpdate(
               conflicting.id,
               userId,
-              timingConfig,
+              morningPolicySnapshot,
               orgContextSnapshot,
               morningTiming,
               initialDailyStatus,

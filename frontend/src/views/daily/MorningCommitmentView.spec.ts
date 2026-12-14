@@ -1334,4 +1334,55 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
       vi.useRealTimers();
     }
   });
+
+  it('menyesuaikan jumlah slot awal (= min) dan tombol tambah (= max) secara dinamis sesuai batas divisi (Fase 1.3 / R-01)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          workDate: '2026-12-14',
+          currentTime: '08:30',
+          cutoffTimings: {
+            morningOnTimeCutoff: '09:00',
+            morningLockCutoff: '09:30',
+            isMorningLocked: false,
+          },
+          commitmentLimits: {
+            min: 2,
+            max: 5,
+            division: 'Engineering',
+            divisionLabel: 'Engineering',
+          },
+          record: null,
+          availableCarryOvers: [],
+          activeBlockers: [],
+        },
+      }),
+    }));
+
+    const wrapper = mount(MorningCommitmentView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    // Slot awal otomatis 2 (= min Engineering)
+    expect(wrapper.findAll('[data-testid^="commitment-slot-card-"]').length).toBe(2);
+    expect(wrapper.find('[data-testid="division-commitment-limit-badge"]').text()).toContain(
+      'Batas Engineering: 2–5 Komitmen',
+    );
+    expect(wrapper.text()).toContain('Tetapkan 2 hingga 5 komitmen terukur');
+    expect(wrapper.text()).toContain('Daftar Komitmen Hari Ini (2/5)');
+    // Tombol hapus tidak muncul saat jumlah slot masih tepat pada batas minimal (2)
+    expect(wrapper.findAll('.remove-btn').length).toBe(0);
+
+    // Tambah sampai maksimal 5 slot
+    const addBtn = () => wrapper.find('[data-testid="add-slot-btn"]');
+    await addBtn().trigger('click');
+    await addBtn().trigger('click');
+    await addBtn().trigger('click');
+    expect(wrapper.findAll('[data-testid^="commitment-slot-card-"]').length).toBe(5);
+    expect(addBtn().exists()).toBe(false);
+    expect(wrapper.text()).toContain('Batas maksimal 5 komitmen harian telah tercapai.');
+  });
 });

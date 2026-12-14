@@ -109,6 +109,9 @@ const isLate = ref(false);
 const morningOnTimeCutoff = ref('09:00');
 const morningLockCutoff = ref('09:30');
 const morningSubmittedAt = ref<string | null>(null);
+const minCommitments = ref(1);
+const maxCommitments = ref(3);
+const commitmentDivisionLabel = ref<string | null>(null);
 const activeLeave = ref<ActiveLeave | null>(null);
 const activeExemption = ref<ActiveExemption | null>(null);
 
@@ -123,8 +126,8 @@ const availableProjects = ref<ProjectOption[]>([]);
 const activeBlockers = ref<ActiveBlockerOption[]>([]);
 const openBlockerPickerIndex = ref<number | null>(null);
 
-const commitmentSlots = ref<CommitmentSlot[]>([
-  {
+function createEmptySlot(): CommitmentSlot {
+  return {
     taskText: '',
     referenceLink: '',
     projectCode: '',
@@ -138,8 +141,25 @@ const commitmentSlots = ref<CommitmentSlot[]>([
     beforeEvidences: [],
     afterEvidences: [],
     noBeforeEvidenceDeclared: false,
-  },
-]);
+  };
+}
+
+function ensureMinimumSlots() {
+  while (commitmentSlots.value.length < minCommitments.value) {
+    commitmentSlots.value.push(createEmptySlot());
+  }
+  if (commitmentSlots.value.length > maxCommitments.value) {
+    commitmentSlots.value = commitmentSlots.value.slice(0, maxCommitments.value);
+  }
+}
+
+const commitmentSlots = ref<CommitmentSlot[]>([createEmptySlot()]);
+
+const commitmentRangeLabel = computed(() =>
+  minCommitments.value === maxCommitments.value
+    ? `${minCommitments.value}`
+    : `${minCommitments.value} hingga ${maxCommitments.value}`,
+);
 
 const toastMessage = ref<string | null>(null);
 const errorMessage = ref<string | null>(null);
@@ -240,6 +260,12 @@ async function loadTodayState() {
         morningLockCutoff: string;
         isMorningLocked: boolean;
       };
+      commitmentLimits?: {
+        min: number;
+        max: number;
+        division?: string | null;
+        divisionLabel?: string | null;
+      };
       record: any;
       availableCarryOvers: CarryOverDraft[];
       availableProjects?: ProjectOption[];
@@ -264,6 +290,22 @@ async function loadTodayState() {
     }
     if (Array.isArray(data.activeBlockers)) {
       activeBlockers.value = data.activeBlockers;
+    }
+
+    if (data.commitmentLimits) {
+      const parsedMin = Number(data.commitmentLimits.min);
+      const parsedMax = Number(data.commitmentLimits.max);
+      minCommitments.value =
+        Number.isInteger(parsedMin) && parsedMin >= 1 && parsedMin <= 10 ? parsedMin : 1;
+      maxCommitments.value =
+        Number.isInteger(parsedMax) && parsedMax >= minCommitments.value && parsedMax <= 10
+          ? parsedMax
+          : Math.max(minCommitments.value, 3);
+      commitmentDivisionLabel.value = data.commitmentLimits.divisionLabel || null;
+    } else {
+      minCommitments.value = 1;
+      maxCommitments.value = 3;
+      commitmentDivisionLabel.value = null;
     }
 
     // Jika record sudah ada di DB
@@ -306,6 +348,7 @@ async function loadTodayState() {
       clearLocalDraft(true);
     } else {
       restoreLocalDraft();
+      ensureMinimumSlots();
       pendingScrollTarget = await applyReturnedLinkedBlocker();
     }
   } catch (err: any) {
@@ -320,45 +363,21 @@ async function loadTodayState() {
 }
 
 function addSlot() {
-  if (commitmentSlots.value.length >= 3) {
-    showToast('Maksimal 3 komitmen terencana dalam satu hari.', true);
+  if (commitmentSlots.value.length >= maxCommitments.value) {
+    showToast(`Maksimal ${maxCommitments.value} komitmen terencana dalam satu hari.`, true);
     return;
   }
-  commitmentSlots.value.push({
-    taskText: '',
-    referenceLink: '',
-    projectCode: '',
-    linkedBlockerId: '',
-    initialRisk: 'GREEN',
-    knownBlockerNote: '',
-    supportNeeded: '',
-    carryOverDaysCount: 0,
-    beforeFiles: [],
-    beforeLinks: [],
-    beforeEvidences: [],
-    afterEvidences: [],
-    noBeforeEvidenceDeclared: false,
-  });
+  commitmentSlots.value.push(createEmptySlot());
 }
 
 function removeSlot(index: number) {
-  if (commitmentSlots.value.length === 1) {
-    commitmentSlots.value[0] = {
-      taskText: '',
-      referenceLink: '',
-      projectCode: '',
-      linkedBlockerId: '',
-      initialRisk: 'GREEN',
-      knownBlockerNote: '',
-      supportNeeded: '',
-      carryOverDaysCount: 0,
-      beforeFiles: [],
-      beforeLinks: [],
-      beforeEvidences: [],
-      afterEvidences: [],
-      noBeforeEvidenceDeclared: false,
-    };
-    showToast('Slot komitmen dikosongkan.');
+  if (commitmentSlots.value.length <= minCommitments.value) {
+    commitmentSlots.value[index] = createEmptySlot();
+    showToast(
+      minCommitments.value > 1
+        ? `Slot komitmen dikosongkan (minimal ${minCommitments.value} komitmen untuk divisi Anda).`
+        : 'Slot komitmen dikosongkan.',
+    );
     return;
   }
   commitmentSlots.value.splice(index, 1);
@@ -392,7 +411,7 @@ function applyCarryOver(draft: CarryOverDraft, silent = false): boolean {
 
   // Cari slot komitmen pertama yang belum mendapat masukan apapun dari pengguna
   let targetIndex = commitmentSlots.value.findIndex(isSlotUntouched);
-  if (targetIndex === -1 && commitmentSlots.value.length < 3) {
+  if (targetIndex === -1 && commitmentSlots.value.length < maxCommitments.value) {
     addSlot();
     targetIndex = commitmentSlots.value.length - 1;
   }
@@ -429,7 +448,7 @@ function applyCarryOver(draft: CarryOverDraft, silent = false): boolean {
   }
 
   if (!silent) {
-    showToast('Semua 3 slot telah terisi atau memiliki masukan. Hapus atau kosongkan salah satu slot terlebih dahulu.', true);
+    showToast(`Semua ${maxCommitments.value} slot telah terisi atau memiliki masukan. Hapus atau kosongkan salah satu slot terlebih dahulu.`, true);
   }
   return false;
 }
@@ -452,11 +471,11 @@ function applySelectedCarryOvers() {
   }
 
   if (appliedCount > 0 && hitLimit) {
-    showToast(`${appliedCount} item berhasil disalin. Sisa item dilewati karena maksimal 3 slot komitmen penuh.`, true);
+    showToast(`${appliedCount} item berhasil disalin. Sisa item dilewati karena maksimal ${maxCommitments.value} slot komitmen penuh.`, true);
   } else if (appliedCount > 0) {
     showToast(`${appliedCount} draf tugas berlanjut diterapkan ke slot komitmen hari ini.`);
   } else if (hitLimit) {
-    showToast('Semua 3 slot telah terisi atau memiliki masukan. Hapus atau kosongkan salah satu slot terlebih dahulu.', true);
+    showToast(`Semua ${maxCommitments.value} slot telah terisi atau memiliki masukan. Hapus atau kosongkan salah satu slot terlebih dahulu.`, true);
   }
 }
 
@@ -613,7 +632,7 @@ function restoreLocalDraft() {
       zeroCommitmentReason.value = parsed.zeroCommitmentReason;
     }
     if (Array.isArray(parsed.commitmentSlots) && parsed.commitmentSlots.length > 0) {
-      commitmentSlots.value = parsed.commitmentSlots.slice(0, 3).map((s: any) => ({
+      commitmentSlots.value = parsed.commitmentSlots.slice(0, maxCommitments.value).map((s: any) => ({
         taskText: typeof s.taskText === 'string' ? s.taskText : '',
         referenceLink: typeof s.referenceLink === 'string' ? s.referenceLink : '',
         projectCode: typeof s.projectCode === 'string' ? s.projectCode : '',
@@ -656,23 +675,7 @@ function clearLocalDraft(silent = false) {
     isZeroCommitment.value = false;
     zeroCommitmentReason.value = '';
     selectedCarryOverIds.value = [];
-    commitmentSlots.value = [
-      {
-        taskText: '',
-        referenceLink: '',
-        projectCode: '',
-        linkedBlockerId: '',
-        initialRisk: 'GREEN',
-        knownBlockerNote: '',
-        supportNeeded: '',
-        carryOverDaysCount: 0,
-        beforeFiles: [],
-        beforeLinks: [],
-        beforeEvidences: [],
-        afterEvidences: [],
-        noBeforeEvidenceDeclared: false,
-      },
-    ];
+    commitmentSlots.value = Array.from({ length: minCommitments.value }, () => createEmptySlot());
     showToast('Draf lokal berhasil dihapus.');
   }
 }
@@ -731,8 +734,14 @@ async function submitMorningCheckin() {
       return;
     }
   } else {
-    if (commitmentSlots.value.length === 0 || commitmentSlots.value.length > 3) {
-      errorMessage.value = 'Jumlah komitmen harus 1 hingga 3 tugas.';
+    if (
+      commitmentSlots.value.length < minCommitments.value ||
+      commitmentSlots.value.length > maxCommitments.value
+    ) {
+      errorMessage.value =
+        minCommitments.value === maxCommitments.value
+          ? `Jumlah komitmen harus tepat ${minCommitments.value} tugas (atau pilih 0 Komitmen).`
+          : `Jumlah komitmen harus ${minCommitments.value} hingga ${maxCommitments.value} tugas.`;
       return;
     }
 
@@ -889,7 +898,7 @@ onUnmounted(() => {
         <div>
           <h1>Morning Commitment</h1>
           <p class="subtitle">
-            Tetapkan 1 hingga 3 komitmen terukur yang akan Anda tuntaskan hari ini. Identifikasi risiko secara transparan agar tim dapat memberikan dukungan tepat waktu.
+            Tetapkan {{ commitmentRangeLabel }} komitmen terukur yang akan Anda tuntaskan hari ini. Identifikasi risiko secara transparan agar tim dapat memberikan dukungan tepat waktu.
           </p>
         </div>
       </div>
@@ -1299,13 +1308,23 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <!-- Commitment Slots Form (1-3) -->
+      <!-- Commitment Slots Form (Dinamis per Divisi) -->
       <section v-if="!isZeroCommitment" class="panel slots-panel">
         <div class="panel-head">
           <div>
             <div class="kicker">Slot Komitmen Harian</div>
-            <h2>Daftar Komitmen Hari Ini ({{ commitmentSlots.length }}/3)</h2>
+            <h2>Daftar Komitmen Hari Ini ({{ commitmentSlots.length }}/{{ maxCommitments }})</h2>
           </div>
+          <span
+            class="badge badge-info"
+            data-testid="division-commitment-limit-badge"
+          >
+            {{
+              commitmentDivisionLabel
+                ? `Batas ${commitmentDivisionLabel}: ${minCommitments === maxCommitments ? `${minCommitments}` : `${minCommitments}–${maxCommitments}`} Komitmen`
+                : `Batas: ${minCommitments === maxCommitments ? `${minCommitments}` : `${minCommitments}–${maxCommitments}`} Komitmen`
+            }}
+          </span>
         </div>
 
         <div class="panel-body slots-body">
@@ -1353,7 +1372,7 @@ onUnmounted(() => {
                 </span>
               </div>
               <button
-                v-if="commitmentSlots.length > 1 && !isFormLocked"
+                v-if="commitmentSlots.length > minCommitments && !isFormLocked"
                 type="button"
                 class="remove-btn"
                 title="Hapus slot"
@@ -1628,18 +1647,18 @@ onUnmounted(() => {
           <!-- Bottom Add Slot Action (Linear Downward Flow) -->
           <div v-if="!isFormLocked" class="slots-bottom-action">
             <button
-              v-if="commitmentSlots.length < 3"
+              v-if="commitmentSlots.length < maxCommitments"
               type="button"
               class="btn-add-slot-bottom"
               @click="addSlot"
               data-testid="add-slot-btn"
             >
               <Plus :size="16" />
-              <span>Tambah Slot Komitmen ({{ commitmentSlots.length }}/3)</span>
+              <span>Tambah Slot Komitmen ({{ commitmentSlots.length }}/{{ maxCommitments }})</span>
             </button>
             <div v-else class="slots-max-hint">
               <CheckCircle2 :size="15" class="text-green" />
-              <span>Batas maksimal 3 komitmen harian telah tercapai.</span>
+              <span>Batas maksimal {{ maxCommitments }} komitmen harian telah tercapai.</span>
             </div>
           </div>
         </div>

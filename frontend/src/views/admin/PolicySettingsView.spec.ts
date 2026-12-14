@@ -826,5 +826,114 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
     ).toBe(true);
     expect(holidaySection.text()).toContain('Cuti Bersama Akhir Tahun');
   });
+
+  it('displays and saves per-division min/max commitment limits in COMPLIANCE_THRESHOLD policy modal (Fase 1.3 / R-01)', async () => {
+    const authStore = useAuthStore();
+    authStore.user = {
+      id: 'usr-dir',
+      fullName: 'Direktur',
+      email: 'dir@dutamedia.com',
+      role: 'CEO_MANAGEMENT',
+      status: 'ACTIVE',
+    };
+
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (String(url).includes('/policies/audit')) {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: [] }) });
+      }
+      if (String(url).includes('/policies/holidays')) {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: [] }) });
+      }
+      if (init?.method === 'POST' && String(url).includes('/policies')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ success: true, data: { id: 'pol-comp-new' } }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: {
+            policies: [
+              {
+                id: 'pol-comp',
+                category: 'COMPLIANCE_THRESHOLD',
+                configurationValues: {
+                  carryOverAmberDays: 3,
+                  allowGreenWithCarryOver: true,
+                  divisionCommitmentLimits: {
+                    Engineering: { minCommitmentsPerDay: 2, maxCommitmentsPerDay: 5 },
+                  },
+                },
+                isIllustrative: false,
+                isFallback: false,
+                effectiveDate: '2026-12-01',
+                endDate: null,
+                createdBy: { id: 'usr-dir', fullName: 'Direktur', email: 'dir@dutamedia.com' },
+                createdAt: '2026-12-01',
+              },
+            ],
+            owners: [
+              {
+                id: 'own-1',
+                policyCategory: 'COMPLIANCE_THRESHOLD',
+                user: { id: 'usr-dir', fullName: 'Direktur', email: 'dir@dutamedia.com' },
+              },
+            ],
+          },
+        }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(PolicySettingsView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    // Tabel ringkasan batas komitmen per divisi tampil di Section 4
+    const summaryTable = wrapper.find('[data-testid="division-commitment-limits-table"]');
+    expect(summaryTable.exists()).toBe(true);
+    expect(summaryTable.text()).toContain('Engineering');
+    expect(summaryTable.text()).toContain('2–5 Komitmen');
+
+    // Buka modal & pilih COMPLIANCE_THRESHOLD
+    const openBtn = wrapper.findAll('button').find((b) => b.text().includes('Buat Versi Kebijakan Baru'));
+    await openBtn!.trigger('click');
+    await wrapper.find('#select-cat').setValue('COMPLIANCE_THRESHOLD');
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('[data-testid="division-limits-editor"]').exists()).toBe(true);
+
+    // Uji validasi tolak min > max
+    await wrapper.find('[data-testid="input-div-min-Finance"]').setValue(6);
+    await wrapper.find('[data-testid="input-div-max-Finance"]').setValue(3);
+    await wrapper.find('#input-reason').setValue('Penyesuaian batas komitmen untuk divisi Finance');
+    await wrapper.find('.modal-form').trigger('submit.prevent');
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).toContain('tidak boleh lebih besar daripada Batas Maksimalnya');
+
+    // Perbaiki ke nilai sah (Finance: 2-4) lalu kirim
+    await wrapper.find('[data-testid="input-div-min-Finance"]').setValue(2);
+    await wrapper.find('[data-testid="input-div-max-Finance"]').setValue(4);
+    await wrapper.find('.modal-form').trigger('submit.prevent');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const postCall = fetchMock.mock.calls.find(
+      ([u, o]) => String(u).includes('/policies') && !String(u).includes('holidays') && o?.method === 'POST',
+    );
+    expect(postCall).toBeDefined();
+    const sentBody = JSON.parse(String(postCall?.[1]?.body));
+    expect(sentBody.category).toBe('COMPLIANCE_THRESHOLD');
+    expect(sentBody.configurationValues.divisionCommitmentLimits.Engineering).toEqual({
+      minCommitmentsPerDay: 2,
+      maxCommitmentsPerDay: 5,
+    });
+    expect(sentBody.configurationValues.divisionCommitmentLimits.Finance).toEqual({
+      minCommitmentsPerDay: 2,
+      maxCommitmentsPerDay: 4,
+    });
+  });
 });
 

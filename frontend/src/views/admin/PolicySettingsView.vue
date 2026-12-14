@@ -170,6 +170,80 @@ const holidayError = ref<string | null>(null);
 const formCarryOverAmberDays = ref(3);
 const formAllowGreenWithCarryOver = ref(true);
 
+const DIVISION_COMMITMENT_OPTIONS = [
+  { value: 'Engineering', label: 'Engineering' },
+  { value: 'Quality', label: 'Quality' },
+  { value: 'OperationsInfrastructure', label: 'Operations & Infrastructure' },
+  { value: 'RnD', label: 'R&D' },
+  { value: 'Delivery', label: 'Delivery' },
+  { value: 'BusinessDevelopment', label: 'Business Development' },
+  { value: 'SalesEnablementPresales', label: 'Sales Enablement & Presales' },
+  { value: 'Finance', label: 'Finance' },
+  { value: 'HRGA', label: 'HRGA' },
+  { value: 'Management', label: 'Management' },
+] as const;
+
+type DivisionCommitmentLimitEntry = {
+  minCommitmentsPerDay: number;
+  maxCommitmentsPerDay: number;
+};
+
+function createDefaultDivisionCommitmentLimits(): Record<string, DivisionCommitmentLimitEntry> {
+  const map: Record<string, DivisionCommitmentLimitEntry> = {};
+  for (const div of DIVISION_COMMITMENT_OPTIONS) {
+    map[div.value] = { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 };
+  }
+  return map;
+}
+
+const formDivisionCommitmentLimits = ref<Record<string, DivisionCommitmentLimitEntry>>(
+  createDefaultDivisionCommitmentLimits(),
+);
+
+const activeDivisionCommitmentLimits = computed(() => {
+  const saved = policyMap.value.COMPLIANCE_THRESHOLD?.configurationValues?.divisionCommitmentLimits;
+  return DIVISION_COMMITMENT_OPTIONS.map((div) => {
+    const entry = saved && typeof saved === 'object' ? saved[div.value] : null;
+    const min =
+      entry && Number.isInteger(Number(entry.minCommitmentsPerDay))
+        ? Number(entry.minCommitmentsPerDay)
+        : 1;
+    const max =
+      entry && Number.isInteger(Number(entry.maxCommitmentsPerDay))
+        ? Number(entry.maxCommitmentsPerDay)
+        : 3;
+    return {
+      key: div.value,
+      label: div.label,
+      min,
+      max,
+      isCustom: min !== 1 || max !== 3,
+    };
+  });
+});
+
+const commitmentLimitRangeBadge = computed(() => {
+  const rows = activeDivisionCommitmentLimits.value;
+  const minAll = Math.min(...rows.map((r) => r.min));
+  const maxAll = Math.max(...rows.map((r) => r.max));
+  const hasCustom = rows.some((r) => r.isCustom);
+  if (!hasCustom) return '0 s/d 3 Komitmen';
+  return `Per Divisi (${minAll}–${maxAll} Komitmen)`;
+});
+
+const commitmentLimitRangeValue = computed(() => {
+  const rows = activeDivisionCommitmentLimits.value;
+  const minAll = Math.min(...rows.map((r) => r.min));
+  const maxAll = Math.max(...rows.map((r) => r.max));
+  const hasCustom = rows.some((r) => r.isCustom);
+  if (!hasCustom) return '0 - 3';
+  return `${minAll} - ${maxAll}`;
+});
+
+function resetFormDivisionLimitsToDefault() {
+  formDivisionCommitmentLimits.value = createDefaultDivisionCommitmentLimits();
+}
+
 const formMaxCorrectionDays = ref(7);
 
 const formMorningReminderMinutes = ref(60);
@@ -533,6 +607,23 @@ function syncFormWithActivePolicy() {
   if (comp) {
     formCarryOverAmberDays.value = comp.carryOverAmberDays ?? 3;
     formAllowGreenWithCarryOver.value = comp.allowGreenWithCarryOver ?? true;
+    const syncedLimits = createDefaultDivisionCommitmentLimits();
+    if (comp.divisionCommitmentLimits && typeof comp.divisionCommitmentLimits === 'object') {
+      for (const div of DIVISION_COMMITMENT_OPTIONS) {
+        const entry = comp.divisionCommitmentLimits[div.value];
+        if (entry && typeof entry === 'object') {
+          const minVal = Number(entry.minCommitmentsPerDay);
+          const maxVal = Number(entry.maxCommitmentsPerDay);
+          syncedLimits[div.value] = {
+            minCommitmentsPerDay: Number.isInteger(minVal) && minVal >= 1 && minVal <= 10 ? minVal : 1,
+            maxCommitmentsPerDay: Number.isInteger(maxVal) && maxVal >= 1 && maxVal <= 10 ? maxVal : 3,
+          };
+        }
+      }
+    }
+    formDivisionCommitmentLimits.value = syncedLimits;
+  } else {
+    formDivisionCommitmentLimits.value = createDefaultDivisionCommitmentLimits();
   }
 
   const corr = policyMap.value.CORRECTION_WINDOW?.configurationValues;
@@ -671,6 +762,43 @@ async function submitNewVersion() {
       modalError.value = errDays;
       return;
     }
+    const normalizedDivisionLimits: Record<string, DivisionCommitmentLimitEntry> = {};
+    for (const div of DIVISION_COMMITMENT_OPTIONS) {
+      const entry = formDivisionCommitmentLimits.value[div.value] || {
+        minCommitmentsPerDay: 1,
+        maxCommitmentsPerDay: 3,
+      };
+      const errMin = checkIntRange(
+        entry.minCommitmentsPerDay,
+        1,
+        10,
+        `Batas Minimal Komitmen Divisi ${div.label}`,
+      );
+      if (errMin) {
+        modalError.value = errMin;
+        return;
+      }
+      const errMax = checkIntRange(
+        entry.maxCommitmentsPerDay,
+        1,
+        10,
+        `Batas Maksimal Komitmen Divisi ${div.label}`,
+      );
+      if (errMax) {
+        modalError.value = errMax;
+        return;
+      }
+      const minVal = Number(entry.minCommitmentsPerDay);
+      const maxVal = Number(entry.maxCommitmentsPerDay);
+      if (minVal > maxVal) {
+        modalError.value = `Batas Minimal Komitmen Divisi ${div.label} (${minVal}) tidak boleh lebih besar daripada Batas Maksimalnya (${maxVal}).`;
+        return;
+      }
+      normalizedDivisionLimits[div.value] = {
+        minCommitmentsPerDay: minVal,
+        maxCommitmentsPerDay: maxVal,
+      };
+    }
     configurationValues = {
       carryOverAmberDays: Number(formCarryOverAmberDays.value),
       allowGreenWithCarryOver: true,
@@ -678,6 +806,7 @@ async function submitNewVersion() {
       minCommitmentsPerDay: 0,
       maxCommitmentsPerDay: 3,
       zeroCommitmentRequiresReason: true,
+      divisionCommitmentLimits: normalizedDivisionLimits,
     };
   } else if (formCategory.value === 'CORRECTION_WINDOW') {
     const errCorr = checkIntRange(formMaxCorrectionDays.value, 1, 30, 'Batas Jendela Pengajuan Koreksi');
@@ -858,6 +987,25 @@ function formatAuditChanges(log: AuditLogItem): string {
         parts.push(`Ambang Carry-Over: ${before.carryOverAmberDays} → ${after.carryOverAmberDays} Hari`);
       } else {
         parts.push(`Ambang Carry-Over: ${after.carryOverAmberDays} Hari`);
+      }
+    }
+    if (after.divisionCommitmentLimits && typeof after.divisionCommitmentLimits === 'object') {
+      const changedDivs: string[] = [];
+      for (const div of DIVISION_COMMITMENT_OPTIONS) {
+        const bLim = before?.divisionCommitmentLimits?.[div.value] || {
+          minCommitmentsPerDay: 1,
+          maxCommitmentsPerDay: 3,
+        };
+        const aLim = after.divisionCommitmentLimits[div.value];
+        if (!aLim) continue;
+        const bTxt = `${bLim.minCommitmentsPerDay ?? 1}–${bLim.maxCommitmentsPerDay ?? 3}`;
+        const aTxt = `${aLim.minCommitmentsPerDay ?? 1}–${aLim.maxCommitmentsPerDay ?? 3}`;
+        if (bTxt !== aTxt) {
+          changedDivs.push(`${div.label}: ${bTxt} → ${aTxt}`);
+        }
+      }
+      if (changedDivs.length > 0) {
+        parts.push(`Batas Komitmen (${changedDivs.join(', ')})`);
       }
     }
     return parts.join(' · ') || 'Ambang Batas Kepatuhan Diperbarui';
@@ -1327,13 +1475,13 @@ onUnmounted(() => {
             <div class="param-item">
               <div class="param-item-header">
                 <span class="param-title">Batas Jumlah Komitmen Harian</span>
-                <span class="badge badge-info">0 s/d 3 Komitmen</span>
+                <span class="badge badge-info">{{ commitmentLimitRangeBadge }}</span>
               </div>
               <div class="param-value-box">
-                <span class="param-value">0 - 3</span>
+                <span class="param-value">{{ commitmentLimitRangeValue }}</span>
                 <span class="param-unit">Komitmen</span>
               </div>
-              <div class="param-desc">Rentang komitmen pagi yang diizinkan untuk dikirimkan oleh karyawan dalam satu hari kerja normal.</div>
+              <div class="param-desc">Rentang komitmen pagi per divisi yang berlaku untuk karyawan (dapat diatur berbeda per divisi pada kebijakan Ambang Batas Kepatuhan).</div>
             </div>
 
             <div class="param-item">
@@ -1345,6 +1493,24 @@ onUnmounted(() => {
                 <span class="param-value text-bold">Wajib Mengisi Alasan</span>
               </div>
               <div class="param-desc">Jika 0 komitmen dipilih, kolom alasan wajib diisi (misal: agenda pelatihan seharian). Status otomatis menjadi <code>Bebas Komitmen (Disetujui)</code>.</div>
+            </div>
+          </div>
+          <div class="division-limits-summary" data-testid="division-commitment-limits-table">
+            <div class="division-limits-summary-head">
+              <strong>Batas Minimal &amp; Maksimal Komitmen per Divisi</strong>
+              <span>Pilihan 0 Komitmen tetap tersedia universal dengan alasan sah</span>
+            </div>
+            <div class="division-limits-grid">
+              <div
+                v-for="item in activeDivisionCommitmentLimits"
+                :key="item.key"
+                :class="['division-limit-chip', { custom: item.isCustom }]"
+              >
+                <span class="div-chip-name">{{ item.label }}</span>
+                <span class="div-chip-val mono">
+                  {{ item.min === item.max ? `${item.min} Komitmen` : `${item.min}–${item.max} Komitmen` }}
+                </span>
+              </div>
             </div>
           </div>
           <div class="policy-guidance">
@@ -1865,14 +2031,75 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div v-else-if="formCategory === 'COMPLIANCE_THRESHOLD'" class="form-row">
-            <div class="form-group">
-              <label for="input-carryover-days">Ambang Saran Kuning (YELLOW) Tugas Berlanjut (Hari) *</label>
-              <input id="input-carryover-days" v-model="formCarryOverAmberDays" type="number" min="1" max="10" class="input-control" required />
+          <div v-else-if="formCategory === 'COMPLIANCE_THRESHOLD'" class="compliance-form-block">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="input-carryover-days">Ambang Saran Kuning (YELLOW) Tugas Berlanjut (Hari) *</label>
+                <input id="input-carryover-days" v-model="formCarryOverAmberDays" type="number" min="1" max="10" class="input-control" required />
+              </div>
+              <div class="form-group">
+                <label>Proteksi Hak Hijau</label>
+                <div class="readonly-badge">Bebas Dipilih (Tidak Terkunci)</div>
+              </div>
             </div>
-            <div class="form-group">
-              <label>Proteksi Hak Hijau</label>
-              <div class="readonly-badge">Bebas Dipilih (Tidak Terkunci)</div>
+
+            <div class="division-limits-editor" data-testid="division-limits-editor">
+              <div class="division-limits-editor-head">
+                <div>
+                  <strong>Batas Minimal &amp; Maksimal Komitmen Harian per Divisi</strong>
+                  <p class="field-hint">
+                    Rentang yang diizinkan adalah 1 hingga 10 komitmen (Minimal tidak boleh melebihi Maksimal). Opsi 0 Komitmen tetap dibuka secara universal dengan syarat wajib alasan.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-xs"
+                  data-testid="btn-reset-division-limits"
+                  @click="resetFormDivisionLimitsToDefault"
+                >
+                  Samakan Semua ke 1–3
+                </button>
+              </div>
+              <div class="division-limits-table-wrap">
+                <table class="division-limits-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Divisi</th>
+                      <th scope="col">Minimal (1–10)</th>
+                      <th scope="col">Maksimal (1–10)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="div in DIVISION_COMMITMENT_OPTIONS" :key="div.value">
+                      <td class="div-name-cell">{{ div.label }}</td>
+                      <td>
+                        <input
+                          v-model.number="formDivisionCommitmentLimits[div.value].minCommitmentsPerDay"
+                          type="number"
+                          min="1"
+                          max="10"
+                          class="input-control input-compact"
+                          :aria-label="`Minimal komitmen divisi ${div.label}`"
+                          :data-testid="`input-div-min-${div.value}`"
+                          required
+                        />
+                      </td>
+                      <td>
+                        <input
+                          v-model.number="formDivisionCommitmentLimits[div.value].maxCommitmentsPerDay"
+                          type="number"
+                          min="1"
+                          max="10"
+                          class="input-control input-compact"
+                          :aria-label="`Maksimal komitmen divisi ${div.label}`"
+                          :data-testid="`input-div-max-${div.value}`"
+                          required
+                        />
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
 
@@ -3440,5 +3667,146 @@ h1 {
 
 .mt-2 {
   margin-top: 10px;
+}
+
+.division-limits-summary {
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+}
+
+.division-limits-summary-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+}
+
+.division-limits-summary-head strong {
+  color: var(--color-text-primary);
+  font-size: 13px;
+}
+
+.division-limits-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.division-limit-chip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
+  font-size: 12px;
+}
+
+.division-limit-chip.custom {
+  border-color: var(--color-brand-primary);
+  background: var(--color-brand-tint);
+}
+
+.div-chip-name {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.div-chip-val {
+  font-weight: 700;
+  color: var(--color-brand-primary);
+  white-space: nowrap;
+}
+
+.compliance-form-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.division-limits-editor {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  background: var(--color-surface-subtle);
+}
+
+.division-limits-editor-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.division-limits-editor-head strong {
+  font-size: 13px;
+  color: var(--color-text-primary);
+}
+
+.division-limits-editor-head .field-hint {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+  line-height: 1.4;
+}
+
+.division-limits-table-wrap {
+  overflow-x: auto;
+  max-height: 280px;
+  overflow-y: auto;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+  background: var(--color-surface);
+}
+
+.division-limits-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.division-limits-table th {
+  position: sticky;
+  top: 0;
+  background: var(--color-surface-subtle);
+  text-align: left;
+  padding: 8px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.division-limits-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  vertical-align: middle;
+}
+
+.division-limits-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.div-name-cell {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.input-compact {
+  height: 34px;
+  width: 84px;
+  padding: 0 8px;
+  font-size: 13px;
 }
 </style>
