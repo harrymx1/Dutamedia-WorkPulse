@@ -85,5 +85,19 @@ export class AdminUsersController {
   ) {
     return await this.adminUsersService.updateUserStatus(userId, dto, adminUserId);
   }
+
+  @Post(':userId/reset-password')
+  @HttpCode(HttpStatus.OK)
+  async issuePasswordResetToken(
+    @Param('userId') userId: string,
+    @Body() dto: InvitationActionDto | undefined,
+    @CurrentUser('id') adminUserId: string,
+  ) {
+    return await this.adminUsersService.issuePasswordResetToken(
+      userId,
+      adminUserId,
+      dto?.reason,
+    );
+  }
 }
 

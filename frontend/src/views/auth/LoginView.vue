@@ -29,6 +29,8 @@ let lockoutTimer: any = null;
 onMounted(() => {
   if (route.query.activated === '1') {
     noticeMessage.value = 'Aktivasi berhasil! Silakan masuk dengan kata sandi baru Anda.';
+  } else if (route.query.reset === '1') {
+    noticeMessage.value = 'Kata sandi baru berhasil disimpan! Silakan masuk dengan kata sandi baru Anda.';
   }
 
   const queryEmail = typeof route.query.email === 'string' ? route.query.email.trim() : '';
@@ -288,6 +290,9 @@ async function handleLogin() {
             <div class="field-group">
               <div class="field-label-row">
                 <label for="login-password">Kata Sandi</label>
+                <router-link to="/reset-password" class="forgot-link" data-testid="forgot-password-link">
+                  Lupa kata sandi?
+                </router-link>
               </div>
               <div class="input-container">
                 <input

@@ -29,6 +29,7 @@ export interface UserListItem {
   fullName: string;
   email: string;
   status: UserStatus;
+  mustResetPassword?: boolean;
   currentRole: string;
   currentFunction: string | null;
   currentJobTitle: string | null;
@@ -162,6 +163,7 @@ export class AdminUsersService {
         fullName: u.fullName,
         email: u.email,
         status: u.status,
+        mustResetPassword: Boolean(u.mustResetPassword),
         currentRole: latestOrg?.role || CanonicalRole.EMPLOYEE,
         currentFunction: latestOrg?.function || null,
         currentJobTitle: latestOrg?.jobTitle || null,
@@ -583,6 +585,133 @@ export class AdminUsersService {
     return {
       message,
       status: dto.status,
+    };
+  }
+
+  /**
+   * Menerbitkan token atur ulang kata sandi sekali pakai (berlaku 72 jam) untuk pengguna AKTIF,
+   * mencabut token reset lama dan seluruh sesi login aktif pengguna tersebut, serta mencatat jejak audit.
+   */
+  async issuePasswordResetToken(
+    userId: string,
+    adminUserId: string,
+    reason?: string,
+  ): Promise<{
+    token: string;
+    expiresAt: Date;
+    user: { id: string; fullName: string; email: string };
+  }> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Pengguna tidak ditemukan.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    if (userId === adminUserId) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message:
+          'Untuk mengubah kata sandi akun Anda sendiri, gunakan menu Profil Saya lalu pilih Keamanan & Kata Sandi.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if (user.status === UserStatus.INVITED) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message:
+          'Akun ini belum menyelesaikan aktivasi awal. Gunakan tombol Kirim Ulang untuk menerbitkan tautan undangan baru.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if (user.status === UserStatus.INACTIVE) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message:
+          'Akun berstatus nonaktif tidak dapat diatur ulang kata sandinya. Aktifkan kembali akun terlebih dahulu.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const rawToken = this.tokenService.generateRandomToken(32);
+    const tokenHash = this.tokenService.hashToken(rawToken);
+    const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
+    const resetReason = reason?.trim() || 'PASSWORD_RESET_BY_ADMIN';
+
+    await this.prisma.$transaction(async (tx: any) => {
+      const now = new Date();
+
+      // 1. Cabut seluruh token reset lama yang masih PENDING
+      if (tx.passwordResetToken?.updateMany) {
+        await tx.passwordResetToken.updateMany({
+          where: { userId, status: 'PENDING' },
+          data: {
+            status: 'REVOKED',
+            revokedAt: now,
+            revocationReason: 'REISSUED_BY_ADMIN',
+          },
+        });
+      }
+
+      // 2. Terbitkan token reset baru (hanya hash SHA-256 yang disimpan)
+      await tx.passwordResetToken.create({
+        data: {
+          userId,
+          tokenHash,
+          status: 'PENDING',
+          expiresAt,
+          createdByUserId: adminUserId,
+        },
+      });
+
+      // 3. Tandai mustResetPassword & hentikan seluruh sesi login aktif pengguna
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          mustResetPassword: true,
+          updatedAt: now,
+        },
+      });
+
+      if (tx.session?.updateMany) {
+        await tx.session.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+      }
+
+      // 4. Catat jejak audit resmi
+      if (tx.auditLog?.create) {
+        await tx.auditLog.create({
+          data: {
+            actorUserId: adminUserId,
+            actionCode: 'USER_PASSWORD_RESET_ISSUED',
+            relatedEntityType: 'User',
+            relatedEntityId: userId,
+            valueAfter: {
+              reason: resetReason,
+              expiresAt: expiresAt.toISOString(),
+            },
+          },
+        });
+      }
+    });
+
+    return {
+      token: rawToken,
+      expiresAt,
+      user: {
+        id: user.id,
+        fullName: user.fullName,
+        email: user.email,
+      },
     };
   }
 }

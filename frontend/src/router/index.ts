@@ -10,6 +10,7 @@ import {
 } from './navigation';
 import LoginView from '../views/auth/LoginView.vue';
 import ActivateView from '../views/auth/ActivateView.vue';
+import ResetPasswordView from '../views/auth/ResetPasswordView.vue';
 import ProfileView from '../views/profile/ProfileView.vue';
 import AdminUsersView from '../views/admin/AdminUsersView.vue';
 import OrgMappingView from '../views/admin/OrgMappingView.vue';
@@ -55,6 +56,12 @@ const routes: RouteRecordRaw[] = [
     path: '/activate',
     name: 'activate',
     component: ActivateView,
+    meta: { guestOnly: true },
+  },
+  {
+    path: '/reset-password',
+    name: 'reset-password',
+    component: ResetPasswordView,
     meta: { guestOnly: true },
   },
   {

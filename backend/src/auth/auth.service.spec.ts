@@ -19,6 +19,13 @@ describe('AuthService (EP02-TK002 & EP02-TK003)', () => {
         findUnique: vi.fn(),
         update: vi.fn(),
       },
+      passwordResetToken: {
+        findUnique: vi.fn(),
+        update: vi.fn(),
+      },
+      auditLog: {
+        create: vi.fn(),
+      },
       session: {
         create: vi.fn(),
         updateMany: vi.fn(),
@@ -88,6 +95,20 @@ describe('AuthService (EP02-TK002 & EP02-TK003)', () => {
       await expect(
         authService.login({ email: 'inactive@dutamedia.com', password: 'Password123!' }),
       ).rejects.toThrowError(AppException);
+    });
+
+    it('should reject ACTIVE user with mustResetPassword=true until reset is completed', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'usr-resetting',
+        email: 'resetting@dutamedia.com',
+        status: 'ACTIVE',
+        mustResetPassword: true,
+        passwordHash: '$argon2id$old',
+      });
+
+      await expect(
+        authService.login({ email: 'resetting@dutamedia.com', password: 'OldPassword123!' }),
+      ).rejects.toThrow('proses atur ulang');
     });
 
     it('should successfully issue session and tokens for active user with valid credentials', async () => {
@@ -454,6 +475,190 @@ describe('AuthService (EP02-TK002 & EP02-TK003)', () => {
 
       expect(mockPrisma.session.updateMany).not.toHaveBeenCalled();
       expect(keptRes.revokedOtherSessionsCount).toBe(0);
+    });
+  });
+
+  describe('getPasswordResetPreview & resetPassword (Fase 1.2 / L-02)', () => {
+    it('returns valid=true and account details for active PENDING reset token', async () => {
+      mockPrisma.passwordResetToken.findUnique.mockResolvedValue({
+        id: 'rst-1',
+        userId: 'usr-budi',
+        status: 'PENDING',
+        expiresAt: new Date(Date.now() + 24 * 3600 * 1000),
+        user: {
+          id: 'usr-budi',
+          fullName: 'Budi Santoso',
+          email: 'budi@dutamedia.com',
+          status: 'ACTIVE',
+        },
+      });
+      mockPrisma.organizationalAssignment.findFirst.mockResolvedValue({
+        function: 'OperationsInfrastructure',
+        jobTitle: 'Network Engineer',
+      });
+
+      const preview = await authService.getPasswordResetPreview('valid_reset_token');
+
+      expect(preview.valid).toBe(true);
+      expect(preview.status).toBe('PENDING');
+      expect(preview.account).toEqual({
+        fullName: 'Budi Santoso',
+        email: 'budi@dutamedia.com',
+        department: 'Operations & Infrastructure',
+        jobTitle: 'Network Engineer',
+      });
+    });
+
+    it('returns valid=false cleanly for NOT_FOUND, INACTIVE_USER, USED, REVOKED, and EXPIRED tokens', async () => {
+      const emptyRes = await authService.getPasswordResetPreview('   ');
+      expect(emptyRes).toMatchObject({ valid: false, status: 'NOT_FOUND' });
+
+      mockPrisma.passwordResetToken.findUnique.mockResolvedValueOnce(null);
+      expect(await authService.getPasswordResetPreview('unknown')).toMatchObject({
+        valid: false,
+        status: 'NOT_FOUND',
+      });
+
+      mockPrisma.passwordResetToken.findUnique.mockResolvedValueOnce({
+        id: 'rst-inact',
+        userId: 'u-1',
+        status: 'PENDING',
+        expiresAt: new Date(Date.now() + 3600 * 1000),
+        user: { id: 'u-1', fullName: 'X', email: 'x@d.com', status: 'INACTIVE' },
+      });
+      expect(await authService.getPasswordResetPreview('tok-inact')).toMatchObject({
+        valid: false,
+        status: 'INACTIVE_USER',
+      });
+
+      mockPrisma.passwordResetToken.findUnique.mockResolvedValueOnce({
+        id: 'rst-used',
+        userId: 'u-1',
+        status: 'USED',
+        expiresAt: new Date(Date.now() + 3600 * 1000),
+        user: { id: 'u-1', fullName: 'X', email: 'x@d.com', status: 'ACTIVE' },
+      });
+      expect(await authService.getPasswordResetPreview('tok-used')).toMatchObject({
+        valid: false,
+        status: 'USED',
+      });
+
+      mockPrisma.passwordResetToken.findUnique.mockResolvedValueOnce({
+        id: 'rst-revoked',
+        userId: 'u-1',
+        status: 'REVOKED',
+        expiresAt: new Date(Date.now() + 3600 * 1000),
+        user: { id: 'u-1', fullName: 'X', email: 'x@d.com', status: 'ACTIVE' },
+      });
+      expect(await authService.getPasswordResetPreview('tok-revoked')).toMatchObject({
+        valid: false,
+        status: 'REVOKED',
+      });
+
+      mockPrisma.passwordResetToken.findUnique.mockResolvedValueOnce({
+        id: 'rst-exp',
+        userId: 'u-1',
+        status: 'PENDING',
+        expiresAt: new Date(Date.now() - 1000),
+        user: { id: 'u-1', fullName: 'X', email: 'x@d.com', status: 'ACTIVE' },
+      });
+      expect(await authService.getPasswordResetPreview('tok-exp')).toMatchObject({
+        valid: false,
+        status: 'EXPIRED',
+      });
+    });
+
+    it('updates password, clears mustResetPassword, marks token USED, revokes sessions, and logs audit on valid resetPassword', async () => {
+      mockPrisma.passwordResetToken.findUnique.mockResolvedValue({
+        id: 'rst-valid',
+        userId: 'usr-budi',
+        status: 'PENDING',
+        expiresAt: new Date(Date.now() + 3600 * 1000),
+        user: {
+          id: 'usr-budi',
+          status: 'ACTIVE',
+        },
+      });
+
+      const res = await authService.resetPassword({
+        token: 'valid_reset_token',
+        password: 'NewPassword2026!',
+      });
+
+      expect(res.message).toContain('berhasil disimpan');
+      expect(mockPasswordHasher.hash).toHaveBeenCalledWith('NewPassword2026!');
+      expect(mockPrisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'usr-budi' },
+        data: expect.objectContaining({
+          passwordHash: '$argon2id$v=19$mock_hash',
+          mustResetPassword: false,
+        }),
+      });
+      expect(mockPrisma.passwordResetToken.update).toHaveBeenCalledWith({
+        where: { id: 'rst-valid' },
+        data: expect.objectContaining({
+          status: 'USED',
+          usedAt: expect.any(Date),
+        }),
+      });
+      expect(mockPrisma.session.updateMany).toHaveBeenCalledWith({
+        where: { userId: 'usr-budi', revokedAt: null },
+        data: expect.objectContaining({ revokedAt: expect.any(Date) }),
+      });
+      expect(mockPrisma.auditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actorUserId: 'usr-budi',
+          actionCode: 'USER_PASSWORD_RESET_COMPLETED',
+          relatedEntityId: 'usr-budi',
+        }),
+      });
+    });
+
+    it('rejects weak password, expired token (marking EXPIRED), used/revoked token, and inactive user', async () => {
+      await expect(
+        authService.resetPassword({ token: 't', password: 'weak' }),
+      ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_FAILED });
+
+      await expect(
+        authService.resetPassword({ token: 't', password: 'onlyletters' }),
+      ).rejects.toMatchObject({ code: ErrorCode.VALIDATION_FAILED });
+
+      mockPrisma.passwordResetToken.findUnique.mockResolvedValueOnce({
+        id: 'rst-exp',
+        userId: 'usr-1',
+        status: 'PENDING',
+        expiresAt: new Date(Date.now() - 5000),
+        user: { id: 'usr-1', status: 'ACTIVE' },
+      });
+      await expect(
+        authService.resetPassword({ token: 'exp_tok', password: 'ValidPassword1!' }),
+      ).rejects.toThrow('kedaluwarsa');
+      expect(mockPrisma.passwordResetToken.update).toHaveBeenCalledWith({
+        where: { id: 'rst-exp' },
+        data: { status: 'EXPIRED' },
+      });
+
+      mockPrisma.passwordResetToken.findUnique.mockResolvedValueOnce({
+        id: 'rst-used',
+        userId: 'usr-1',
+        status: 'USED',
+        expiresAt: new Date(Date.now() + 5000),
+        user: { id: 'usr-1', status: 'ACTIVE' },
+      });
+      await expect(
+        authService.resetPassword({ token: 'used_tok', password: 'ValidPassword1!' }),
+      ).rejects.toThrow('sudah pernah digunakan');
+
+      mockPrisma.passwordResetToken.findUnique.mockResolvedValueOnce({
+        id: 'rst-inact',
+        userId: 'usr-1',
+        status: 'PENDING',
+        expiresAt: new Date(Date.now() + 5000),
+        user: { id: 'usr-1', status: 'INACTIVE' },
+      });
+      await expect(
+        authService.resetPassword({ token: 'inact_tok', password: 'ValidPassword1!' }),
+      ).rejects.toThrow('tidak aktif');
     });
   });
 });

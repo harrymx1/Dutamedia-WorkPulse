@@ -83,6 +83,20 @@ describe('AdminUsersView & AdminUserInvitationView (Audit #25 - Kelola Pengguna 
     };
 
     fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes('/reset-password') && init?.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: {
+              token: 'reset-token-72h-xyz',
+              expiresAt: '2026-12-17T10:00:00Z',
+              user: { id: 'usr-active-2', fullName: 'Raka Pratama', email: 'raka@dutamedia.com' },
+            },
+          }),
+        });
+      }
       if (url.includes('/resend-invitation')) {
         return Promise.resolve({
           ok: true,
@@ -305,5 +319,49 @@ describe('AdminUsersView & AdminUserInvitationView (Audit #25 - Kelola Pengguna 
     expect(wrapper.text()).toContain('Menampilkan 1 dari 26 akun');
     expect(wrapper.text()).toContain('26');
     expect(wrapper.text()).toContain('24');
+  });
+
+  it('allows Admin/HRGA to issue password reset link for active non-self user and displays link + token (Fase 1.2)', async () => {
+    const wrapper = mount(AdminUsersView, {
+      global: {
+        plugins: [router],
+        stubs: { RouterLink: true },
+      },
+    });
+
+    await flushPromises();
+
+    // Hanya 1 tombol Reset Sandi (untuk Raka Pratama; bukan admin-1 sendiri, bukan Dewi yang INVITED)
+    const resetBtns = wrapper.findAll('[data-testid="btn-reset-password"]');
+    expect(resetBtns.length).toBe(1);
+
+    await resetBtns[0].trigger('click');
+    expect(wrapper.text()).toContain('Atur Ulang Kata Sandi Pengguna');
+    expect(wrapper.text()).toContain('Sesi login aktif langsung dihentikan');
+
+    await wrapper.find('#lifecycle-reason').setValue('Karyawan lupa kata sandi');
+    await wrapper.find('.modal-box-sm form').trigger('submit.prevent');
+    await flushPromises();
+
+    const resetCall = fetchMock.mock.calls.find(
+      (c) => String(c[0]).includes('/usr-active-2/reset-password') && c[1]?.method === 'POST',
+    );
+    expect(resetCall).toBeDefined();
+    expect(JSON.parse(String(resetCall?.[1]?.body))).toEqual({
+      reason: 'Karyawan lupa kata sandi',
+    });
+
+    expect(wrapper.find('[data-testid="generated-direct-link"]').text()).toContain(
+      '/reset-password?token=reset-token-72h-xyz',
+    );
+    expect(wrapper.find('[data-testid="generated-raw-token"]').text()).toContain(
+      'reset-token-72h-xyz',
+    );
+    expect(wrapper.find('[data-testid="btn-copy-direct-link"]').text()).toContain(
+      'Salin Tautan Lengkap',
+    );
+    expect(wrapper.find('[data-testid="btn-copy-raw-token"]').text()).toContain(
+      'Salin Token Reset',
+    );
   });
 });

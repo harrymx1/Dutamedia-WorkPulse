@@ -14,6 +14,7 @@ import { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { ActivateDto } from './dto/activate.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { Public } from './decorators/public.decorator';
 import { CurrentUser } from './decorators/current-user.decorator';
@@ -112,6 +113,27 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async activate(@Body() activateDto: ActivateDto) {
     return await this.authService.activate(activateDto);
+  }
+
+  @Public()
+  @Get('reset-password-preview')
+  async getPasswordResetPreview(@Query('token') token: string) {
+    return await this.authService.getPasswordResetPreview(token || '');
+  }
+
+  @Public()
+  @Post('reset-password')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({
+    default: {
+      limit: process.env.AUTH_RATE_LIMIT
+        ? Number(process.env.AUTH_RATE_LIMIT)
+        : 20,
+      ttl: 60000,
+    },
+  })
+  async resetPassword(@Body() resetPasswordDto: ResetPasswordDto) {
+    return await this.authService.resetPassword(resetPasswordDto);
   }
 
   @Get('me')

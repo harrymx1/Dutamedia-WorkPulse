@@ -4,6 +4,7 @@ import { PasswordHasherService } from './services/password-hasher.service';
 import { TokenService } from './services/token.service';
 import { LoginDto } from './dto/login.dto';
 import { ActivateDto } from './dto/activate.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { AppException } from '../common/exceptions/app.exception';
 import { ErrorCode } from '../common/constants/error-codes';
@@ -20,6 +21,18 @@ import {
 export interface InvitationPreviewResult {
   valid: boolean;
   status: 'PENDING' | 'USED' | 'REVOKED' | 'EXPIRED' | 'NOT_FOUND';
+  message?: string;
+  account?: {
+    fullName: string;
+    email: string;
+    department: string | null;
+    jobTitle: string | null;
+  };
+}
+
+export interface PasswordResetPreviewResult {
+  valid: boolean;
+  status: 'PENDING' | 'USED' | 'REVOKED' | 'EXPIRED' | 'NOT_FOUND' | 'INACTIVE_USER';
   message?: string;
   account?: {
     fullName: string;
@@ -114,6 +127,15 @@ export class AuthService {
         code: ErrorCode.AUTH_UNAUTHENTICATED,
         message:
           'Akun Anda dinonaktifkan oleh administrator. Hubungi HRGA untuk informasi lebih lanjut.',
+        statusCode: HttpStatus.UNAUTHORIZED,
+      });
+    }
+
+    if (user.mustResetPassword) {
+      throw new AppException({
+        code: ErrorCode.AUTH_UNAUTHENTICATED,
+        message:
+          'Kata sandi akun Anda sedang dalam proses atur ulang oleh Admin/HRGA. Silakan gunakan tautan atau token atur ulang kata sandi untuk membuat kata sandi baru.',
         statusCode: HttpStatus.UNAUTHORIZED,
       });
     }
@@ -534,6 +556,216 @@ export class AuthService {
         ? 'Kata sandi berhasil diperbarui dan seluruh sesi aktif di perangkat/peramban lain telah diakhiri.'
         : 'Kata sandi berhasil diperbarui dengan aman.',
       revokedOtherSessionsCount,
+    };
+  }
+
+  /**
+   * Memeriksa keabsahan token atur ulang kata sandi sebelum pengguna mengisi kata sandi baru.
+   */
+  async getPasswordResetPreview(rawToken: string): Promise<PasswordResetPreviewResult> {
+    const cleanToken = (rawToken || '').trim();
+    if (!cleanToken) {
+      return {
+        valid: false,
+        status: 'NOT_FOUND',
+        message: 'Token atur ulang kata sandi tidak valid atau tidak ditemukan.',
+      };
+    }
+
+    const tokenHash = this.tokenService.hashToken(cleanToken);
+    const resetRecord = await this.prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            status: true,
+          },
+        },
+      },
+    });
+
+    if (!resetRecord || !resetRecord.user) {
+      return {
+        valid: false,
+        status: 'NOT_FOUND',
+        message: 'Token atur ulang kata sandi tidak valid atau tidak ditemukan.',
+      };
+    }
+
+    if (resetRecord.user.status !== 'ACTIVE') {
+      return {
+        valid: false,
+        status: 'INACTIVE_USER',
+        message: 'Akun ini sedang tidak aktif. Hubungi Admin Sistem atau HRGA.',
+      };
+    }
+
+    if (resetRecord.status === 'USED') {
+      return {
+        valid: false,
+        status: 'USED',
+        message:
+          'Tautan atur ulang kata sandi ini sudah pernah digunakan. Silakan masuk menggunakan kata sandi baru Anda.',
+      };
+    }
+
+    if (resetRecord.status === 'REVOKED') {
+      return {
+        valid: false,
+        status: 'REVOKED',
+        message:
+          'Tautan atur ulang kata sandi ini telah dibatalkan atau diganti dengan tautan yang lebih baru.',
+      };
+    }
+
+    if (resetRecord.status === 'EXPIRED' || new Date(resetRecord.expiresAt) <= new Date()) {
+      return {
+        valid: false,
+        status: 'EXPIRED',
+        message:
+          'Tautan atur ulang kata sandi telah kedaluwarsa (melebihi 72 jam). Hubungi Admin atau HRGA untuk meminta tautan baru.',
+      };
+    }
+
+    const today = toJakartaDateOnly();
+    const activeOrg = this.prisma.organizationalAssignment?.findFirst
+      ? await this.prisma.organizationalAssignment.findFirst({
+          where: {
+            userId: resetRecord.userId,
+            effectiveDate: { lte: today },
+            OR: [{ endDate: null }, { endDate: { gte: today } }],
+          },
+          orderBy: { effectiveDate: 'desc' },
+          select: { function: true, jobTitle: true },
+        })
+      : null;
+
+    return {
+      valid: true,
+      status: 'PENDING',
+      account: {
+        fullName: resetRecord.user.fullName,
+        email: resetRecord.user.email,
+        department: formatFunctionLabel((activeOrg as any)?.function),
+        jobTitle: (activeOrg as any)?.jobTitle || null,
+      },
+    };
+  }
+
+  /**
+   * Menyimpan kata sandi baru menggunakan token reset dari Admin/HRGA,
+   * menandai token sudah terpakai, menghentikan seluruh sesi lama, dan mencatat audit.
+   */
+  async resetPassword(dto: ResetPasswordDto): Promise<{ message: string }> {
+    if (
+      !dto.password ||
+      dto.password.length < 8 ||
+      !/[A-Za-z]/.test(dto.password) ||
+      !/[0-9]/.test(dto.password)
+    ) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Kata sandi baru wajib minimal 8 karakter dengan kombinasi huruf dan angka.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const tokenHash = this.tokenService.hashToken((dto.token || '').trim());
+    const resetRecord = await this.prisma.passwordResetToken.findUnique({
+      where: { tokenHash },
+      include: { user: true },
+    });
+
+    if (!resetRecord || !resetRecord.user) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Token atur ulang kata sandi tidak valid atau tidak ditemukan.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if (resetRecord.user.status !== 'ACTIVE') {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Akun ini sedang tidak aktif sehingga kata sandi tidak dapat diatur ulang.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if (resetRecord.status !== 'PENDING') {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message:
+          resetRecord.status === 'USED'
+            ? 'Tautan atur ulang kata sandi ini sudah pernah digunakan. Silakan masuk langsung.'
+            : 'Tautan atur ulang kata sandi ini sudah tidak berlaku atau telah diganti.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if (new Date(resetRecord.expiresAt) <= new Date()) {
+      await this.prisma.passwordResetToken.update({
+        where: { id: resetRecord.id },
+        data: { status: 'EXPIRED' },
+      });
+
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message:
+          'Tautan atur ulang kata sandi telah kedaluwarsa (melebihi 72 jam). Hubungi Admin atau HRGA untuk meminta tautan baru.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const passwordHash = await this.passwordHasher.hash(dto.password);
+    const now = new Date();
+
+    await this.prisma.$transaction(async (tx: any) => {
+      await tx.user.update({
+        where: { id: resetRecord.userId },
+        data: {
+          passwordHash,
+          mustResetPassword: false,
+          updatedAt: now,
+        },
+      });
+
+      await tx.passwordResetToken.update({
+        where: { id: resetRecord.id },
+        data: {
+          status: 'USED',
+          usedAt: now,
+        },
+      });
+
+      if (tx.session?.updateMany) {
+        await tx.session.updateMany({
+          where: { userId: resetRecord.userId, revokedAt: null },
+          data: { revokedAt: now },
+        });
+      }
+
+      if (tx.auditLog?.create) {
+        await tx.auditLog.create({
+          data: {
+            actorUserId: resetRecord.userId,
+            actionCode: 'USER_PASSWORD_RESET_COMPLETED',
+            relatedEntityType: 'User',
+            relatedEntityId: resetRecord.userId,
+            valueAfter: {
+              resetTokenId: resetRecord.id,
+            },
+          },
+        });
+      }
+    });
+
+    return {
+      message:
+        'Kata sandi baru Anda berhasil disimpan. Silakan masuk menggunakan kata sandi yang baru dibuat.',
     };
   }
 }

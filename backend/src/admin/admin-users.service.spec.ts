@@ -21,6 +21,10 @@ describe('AdminUsersService (WP-EP02-TK004 / DEC-005)', () => {
         updateMany: vi.fn(),
         findMany: vi.fn(),
       },
+      passwordResetToken: {
+        create: vi.fn(),
+        updateMany: vi.fn(),
+      },
       session: {
         updateMany: vi.fn(),
       },
@@ -271,6 +275,104 @@ describe('AdminUsersService (WP-EP02-TK004 / DEC-005)', () => {
         service.updateUserStatus('usr-invited', { status: UserStatus.ACTIVE }, 'admin-id'),
       ).rejects.toThrow('belum menyelesaikan aktivasi kata sandi');
       expect(mockPrisma.user.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('issuePasswordResetToken (Fase 1.2 / L-02: Reset Kata Sandi oleh Admin & HRGA)', () => {
+    it('revokes old pending reset tokens, issues fresh 72h token, sets mustResetPassword=true, revokes active sessions, and logs audit', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'usr-active-1',
+        fullName: 'Budi Santoso',
+        email: 'budi@dutamedia.com',
+        status: UserStatus.ACTIVE,
+      });
+
+      const res = await service.issuePasswordResetToken(
+        'usr-active-1',
+        'admin-id',
+        'Karyawan lupa kata sandi setelah ganti laptop',
+      );
+
+      expect(res.token).toBe('raw_token_72h');
+      expect(res.expiresAt).toBeInstanceOf(Date);
+      expect(res.user).toEqual({
+        id: 'usr-active-1',
+        fullName: 'Budi Santoso',
+        email: 'budi@dutamedia.com',
+      });
+
+      expect(mockPrisma.passwordResetToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: 'usr-active-1', status: 'PENDING' },
+        data: expect.objectContaining({
+          status: 'REVOKED',
+          revocationReason: 'REISSUED_BY_ADMIN',
+        }),
+      });
+
+      expect(mockPrisma.passwordResetToken.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          userId: 'usr-active-1',
+          tokenHash: 'hashed_raw_token_72h',
+          status: 'PENDING',
+          createdByUserId: 'admin-id',
+        }),
+      });
+
+      expect(mockPrisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'usr-active-1' },
+        data: expect.objectContaining({
+          mustResetPassword: true,
+        }),
+      });
+
+      expect(mockPrisma.session.updateMany).toHaveBeenCalledWith({
+        where: { userId: 'usr-active-1', revokedAt: null },
+        data: expect.objectContaining({ revokedAt: expect.any(Date) }),
+      });
+
+      expect(mockPrisma.auditLog.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          actorUserId: 'admin-id',
+          actionCode: 'USER_PASSWORD_RESET_ISSUED',
+          relatedEntityId: 'usr-active-1',
+          valueAfter: expect.objectContaining({
+            reason: 'Karyawan lupa kata sandi setelah ganti laptop',
+          }),
+        }),
+      });
+    });
+
+    it('rejects self-reset, INVITED user, INACTIVE user, and non-existent user', async () => {
+      mockPrisma.user.findUnique.mockResolvedValueOnce(null);
+      await expect(service.issuePasswordResetToken('missing', 'admin-id')).rejects.toThrow(
+        'Pengguna tidak ditemukan',
+      );
+
+      mockPrisma.user.findUnique.mockResolvedValueOnce({
+        id: 'admin-id',
+        status: UserStatus.ACTIVE,
+      });
+      await expect(service.issuePasswordResetToken('admin-id', 'admin-id')).rejects.toThrow(
+        'Profil Saya',
+      );
+
+      mockPrisma.user.findUnique.mockResolvedValueOnce({
+        id: 'usr-invited',
+        status: UserStatus.INVITED,
+      });
+      await expect(service.issuePasswordResetToken('usr-invited', 'admin-id')).rejects.toThrow(
+        'belum menyelesaikan aktivasi awal',
+      );
+
+      mockPrisma.user.findUnique.mockResolvedValueOnce({
+        id: 'usr-inactive',
+        status: UserStatus.INACTIVE,
+      });
+      await expect(service.issuePasswordResetToken('usr-inactive', 'admin-id')).rejects.toThrow(
+        'Akun berstatus nonaktif',
+      );
+
+      expect(mockPrisma.passwordResetToken.create).not.toHaveBeenCalled();
     });
   });
 });

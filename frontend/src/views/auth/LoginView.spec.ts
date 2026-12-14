@@ -17,6 +17,7 @@ describe('LoginView.vue (WP-EP02-TK005 / Prototipe 01)', () => {
         { path: '/', component: { template: '<div>Home</div>' } },
         { path: '/login', component: LoginView },
         { path: '/activate', component: { template: '<div>Activate</div>' } },
+        { path: '/reset-password', component: { template: '<div>Reset Password</div>' } },
         { path: '/profile', component: { template: '<div>Profile</div>' } },
       ],
     });
@@ -233,5 +234,30 @@ describe('LoginView.vue (WP-EP02-TK005 / Prototipe 01)', () => {
     });
     await new Promise((r) => setTimeout(r, 20));
     expect((wrapper2.find('#login-email').element as HTMLInputElement).value).toBe('fajar@dutamedia.com');
+  });
+
+  it('shows forgot password link to /reset-password and displays post-reset notice banner (Fase 1.2)', async () => {
+    await router.push('/login?reset=1&email=budi%40dutamedia.com');
+    await router.isReady();
+
+    const wrapper = mount(LoginView, {
+      global: {
+        plugins: [router],
+      },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+
+    const forgotLink = wrapper.find('[data-testid="forgot-password-link"]');
+    expect(forgotLink.exists()).toBe(true);
+    expect(forgotLink.text()).toContain('Lupa kata sandi?');
+
+    const noticeBanner = wrapper.find('[data-testid="login-notice-banner"]');
+    expect(noticeBanner.exists()).toBe(true);
+    expect(noticeBanner.text()).toContain(
+      'Kata sandi baru berhasil disimpan! Silakan masuk dengan kata sandi baru Anda.',
+    );
+    expect((wrapper.find('#login-email').element as HTMLInputElement).value).toBe(
+      'budi@dutamedia.com',
+    );
   });
 });

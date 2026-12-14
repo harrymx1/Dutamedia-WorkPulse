@@ -27,6 +27,8 @@ import {
   Info,
   ArrowRight,
   Lock,
+  KeyRound,
+  Link2,
 } from 'lucide-vue-next';
 
 const props = withDefaults(defineProps<{ mode?: 'users' | 'invitations' }>(), {
@@ -38,6 +40,7 @@ interface AdminUserRow {
   fullName: string;
   email: string;
   status: 'INVITED' | 'ACTIVE' | 'INACTIVE';
+  mustResetPassword?: boolean;
   currentRole: string;
   currentFunction: string | null;
   currentJobTitle: string | null;
@@ -66,7 +69,7 @@ interface UserDirectorySummary {
   needsAttention: number;
 }
 
-type LifecycleActionType = 'resend' | 'revoke' | 'deactivate' | 'reactivate';
+type LifecycleActionType = 'resend' | 'revoke' | 'deactivate' | 'reactivate' | 'resetPassword';
 
 const CANONICAL_ROLE_OPTIONS = [
   { value: 'EMPLOYEE', label: 'Karyawan' },
@@ -156,7 +159,15 @@ const createdToken = ref<string | null>(null);
 const createdTargetName = ref('');
 const createdTargetEmail = ref('');
 const createdExpiresAt = ref<string | null>(null);
-const tokenModalMode = ref<'create' | 'resend'>('create');
+const tokenModalMode = ref<'create' | 'resend' | 'reset'>('create');
+
+const createdDirectLink = computed(() => {
+  if (!createdToken.value) return '';
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
+  const targetPath = tokenModalMode.value === 'reset' ? '/reset-password' : '/activate';
+  return `${origin}${targetPath}?token=${encodeURIComponent(createdToken.value)}`;
+});
 
 const form = ref({
   fullName: '',
@@ -334,6 +345,18 @@ const confirmModalMeta = computed(() => {
         confirmClass: 'btn-danger',
         reasonLabel: 'Alasan Penonaktifan (Opsional)',
         reasonPlaceholder: 'Contoh: Masa kerja / kontrak telah berakhir...',
+      };
+    case 'resetPassword':
+      return {
+        title: 'Atur Ulang Kata Sandi Pengguna',
+        subtitle: 'Menerbitkan tautan atur ulang kata sandi sekali pakai yang berlaku 72 jam.',
+        impactTitle: 'Sesi login aktif langsung dihentikan & kata sandi lama tidak berlaku',
+        impactDesc: `Seluruh sesi masuk aktif milik ${email} akan dihentikan seketika dan kata sandi lama tidak dapat digunakan lagi hingga karyawan membuat kata sandi baru lewat tautan yang diterbitkan.`,
+        tone: 'danger',
+        confirmLabel: 'Ya, Terbitkan Tautan Reset',
+        confirmClass: 'btn-danger',
+        reasonLabel: 'Alasan Atur Ulang Kata Sandi (Opsional)',
+        reasonPlaceholder: 'Contoh: Karyawan lupa kata sandi atau permintaan pengamanan akun...',
       };
     case 'reactivate':
     default:
@@ -596,6 +619,26 @@ async function submitLifecycleAction() {
       closeConfirmModal();
       showToast('Undangan pengguna berhasil dicabut.');
       await loadUsers();
+    } else if (confirmModal.value.action === 'resetPassword') {
+      const res = await apiClient<{
+        token: string;
+        expiresAt: string;
+        user?: { fullName: string; email: string };
+      }>(`/v1/admin/users/${target.id}/reset-password`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: reasonPayload }),
+      });
+
+      closeConfirmModal();
+      tokenModalMode.value = 'reset';
+      createdToken.value = res.data.token;
+      createdExpiresAt.value = res.data.expiresAt;
+      createdTargetName.value = res.data.user?.fullName || target.fullName;
+      createdTargetEmail.value = res.data.user?.email || target.email;
+      modalError.value = null;
+      isModalOpen.value = true;
+      showToast('Tautan atur ulang kata sandi (berlaku 72 jam) berhasil diterbitkan.');
+      await loadUsers();
     } else {
       const nextStatus =
         confirmModal.value.action === 'deactivate' ? 'INACTIVE' : 'ACTIVE';
@@ -630,14 +673,19 @@ function showToast(msg: string, isError = false) {
   }
 }
 
-async function copyToClipboard(text: string) {
+async function copyToClipboard(text: string, successText?: string) {
   try {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
     }
-    showToast('Token aktivasi berhasil disalin.');
+    showToast(
+      successText ||
+        (tokenModalMode.value === 'reset'
+          ? 'Token atur ulang kata sandi berhasil disalin.'
+          : 'Token aktivasi berhasil disalin.'),
+    );
   } catch {
-    showToast('Token siap disalin secara manual dari kotak di atas.');
+    showToast('Teks siap disalin secara manual dari kotak di atas.');
   }
 }
 </script>
@@ -918,6 +966,13 @@ async function copyToClipboard(text: string) {
                   <span :class="['status-badge', u.status.toLowerCase()]">
                     {{ formatAccountStatusLabel(u.status) }}
                   </span>
+                  <span
+                    v-if="u.status === 'ACTIVE' && u.mustResetPassword"
+                    class="reset-pending-hint"
+                    data-testid="reset-pending-hint"
+                  >
+                    Menunggu Reset Sandi
+                  </span>
                 </td>
                 <td>
                   <template v-if="u.invitation">
@@ -971,14 +1026,26 @@ async function copyToClipboard(text: string) {
                       >
                         Akun Anda
                       </span>
-                      <button
-                        v-else
-                        type="button"
-                        :class="['btn-status-toggle', u.status === 'ACTIVE' ? 'deactivate' : 'activate']"
-                        @click="openConfirmModal(u.status === 'ACTIVE' ? 'deactivate' : 'reactivate', u)"
-                      >
-                        {{ u.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan Kembali' }}
-                      </button>
+                      <template v-else>
+                        <button
+                          v-if="u.status === 'ACTIVE'"
+                          type="button"
+                          class="btn-action"
+                          data-testid="btn-reset-password"
+                          :aria-label="'Atur ulang kata sandi untuk ' + u.fullName"
+                          @click="openConfirmModal('resetPassword', u)"
+                        >
+                          <KeyRound :size="14" />
+                          <span>Reset Sandi</span>
+                        </button>
+                        <button
+                          type="button"
+                          :class="['btn-status-toggle', u.status === 'ACTIVE' ? 'deactivate' : 'activate']"
+                          @click="openConfirmModal(u.status === 'ACTIVE' ? 'deactivate' : 'reactivate', u)"
+                        >
+                          {{ u.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan Kembali' }}
+                        </button>
+                      </template>
                     </template>
                   </div>
                 </td>
@@ -996,9 +1063,11 @@ async function copyToClipboard(text: string) {
           <h3 id="modal-title">
             {{
               createdToken
-                ? tokenModalMode === 'resend'
-                  ? 'Tautan Undangan Baru Siap Dibagikan'
-                  : 'Tautan Aktivasi Berhasil Diterbitkan'
+                ? tokenModalMode === 'reset'
+                  ? 'Tautan Atur Ulang Kata Sandi Siap Dibagikan'
+                  : tokenModalMode === 'resend'
+                    ? 'Tautan Undangan Baru Siap Dibagikan'
+                    : 'Tautan Aktivasi Berhasil Diterbitkan'
                 : 'Undang Pengguna Baru'
             }}
           </h3>
@@ -1019,9 +1088,11 @@ async function copyToClipboard(text: string) {
           </div>
           <h4>
             {{
-              tokenModalMode === 'resend'
-                ? 'Undangan Baru Telah Diterbitkan!'
-                : 'Akun & Undangan Berhasil Dibuat!'
+              tokenModalMode === 'reset'
+                ? 'Tautan Atur Ulang Kata Sandi Diterbitkan!'
+                : tokenModalMode === 'resend'
+                  ? 'Undangan Baru Telah Diterbitkan!'
+                  : 'Akun & Undangan Berhasil Dibuat!'
             }}
           </h4>
           <p class="token-recipient" v-if="createdTargetName || createdTargetEmail">
@@ -1029,24 +1100,50 @@ async function copyToClipboard(text: string) {
             <span v-if="createdTargetEmail" class="mono-num">({{ createdTargetEmail }})</span>
           </p>
           <p class="token-validity">
-            Token aktivasi sekali pakai ini berlaku 72 jam
+            {{
+              tokenModalMode === 'reset'
+                ? 'Tautan dan token atur ulang kata sandi sekali pakai ini berlaku 72 jam'
+                : 'Token aktivasi sekali pakai ini berlaku 72 jam'
+            }}
             <template v-if="createdExpiresAt">
               hingga <span class="wp-datetime">{{ formatDateTimeWib(createdExpiresAt) }}</span>
             </template>.
           </p>
 
-          <div class="token-display mono-num">
+          <template v-if="tokenModalMode === 'reset'">
+            <div class="token-label-mini">Tautan Langsung Atur Ulang Kata Sandi</div>
+            <div class="token-display mono-num" data-testid="generated-direct-link">
+              {{ createdDirectLink }}
+            </div>
+
+            <div class="token-label-mini">Kode Token Reset</div>
+            <div class="token-display mono-num" data-testid="generated-raw-token">
+              {{ createdToken }}
+            </div>
+          </template>
+          <div v-else class="token-display mono-num" data-testid="generated-raw-token">
             {{ createdToken }}
           </div>
 
           <div class="modal-footer modal-footer-center">
             <button
+              v-if="tokenModalMode === 'reset'"
               type="button"
               class="btn btn-secondary"
+              data-testid="btn-copy-direct-link"
+              @click="copyToClipboard(createdDirectLink, 'Tautan lengkap berhasil disalin.')"
+            >
+              <Link2 :size="16" />
+              <span>Salin Tautan Lengkap</span>
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary"
+              data-testid="btn-copy-raw-token"
               @click="copyToClipboard(createdToken)"
             >
               <Copy :size="16" />
-              <span>Salin Token Aktivasi</span>
+              <span>{{ tokenModalMode === 'reset' ? 'Salin Token Reset' : 'Salin Token Aktivasi' }}</span>
             </button>
             <button type="button" class="btn btn-primary" @click="closeModal">Selesai</button>
           </div>
@@ -2137,7 +2234,24 @@ async function copyToClipboard(text: string) {
   border-radius: var(--radius-sm);
   font-size: 12px;
   word-break: break-all;
+  margin-top: 6px;
+}
+
+.token-label-mini {
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--color-text-secondary);
   margin-top: 14px;
+}
+
+.reset-pending-hint {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-status-amber-fg);
+  margin-top: 4px;
+  white-space: nowrap;
 }
 
 @media (max-width: 1024px) {

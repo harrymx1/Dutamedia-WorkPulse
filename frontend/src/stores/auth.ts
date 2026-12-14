@@ -48,6 +48,18 @@ export interface InvitationPreviewResult {
   };
 }
 
+export interface PasswordResetPreviewResult {
+  valid: boolean;
+  status: 'PENDING' | 'USED' | 'REVOKED' | 'EXPIRED' | 'NOT_FOUND' | 'INACTIVE_USER';
+  message?: string;
+  account?: {
+    fullName: string;
+    email: string;
+    department: string | null;
+    jobTitle: string | null;
+  };
+}
+
 function sanitizeUserProfile(u: UserProfile | null | undefined): UserProfile | null {
   if (!u) return null;
   return {
@@ -119,6 +131,30 @@ export const useAuthStore = defineStore('auth', () => {
     return res.data;
   }
 
+  async function previewPasswordReset(token: string): Promise<PasswordResetPreviewResult> {
+    const res = await apiClient<PasswordResetPreviewResult>(
+      `/v1/auth/reset-password-preview?token=${encodeURIComponent(token.trim())}`,
+    );
+    return res.data;
+  }
+
+  async function resetPassword(token: string, password: string): Promise<string> {
+    isLoading.value = true;
+    error.value = null;
+    try {
+      const res = await apiClient<{ message: string }>('/v1/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({ token, password }),
+      });
+      return res.data.message;
+    } catch (err: any) {
+      error.value = err.message || 'Gagal mengatur ulang kata sandi';
+      throw err;
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
   async function fetchMe(): Promise<UserProfile | null> {
     isLoading.value = true;
     try {
@@ -165,6 +201,8 @@ export const useAuthStore = defineStore('auth', () => {
     logout,
     activate,
     previewInvitation,
+    previewPasswordReset,
+    resetPassword,
     fetchMe,
     changePassword,
   };
