@@ -20,11 +20,15 @@ describe('ResetPasswordView.vue (Fase 1.2 / L-02: Atur Ulang Kata Sandi)', () =>
     });
   });
 
-  it('renders reset password form inputs and password criteria checklist', () => {
+  it('renders reset password form with clean back-to-login link (no inconsistent tab switcher) and password criteria checklist', () => {
     const wrapper = mount(ResetPasswordView, {
       global: { plugins: [router] },
     });
 
+    expect(wrapper.find('.tab-switcher').exists()).toBe(false);
+    const backLink = wrapper.find('[data-testid="btn-back-to-login"]');
+    expect(backLink.exists()).toBe(true);
+    expect(backLink.text()).toContain('Kembali ke Masuk Sistem');
     expect(wrapper.find('#reset-token').exists()).toBe(true);
     expect(wrapper.find('#reset-password').exists()).toBe(true);
     expect(wrapper.find('#reset-confirm').exists()).toBe(true);

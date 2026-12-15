@@ -11,6 +11,7 @@ import {
   AlertTriangle,
   Check,
   KeyRound,
+  ArrowLeft,
   Target,
   Flag,
   Users,
@@ -266,10 +267,10 @@ async function handleResetPassword() {
         </div>
 
         <div class="form-card">
-          <div class="tab-switcher">
-            <router-link to="/login" class="tab-btn">Masuk Sistem</router-link>
-            <button class="tab-btn active" type="button">Atur Ulang Sandi</button>
-          </div>
+          <router-link to="/login" class="back-to-login-link" data-testid="btn-back-to-login">
+            <ArrowLeft :size="15" />
+            <span>Kembali ke Masuk Sistem</span>
+          </router-link>
 
           <div v-if="successMessage" class="result-state-card" data-testid="reset-success-card">
             <div class="result-circle-icon">
@@ -630,34 +631,19 @@ async function handleResetPassword() {
   box-shadow: 0 4px 16px rgba(14, 33, 27, 0.04);
 }
 
-.tab-switcher {
-  display: flex;
-  background: var(--color-surface-subtle);
-  border-radius: var(--radius-sm);
-  padding: 4px;
-  margin-bottom: 24px;
-  gap: 4px;
-}
-
-.tab-btn {
-  flex: 1;
-  padding: 8px 12px;
-  border-radius: 6px;
-  border: 0;
-  background: transparent;
-  color: var(--color-text-secondary);
+.back-to-login-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 13px;
-  font-weight: 700;
-  text-align: center;
+  font-weight: 600;
+  color: var(--color-brand-primary);
+  margin-bottom: 18px;
   text-decoration: none;
-  transition: all 0.15s;
 }
 
-.tab-btn.active,
-.tab-btn.router-link-exact-active {
-  background: var(--color-surface);
-  color: var(--color-brand-primary);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+.back-to-login-link:hover {
+  text-decoration: underline;
 }
 
 .screen-tag {

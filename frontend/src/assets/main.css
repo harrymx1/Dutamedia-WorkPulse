@@ -109,6 +109,11 @@ a:hover {
   font-feature-settings: "tnum" 1;
 }
 
+input.mono-num::placeholder,
+textarea.mono-num::placeholder {
+  font-family: var(--font-sans);
+}
+
 /* Unified WIB Date & Time Typography (Paket #4 — Satu Kesatuan Sedikit Lebih Tebal Merata) */
 .wp-datetime {
   font-weight: 600;

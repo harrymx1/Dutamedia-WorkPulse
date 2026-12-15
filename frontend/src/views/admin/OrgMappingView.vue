@@ -742,11 +742,11 @@ function showToast(msg: string, isError = false) {
             <thead>
               <tr>
                 <th class="col-project">KODE &amp; NAMA PROYEK</th>
-                <th>PROJECT MANAGER</th>
-                <th>PENGARAH PROYEK</th>
-                <th>DIVISI TERLIBAT</th>
-                <th>MASA BERLAKU</th>
-                <th>AKSI</th>
+                <th class="col-person">PROJECT MANAGER</th>
+                <th class="col-person">PENGARAH PROYEK</th>
+                <th class="col-divisions">DIVISI TERLIBAT</th>
+                <th class="col-period">MASA BERLAKU</th>
+                <th class="col-actions">AKSI</th>
               </tr>
             </thead>
             <tbody>
@@ -755,29 +755,33 @@ function showToast(msg: string, isError = false) {
                   <strong class="project-code mono-num">{{ pa.projectCode }}</strong>
                   <span class="project-name-text">{{ pa.projectName }}</span>
                 </td>
-                <td>
+                <td class="col-person">
                   <span class="pm-name">{{ pa.projectManager?.fullName || '-' }}</span>
                   <span class="pm-email mono-num">{{ pa.projectManager?.email || '-' }}</span>
                 </td>
-                <td>
+                <td class="col-person">
                   <span class="reviewer-name">{{ pa.escalationReviewer?.fullName || '-' }}</span>
                   <span class="reviewer-email mono-num">{{ pa.escalationReviewer?.email || '-' }}</span>
                 </td>
-                <td>
+                <td class="col-divisions">
                   <div class="func-pill-list">
                     <span v-for="div in getPaDivisions(pa)" :key="div" class="func-pill">
                       {{ formatDivisionLabel(div) }}
                     </span>
                   </div>
                 </td>
-                <td>
-                  <span class="date-text mono-num wp-datetime">
-                    {{ formatDateWib(pa.effectiveDate) }}
-                    s/d
-                    {{ pa.endDate ? formatDateWib(pa.endDate) : 'Aktif' }}
-                  </span>
+                <td class="col-period">
+                  <div class="date-stack mono-num" data-testid="pa-period-stack">
+                    <span class="date-stack-start">{{ formatDateWib(pa.effectiveDate) }}</span>
+                    <span class="date-stack-end">
+                      <span class="date-stack-sep">s/d</span>
+                      <span :class="{ 'date-stack-active': !pa.endDate }">
+                        {{ pa.endDate ? formatDateWib(pa.endDate) : 'Aktif' }}
+                      </span>
+                    </span>
+                  </div>
                 </td>
-                <td>
+                <td class="col-actions">
                   <div v-if="isProjectAuthorityActiveWib(pa.endDate)" class="action-btn-group">
                     <button
                       type="button"
@@ -1295,6 +1299,33 @@ function showToast(msg: string, isError = false) {
   font-size: 12px;
 }
 
+.date-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}
+
+.date-stack-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.date-stack-sep {
+  font-weight: 500;
+  color: var(--color-text-secondary);
+}
+
+.date-stack-active {
+  color: var(--color-brand-primary);
+  font-weight: 700;
+}
+
 .status-badge {
   display: inline-block;
   font-size: 11px;
@@ -1322,21 +1353,22 @@ function showToast(msg: string, isError = false) {
 
 .action-btn-group {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
 }
 
 .btn-edit-pa {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  padding: 4px 10px;
+  padding: 5px 10px;
   border-radius: 6px;
   border: 1px solid #0E7490;
   background: #ECFEFF;
   color: #155E75;
   cursor: pointer;
   white-space: nowrap;
+  text-align: center;
 }
 
 .btn-edit-pa:hover {
@@ -1651,11 +1683,55 @@ input, select, textarea {
 }
 
 .project-authority-table {
-  min-width: 980px;
+  width: 100%;
+  min-width: 780px;
+}
+
+.project-authority-table th,
+.project-authority-table td {
+  padding: 12px 11px;
+  vertical-align: top;
+}
+
+.project-authority-table .func-pill {
+  font-size: 11.5px;
+  padding: 2px 7px;
+}
+
+.project-authority-table .pm-email,
+.project-authority-table .reviewer-email {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.project-authority-table .btn-end-pa {
+  font-size: 11.5px;
+  padding: 5px 10px;
+  text-align: center;
 }
 
 .col-project {
-  min-width: 220px;
+  min-width: 150px;
+  max-width: 195px;
+}
+
+.col-person {
+  min-width: 150px;
+  max-width: 185px;
+}
+
+.col-divisions {
+  min-width: 145px;
+  max-width: 215px;
+}
+
+.col-period {
+  width: 114px;
+  white-space: nowrap;
+}
+
+.col-actions {
+  width: 132px;
 }
 
 .btn-reset-filter {
