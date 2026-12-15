@@ -1229,9 +1229,21 @@ onUnmounted(() => {
               <div v-if="zeroCommitmentReviewNote" class="zero-review-note-box" data-testid="zero-review-note-display">
                 <strong>Catatan Atasan:</strong> "{{ zeroCommitmentReviewNote }}"
               </div>
-              <div class="zero-summary-note">
+              <div
+                v-if="zeroCommitmentReviewStatus === 'APPROVED'"
+                class="zero-summary-note"
+                data-testid="zero-approved-note"
+              >
                 <CheckCircle2 :size="16" class="text-green" />
-                <span>Telah dicatat secara resmi di database dan terbebas dari catatan Pelanggaran Pengisian (No Submission).</span>
+                <span>Telah disetujui secara resmi dan terbebas dari catatan Pelanggaran Pengisian (No Submission).</span>
+              </div>
+              <div
+                v-else-if="!zeroCommitmentReviewStatus || zeroCommitmentReviewStatus === 'PENDING'"
+                class="zero-summary-note"
+                data-testid="zero-pending-note"
+              >
+                <Clock :size="16" />
+                <span>Status bebas pelanggaran baru berlaku setelah pengajuan ini disetujui oleh atasan Anda.</span>
               </div>
             </div>
           </div>

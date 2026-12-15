@@ -9,6 +9,7 @@ import {
   enrichWorkItemWithEvidences,
 } from '../../daily/services/work-evidence.service';
 import { extractBalancedBracketPrefix } from '../../daily/services/blocker-dependency-sla.service';
+import { formatCanonicalDivisionLabel } from '../../policy/policy.constants';
 import {
   BlockerSeverity,
   BlockerStatus,
@@ -1572,6 +1573,7 @@ export class DashboardService {
           : prj.involvedFunction
             ? [prj.involvedFunction]
             : [];
+      const divisionLabels = divisions.map((d) => formatCanonicalDivisionLabel(d));
 
       return {
         id: prj.id,
@@ -1580,7 +1582,7 @@ export class DashboardService {
         name: prj.projectName,
         projectName: prj.projectName,
         involvedFunctions: divisions,
-        clientName: divisions.join(', '),
+        clientName: divisionLabels.join(', '),
         leadName: prj.projectManager?.fullName || 'Project Lead',
         activeCommitmentsCount,
         openBlockersCount: prjBlockers.length,

@@ -104,12 +104,15 @@ export function resolveCalendarDayContext(params: {
     );
     const uid = params.user?.id ? String(params.user.id).trim() : '';
     const uRole = params.user?.role ? String(params.user.role).trim() : '';
-    const uFn = params.user?.function ? String(params.user.function).trim().toLowerCase() : '';
+    const uFnNorm = normalizeCanonicalDivisionKey(params.user?.function).toLowerCase();
 
     const matchedByUser = Boolean(uid && activeExpectation.userIds.includes(uid));
     const matchedByRole = Boolean(uRole && activeExpectation.roles.includes(uRole));
     const matchedByDivision = Boolean(
-      uFn && activeExpectation.divisions.some((d) => d.toLowerCase() === uFn),
+      uFnNorm &&
+        activeExpectation.divisions.some(
+          (d) => normalizeCanonicalDivisionKey(d).toLowerCase() === uFnNorm,
+        ),
     );
 
     if (matchedByUser || matchedByRole || matchedByDivision) {
@@ -164,6 +167,26 @@ export const CANONICAL_DIVISION_KEYS: CanonicalFunction[] = [
   CanonicalFunction.Management,
 ];
 
+export function normalizeCanonicalDivisionKey(fn?: string | null): string {
+  const raw = typeof fn === 'string' ? fn.trim() : '';
+  if (!raw) return '';
+  const lower = raw.toLowerCase();
+  if (lower === 'operationsinfrastructure' || lower === 'operations & infrastructure') {
+    return CanonicalFunction.OperationsInfrastructure;
+  }
+  if (lower === 'rnd' || lower === 'r&d') {
+    return CanonicalFunction.RnD;
+  }
+  if (lower === 'businessdevelopment' || lower === 'business development') {
+    return CanonicalFunction.BusinessDevelopment;
+  }
+  if (lower === 'salesenablementpresales' || lower === 'sales enablement & presales') {
+    return CanonicalFunction.SalesEnablementPresales;
+  }
+  const exact = CANONICAL_DIVISION_KEYS.find((k) => k.toLowerCase() === lower);
+  return exact || raw;
+}
+
 export function formatCanonicalDivisionLabel(fn?: string | null): string {
   if (!fn) return 'Umum';
   switch (fn) {
@@ -196,17 +219,8 @@ export function resolveDivisionCommitmentLimit(
   complianceConfig: Record<string, any> | null | undefined,
   divisionKey: string | null | undefined,
 ): { min: number; max: number; division: string | null; divisionLabel: string } {
-  const normalizedInput = typeof divisionKey === 'string' ? divisionKey.trim() : '';
-  let matchedDivisionKey: string | null = normalizedInput || null;
-
-  if (normalizedInput) {
-    const exactMatch = CANONICAL_DIVISION_KEYS.find(
-      (k) => k.toLowerCase() === normalizedInput.toLowerCase(),
-    );
-    if (exactMatch) {
-      matchedDivisionKey = exactMatch;
-    }
-  }
+  const normalizedInput = normalizeCanonicalDivisionKey(divisionKey);
+  const matchedDivisionKey: string | null = normalizedInput || null;
 
   const limitsMap =
     complianceConfig?.divisionCommitmentLimits &&

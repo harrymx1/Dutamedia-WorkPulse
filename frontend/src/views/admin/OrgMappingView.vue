@@ -52,23 +52,58 @@ interface ProjectAuthorityRow {
 }
 
 const PROJECT_DIVISION_OPTIONS = [
-  'Engineering',
-  'Quality',
-  'Operations & Infrastructure',
-  'R&D',
-  'Delivery',
-  'Business Development',
-  'Sales Enablement & Presales',
-  'Finance',
-  'HRGA',
-  'Management',
-];
+  { value: 'Engineering', label: 'Engineering' },
+  { value: 'Quality', label: 'Quality' },
+  { value: 'OperationsInfrastructure', label: 'Operations & Infrastructure' },
+  { value: 'RnD', label: 'R&D' },
+  { value: 'Delivery', label: 'Delivery' },
+  { value: 'BusinessDevelopment', label: 'Business Development' },
+  { value: 'SalesEnablementPresales', label: 'Sales Enablement & Presales' },
+  { value: 'Finance', label: 'Finance' },
+  { value: 'HRGA', label: 'HRGA' },
+  { value: 'Management', label: 'Management' },
+] as const;
+
+function normalizeDivisionCode(fn?: string | null): string {
+  const raw = String(fn || '').trim();
+  if (!raw) return '';
+  const lower = raw.toLowerCase();
+  const matched = PROJECT_DIVISION_OPTIONS.find(
+    (opt) => opt.value.toLowerCase() === lower || opt.label.toLowerCase() === lower,
+  );
+  return matched ? matched.value : raw;
+}
+
+function formatDivisionLabel(fn?: string | null): string {
+  const raw = String(fn || '').trim();
+  if (!raw) return '-';
+  const lower = raw.toLowerCase();
+  const matched = PROJECT_DIVISION_OPTIONS.find(
+    (opt) => opt.value.toLowerCase() === lower || opt.label.toLowerCase() === lower,
+  );
+  return matched ? matched.label : raw;
+}
+
+function formatApiError(err: any, fallback: string): string {
+  if (Array.isArray(err?.details) && err.details.length > 0) {
+    const issues = err.details
+      .map((d: any) => (typeof d?.issue === 'string' ? d.issue.trim() : ''))
+      .filter(Boolean);
+    if (issues.length > 0) {
+      return issues.join(' ');
+    }
+  }
+  return err?.message || fallback;
+}
 
 function getPaDivisions(pa: ProjectAuthorityRow): string[] {
-  if (Array.isArray(pa.involvedFunctions) && pa.involvedFunctions.length > 0) {
-    return pa.involvedFunctions;
-  }
-  return pa.involvedFunction ? [pa.involvedFunction] : [];
+  const list =
+    Array.isArray(pa.involvedFunctions) && pa.involvedFunctions.length > 0
+      ? pa.involvedFunctions
+      : pa.involvedFunction
+        ? [pa.involvedFunction]
+        : [];
+  return Array.from(new Set(list.map((d) => normalizeDivisionCode(d)).filter(Boolean)));
 }
 
 interface SimpleUser {
@@ -185,7 +220,10 @@ const filteredProjectAuthorities = computed(() => {
     const name = (pa.projectName || '').toLowerCase();
     const pm = (pa.projectManager?.fullName || '').toLowerCase();
     const rev = (pa.escalationReviewer?.fullName || '').toLowerCase();
-    const fn = getPaDivisions(pa).join(' ').toLowerCase();
+    const fn = getPaDivisions(pa)
+      .map((d) => `${d} ${formatDivisionLabel(d)}`)
+      .join(' ')
+      .toLowerCase();
     return code.includes(q) || name.includes(q) || pm.includes(q) || rev.includes(q) || fn.includes(q);
   });
 });
@@ -399,7 +437,7 @@ async function handleCreateOrgAssignment() {
     showToast('Penugasan organisasi baru berhasil disimpan dan masa berlaku lama telah ditutup!');
     await loadData();
   } catch (err: any) {
-    orgModalError.value = err.message || 'Gagal menyimpan penugasan organisasi.';
+    orgModalError.value = formatApiError(err, 'Gagal menyimpan penugasan organisasi.');
   } finally {
     isOrgSubmitting.value = false;
   }
@@ -463,7 +501,7 @@ async function handleSubmitPa() {
     }
     await loadData();
   } catch (err: any) {
-    paModalError.value = err.message || 'Gagal menyimpan data proyek.';
+    paModalError.value = formatApiError(err, 'Gagal menyimpan data proyek.');
   } finally {
     isPaSubmitting.value = false;
   }
@@ -575,7 +613,7 @@ function showToast(msg: string, isError = false) {
               aria-label="Saring divisi"
             >
               <option value="ALL">Semua Divisi</option>
-              <option v-for="fn in orgFunctionOptions" :key="fn" :value="fn">{{ fn }}</option>
+              <option v-for="fn in orgFunctionOptions" :key="fn" :value="fn">{{ formatDivisionLabel(fn) }}</option>
             </select>
             <select
               id="orgStatusFilter"
@@ -638,7 +676,7 @@ function showToast(msg: string, isError = false) {
                   </span>
                 </td>
                 <td>
-                  <span class="func-pill">{{ asg.function }}</span>
+                  <span class="func-pill">{{ formatDivisionLabel(asg.function) }}</span>
                 </td>
                 <td>
                   <template v-if="asg.directManager">
@@ -727,7 +765,9 @@ function showToast(msg: string, isError = false) {
                 </td>
                 <td>
                   <div class="func-pill-list">
-                    <span v-for="div in getPaDivisions(pa)" :key="div" class="func-pill">{{ div }}</span>
+                    <span v-for="div in getPaDivisions(pa)" :key="div" class="func-pill">
+                      {{ formatDivisionLabel(div) }}
+                    </span>
                   </div>
                 </td>
                 <td>
@@ -829,16 +869,9 @@ function showToast(msg: string, isError = false) {
           <div class="form-group">
             <label for="asg-func">Fungsi / Divisi</label>
             <select id="asg-func" v-model="orgForm.function" required>
-              <option value="Engineering">Engineering</option>
-              <option value="Quality">Quality</option>
-              <option value="Operations & Infrastructure">Operations & Infrastructure</option>
-              <option value="R&D">R&D</option>
-              <option value="Delivery">Delivery</option>
-              <option value="Business Development">Business Development</option>
-              <option value="Sales Enablement & Presales">Sales Enablement & Presales</option>
-              <option value="Finance">Finance</option>
-              <option value="HRGA">HRGA</option>
-              <option value="Management">Management</option>
+              <option v-for="div in PROJECT_DIVISION_OPTIONS" :key="div.value" :value="div.value">
+                {{ div.label }}
+              </option>
             </select>
           </div>
 
@@ -970,16 +1003,16 @@ function showToast(msg: string, isError = false) {
             <div class="divisions-checkbox-grid" data-testid="pa-divisions-picker">
               <label
                 v-for="div in PROJECT_DIVISION_OPTIONS"
-                :key="div"
+                :key="div.value"
                 class="division-check-item"
-                :class="{ checked: paForm.involvedFunctions.includes(div) }"
+                :class="{ checked: paForm.involvedFunctions.includes(div.value) }"
               >
                 <input
                   type="checkbox"
-                  :value="div"
+                  :value="div.value"
                   v-model="paForm.involvedFunctions"
                 />
-                <span>{{ div }}</span>
+                <span>{{ div.label }}</span>
               </label>
             </div>
             <span class="field-hint">

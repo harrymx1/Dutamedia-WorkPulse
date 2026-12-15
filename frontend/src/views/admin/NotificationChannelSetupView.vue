@@ -832,7 +832,7 @@ onMounted(() => {
                   v-model="testRecipient"
                   type="text"
                   class="input"
-                  placeholder="admin@dutamedia.com"
+                  placeholder="notifikasi@perusahaan.co.id"
                   required
                 />
               </div>

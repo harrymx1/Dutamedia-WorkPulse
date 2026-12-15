@@ -1548,4 +1548,42 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     expect(weekendBanner.text()).toContain('Akhir Pekan (Sabtu/Minggu)');
     expect(wrapperWeekend.findAll('[data-testid^="commitment-slot-card-"]').length).toBe(1);
   });
+
+  it('tidak menampilkan catatan hijau bebas pelanggaran saat status 0 Komitmen masih PENDING atau REJECTED_VIOLATION (Fase 1.4 audit)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          workDate: '2026-12-15',
+          currentTime: '08:45',
+          cutoffTimings: {
+            morningOnTimeCutoff: '09:00',
+            morningLockCutoff: '09:30',
+            isMorningLocked: false,
+          },
+          record: {
+            id: 'rec-zero-viol',
+            morningSubmittedAt: '2026-12-15T01:30:00.000Z',
+            initialDailyStatus: 'NOT_APPLICABLE_NO_COMMITMENT',
+            zeroCommitmentReason: 'Alasan tidak valid',
+            zeroCommitmentReviewStatus: 'REJECTED_VIOLATION',
+            zeroCommitmentReviewNote: 'Dicatat pelanggaran',
+            commitments: [],
+          },
+          availableCarryOvers: [],
+          activeBlockers: [],
+        },
+      }),
+    }));
+
+    const wrapperViol = mount(MorningCommitmentView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    expect(wrapperViol.find('[data-testid="zero-commitment-summary"]').exists()).toBe(true);
+    expect(wrapperViol.find('[data-testid="zero-approved-note"]').exists()).toBe(false);
+    expect(wrapperViol.find('[data-testid="zero-pending-note"]').exists()).toBe(false);
+  });
 });

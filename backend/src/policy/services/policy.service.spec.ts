@@ -3,6 +3,10 @@ import { PolicyService } from './policy.service';
 import { CanonicalRole, PolicyCategory } from '@prisma/client';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
+import {
+  resolveCalendarDayContext,
+  resolveDivisionCommitmentLimit,
+} from '../policy.constants';
 
 describe('PolicyService (WP-EP04-TK001..TK005)', () => {
   let service: PolicyService;
@@ -972,6 +976,40 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
           changeJustification: 'Uji divisi tidak valid pada kelompok tanggal merah',
         }),
       ).rejects.toMatchObject({ status: 400, code: ErrorCode.VALIDATION_FAILED });
+    });
+
+    it('normalizes division labels and canonical keys consistently in holiday context and commitment limits', () => {
+      const holidayCtx = resolveCalendarDayContext({
+        dateStr: '2026-12-25',
+        holiday: { holidayName: 'Hari Raya Natal' },
+        timingConfig: {
+          holidayExpectedMorningOnTimeCutoff: '12:00',
+          holidayExpectedMorningLockCutoff: '12:30',
+          holidayWorkExpectations: {
+            divisions: ['OperationsInfrastructure'],
+            roles: [],
+            userIds: [],
+          },
+        },
+        user: {
+          id: 'u-ops-1',
+          role: 'EMPLOYEE',
+          function: 'Operations & Infrastructure',
+        },
+      });
+      expect(holidayCtx.dayCategory).toBe('HOLIDAY_EXPECTED_WORK');
+
+      const limit = resolveDivisionCommitmentLimit(
+        {
+          divisionCommitmentLimits: {
+            OperationsInfrastructure: { minCommitmentsPerDay: 2, maxCommitmentsPerDay: 5 },
+          },
+        },
+        'Operations & Infrastructure',
+      );
+      expect(limit.min).toBe(2);
+      expect(limit.max).toBe(5);
+      expect(limit.divisionLabel).toBe('Operations & Infrastructure');
     });
   });
 });

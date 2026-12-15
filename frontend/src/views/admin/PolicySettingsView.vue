@@ -908,11 +908,24 @@ async function submitNewVersion() {
   modalSubmitting.value = true;
   modalError.value = null;
 
+  const serializeForCompare = (val: unknown): string => {
+    if (val === null || val === undefined) return String(val);
+    if (Array.isArray(val)) return `[${val.map(serializeForCompare).join(',')}]`;
+    if (typeof val === 'object') {
+      const obj = val as Record<string, unknown>;
+      return `{${Object.keys(obj)
+        .sort()
+        .map((key) => `${JSON.stringify(key)}:${serializeForCompare(obj[key])}`)
+        .join(',')}}`;
+    }
+    return JSON.stringify(val);
+  };
+
   const activePol = policyMap.value[formCategory.value];
   if (activePol && !activePol.isIllustrative && activePol.configurationValues) {
     const prev = activePol.configurationValues;
     const isSame = Object.keys(configurationValues).every(
-      (k) => String(prev[k]) === String(configurationValues[k]),
+      (k) => serializeForCompare(prev[k]) === serializeForCompare(configurationValues[k]),
     );
     if (isSame) {
       modalError.value =

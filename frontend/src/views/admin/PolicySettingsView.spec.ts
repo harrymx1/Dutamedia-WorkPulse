@@ -1028,5 +1028,95 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
     expect(sentBody.configurationValues.holidayExpectedMorningLockCutoff).toBe('12:15');
     expect(sentBody.configurationValues.holidayWorkExpectations.divisions).toContain('Delivery');
   });
+
+  it('allows saving when ONLY nested holidayWorkExpectations changes without false identical-policy rejection', async () => {
+    const authStore = useAuthStore();
+    authStore.user = {
+      id: 'usr-dir',
+      email: 'dir@dutamedia.com',
+      fullName: 'Direktur',
+      role: 'CEO_MANAGEMENT',
+      status: 'ACTIVE',
+      isPolicyOwner: true,
+      ownedPolicyCategories: ['CHECKIN_TIMING'],
+    } as any;
+
+    const fetchMock = vi.fn().mockImplementation((url: string, opts?: any) => {
+      if (String(url).includes('/policies/audit') || String(url).includes('/policies/holidays')) {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: [] }) });
+      }
+      if (String(url).includes('/v1/admin/users')) {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: { data: [] } }) });
+      }
+      if (String(url).includes('/policies') && opts?.method === 'POST') {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: { id: 'pol-new' } }) });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: {
+            policies: [
+              {
+                id: 'pol-timing',
+                category: 'CHECKIN_TIMING',
+                configurationValues: {
+                  morningOnTimeCutoff: '09:00',
+                  morningLockCutoff: '09:30',
+                  eodOnTimeCutoff: '17:00',
+                  eodLockCutoff: '21:00',
+                  timezone: 'Asia/Jakarta',
+                  holidayExpectedMorningOnTimeCutoff: '12:00',
+                  holidayExpectedMorningLockCutoff: '12:30',
+                  optionalWorkdayMorningLockCutoff: '21:00',
+                  holidayWorkExpectations: {
+                    divisions: ['OperationsInfrastructure'],
+                    roles: [],
+                    userIds: [],
+                  },
+                },
+                isIllustrative: false,
+                isFallback: false,
+                effectiveDate: '2026-12-01',
+                endDate: null,
+                createdBy: { id: 'usr-dir', fullName: 'Direktur', email: 'dir@dutamedia.com' },
+                createdAt: '2026-12-01',
+              },
+            ],
+            owners: [
+              {
+                id: 'own-t',
+                policyCategory: 'CHECKIN_TIMING',
+                user: { id: 'usr-dir', fullName: 'Direktur', email: 'dir@dutamedia.com' },
+              },
+            ],
+          },
+        }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(PolicySettingsView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const openBtn = wrapper.findAll('button').find((b) => b.text().includes('Buat Versi Kebijakan Baru'));
+    await openBtn!.trigger('click');
+    await wrapper.find('#select-cat').setValue('CHECKIN_TIMING');
+    await wrapper.vm.$nextTick();
+
+    // Ubah HANYA daftar divisi di dalam nested holidayWorkExpectations (semua jam tetap sama)
+    await wrapper.find('[data-testid="chk-holiday-div-Delivery"]').setValue(true);
+    await wrapper.find('#input-reason').setValue('Menambah divisi Delivery ke kelompok tanggal merah');
+    await wrapper.find('.modal-form').trigger('submit.prevent');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(wrapper.find('.modal-error-alert').exists()).toBe(false);
+    const postCall = fetchMock.mock.calls.find(
+      ([u, o]) => String(u).includes('/policies') && !String(u).includes('holidays') && o?.method === 'POST',
+    );
+    expect(postCall).toBeDefined();
+  });
 });
 

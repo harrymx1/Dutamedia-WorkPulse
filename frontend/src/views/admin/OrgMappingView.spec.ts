@@ -277,4 +277,39 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
 
     vi.unstubAllGlobals();
   });
+
+  it('sends valid Prisma CanonicalFunction enum keys (OperationsInfrastructure, RnD) and displays readable division labels', async () => {
+    const wrapper = mount(OrgMappingView, {
+      global: { plugins: [router] },
+    });
+
+    await flushPromises();
+    await wrapper.findAll('.tab-bar-btn')[1].trigger('click');
+    await wrapper.find('.header-actions .btn-primary').trigger('click');
+
+    await wrapper.find('#pa-name').setValue('WorkPulse Dutamedia');
+    await wrapper.find('#pa-pm').setValue('u-3');
+    await wrapper.find('#pa-rev').setValue('u-1');
+
+    const opsCheckbox = wrapper.find('input[type="checkbox"][value="OperationsInfrastructure"]');
+    const rndCheckbox = wrapper.find('input[type="checkbox"][value="RnD"]');
+    expect(opsCheckbox.exists()).toBe(true);
+    expect(rndCheckbox.exists()).toBe(true);
+
+    await opsCheckbox.setValue(true);
+    await rndCheckbox.setValue(true);
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+
+    const postCall = fetchMock.mock.calls.find(
+      ([url, opts]) => String(url).includes('/v1/admin/project-authorities') && opts?.method === 'POST',
+    );
+    expect(postCall).toBeDefined();
+    const body = JSON.parse(String(postCall?.[1]?.body));
+    expect(body.involvedFunctions).toEqual(
+      expect.arrayContaining(['Engineering', 'OperationsInfrastructure', 'RnD']),
+    );
+    expect(body.involvedFunctions).not.toContain('Operations & Infrastructure');
+    expect(body.involvedFunctions).not.toContain('R&D');
+  });
 });
