@@ -129,8 +129,8 @@ const policyCategoryOptions = [
   },
   {
     value: 'COMPLIANCE_THRESHOLD',
-    label: 'Ambang Batas Kepatuhan & Disiplin Kerja',
-    description: 'Batas tugas berlanjut (carry-over), ambang eskalasi pola ketidakpatuhan, dan pembinaan HRGA.',
+    label: 'Batas Komitmen Harian & Tugas Berlanjut',
+    description: 'Batas minimal & maksimal komitmen harian per divisi, aturan tugas berlanjut (carry-over), serta kepatuhan kerja.',
   },
   {
     value: 'CORRECTION_WINDOW',
@@ -974,7 +974,7 @@ function formatCategoryLabel(cat?: string): string {
     case 'BLOCKER_SLA':
       return 'Target Waktu Penanganan Kendala';
     case 'COMPLIANCE_THRESHOLD':
-      return 'Ambang Batas Carry-Over';
+      return 'Batas Komitmen Harian & Tugas Berlanjut';
     case 'CORRECTION_WINDOW':
       return 'Jendela Pengajuan Koreksi';
     case 'NOTIFICATION_REMINDER_THRESHOLD':
@@ -1343,6 +1343,15 @@ onUnmounted(() => {
               Nilai Awal
             </span>
             <span class="badge badge-active">Sedang Berlaku</span>
+            <button
+              v-if="canEditCategory('CHECKIN_TIMING')"
+              type="button"
+              class="btn-section-edit"
+              data-testid="btn-edit-section-timing"
+              @click="openCreateModal('CHECKIN_TIMING')"
+            >
+              Ubah Pengaturan
+            </button>
           </div>
         </div>
         <div class="policy-body">
@@ -1469,6 +1478,15 @@ onUnmounted(() => {
               Nilai Awal
             </span>
             <span class="badge badge-active">Sedang Berlaku</span>
+            <button
+              v-if="canEditCategory('BLOCKER_SLA')"
+              type="button"
+              class="btn-section-edit"
+              data-testid="btn-edit-section-sla"
+              @click="openCreateModal('BLOCKER_SLA')"
+            >
+              Ubah Pengaturan
+            </button>
           </div>
         </div>
         <div class="policy-body">
@@ -1544,6 +1562,15 @@ onUnmounted(() => {
               Nilai Awal
             </span>
             <span class="badge badge-active">Sedang Berlaku</span>
+            <button
+              v-if="canEditCategory('COMPLIANCE_THRESHOLD')"
+              type="button"
+              class="btn-section-edit"
+              data-testid="btn-edit-section-carryover"
+              @click="openCreateModal('COMPLIANCE_THRESHOLD')"
+            >
+              Ubah Pengaturan
+            </button>
           </div>
         </div>
         <div class="policy-body">
@@ -1587,7 +1614,18 @@ onUnmounted(() => {
             </h2>
             <p>Pengaturan toleransi hari kerja tanpa komitmen terencana untuk skenario pelatihan atau penugasan khusus.</p>
           </div>
-          <span class="badge badge-active">Sedang Berlaku</span>
+          <div class="head-badges">
+            <span class="badge badge-active">Sedang Berlaku</span>
+            <button
+              v-if="canEditCategory('COMPLIANCE_THRESHOLD')"
+              type="button"
+              class="btn-section-edit"
+              data-testid="btn-edit-section-commitment-limits"
+              @click="openCreateModal('COMPLIANCE_THRESHOLD')"
+            >
+              Ubah Batas Komitmen
+            </button>
+          </div>
         </div>
         <div class="policy-body">
           <div class="params-grid">
@@ -1600,24 +1638,24 @@ onUnmounted(() => {
                 <span class="param-value">{{ commitmentLimitRangeValue }}</span>
                 <span class="param-unit">Komitmen</span>
               </div>
-              <div class="param-desc">Rentang komitmen pagi per divisi yang berlaku untuk karyawan (dapat diatur berbeda per divisi pada kebijakan Ambang Batas Kepatuhan).</div>
+              <div class="param-desc">Rentang komitmen pagi per divisi yang berlaku untuk karyawan (klik tombol <strong>Ubah Batas Komitmen</strong> di kanan atas kartu ini untuk mengubahnya).</div>
             </div>
 
             <div class="param-item">
               <div class="param-item-header">
                 <span class="param-title">Penanganan Kasus 0 Komitmen</span>
-                <span class="badge badge-neutral">Wajib Alasan</span>
+                <span class="badge badge-neutral">Wajib Alasan &amp; Cek Atasan</span>
               </div>
               <div class="param-value-box">
-                <span class="param-value text-bold">Wajib Mengisi Alasan</span>
+                <span class="param-value text-bold">Diperiksa Atasan</span>
               </div>
-              <div class="param-desc">Jika 0 komitmen dipilih, kolom alasan wajib diisi (misal: agenda pelatihan seharian). Status otomatis menjadi <code>Bebas Komitmen (Disetujui)</code>.</div>
+              <div class="param-desc">Jika 0 komitmen dipilih, karyawan wajib mengisi alasan yang jelas lalu pengajuan langsung dikirim ke atasan untuk diperiksa (Disetujui, Diminta Isi Ulang 60 Menit, atau Ditolak sebagai Pelanggaran).</div>
             </div>
           </div>
           <div class="division-limits-summary" data-testid="division-commitment-limits-table">
             <div class="division-limits-summary-head">
               <strong>Batas Minimal &amp; Maksimal Komitmen per Divisi</strong>
-              <span>Pilihan 0 Komitmen tetap tersedia universal dengan alasan sah</span>
+              <span>Pilihan 0 Komitmen tetap tersedia universal dengan alasan sah &amp; pemeriksaan atasan</span>
             </div>
             <div class="division-limits-grid">
               <div
@@ -1633,7 +1671,7 @@ onUnmounted(() => {
             </div>
           </div>
           <div class="policy-guidance">
-            <strong>Makna Status Bebas Komitmen:</strong> Status ini merupakan fakta sah non-operasional dan secara transparan dicatat tersendiri (bukan status GREEN dan bukan No Submission).
+            <strong>Makna Status Bebas Komitmen:</strong> Status <strong>Bebas Komitmen (Disetujui)</strong> baru berlaku setelah pengajuan 0 Komitmen diperiksa dan disetujui oleh atasan langsung; dicatat tersendiri (bukan status GREEN dan bukan No Submission).
           </div>
         </div>
       </section>
@@ -1695,6 +1733,24 @@ onUnmounted(() => {
               Nilai Awal
             </span>
             <span class="badge badge-active">Sedang Berlaku</span>
+            <button
+              v-if="canEditCategory('CORRECTION_WINDOW')"
+              type="button"
+              class="btn-section-edit"
+              data-testid="btn-edit-section-correction"
+              @click="openCreateModal('CORRECTION_WINDOW')"
+            >
+              Ubah Koreksi
+            </button>
+            <button
+              v-if="canEditCategory('NOTIFICATION_REMINDER_THRESHOLD')"
+              type="button"
+              class="btn-section-edit"
+              data-testid="btn-edit-section-reminder"
+              @click="openCreateModal('NOTIFICATION_REMINDER_THRESHOLD')"
+            >
+              Ubah Pengingat
+            </button>
           </div>
         </div>
         <div class="policy-body">
@@ -2092,7 +2148,7 @@ onUnmounted(() => {
                 Target Waktu Penanganan Kendala {{ canEditCategory('BLOCKER_SLA') ? '— [Wewenang Anda Aktif]' : '— [Terkunci: Bukan Pemilik]' }}
               </option>
               <option value="COMPLIANCE_THRESHOLD">
-                Ambang Batas Carry-Over Berulang {{ canEditCategory('COMPLIANCE_THRESHOLD') ? '— [Wewenang Anda Aktif]' : '— [Terkunci: Bukan Pemilik]' }}
+                Batas Komitmen Harian &amp; Tugas Berlanjut {{ canEditCategory('COMPLIANCE_THRESHOLD') ? '— [Wewenang Anda Aktif]' : '— [Terkunci: Bukan Pemilik]' }}
               </option>
               <option value="CORRECTION_WINDOW">
                 Jendela Pengajuan Koreksi {{ canEditCategory('CORRECTION_WINDOW') ? '— [Wewenang Anda Aktif]' : '— [Terkunci: Bukan Pemilik]' }}
@@ -2851,6 +2907,25 @@ h1 {
   display: flex;
   gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
+}
+
+.btn-section-edit {
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--color-brand-primary);
+  background: var(--color-brand-tint);
+  color: var(--color-brand-primary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s;
+}
+
+.btn-section-edit:hover {
+  background: var(--color-brand-primary);
+  color: #FFFFFF;
 }
 
 .policy-body {

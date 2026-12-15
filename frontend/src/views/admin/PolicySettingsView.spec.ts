@@ -1118,5 +1118,63 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
     );
     expect(postCall).toBeDefined();
   });
+
+  it('provides direct Ubah Batas Komitmen button on Section 4, clear category label, and updated 0-commitment review text', async () => {
+    const authStore = useAuthStore();
+    authStore.user = {
+      id: 'usr-dir',
+      email: 'dir@dutamedia.com',
+      fullName: 'Direktur',
+      role: 'CEO_MANAGEMENT',
+      status: 'ACTIVE',
+      isPolicyOwner: true,
+      ownedPolicyCategories: ['COMPLIANCE_THRESHOLD'],
+    } as any;
+
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => {
+      if (String(url).includes('/policies/audit') || String(url).includes('/policies/holidays')) {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: [] }) });
+      }
+      if (String(url).includes('/v1/admin/users')) {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: { data: [] } }) });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: {
+            policies: [],
+            owners: [
+              {
+                id: 'own-c',
+                policyCategory: 'COMPLIANCE_THRESHOLD',
+                user: { id: 'usr-dir', fullName: 'Direktur', email: 'dir@dutamedia.com' },
+              },
+            ],
+          },
+        }),
+      });
+    }));
+
+    const wrapper = mount(PolicySettingsView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    // Teks lama "otomatis menjadi Bebas Komitmen (Disetujui)" sudah diganti dengan alur pemeriksaan atasan Fase 1.4
+    expect(wrapper.text()).not.toContain('Status otomatis menjadi Bebas Komitmen (Disetujui)');
+    expect(wrapper.text()).toContain('langsung dikirim ke atasan untuk diperiksa');
+
+    const editLimitsBtn = wrapper.find('[data-testid="btn-edit-section-commitment-limits"]');
+    expect(editLimitsBtn.exists()).toBe(true);
+    expect(editLimitsBtn.text()).toContain('Ubah Batas Komitmen');
+
+    await editLimitsBtn.trigger('click');
+    await wrapper.vm.$nextTick();
+
+    const selectEl = wrapper.find('#select-cat').element as HTMLSelectElement;
+    expect(selectEl.value).toBe('COMPLIANCE_THRESHOLD');
+    expect(wrapper.find('#select-cat').text()).toContain('Batas Komitmen Harian & Tugas Berlanjut');
+  });
 });
 
