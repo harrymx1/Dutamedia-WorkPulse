@@ -71,15 +71,20 @@ export function resolveCalendarDayContext(params: {
   dateStr: string;
   holiday?: { holidayName?: string | null; expectedWorkOverride?: any } | null;
   timingConfig?: Record<string, any> | null;
+  holidayConfig?: Record<string, any> | null;
   user?: { id?: string | null; role?: string | null; function?: string | null } | null;
 }): CalendarDayContext {
   const cfg = params.timingConfig || {};
+  const hCfg = params.holidayConfig || {};
   const normalOnTime = cfg.morningOnTimeCutoff || '09:00';
   const normalLock = cfg.morningLockCutoff || '09:30';
   const eodLock = cfg.eodLockCutoff || '21:00';
-  const holidayExpectedOnTime = cfg.holidayExpectedMorningOnTimeCutoff || '12:00';
-  const holidayExpectedLock = cfg.holidayExpectedMorningLockCutoff || '12:30';
-  const optionalLock = cfg.optionalWorkdayMorningLockCutoff || eodLock;
+  const holidayExpectedOnTime =
+    hCfg.holidayExpectedMorningOnTimeCutoff || cfg.holidayExpectedMorningOnTimeCutoff || '12:00';
+  const holidayExpectedLock =
+    hCfg.holidayExpectedMorningLockCutoff || cfg.holidayExpectedMorningLockCutoff || '12:30';
+  const optionalLock =
+    hCfg.optionalWorkdayMorningLockCutoff || cfg.optionalWorkdayMorningLockCutoff || eodLock;
 
   const wibMidday = new Date(`${params.dateStr}T12:00:00+07:00`);
   const dayOfWeek = Number.isNaN(wibMidday.getTime())
@@ -100,7 +105,9 @@ export function resolveCalendarDayContext(params: {
   // 2. Hari Libur Nasional / Tanggal Merah Resmi (Senin-Jumat)
   if (params.holiday) {
     const activeExpectation = normalizeHolidayWorkExpectations(
-      params.holiday.expectedWorkOverride ?? cfg.holidayWorkExpectations,
+      params.holiday.expectedWorkOverride ??
+        hCfg.holidayWorkExpectations ??
+        cfg.holidayWorkExpectations,
     );
     const uid = params.user?.id ? String(params.user.id).trim() : '';
     const uRole = params.user?.role ? String(params.user.role).trim() : '';
@@ -279,10 +286,20 @@ export interface CheckinTimingConfig {
   eodOnTimeCutoff: string;       // e.g. "17:00"
   eodLockCutoff: string;         // e.g. "21:00"
   timezone: string;              // "Asia/Jakarta"
-  holidayExpectedMorningOnTimeCutoff?: string; // e.g. "12:00"
-  holidayExpectedMorningLockCutoff?: string;   // e.g. "12:30"
-  optionalWorkdayMorningLockCutoff?: string;   // e.g. "21:00"
-  holidayWorkExpectations?: HolidayWorkExpectationsConfig;
+}
+
+export interface HolidayWorkPolicyConfig {
+  holidayExpectedMorningOnTimeCutoff: string; // e.g. "12:00"
+  holidayExpectedMorningLockCutoff: string;   // e.g. "12:30"
+  optionalWorkdayMorningLockCutoff: string;   // e.g. "21:00"
+  holidayWorkExpectations: HolidayWorkExpectationsConfig;
+}
+
+export interface CommitmentQuotaConfig {
+  minCommitmentsPerDay: number;          // 0 (DEC-004)
+  maxCommitmentsPerDay: number;          // 3 (DEC-004)
+  zeroCommitmentRequiresReason: boolean; // true
+  divisionCommitmentLimits: Record<string, DivisionCommitmentLimit>;
 }
 
 export interface BlockerSlaConfig {
@@ -326,11 +343,14 @@ export const CANONICAL_POLICY_FALLBACKS: Record<PolicyCategory, any> = {
     eodOnTimeCutoff: '17:00',
     eodLockCutoff: '21:00',
     timezone: 'Asia/Jakarta',
+  } as CheckinTimingConfig,
+
+  [PolicyCategory.HOLIDAY_WORK_POLICY]: {
     holidayExpectedMorningOnTimeCutoff: '12:00',
     holidayExpectedMorningLockCutoff: '12:30',
     optionalWorkdayMorningLockCutoff: '21:00',
     holidayWorkExpectations: { divisions: [], roles: [], userIds: [] },
-  } as CheckinTimingConfig,
+  } as HolidayWorkPolicyConfig,
 
   [PolicyCategory.BLOCKER_SLA]: {
     level1Hours: 4,
@@ -351,8 +371,14 @@ export const CANONICAL_POLICY_FALLBACKS: Record<PolicyCategory, any> = {
     minCommitmentsPerDay: 0,
     maxCommitmentsPerDay: 3,
     zeroCommitmentRequiresReason: true,
-    divisionCommitmentLimits: buildDefaultDivisionCommitmentLimits(),
   } as ComplianceThresholdConfig,
+
+  [PolicyCategory.COMMITMENT_QUOTA]: {
+    minCommitmentsPerDay: 0,
+    maxCommitmentsPerDay: 3,
+    zeroCommitmentRequiresReason: true,
+    divisionCommitmentLimits: buildDefaultDivisionCommitmentLimits(),
+  } as CommitmentQuotaConfig,
 
   [PolicyCategory.CORRECTION_WINDOW]: {
     maxCorrectionDays: 7,

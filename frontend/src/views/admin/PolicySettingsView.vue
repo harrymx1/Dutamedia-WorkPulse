@@ -119,8 +119,13 @@ const ownerForm = ref({
 const policyCategoryOptions = [
   {
     value: 'CHECKIN_TIMING',
-    label: 'Jam Kerja & Waktu Komitmen',
-    description: 'Jadwal morning check-in, batas tepat waktu pagi/sore, serta penguncian formulir otomatis.',
+    label: 'Jam Kerja & Batas Pengiriman Harian',
+    description: 'Jadwal morning check-in, batas tepat waktu pagi/sore, serta penguncian formulir harian.',
+  },
+  {
+    value: 'HOLIDAY_WORK_POLICY',
+    label: 'Jadwal Tanggal Merah & Akhir Pekan',
+    description: 'Batas jam pagi khusus tanggal merah, akhir pekan, serta kelompok divisi/peran/karyawan yang diwajarkan masuk.',
   },
   {
     value: 'BLOCKER_SLA',
@@ -129,8 +134,13 @@ const policyCategoryOptions = [
   },
   {
     value: 'COMPLIANCE_THRESHOLD',
-    label: 'Batas Komitmen Harian & Tugas Berlanjut',
-    description: 'Batas minimal & maksimal komitmen harian per divisi, aturan tugas berlanjut (carry-over), serta kepatuhan kerja.',
+    label: 'Ambang Batas Tugas Berlanjut (Carry-Over)',
+    description: 'Batas hari tugas berlanjut (carry-over) yang memicu saran status YELLOW dan proteksi hak pilih GREEN.',
+  },
+  {
+    value: 'COMMITMENT_QUOTA',
+    label: 'Batas Komitmen Harian per Divisi',
+    description: 'Pengaturan batas minimal dan maksimal jumlah Komitmen Pagi untuk masing-masing divisi.',
   },
   {
     value: 'CORRECTION_WINDOW',
@@ -170,8 +180,9 @@ const HOLIDAY_ROLE_OPTIONS = [
 ] as const;
 
 const activeHolidayTimingSummary = computed(() => {
-  const cfg = policyMap.value.CHECKIN_TIMING?.configurationValues || {};
-  const exp = cfg.holidayWorkExpectations || {};
+  const holidayCfg = policyMap.value.HOLIDAY_WORK_POLICY?.configurationValues || {};
+  const timingCfg = policyMap.value.CHECKIN_TIMING?.configurationValues || {};
+  const exp = holidayCfg.holidayWorkExpectations || timingCfg.holidayWorkExpectations || {};
   const divisions: string[] = Array.isArray(exp.divisions) ? exp.divisions : [];
   const roles: string[] = Array.isArray(exp.roles) ? exp.roles : [];
   const userIds: string[] = Array.isArray(exp.userIds) ? exp.userIds : [];
@@ -185,9 +196,19 @@ const activeHolidayTimingSummary = computed(() => {
     availableUsers.value.map((u) => [u.id, u.fullName]),
   );
   return {
-    holidayExpectedOnTime: cfg.holidayExpectedMorningOnTimeCutoff || '12:00',
-    holidayExpectedLock: cfg.holidayExpectedMorningLockCutoff || '12:30',
-    optionalWorkdayLock: cfg.optionalWorkdayMorningLockCutoff || cfg.eodLockCutoff || '21:00',
+    holidayExpectedOnTime:
+      holidayCfg.holidayExpectedMorningOnTimeCutoff ||
+      timingCfg.holidayExpectedMorningOnTimeCutoff ||
+      '12:00',
+    holidayExpectedLock:
+      holidayCfg.holidayExpectedMorningLockCutoff ||
+      timingCfg.holidayExpectedMorningLockCutoff ||
+      '12:30',
+    optionalWorkdayLock:
+      holidayCfg.optionalWorkdayMorningLockCutoff ||
+      timingCfg.optionalWorkdayMorningLockCutoff ||
+      timingCfg.eodLockCutoff ||
+      '21:00',
     divisionLabels: divisions.map((d) => divLabelMap[d] || d),
     roleLabels: roles.map((r) => roleLabelMap[r] || r),
     userLabels: userIds.map((id) => userMap[id] || id),
@@ -241,7 +262,9 @@ const formDivisionCommitmentLimits = ref<Record<string, DivisionCommitmentLimitE
 );
 
 const activeDivisionCommitmentLimits = computed(() => {
-  const saved = policyMap.value.COMPLIANCE_THRESHOLD?.configurationValues?.divisionCommitmentLimits;
+  const saved =
+    policyMap.value.COMMITMENT_QUOTA?.configurationValues?.divisionCommitmentLimits ||
+    policyMap.value.COMPLIANCE_THRESHOLD?.configurationValues?.divisionCommitmentLimits;
   return DIVISION_COMMITMENT_OPTIONS.map((div) => {
     const entry = saved && typeof saved === 'object' ? saved[div.value] : null;
     const min =
@@ -632,14 +655,20 @@ function syncFormWithActivePolicy() {
     formMorningCutoff.value = timing.morningLockCutoff || '09:30';
     formEodOntime.value = timing.eodOnTimeCutoff || '17:00';
     formEodCutoff.value = timing.eodLockCutoff || '21:00';
-    formHolidayExpectedOntime.value = timing.holidayExpectedMorningOnTimeCutoff || '12:00';
-    formHolidayExpectedLock.value = timing.holidayExpectedMorningLockCutoff || '12:30';
-    formOptionalWorkdayLock.value = timing.optionalWorkdayMorningLockCutoff || timing.eodLockCutoff || '21:00';
-    const exp = timing.holidayWorkExpectations || {};
-    formHolidayExpectedDivisions.value = Array.isArray(exp.divisions) ? [...exp.divisions] : [];
-    formHolidayExpectedRoles.value = Array.isArray(exp.roles) ? [...exp.roles] : [];
-    formHolidayExpectedUserIds.value = Array.isArray(exp.userIds) ? [...exp.userIds] : [];
   }
+
+  const holidayCfg =
+    policyMap.value.HOLIDAY_WORK_POLICY?.configurationValues ||
+    policyMap.value.CHECKIN_TIMING?.configurationValues ||
+    {};
+  formHolidayExpectedOntime.value = holidayCfg.holidayExpectedMorningOnTimeCutoff || '12:00';
+  formHolidayExpectedLock.value = holidayCfg.holidayExpectedMorningLockCutoff || '12:30';
+  formOptionalWorkdayLock.value =
+    holidayCfg.optionalWorkdayMorningLockCutoff || timing?.eodLockCutoff || '21:00';
+  const exp = holidayCfg.holidayWorkExpectations || {};
+  formHolidayExpectedDivisions.value = Array.isArray(exp.divisions) ? [...exp.divisions] : [];
+  formHolidayExpectedRoles.value = Array.isArray(exp.roles) ? [...exp.roles] : [];
+  formHolidayExpectedUserIds.value = Array.isArray(exp.userIds) ? [...exp.userIds] : [];
 
   const sla = policyMap.value.BLOCKER_SLA?.configurationValues;
   if (sla) {
@@ -654,24 +683,26 @@ function syncFormWithActivePolicy() {
   if (comp) {
     formCarryOverAmberDays.value = comp.carryOverAmberDays ?? 3;
     formAllowGreenWithCarryOver.value = comp.allowGreenWithCarryOver ?? true;
-    const syncedLimits = createDefaultDivisionCommitmentLimits();
-    if (comp.divisionCommitmentLimits && typeof comp.divisionCommitmentLimits === 'object') {
-      for (const div of DIVISION_COMMITMENT_OPTIONS) {
-        const entry = comp.divisionCommitmentLimits[div.value];
-        if (entry && typeof entry === 'object') {
-          const minVal = Number(entry.minCommitmentsPerDay);
-          const maxVal = Number(entry.maxCommitmentsPerDay);
-          syncedLimits[div.value] = {
-            minCommitmentsPerDay: Number.isInteger(minVal) && minVal >= 1 && minVal <= 10 ? minVal : 1,
-            maxCommitmentsPerDay: Number.isInteger(maxVal) && maxVal >= 1 && maxVal <= 10 ? maxVal : 3,
-          };
-        }
+  }
+
+  const quota =
+    policyMap.value.COMMITMENT_QUOTA?.configurationValues ||
+    policyMap.value.COMPLIANCE_THRESHOLD?.configurationValues;
+  const syncedLimits = createDefaultDivisionCommitmentLimits();
+  if (quota?.divisionCommitmentLimits && typeof quota.divisionCommitmentLimits === 'object') {
+    for (const div of DIVISION_COMMITMENT_OPTIONS) {
+      const entry = quota.divisionCommitmentLimits[div.value];
+      if (entry && typeof entry === 'object') {
+        const minVal = Number(entry.minCommitmentsPerDay);
+        const maxVal = Number(entry.maxCommitmentsPerDay);
+        syncedLimits[div.value] = {
+          minCommitmentsPerDay: Number.isInteger(minVal) && minVal >= 1 && minVal <= 10 ? minVal : 1,
+          maxCommitmentsPerDay: Number.isInteger(maxVal) && maxVal >= 1 && maxVal <= 10 ? maxVal : 3,
+        };
       }
     }
-    formDivisionCommitmentLimits.value = syncedLimits;
-  } else {
-    formDivisionCommitmentLimits.value = createDefaultDivisionCommitmentLimits();
   }
+  formDivisionCommitmentLimits.value = syncedLimits;
 
   const corr = policyMap.value.CORRECTION_WINDOW?.configurationValues;
   if (corr) {
@@ -764,27 +795,24 @@ async function submitNewVersion() {
         'Batas Kunci Pengisian Sore (Cut-Off) harus lebih lambat daripada Batas Tepat Waktu Sore (EOD).';
       return;
     }
-    if (formHolidayExpectedLock.value <= formHolidayExpectedOntime.value) {
-      modalError.value =
-        'Batas Kunci Pagi Kelompok Tanggal Merah harus lebih lambat daripada Batas Tepat Waktu Pagi Kelompok Tanggal Merah.';
-      return;
-    }
-    if (formHolidayExpectedLock.value > formEodCutoff.value) {
-      modalError.value =
-        'Batas Kunci Pagi Kelompok Tanggal Merah tidak boleh melampaui Batas Kunci Pengisian Sore (Cut-Off).';
-      return;
-    }
-    if (formOptionalWorkdayLock.value > formEodCutoff.value) {
-      modalError.value =
-        'Batas Kunci Pagi Akhir Pekan / Sukarela Tanggal Merah tidak boleh melampaui Batas Kunci Pengisian Sore (Cut-Off).';
-      return;
-    }
     configurationValues = {
       morningOnTimeCutoff: formMorningOntime.value,
       morningLockCutoff: formMorningCutoff.value,
       eodOnTimeCutoff: formEodOntime.value,
       eodLockCutoff: formEodCutoff.value,
       timezone: 'Asia/Jakarta',
+    };
+  } else if (formCategory.value === 'HOLIDAY_WORK_POLICY') {
+    if (!formHolidayExpectedOntime.value || !formHolidayExpectedLock.value || !formOptionalWorkdayLock.value) {
+      modalError.value = 'Semua kolom jam batas pagi khusus tanggal merah dan akhir pekan wajib diisi.';
+      return;
+    }
+    if (formHolidayExpectedLock.value <= formHolidayExpectedOntime.value) {
+      modalError.value =
+        'Batas Kunci Pagi Kelompok Tanggal Merah harus lebih lambat daripada Batas Tepat Waktu Pagi Kelompok Tanggal Merah.';
+      return;
+    }
+    configurationValues = {
       holidayExpectedMorningOnTimeCutoff: formHolidayExpectedOntime.value,
       holidayExpectedMorningLockCutoff: formHolidayExpectedLock.value,
       optionalWorkdayMorningLockCutoff: formOptionalWorkdayLock.value,
@@ -832,6 +860,12 @@ async function submitNewVersion() {
       modalError.value = errDays;
       return;
     }
+    configurationValues = {
+      carryOverAmberDays: Number(formCarryOverAmberDays.value),
+      allowGreenWithCarryOver: true,
+      maxConsecutiveNoSubmissions: 2,
+    };
+  } else if (formCategory.value === 'COMMITMENT_QUOTA') {
     const normalizedDivisionLimits: Record<string, DivisionCommitmentLimitEntry> = {};
     for (const div of DIVISION_COMMITMENT_OPTIONS) {
       const entry = formDivisionCommitmentLimits.value[div.value] || {
@@ -870,9 +904,6 @@ async function submitNewVersion() {
       };
     }
     configurationValues = {
-      carryOverAmberDays: Number(formCarryOverAmberDays.value),
-      allowGreenWithCarryOver: true,
-      maxConsecutiveNoSubmissions: 2,
       minCommitmentsPerDay: 0,
       maxCommitmentsPerDay: 3,
       zeroCommitmentRequiresReason: true,
@@ -970,11 +1001,15 @@ function formatTimestampDisplay(val: string): string {
 function formatCategoryLabel(cat?: string): string {
   switch (cat) {
     case 'CHECKIN_TIMING':
-      return 'Jam Kerja & Cut-Off';
+      return 'Jam Kerja & Cut-Off Harian';
+    case 'HOLIDAY_WORK_POLICY':
+      return 'Jadwal Tanggal Merah & Akhir Pekan';
     case 'BLOCKER_SLA':
       return 'Target Waktu Penanganan Kendala';
     case 'COMPLIANCE_THRESHOLD':
-      return 'Batas Komitmen Harian & Tugas Berlanjut';
+      return 'Ambang Batas Tugas Berlanjut';
+    case 'COMMITMENT_QUOTA':
+      return 'Batas Komitmen Harian per Divisi';
     case 'CORRECTION_WINDOW':
       return 'Jendela Pengajuan Koreksi';
     case 'NOTIFICATION_REMINDER_THRESHOLD':
@@ -1035,6 +1070,49 @@ function formatAuditChanges(log: AuditLogItem): string {
       }
     }
     return parts.join(' · ') || 'Parameter Cut-Off Diperbarui';
+  }
+
+  if (log.category === 'HOLIDAY_WORK_POLICY') {
+    const parts: string[] = [];
+    if (after.holidayExpectedMorningOnTimeCutoff || after.holidayExpectedMorningLockCutoff) {
+      parts.push(
+        `Tanggal Merah: ${after.holidayExpectedMorningOnTimeCutoff || '12:00'} / ${after.holidayExpectedMorningLockCutoff || '12:30'} WIB`,
+      );
+    }
+    if (after.optionalWorkdayMorningLockCutoff) {
+      parts.push(`Akhir Pekan/Sukarela: s.d. ${after.optionalWorkdayMorningLockCutoff} WIB`);
+    }
+    const exp = after.holidayWorkExpectations;
+    if (exp && typeof exp === 'object') {
+      const divCount = Array.isArray(exp.divisions) ? exp.divisions.length : 0;
+      const roleCount = Array.isArray(exp.roles) ? exp.roles.length : 0;
+      const userCount = Array.isArray(exp.userIds) ? exp.userIds.length : 0;
+      parts.push(`Kelompok Masuk: ${divCount} divisi, ${roleCount} peran, ${userCount} karyawan`);
+    }
+    return parts.join(' · ') || 'Jadwal Tanggal Merah Diperbarui';
+  }
+
+  if (log.category === 'COMMITMENT_QUOTA') {
+    if (after.divisionCommitmentLimits && typeof after.divisionCommitmentLimits === 'object') {
+      const changedDivs: string[] = [];
+      for (const div of DIVISION_COMMITMENT_OPTIONS) {
+        const bLim = before?.divisionCommitmentLimits?.[div.value] || {
+          minCommitmentsPerDay: 1,
+          maxCommitmentsPerDay: 3,
+        };
+        const aLim = after.divisionCommitmentLimits[div.value];
+        if (!aLim) continue;
+        const bTxt = `${bLim.minCommitmentsPerDay ?? 1}–${bLim.maxCommitmentsPerDay ?? 3}`;
+        const aTxt = `${aLim.minCommitmentsPerDay ?? 1}–${aLim.maxCommitmentsPerDay ?? 3}`;
+        if (bTxt !== aTxt) {
+          changedDivs.push(`${div.label}: ${bTxt} → ${aTxt}`);
+        }
+      }
+      if (changedDivs.length > 0) {
+        return `Batas Komitmen (${changedDivs.join(', ')})`;
+      }
+    }
+    return 'Batas Komitmen Harian per Divisi Diperbarui';
   }
 
   if (log.category === 'BLOCKER_SLA') {
@@ -1421,9 +1499,42 @@ onUnmounted(() => {
               </div>
             </div>
           </div>
+          <div class="policy-guidance">
+            <strong>Prinsip Penguncian Formulir:</strong> Status Locked mencegah manipulasi pengisian retroaktif di luar jam kerja. Anggota tim yang melewatkan jam cut-off tidak dapat lagi mengisi form secara reguler; sistem otomatis mencatat status <code>No Submission</code> pada hari kerja tersebut dan memerlukan pengajuan <em>Correction Request</em> bertahap.
+          </div>
+        </div>
+      </section>
+
+      <!-- SECTION 1B: Jadwal Khusus Tanggal Merah, Akhir Pekan & Kelompok Diwajarkan Masuk -->
+      <section class="policy-section">
+        <div class="policy-head">
+          <div class="policy-head-info">
+            <h2>
+              <Calendar :size="18" />
+              <span>Jadwal Tanggal Merah, Akhir Pekan &amp; Kelompok Diwajarkan Masuk</span>
+            </h2>
+            <p>Aturan batas jam pagi tersendiri untuk kelompok yang diwajarkan masuk di tanggal merah serta pengisian sukarela di Sabtu/Minggu dan hari libur resmi.</p>
+          </div>
+          <div class="head-badges">
+            <span v-if="policyMap.HOLIDAY_WORK_POLICY?.isIllustrative" class="badge badge-illustrative">
+              Nilai Awal
+            </span>
+            <span class="badge badge-active">Sedang Berlaku</span>
+            <button
+              v-if="canEditCategory('HOLIDAY_WORK_POLICY')"
+              type="button"
+              class="btn-section-edit"
+              data-testid="btn-edit-section-holiday-policy"
+              @click="openCreateModal('HOLIDAY_WORK_POLICY')"
+            >
+              Ubah Jadwal Libur
+            </button>
+          </div>
+        </div>
+        <div class="policy-body">
           <div class="holiday-expectations-summary" data-testid="holiday-work-expectations-summary">
             <div class="division-limits-summary-head">
-              <strong>Jadwal Khusus Tanggal Merah, Akhir Pekan &amp; Kelompok Diwajarkan Masuk</strong>
+              <strong>Ringkasan Jadwal Tanggal Merah &amp; Akhir Pekan</strong>
               <span>Sabtu &amp; Minggu bersifat opsional (tidak dihitung Tidak Lapor)</span>
             </div>
             <div class="holiday-timing-pills">
@@ -1456,9 +1567,6 @@ onUnmounted(() => {
                 Belum ada kelompok khusus ditetapkan — seluruh karyawan bebas memilih masuk secara sukarela di tanggal merah.
               </span>
             </div>
-          </div>
-          <div class="policy-guidance">
-            <strong>Prinsip Penguncian Formulir:</strong> Status Locked mencegah manipulasi pengisian retroaktif di luar jam kerja. Anggota tim yang melewatkan jam cut-off tidak dapat lagi mengisi form secara reguler; sistem otomatis mencatat status <code>No Submission</code> pada hari kerja tersebut dan memerlukan pengajuan <em>Correction Request</em> bertahap.
           </div>
         </div>
       </section>
@@ -1617,11 +1725,11 @@ onUnmounted(() => {
           <div class="head-badges">
             <span class="badge badge-active">Sedang Berlaku</span>
             <button
-              v-if="canEditCategory('COMPLIANCE_THRESHOLD')"
+              v-if="canEditCategory('COMMITMENT_QUOTA')"
               type="button"
               class="btn-section-edit"
               data-testid="btn-edit-section-commitment-limits"
-              @click="openCreateModal('COMPLIANCE_THRESHOLD')"
+              @click="openCreateModal('COMMITMENT_QUOTA')"
             >
               Ubah Batas Komitmen
             </button>
@@ -2142,13 +2250,19 @@ onUnmounted(() => {
             <label for="select-cat">Kategori Kebijakan *</label>
             <select id="select-cat" v-model="formCategory" @change="syncFormWithActivePolicy" class="input-control" required>
               <option value="CHECKIN_TIMING">
-                Jam Kerja &amp; Batas Pengiriman (Cut-Off) {{ canEditCategory('CHECKIN_TIMING') ? '— [Wewenang Anda Aktif]' : '— [Terkunci: Bukan Pemilik]' }}
+                Jam Kerja &amp; Batas Pengiriman Harian {{ canEditCategory('CHECKIN_TIMING') ? '— [Wewenang Anda Aktif]' : '— [Terkunci: Bukan Pemilik]' }}
+              </option>
+              <option value="HOLIDAY_WORK_POLICY">
+                Jadwal Tanggal Merah &amp; Akhir Pekan {{ canEditCategory('HOLIDAY_WORK_POLICY') ? '— [Wewenang Anda Aktif]' : '— [Terkunci: Bukan Pemilik]' }}
               </option>
               <option value="BLOCKER_SLA">
                 Target Waktu Penanganan Kendala {{ canEditCategory('BLOCKER_SLA') ? '— [Wewenang Anda Aktif]' : '— [Terkunci: Bukan Pemilik]' }}
               </option>
               <option value="COMPLIANCE_THRESHOLD">
-                Batas Komitmen Harian &amp; Tugas Berlanjut {{ canEditCategory('COMPLIANCE_THRESHOLD') ? '— [Wewenang Anda Aktif]' : '— [Terkunci: Bukan Pemilik]' }}
+                Ambang Batas Tugas Berlanjut (Carry-Over) {{ canEditCategory('COMPLIANCE_THRESHOLD') ? '— [Wewenang Anda Aktif]' : '— [Terkunci: Bukan Pemilik]' }}
+              </option>
+              <option value="COMMITMENT_QUOTA">
+                Batas Komitmen Harian per Divisi {{ canEditCategory('COMMITMENT_QUOTA') ? '— [Wewenang Anda Aktif]' : '— [Terkunci: Bukan Pemilik]' }}
               </option>
               <option value="CORRECTION_WINDOW">
                 Jendela Pengajuan Koreksi {{ canEditCategory('CORRECTION_WINDOW') ? '— [Wewenang Anda Aktif]' : '— [Terkunci: Bukan Pemilik]' }}
@@ -2164,105 +2278,95 @@ onUnmounted(() => {
           </div>
 
           <!-- Dynamic inputs based on category -->
-          <div v-if="formCategory === 'CHECKIN_TIMING'" class="compliance-form-block">
+          <div v-if="formCategory === 'CHECKIN_TIMING'" class="form-row">
+            <div class="form-group">
+              <label for="input-morning-ontime">Batas Tepat Waktu Pagi *</label>
+              <input id="input-morning-ontime" v-model="formMorningOntime" type="time" class="input-control" required />
+            </div>
+            <div class="form-group">
+              <label for="input-morning-cutoff">Batas Kunci Pengisian Pagi (Cut-Off) *</label>
+              <input id="input-morning-cutoff" v-model="formMorningCutoff" type="time" class="input-control" required />
+            </div>
+            <div class="form-group">
+              <label for="input-eod-ontime">Batas Tepat Waktu Sore (EOD) *</label>
+              <input id="input-eod-ontime" v-model="formEodOntime" type="time" class="input-control" required />
+            </div>
+            <div class="form-group">
+              <label for="input-eod-cutoff">Batas Kunci Pengisian Sore (Cut-Off) *</label>
+              <input id="input-eod-cutoff" v-model="formEodCutoff" type="time" class="input-control" required />
+            </div>
+          </div>
+
+          <div v-else-if="formCategory === 'HOLIDAY_WORK_POLICY'" class="compliance-form-block" data-testid="holiday-timing-editor">
             <div class="form-row">
               <div class="form-group">
-                <label for="input-morning-ontime">Batas Tepat Waktu Pagi *</label>
-                <input id="input-morning-ontime" v-model="formMorningOntime" type="time" class="input-control" required />
+                <label for="input-holiday-ontime">Tepat Waktu Pagi (Kelompok Tanggal Merah) *</label>
+                <input id="input-holiday-ontime" v-model="formHolidayExpectedOntime" type="time" class="input-control" data-testid="input-holiday-ontime" required />
               </div>
               <div class="form-group">
-                <label for="input-morning-cutoff">Batas Kunci Pengisian Pagi (Cut-Off) *</label>
-                <input id="input-morning-cutoff" v-model="formMorningCutoff" type="time" class="input-control" required />
+                <label for="input-holiday-lock">Batas Kunci Pagi (Kelompok Tanggal Merah) *</label>
+                <input id="input-holiday-lock" v-model="formHolidayExpectedLock" type="time" class="input-control" data-testid="input-holiday-lock" required />
               </div>
               <div class="form-group">
-                <label for="input-eod-ontime">Batas Tepat Waktu Sore (EOD) *</label>
-                <input id="input-eod-ontime" v-model="formEodOntime" type="time" class="input-control" required />
-              </div>
-              <div class="form-group">
-                <label for="input-eod-cutoff">Batas Kunci Pengisian Sore (Cut-Off) *</label>
-                <input id="input-eod-cutoff" v-model="formEodCutoff" type="time" class="input-control" required />
+                <label for="input-optional-lock">Batas Kunci Pagi (Akhir Pekan &amp; Sukarela Libur) *</label>
+                <input id="input-optional-lock" v-model="formOptionalWorkdayLock" type="time" class="input-control" data-testid="input-optional-lock" required />
               </div>
             </div>
 
-            <div class="division-limits-editor" data-testid="holiday-timing-editor">
-              <div class="division-limits-editor-head">
-                <div>
-                  <strong>Batas Jam Pagi Khusus Tanggal Merah &amp; Akhir Pekan</strong>
-                  <p class="field-hint">
-                    Atur batas pagi tersendiri untuk kelompok yang diwajarkan masuk di tanggal merah, serta jam longgar untuk Sabtu/Minggu dan karyawan biasa yang masuk sukarela.
-                  </p>
-                </div>
+            <div class="holiday-picker-section">
+              <label class="picker-heading">Kelompok Diwajarkan Masuk Tanggal Merah — Pilih Divisi:</label>
+              <div class="checkbox-pill-grid">
+                <label
+                  v-for="div in DIVISION_COMMITMENT_OPTIONS"
+                  :key="div.value"
+                  class="checkbox-pill"
+                >
+                  <input
+                    v-model="formHolidayExpectedDivisions"
+                    type="checkbox"
+                    :value="div.value"
+                    :data-testid="`chk-holiday-div-${div.value}`"
+                  />
+                  <span>{{ div.label }}</span>
+                </label>
               </div>
-              <div class="form-row">
-                <div class="form-group">
-                  <label for="input-holiday-ontime">Tepat Waktu Pagi (Kelompok Tanggal Merah) *</label>
-                  <input id="input-holiday-ontime" v-model="formHolidayExpectedOntime" type="time" class="input-control" data-testid="input-holiday-ontime" required />
-                </div>
-                <div class="form-group">
-                  <label for="input-holiday-lock">Batas Kunci Pagi (Kelompok Tanggal Merah) *</label>
-                  <input id="input-holiday-lock" v-model="formHolidayExpectedLock" type="time" class="input-control" data-testid="input-holiday-lock" required />
-                </div>
-                <div class="form-group">
-                  <label for="input-optional-lock">Batas Kunci Pagi (Akhir Pekan &amp; Sukarela Libur) *</label>
-                  <input id="input-optional-lock" v-model="formOptionalWorkdayLock" type="time" class="input-control" data-testid="input-optional-lock" required />
-                </div>
-              </div>
+            </div>
 
-              <div class="holiday-picker-section">
-                <label class="picker-heading">Kelompok Diwajarkan Masuk Tanggal Merah — Pilih Divisi:</label>
-                <div class="checkbox-pill-grid">
-                  <label
-                    v-for="div in DIVISION_COMMITMENT_OPTIONS"
-                    :key="div.value"
-                    class="checkbox-pill"
-                  >
-                    <input
-                      v-model="formHolidayExpectedDivisions"
-                      type="checkbox"
-                      :value="div.value"
-                      :data-testid="`chk-holiday-div-${div.value}`"
-                    />
-                    <span>{{ div.label }}</span>
-                  </label>
-                </div>
+            <div class="holiday-picker-section">
+              <label class="picker-heading">Pilih Peran (Opsional):</label>
+              <div class="checkbox-pill-grid">
+                <label
+                  v-for="r in HOLIDAY_ROLE_OPTIONS"
+                  :key="r.value"
+                  class="checkbox-pill"
+                >
+                  <input
+                    v-model="formHolidayExpectedRoles"
+                    type="checkbox"
+                    :value="r.value"
+                    :data-testid="`chk-holiday-role-${r.value}`"
+                  />
+                  <span>{{ r.label }}</span>
+                </label>
               </div>
+            </div>
 
-              <div class="holiday-picker-section">
-                <label class="picker-heading">Pilih Peran (Opsional):</label>
-                <div class="checkbox-pill-grid">
-                  <label
-                    v-for="r in HOLIDAY_ROLE_OPTIONS"
-                    :key="r.value"
-                    class="checkbox-pill"
-                  >
-                    <input
-                      v-model="formHolidayExpectedRoles"
-                      type="checkbox"
-                      :value="r.value"
-                      :data-testid="`chk-holiday-role-${r.value}`"
-                    />
-                    <span>{{ r.label }}</span>
-                  </label>
-                </div>
-              </div>
-
-              <div v-if="availableUsers.length > 0" class="holiday-picker-section">
-                <label class="picker-heading">Pilih Karyawan Tertentu (Opsional):</label>
-                <div class="checkbox-pill-grid checkbox-pill-scroll">
-                  <label
-                    v-for="u in availableUsers"
-                    :key="u.id"
-                    class="checkbox-pill"
-                  >
-                    <input
-                      v-model="formHolidayExpectedUserIds"
-                      type="checkbox"
-                      :value="u.id"
-                      :data-testid="`chk-holiday-user-${u.id}`"
-                    />
-                    <span>{{ u.fullName }}</span>
-                  </label>
-                </div>
+            <div v-if="availableUsers.length > 0" class="holiday-picker-section">
+              <label class="picker-heading">Pilih Karyawan Tertentu (Opsional):</label>
+              <div class="checkbox-pill-grid checkbox-pill-scroll">
+                <label
+                  v-for="u in availableUsers"
+                  :key="u.id"
+                  class="checkbox-pill"
+                >
+                  <input
+                    v-model="formHolidayExpectedUserIds"
+                    type="checkbox"
+                    :value="u.id"
+                    :data-testid="`chk-holiday-user-${u.id}`"
+                  />
+                  <span>{{ u.fullName }}</span>
+                </label>
               </div>
             </div>
           </div>
@@ -2290,18 +2394,18 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div v-else-if="formCategory === 'COMPLIANCE_THRESHOLD'" class="compliance-form-block">
-            <div class="form-row">
-              <div class="form-group">
-                <label for="input-carryover-days">Ambang Saran Kuning (YELLOW) Tugas Berlanjut (Hari) *</label>
-                <input id="input-carryover-days" v-model="formCarryOverAmberDays" type="number" min="1" max="10" class="input-control" required />
-              </div>
-              <div class="form-group">
-                <label>Proteksi Hak Hijau</label>
-                <div class="readonly-badge">Bebas Dipilih (Tidak Terkunci)</div>
-              </div>
+          <div v-else-if="formCategory === 'COMPLIANCE_THRESHOLD'" class="form-row">
+            <div class="form-group">
+              <label for="input-carryover-days">Ambang Saran Kuning (YELLOW) Tugas Berlanjut (Hari) *</label>
+              <input id="input-carryover-days" v-model="formCarryOverAmberDays" type="number" min="1" max="10" class="input-control" required />
             </div>
+            <div class="form-group">
+              <label>Proteksi Hak Hijau</label>
+              <div class="readonly-badge">Bebas Dipilih (Tidak Terkunci)</div>
+            </div>
+          </div>
 
+          <div v-else-if="formCategory === 'COMMITMENT_QUOTA'" class="compliance-form-block">
             <div class="division-limits-editor" data-testid="division-limits-editor">
               <div class="division-limits-editor-head">
                 <div>

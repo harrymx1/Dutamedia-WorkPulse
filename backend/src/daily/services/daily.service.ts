@@ -55,22 +55,32 @@ export class DailyService {
 
   /**
    * Resolusi batas minimal dan maksimal Komitmen Pagi sesuai divisi aktif pengguna
-   * berdasarkan kebijakan COMPLIANCE_THRESHOLD yang berlaku pada tanggal kerja (R-01, K-10).
+   * berdasarkan kebijakan COMMITMENT_QUOTA (fallback kompatibilitas ke COMPLIANCE_THRESHOLD) (R-01, K-10).
    */
   private async resolveUserCommitmentLimits(
     userId: string,
     workDate: Date,
     activeOrgOverride?: { function?: string | null } | null,
   ): Promise<{ min: number; max: number; division: string | null; divisionLabel: string }> {
-    let complianceConfig: Record<string, any> = {};
+    let quotaConfig: Record<string, any> = {};
     try {
-      const compliancePolicy = await this.policyService.getActivePolicy(
-        PolicyCategory.COMPLIANCE_THRESHOLD,
+      const quotaPolicy = await this.policyService.getActivePolicy(
+        PolicyCategory.COMMITMENT_QUOTA,
         workDate,
       );
-      complianceConfig = compliancePolicy?.configurationValues || {};
+      if (quotaPolicy && !(quotaPolicy as any).isFallback && quotaPolicy.configurationValues?.divisionCommitmentLimits) {
+        quotaConfig = quotaPolicy.configurationValues;
+      } else {
+        const legacyComp = await this.policyService.getActivePolicy(
+          PolicyCategory.COMPLIANCE_THRESHOLD,
+          workDate,
+        );
+        quotaConfig = legacyComp?.configurationValues?.divisionCommitmentLimits
+          ? legacyComp.configurationValues
+          : quotaPolicy?.configurationValues || {};
+      }
     } catch {
-      complianceConfig = {};
+      quotaConfig = {};
     }
 
     let divisionKey: string | null = activeOrgOverride?.function || null;
@@ -87,12 +97,12 @@ export class DailyService {
       divisionKey = activeOrg?.function || null;
     }
 
-    return resolveDivisionCommitmentLimit(complianceConfig, divisionKey);
+    return resolveDivisionCommitmentLimit(quotaConfig, divisionKey);
   }
 
   /**
    * Resolusi konteks kalender hari (REGULAR_WORKDAY / WEEKEND / HOLIDAY_EXPECTED_WORK / HOLIDAY_OPTIONAL_WORK)
-   * beserta batas jam pagi yang berlaku untuk pengguna (Fase 1.5 / R-04).
+   * beserta batas jam pagi yang berlaku untuk pengguna dari HOLIDAY_WORK_POLICY & CHECKIN_TIMING (Fase 1.5 / R-04).
    */
   private async resolveDayContextForUser(
     userId: string,
@@ -111,6 +121,19 @@ export class DailyService {
       } catch {
         holiday = null;
       }
+    }
+
+    let holidayConfig: Record<string, any> = {};
+    try {
+      const holidayPolicy = await this.policyService.getActivePolicy(
+        PolicyCategory.HOLIDAY_WORK_POLICY,
+        targetDate,
+      );
+      if (holidayPolicy && !(holidayPolicy as any).isFallback && holidayPolicy.configurationValues) {
+        holidayConfig = holidayPolicy.configurationValues;
+      }
+    } catch {
+      holidayConfig = {};
     }
 
     let userRole: string | null = activeOrgOverride?.role || null;
@@ -133,6 +156,7 @@ export class DailyService {
       dateStr,
       holiday,
       timingConfig,
+      holidayConfig,
       user: { id: userId, role: userRole, function: userFunction },
     });
   }

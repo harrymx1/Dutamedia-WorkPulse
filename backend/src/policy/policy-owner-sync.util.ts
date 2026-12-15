@@ -111,8 +111,10 @@ export async function ensurePolicyOwnersBaselineSynced(
 
     const allCategories: PolicyCategory[] = [
       PolicyCategory.CHECKIN_TIMING,
+      PolicyCategory.HOLIDAY_WORK_POLICY,
       PolicyCategory.BLOCKER_SLA,
       PolicyCategory.COMPLIANCE_THRESHOLD,
+      PolicyCategory.COMMITMENT_QUOTA,
       PolicyCategory.CORRECTION_WINDOW,
       PolicyCategory.NOTIFICATION_REMINDER_THRESHOLD,
     ];

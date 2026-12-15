@@ -435,7 +435,7 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
       );
     });
 
-    it('runs one-time baseline sync for Direktur, Admin, and HRGA across all 5 categories even when 1 partial row already exists', async () => {
+    it('runs one-time baseline sync for Direktur, Admin, and HRGA across all 7 categories even when 1 partial row already exists', async () => {
       // Simulasikan penanda belum ada di audit_logs, dan baru ada 1 baris (Dewi Lestari pada CHECKIN_TIMING)
       mockPrisma.auditLog.findFirst.mockResolvedValue(null);
       mockPrisma.organizationalAssignment.findMany.mockResolvedValue([
@@ -454,8 +454,8 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
 
       await service.getPolicyOwners();
 
-      // 3 pemilik x 5 kategori = 15 total; 1 sudah ada -> 14 dibuat baru
-      expect(mockPrisma.policyOwnerAssignment.create).toHaveBeenCalledTimes(14);
+      // 3 pemilik x 7 kategori = 21 total; 1 sudah ada -> 20 dibuat baru
+      expect(mockPrisma.policyOwnerAssignment.create).toHaveBeenCalledTimes(20);
       expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -477,11 +477,13 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
         { userId: 'usr-hrga', role: 'HRGA' },
       ]);
       mockPrisma.user.findMany.mockResolvedValue([]);
-      // Semua 5 kategori sudah punya minimal 1 pemilik aktif (mis. Direktur dicabut dari COMPLIANCE_THRESHOLD, sisa Admin & HRGA)
+      // Semua 7 kategori sudah punya minimal 1 pemilik aktif (mis. Direktur dicabut dari COMPLIANCE_THRESHOLD, sisa Admin & HRGA)
       mockPrisma.policyOwnerAssignment.findMany.mockResolvedValue([
         { userId: 'usr-adm', policyCategory: PolicyCategory.CHECKIN_TIMING },
+        { userId: 'usr-adm', policyCategory: PolicyCategory.HOLIDAY_WORK_POLICY },
         { userId: 'usr-adm', policyCategory: PolicyCategory.BLOCKER_SLA },
         { userId: 'usr-adm', policyCategory: PolicyCategory.COMPLIANCE_THRESHOLD },
+        { userId: 'usr-adm', policyCategory: PolicyCategory.COMMITMENT_QUOTA },
         { userId: 'usr-adm', policyCategory: PolicyCategory.CORRECTION_WINDOW },
         { userId: 'usr-adm', policyCategory: PolicyCategory.NOTIFICATION_REMINDER_THRESHOLD },
       ]);
@@ -1010,6 +1012,35 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
       expect(limit.min).toBe(2);
       expect(limit.max).toBe(5);
       expect(limit.divisionLabel).toBe('Operations & Infrastructure');
+    });
+
+    it('validates dedicated HOLIDAY_WORK_POLICY and COMMITMENT_QUOTA policy categories cleanly', async () => {
+      mockPrisma.policyOwnerAssignment.findFirst.mockResolvedValue({ id: 'own-ok' });
+
+      await expect(
+        service.createPolicyVersion('usr-1', {
+          category: PolicyCategory.HOLIDAY_WORK_POLICY,
+          configurationValues: {
+            holidayExpectedMorningOnTimeCutoff: '12:30',
+            holidayExpectedMorningLockCutoff: '12:00',
+          },
+          effectiveDate: '2026-10-28',
+          changeJustification: 'Uji batas kunci pagi tanggal merah terbalik pada kategori khusus',
+        }),
+      ).rejects.toMatchObject({ status: 400, code: ErrorCode.VALIDATION_FAILED });
+
+      await expect(
+        service.createPolicyVersion('usr-1', {
+          category: PolicyCategory.COMMITMENT_QUOTA,
+          configurationValues: {
+            divisionCommitmentLimits: {
+              Engineering: { minCommitmentsPerDay: 5, maxCommitmentsPerDay: 2 },
+            },
+          },
+          effectiveDate: '2026-10-28',
+          changeJustification: 'Uji batas minimal melebihi maksimal pada COMMITMENT_QUOTA',
+        }),
+      ).rejects.toMatchObject({ status: 400, code: ErrorCode.VALIDATION_FAILED });
     });
   });
 });

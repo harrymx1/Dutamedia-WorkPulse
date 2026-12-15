@@ -112,6 +112,17 @@ export class PolicyService {
       return num;
     };
 
+    const assertTimeFormat = (value: any, label: string): void => {
+      const hhmmRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+      if (typeof value !== 'string' || !hhmmRegex.test(value)) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `${label} harus berformat jam HH:mm yang valid.`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+    };
+
     if (category === PolicyCategory.CHECKIN_TIMING) {
       const hhmmRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
       const timeFields: Array<[string, string]> = [
@@ -213,6 +224,72 @@ export class PolicyService {
         });
       }
 
+      if (cfg.holidayWorkExpectations !== undefined && cfg.holidayWorkExpectations !== null) {
+        if (
+          typeof cfg.holidayWorkExpectations !== 'object' ||
+          Array.isArray(cfg.holidayWorkExpectations)
+        ) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Pengaturan Kelompok Diwajarkan Masuk Tanggal Merah harus berupa objek yang valid.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        const normalizedExp = normalizeHolidayWorkExpectations(cfg.holidayWorkExpectations);
+        for (const div of normalizedExp.divisions) {
+          if (!CANONICAL_DIVISION_KEYS.includes(div as any)) {
+            throw new AppException({
+              code: ErrorCode.VALIDATION_FAILED,
+              message: `Kode divisi "${div}" pada Kelompok Diwajarkan Masuk Tanggal Merah tidak dikenali.`,
+              statusCode: HttpStatus.BAD_REQUEST,
+            });
+          }
+        }
+        for (const role of normalizedExp.roles) {
+          if (!CANONICAL_ROLE_KEYS.includes(role as any)) {
+            throw new AppException({
+              code: ErrorCode.VALIDATION_FAILED,
+              message: `Kode peran "${role}" pada Kelompok Diwajarkan Masuk Tanggal Merah tidak dikenali.`,
+              statusCode: HttpStatus.BAD_REQUEST,
+            });
+          }
+        }
+        cfg.holidayWorkExpectations = normalizedExp;
+      }
+      return;
+    }
+
+    if (category === PolicyCategory.HOLIDAY_WORK_POLICY) {
+      if (cfg.holidayExpectedMorningOnTimeCutoff !== undefined) {
+        assertTimeFormat(
+          cfg.holidayExpectedMorningOnTimeCutoff,
+          'Batas Tepat Waktu Pagi Kelompok Tanggal Merah',
+        );
+      }
+      if (cfg.holidayExpectedMorningLockCutoff !== undefined) {
+        assertTimeFormat(
+          cfg.holidayExpectedMorningLockCutoff,
+          'Batas Kunci Pagi Kelompok Tanggal Merah',
+        );
+      }
+      if (cfg.optionalWorkdayMorningLockCutoff !== undefined) {
+        assertTimeFormat(
+          cfg.optionalWorkdayMorningLockCutoff,
+          'Batas Kunci Pagi Akhir Pekan / Sukarela Tanggal Merah',
+        );
+      }
+      if (
+        cfg.holidayExpectedMorningOnTimeCutoff &&
+        cfg.holidayExpectedMorningLockCutoff &&
+        cfg.holidayExpectedMorningLockCutoff <= cfg.holidayExpectedMorningOnTimeCutoff
+      ) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Batas Kunci Pagi Kelompok Tanggal Merah harus lebih lambat daripada Batas Tepat Waktu Pagi Kelompok Tanggal Merah.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
       if (cfg.holidayWorkExpectations !== undefined && cfg.holidayWorkExpectations !== null) {
         if (
           typeof cfg.holidayWorkExpectations !== 'object' ||
@@ -412,6 +489,76 @@ export class PolicyService {
 
         cfg.divisionCommitmentLimits = normalizedLimits;
       }
+      return;
+    }
+
+    if (category === PolicyCategory.COMMITMENT_QUOTA) {
+      if (cfg.divisionCommitmentLimits === undefined || cfg.divisionCommitmentLimits === null) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Pengaturan batas komitmen per divisi wajib diisi.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      if (
+        typeof cfg.divisionCommitmentLimits !== 'object' ||
+        Array.isArray(cfg.divisionCommitmentLimits)
+      ) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Pengaturan batas komitmen per divisi harus berupa daftar objek divisi yang valid.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
+      const normalizedLimits: Record<
+        string,
+        { minCommitmentsPerDay: number; maxCommitmentsPerDay: number }
+      > = {};
+
+      for (const [divKey, rawLimit] of Object.entries(cfg.divisionCommitmentLimits)) {
+        if (!CANONICAL_DIVISION_KEYS.includes(divKey as any)) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: `Kode divisi "${divKey}" tidak dikenali dalam pengaturan batas komitmen.`,
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        if (!rawLimit || typeof rawLimit !== 'object' || Array.isArray(rawLimit)) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: `Pengaturan batas komitmen untuk divisi ${formatCanonicalDivisionLabel(divKey)} tidak valid.`,
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        const divLabel = formatCanonicalDivisionLabel(divKey);
+        const minVal = assertIntInRange(
+          (rawLimit as any).minCommitmentsPerDay,
+          1,
+          10,
+          `Batas Minimal Komitmen Divisi ${divLabel}`,
+        );
+        const maxVal = assertIntInRange(
+          (rawLimit as any).maxCommitmentsPerDay,
+          1,
+          10,
+          `Batas Maksimal Komitmen Divisi ${divLabel}`,
+        );
+        if (minVal > maxVal) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: `Batas Minimal Komitmen Divisi ${divLabel} (${minVal}) tidak boleh lebih besar daripada Batas Maksimalnya (${maxVal}).`,
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        normalizedLimits[divKey] = {
+          minCommitmentsPerDay: minVal,
+          maxCommitmentsPerDay: maxVal,
+        };
+      }
+
+      cfg.divisionCommitmentLimits = normalizedLimits;
+      cfg.zeroCommitmentRequiresReason = true;
       return;
     }
 
@@ -917,6 +1064,93 @@ export class PolicyService {
 
       return {
         title: 'Perubahan Kebijakan Jam Batas Pengisian (Cut-Off)',
+        message,
+        actionUrl: '/daily/morning',
+      };
+    }
+
+    if (category === PolicyCategory.HOLIDAY_WORK_POLICY) {
+      const hOnTime = after.holidayExpectedMorningOnTimeCutoff || '12:00';
+      const hLock = after.holidayExpectedMorningLockCutoff || '12:30';
+      const optLock = after.optionalWorkdayMorningLockCutoff || '21:00';
+      const exp = normalizeHolidayWorkExpectations(after.holidayWorkExpectations);
+
+      const intro = isEffectiveToday
+        ? `Mulai hari ini (${effDateLabel}, berlaku mulai sekarang), pengaturan Jadwal Tanggal Merah, Akhir Pekan & Kelompok Diwajarkan Masuk telah diperbarui.`
+        : `Mulai ${effDateLabel}, pengaturan Jadwal Tanggal Merah, Akhir Pekan & Kelompok Diwajarkan Masuk akan disesuaikan.`;
+
+      const paramLines = buildChangedLines([
+        { label: 'Batas Tepat Waktu Pagi (Kelompok Tanggal Merah)', oldVal: before.holidayExpectedMorningOnTimeCutoff, newVal: hOnTime, unit: 'WIB' },
+        { label: 'Batas Kunci Pagi (Kelompok Tanggal Merah)', oldVal: before.holidayExpectedMorningLockCutoff, newVal: hLock, unit: 'WIB' },
+        { label: 'Batas Kunci Pagi (Akhir Pekan & Sukarela Libur)', oldVal: before.optionalWorkdayMorningLockCutoff, newVal: optLock, unit: 'WIB' },
+      ]);
+
+      const groupSummary =
+        exp.divisions.length + exp.roles.length + exp.userIds.length > 0
+          ? `Kelompok Diwajarkan Masuk Tanggal Merah: ${[
+              exp.divisions.length > 0
+                ? `Divisi (${exp.divisions.map((d) => formatCanonicalDivisionLabel(d)).join(', ')})`
+                : '',
+              exp.roles.length > 0 ? `Peran (${exp.roles.length})` : '',
+              exp.userIds.length > 0 ? `Karyawan Khusus (${exp.userIds.length})` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')}`
+          : 'Kelompok Diwajarkan Masuk Tanggal Merah: Belum ditetapkan (seluruh karyawan bersifat sukarela di tanggal merah).';
+
+      const message = [
+        intro,
+        'Kategori Kebijakan: Jadwal Tanggal Merah & Akhir Pekan',
+        `Mulai Berlaku: ${effectiveDisplay}`,
+        ...paramLines,
+        groupSummary,
+        `Alasan Perubahan: "${changeJustification}"`,
+        `Diubah Oleh: ${issuerName}`,
+      ].join('\n');
+
+      return {
+        title: 'Perubahan Kebijakan Jadwal Tanggal Merah & Akhir Pekan',
+        message,
+        actionUrl: '/daily/morning',
+      };
+    }
+
+    if (category === PolicyCategory.COMMITMENT_QUOTA) {
+      const beforeLimits = before.divisionCommitmentLimits || {};
+      const afterLimits = after.divisionCommitmentLimits || {};
+      const changedDivisionLines: string[] = [];
+
+      for (const divKey of CANONICAL_DIVISION_KEYS) {
+        const bLim = beforeLimits[divKey] || { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 };
+        const aLim = afterLimits[divKey];
+        if (!aLim) continue;
+        const bStr = `${bLim.minCommitmentsPerDay ?? 1}–${bLim.maxCommitmentsPerDay ?? 3}`;
+        const aStr = `${aLim.minCommitmentsPerDay ?? 1}–${aLim.maxCommitmentsPerDay ?? 3}`;
+        if (bStr !== aStr) {
+          changedDivisionLines.push(
+            `• Batas Komitmen ${formatCanonicalDivisionLabel(divKey)}: ${bStr} → ${aStr} komitmen/hari`,
+          );
+        }
+      }
+
+      const intro = isEffectiveToday
+        ? `Mulai hari ini (${effDateLabel}, berlaku mulai sekarang), Batas Komitmen Harian per Divisi telah diperbarui.`
+        : `Mulai ${effDateLabel}, Batas Komitmen Harian per Divisi akan disesuaikan.`;
+
+      const message = [
+        intro,
+        'Kategori Kebijakan: Batas Komitmen Harian per Divisi',
+        `Mulai Berlaku: ${effectiveDisplay}`,
+        ...(changedDivisionLines.length > 0
+          ? changedDivisionLines
+          : ['• Pengaturan batas komitmen harian per divisi diperbarui.']),
+        'Artinya bagi Anda: Jumlah minimal dan maksimal Komitmen Pagi di formulir harian Anda otomatis menyesuaikan aturan terbaru divisi Anda.',
+        `Alasan Perubahan: "${changeJustification}"`,
+        `Diubah Oleh: ${issuerName}`,
+      ].join('\n');
+
+      return {
+        title: 'Perubahan Kebijakan Batas Komitmen Harian per Divisi',
         message,
         actionUrl: '/daily/morning',
       };
@@ -1485,11 +1719,15 @@ export class PolicyService {
   private formatPolicyCategoryLabel(category: PolicyCategory): string {
     switch (category) {
       case PolicyCategory.CHECKIN_TIMING:
-        return 'Jam Kerja & Waktu Komitmen';
+        return 'Jam Kerja & Batas Pengiriman Harian';
+      case PolicyCategory.HOLIDAY_WORK_POLICY:
+        return 'Jadwal Tanggal Merah & Akhir Pekan';
       case PolicyCategory.BLOCKER_SLA:
         return 'Target Waktu Respon & Penanganan Kendala';
       case PolicyCategory.COMPLIANCE_THRESHOLD:
-        return 'Ambang Batas Kepatuhan & Disiplin Kerja';
+        return 'Ambang Batas Tugas Berlanjut (Carry-Over)';
+      case PolicyCategory.COMMITMENT_QUOTA:
+        return 'Batas Komitmen Harian per Divisi';
       case PolicyCategory.CORRECTION_WINDOW:
         return 'Jendela Waktu Koreksi Mandiri';
       case PolicyCategory.NOTIFICATION_REMINDER_THRESHOLD:

@@ -705,6 +705,17 @@ async function main() {
       createdByUserId: adminUser.id,
     },
     {
+      category: PolicyCategory.HOLIDAY_WORK_POLICY,
+      configurationValues: {
+        holidayExpectedMorningOnTimeCutoff: '12:00',
+        holidayExpectedMorningLockCutoff: '12:30',
+        optionalWorkdayMorningLockCutoff: '21:00',
+        holidayWorkExpectations: { divisions: [], roles: [], userIds: [] },
+      },
+      effectiveDate: todayDate,
+      createdByUserId: adminUser.id,
+    },
+    {
       category: PolicyCategory.BLOCKER_SLA,
       configurationValues: {
         l1AcknowledgeTargetMinutes: 120,
@@ -719,6 +730,28 @@ async function main() {
       configurationValues: {
         consecutiveMissedThresholdDays: 3,
         escalationRecipientRole: 'HRGA',
+      },
+      effectiveDate: todayDate,
+      createdByUserId: adminUser.id,
+    },
+    {
+      category: PolicyCategory.COMMITMENT_QUOTA,
+      configurationValues: {
+        minCommitmentsPerDay: 0,
+        maxCommitmentsPerDay: 3,
+        zeroCommitmentRequiresReason: true,
+        divisionCommitmentLimits: {
+          Engineering: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+          Quality: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+          OperationsInfrastructure: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+          RnD: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+          Delivery: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+          BusinessDevelopment: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+          SalesEnablementPresales: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+          Finance: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+          HRGA: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+          Management: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+        },
       },
       effectiveDate: todayDate,
       createdByUserId: adminUser.id,
@@ -757,11 +790,13 @@ async function main() {
   // =========================================================================
   // 3b. SEED POLICY OWNER ASSIGNMENTS (Baseline Authorized Policy Owners BR-15 & FR-34)
   // =========================================================================
-  console.log('🛡️ [3b/6] Menugaskan Pemilik Kebijakan Resmi (Direktur, Admin, HRGA untuk 5 Kategori)...');
+  console.log('🛡️ [3b/6] Menugaskan Pemilik Kebijakan Resmi (Direktur, Admin, HRGA untuk 7 Kategori)...');
   const allPolicyCategories = [
     PolicyCategory.CHECKIN_TIMING,
+    PolicyCategory.HOLIDAY_WORK_POLICY,
     PolicyCategory.BLOCKER_SLA,
     PolicyCategory.COMPLIANCE_THRESHOLD,
+    PolicyCategory.COMMITMENT_QUOTA,
     PolicyCategory.CORRECTION_WINDOW,
     PolicyCategory.NOTIFICATION_REMINDER_THRESHOLD,
   ];

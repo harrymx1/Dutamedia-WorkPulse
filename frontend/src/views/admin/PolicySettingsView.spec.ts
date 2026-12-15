@@ -122,7 +122,9 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(wrapper.text()).toContain('Penugasan Pemilik Kebijakan (Policy Owners)');
-    expect(wrapper.text()).toContain('Jam Kerja & Waktu Komitmen');
+    expect(wrapper.text()).toContain('Jam Kerja & Batas Pengiriman Harian');
+    expect(wrapper.text()).toContain('Jadwal Tanggal Merah & Akhir Pekan');
+    expect(wrapper.text()).toContain('Batas Komitmen Harian per Divisi');
     expect(wrapper.text()).toContain('Target Waktu Respon & Penanganan Kendala');
     expect(wrapper.text()).not.toContain('SLA');
     expect(wrapper.text()).not.toContain('(Check-in Timing)');
@@ -857,11 +859,9 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
           data: {
             policies: [
               {
-                id: 'pol-comp',
-                category: 'COMPLIANCE_THRESHOLD',
+                id: 'pol-quota',
+                category: 'COMMITMENT_QUOTA',
                 configurationValues: {
-                  carryOverAmberDays: 3,
-                  allowGreenWithCarryOver: true,
                   divisionCommitmentLimits: {
                     Engineering: { minCommitmentsPerDay: 2, maxCommitmentsPerDay: 5 },
                   },
@@ -877,7 +877,7 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
             owners: [
               {
                 id: 'own-1',
-                policyCategory: 'COMPLIANCE_THRESHOLD',
+                policyCategory: 'COMMITMENT_QUOTA',
                 user: { id: 'usr-dir', fullName: 'Direktur', email: 'dir@dutamedia.com' },
               },
             ],
@@ -898,10 +898,10 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
     expect(summaryTable.text()).toContain('Engineering');
     expect(summaryTable.text()).toContain('2–5 Komitmen');
 
-    // Buka modal & pilih COMPLIANCE_THRESHOLD
+    // Buka modal & pilih COMMITMENT_QUOTA
     const openBtn = wrapper.findAll('button').find((b) => b.text().includes('Buat Versi Kebijakan Baru'));
     await openBtn!.trigger('click');
-    await wrapper.find('#select-cat').setValue('COMPLIANCE_THRESHOLD');
+    await wrapper.find('#select-cat').setValue('COMMITMENT_QUOTA');
     await wrapper.vm.$nextTick();
 
     expect(wrapper.find('[data-testid="division-limits-editor"]').exists()).toBe(true);
@@ -925,7 +925,7 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
     );
     expect(postCall).toBeDefined();
     const sentBody = JSON.parse(String(postCall?.[1]?.body));
-    expect(sentBody.category).toBe('COMPLIANCE_THRESHOLD');
+    expect(sentBody.category).toBe('COMMITMENT_QUOTA');
     expect(sentBody.configurationValues.divisionCommitmentLimits.Engineering).toEqual({
       minCommitmentsPerDay: 2,
       maxCommitmentsPerDay: 5,
@@ -960,13 +960,9 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
           data: {
             policies: [
               {
-                id: 'pol-timing',
-                category: 'CHECKIN_TIMING',
+                id: 'pol-holiday',
+                category: 'HOLIDAY_WORK_POLICY',
                 configurationValues: {
-                  morningOnTimeCutoff: '09:00',
-                  morningLockCutoff: '09:30',
-                  eodOnTimeCutoff: '17:00',
-                  eodLockCutoff: '21:00',
                   holidayExpectedMorningOnTimeCutoff: '12:00',
                   holidayExpectedMorningLockCutoff: '12:30',
                   optionalWorkdayMorningLockCutoff: '21:00',
@@ -986,8 +982,8 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
             ],
             owners: [
               {
-                id: 'own-t',
-                policyCategory: 'CHECKIN_TIMING',
+                id: 'own-h',
+                policyCategory: 'HOLIDAY_WORK_POLICY',
                 user: { id: 'usr-dir', fullName: 'Direktur', email: 'dir@dutamedia.com' },
               },
             ],
@@ -1007,9 +1003,7 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
     expect(summary.text()).toContain('Tepat Waktu 12:00 · Kunci 12:30 WIB');
     expect(summary.text()).toContain('Operations & Infrastructure');
 
-    const openBtn = wrapper.findAll('button').find((b) => b.text().includes('Buat Versi Kebijakan Baru'));
-    await openBtn!.trigger('click');
-    await wrapper.find('#select-cat').setValue('CHECKIN_TIMING');
+    await wrapper.find('[data-testid="btn-edit-section-holiday-policy"]').trigger('click');
     await wrapper.vm.$nextTick();
 
     await wrapper.find('[data-testid="input-holiday-ontime"]').setValue('11:30');
@@ -1024,6 +1018,7 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
     );
     expect(postCall).toBeDefined();
     const sentBody = JSON.parse(String(postCall?.[1]?.body));
+    expect(sentBody.category).toBe('HOLIDAY_WORK_POLICY');
     expect(sentBody.configurationValues.holidayExpectedMorningOnTimeCutoff).toBe('11:30');
     expect(sentBody.configurationValues.holidayExpectedMorningLockCutoff).toBe('12:15');
     expect(sentBody.configurationValues.holidayWorkExpectations.divisions).toContain('Delivery');
@@ -1038,7 +1033,7 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
       role: 'CEO_MANAGEMENT',
       status: 'ACTIVE',
       isPolicyOwner: true,
-      ownedPolicyCategories: ['CHECKIN_TIMING'],
+      ownedPolicyCategories: ['HOLIDAY_WORK_POLICY'],
     } as any;
 
     const fetchMock = vi.fn().mockImplementation((url: string, opts?: any) => {
@@ -1058,14 +1053,9 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
           data: {
             policies: [
               {
-                id: 'pol-timing',
-                category: 'CHECKIN_TIMING',
+                id: 'pol-holiday-2',
+                category: 'HOLIDAY_WORK_POLICY',
                 configurationValues: {
-                  morningOnTimeCutoff: '09:00',
-                  morningLockCutoff: '09:30',
-                  eodOnTimeCutoff: '17:00',
-                  eodLockCutoff: '21:00',
-                  timezone: 'Asia/Jakarta',
                   holidayExpectedMorningOnTimeCutoff: '12:00',
                   holidayExpectedMorningLockCutoff: '12:30',
                   optionalWorkdayMorningLockCutoff: '21:00',
@@ -1085,8 +1075,8 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
             ],
             owners: [
               {
-                id: 'own-t',
-                policyCategory: 'CHECKIN_TIMING',
+                id: 'own-h2',
+                policyCategory: 'HOLIDAY_WORK_POLICY',
                 user: { id: 'usr-dir', fullName: 'Direktur', email: 'dir@dutamedia.com' },
               },
             ],
@@ -1103,7 +1093,7 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
 
     const openBtn = wrapper.findAll('button').find((b) => b.text().includes('Buat Versi Kebijakan Baru'));
     await openBtn!.trigger('click');
-    await wrapper.find('#select-cat').setValue('CHECKIN_TIMING');
+    await wrapper.find('#select-cat').setValue('HOLIDAY_WORK_POLICY');
     await wrapper.vm.$nextTick();
 
     // Ubah HANYA daftar divisi di dalam nested holidayWorkExpectations (semua jam tetap sama)
@@ -1128,7 +1118,7 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
       role: 'CEO_MANAGEMENT',
       status: 'ACTIVE',
       isPolicyOwner: true,
-      ownedPolicyCategories: ['COMPLIANCE_THRESHOLD'],
+      ownedPolicyCategories: ['COMMITMENT_QUOTA'],
     } as any;
 
     vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => {
@@ -1146,8 +1136,8 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
             policies: [],
             owners: [
               {
-                id: 'own-c',
-                policyCategory: 'COMPLIANCE_THRESHOLD',
+                id: 'own-q',
+                policyCategory: 'COMMITMENT_QUOTA',
                 user: { id: 'usr-dir', fullName: 'Direktur', email: 'dir@dutamedia.com' },
               },
             ],
@@ -1173,8 +1163,8 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
     await wrapper.vm.$nextTick();
 
     const selectEl = wrapper.find('#select-cat').element as HTMLSelectElement;
-    expect(selectEl.value).toBe('COMPLIANCE_THRESHOLD');
-    expect(wrapper.find('#select-cat').text()).toContain('Batas Komitmen Harian & Tugas Berlanjut');
+    expect(selectEl.value).toBe('COMMITMENT_QUOTA');
+    expect(wrapper.find('#select-cat').text()).toContain('Batas Komitmen Harian per Divisi');
   });
 });
 
