@@ -1471,4 +1471,81 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     expect(wrapperReopen.find('[data-testid="zero-commitment-checkbox"]').exists()).toBe(false);
     expect(wrapperReopen.findAll('[data-testid^="commitment-slot-card-"]').length).toBe(1);
   });
+
+  it('menampilkan kartu Tanggal Merah dengan tombol Tetap Isi untuk HOLIDAY_OPTIONAL_WORK dan penanda ramah untuk WEEKEND (Fase 1.5 / R-04)', async () => {
+    // 1. Tanggal Merah bagi karyawan biasa -> kartu informasi tampil dulu, klik tombol -> formulir terbuka
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          workDate: '2026-12-25',
+          currentTime: '11:00',
+          dayContext: {
+            dayCategory: 'HOLIDAY_OPTIONAL_WORK',
+            holidayName: 'Hari Raya Natal',
+            isOptionalWorkday: true,
+          },
+          cutoffTimings: {
+            morningOnTimeCutoff: '21:00',
+            morningLockCutoff: '21:00',
+            isMorningLocked: false,
+          },
+          record: null,
+          availableCarryOvers: [],
+          activeBlockers: [],
+        },
+      }),
+    }));
+
+    const wrapperHoliday = mount(MorningCommitmentView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const holidayCard = wrapperHoliday.find('[data-testid="holiday-optional-card"]');
+    expect(holidayCard.exists()).toBe(true);
+    expect(holidayCard.text()).toContain('Hari Ini Tanggal Merah Resmi (Hari Raya Natal)');
+    expect(wrapperHoliday.findAll('[data-testid^="commitment-slot-card-"]').length).toBe(0);
+
+    await wrapperHoliday.find('[data-testid="btn-opt-in-holiday-work"]').trigger('click');
+    await wrapperHoliday.vm.$nextTick();
+    expect(wrapperHoliday.find('[data-testid="holiday-optional-card"]').exists()).toBe(false);
+    expect(wrapperHoliday.findAll('[data-testid^="commitment-slot-card-"]').length).toBe(1);
+
+    // 2. Akhir Pekan (Sabtu/Minggu) -> penanda ramah tampil dan formulir langsung terbuka
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          workDate: '2026-12-12',
+          currentTime: '14:00',
+          dayContext: {
+            dayCategory: 'WEEKEND',
+            holidayName: null,
+            isOptionalWorkday: true,
+          },
+          cutoffTimings: {
+            morningOnTimeCutoff: '21:00',
+            morningLockCutoff: '21:00',
+            isMorningLocked: false,
+          },
+          record: null,
+          availableCarryOvers: [],
+          activeBlockers: [],
+        },
+      }),
+    }));
+
+    const wrapperWeekend = mount(MorningCommitmentView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const weekendBanner = wrapperWeekend.find('[data-testid="weekend-optional-banner"]');
+    expect(weekendBanner.exists()).toBe(true);
+    expect(weekendBanner.text()).toContain('Akhir Pekan (Sabtu/Minggu)');
+    expect(wrapperWeekend.findAll('[data-testid^="commitment-slot-card-"]').length).toBe(1);
+  });
 });

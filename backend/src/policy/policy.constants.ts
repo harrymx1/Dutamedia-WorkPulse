@@ -1,4 +1,145 @@
-import { CanonicalFunction, PolicyCategory } from '@prisma/client';
+import { CanonicalFunction, CanonicalRole, PolicyCategory } from '@prisma/client';
+
+export type CalendarDayCategory =
+  | 'REGULAR_WORKDAY'
+  | 'WEEKEND'
+  | 'HOLIDAY_EXPECTED_WORK'
+  | 'HOLIDAY_OPTIONAL_WORK';
+
+export interface HolidayWorkExpectationsConfig {
+  divisions: string[];
+  roles: string[];
+  userIds: string[];
+}
+
+export interface CalendarDayContext {
+  dayCategory: CalendarDayCategory;
+  holidayName: string | null;
+  isOptionalWorkday: boolean;
+  effectiveMorningOnTimeCutoff: string;
+  effectiveMorningLockCutoff: string;
+}
+
+export const DEFAULT_HOLIDAY_WORK_EXPECTATIONS: HolidayWorkExpectationsConfig = {
+  divisions: [],
+  roles: [],
+  userIds: [],
+};
+
+export const CANONICAL_ROLE_KEYS: CanonicalRole[] = [
+  CanonicalRole.EMPLOYEE,
+  CanonicalRole.SUPERVISOR,
+  CanonicalRole.HEAD,
+  CanonicalRole.PROJECT_MANAGER,
+  CanonicalRole.HRGA,
+  CanonicalRole.CEO_MANAGEMENT,
+  CanonicalRole.SYSTEM_ADMIN,
+];
+
+export function normalizeHolidayWorkExpectations(
+  raw: any,
+): HolidayWorkExpectationsConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { divisions: [], roles: [], userIds: [] };
+  }
+  const toUniqueStrings = (arr: any): string[] =>
+    Array.isArray(arr)
+      ? Array.from(
+          new Set(
+            arr
+              .map((v) => (typeof v === 'string' ? v.trim() : ''))
+              .filter(Boolean),
+          ),
+        )
+      : [];
+  return {
+    divisions: toUniqueStrings(raw.divisions),
+    roles: toUniqueStrings(raw.roles),
+    userIds: toUniqueStrings(raw.userIds),
+  };
+}
+
+/**
+ * Resolusi kategori hari kalender & batas jam pagi yang berlaku untuk seorang pengguna (Fase 1.5 / R-04):
+ * - Sabtu/Minggu selalu berstatus WEEKEND (bukan Tanggal Merah), batas pagi longgar s.d. optionalWorkdayMorningLockCutoff.
+ * - Tanggal Merah (CompanyHoliday): cek kecocokan dengan kelompok diwajarkan masuk (override tanggal libur -> global).
+ *   - Bila cocok: HOLIDAY_EXPECTED_WORK (batas pagi 12:00 / 12:30 WIB, configurable).
+ *   - Bila tidak cocok: HOLIDAY_OPTIONAL_WORK (batas pagi longgar s.d. optionalWorkdayMorningLockCutoff).
+ * - Senin-Jumat non-libur: REGULAR_WORKDAY (batas pagi normal 09:00 / 09:30 WIB).
+ */
+export function resolveCalendarDayContext(params: {
+  dateStr: string;
+  holiday?: { holidayName?: string | null; expectedWorkOverride?: any } | null;
+  timingConfig?: Record<string, any> | null;
+  user?: { id?: string | null; role?: string | null; function?: string | null } | null;
+}): CalendarDayContext {
+  const cfg = params.timingConfig || {};
+  const normalOnTime = cfg.morningOnTimeCutoff || '09:00';
+  const normalLock = cfg.morningLockCutoff || '09:30';
+  const eodLock = cfg.eodLockCutoff || '21:00';
+  const holidayExpectedOnTime = cfg.holidayExpectedMorningOnTimeCutoff || '12:00';
+  const holidayExpectedLock = cfg.holidayExpectedMorningLockCutoff || '12:30';
+  const optionalLock = cfg.optionalWorkdayMorningLockCutoff || eodLock;
+
+  const wibMidday = new Date(`${params.dateStr}T12:00:00+07:00`);
+  const dayOfWeek = Number.isNaN(wibMidday.getTime())
+    ? new Date(params.dateStr).getUTCDay()
+    : wibMidday.getUTCDay();
+
+  // 1. Sabtu (6) & Minggu (0): selalu WEEKEND (bukan Tanggal Merah)
+  if (dayOfWeek === 0 || dayOfWeek === 6) {
+    return {
+      dayCategory: 'WEEKEND',
+      holidayName: params.holiday?.holidayName || null,
+      isOptionalWorkday: true,
+      effectiveMorningOnTimeCutoff: optionalLock,
+      effectiveMorningLockCutoff: optionalLock,
+    };
+  }
+
+  // 2. Hari Libur Nasional / Tanggal Merah Resmi (Senin-Jumat)
+  if (params.holiday) {
+    const activeExpectation = normalizeHolidayWorkExpectations(
+      params.holiday.expectedWorkOverride ?? cfg.holidayWorkExpectations,
+    );
+    const uid = params.user?.id ? String(params.user.id).trim() : '';
+    const uRole = params.user?.role ? String(params.user.role).trim() : '';
+    const uFn = params.user?.function ? String(params.user.function).trim().toLowerCase() : '';
+
+    const matchedByUser = Boolean(uid && activeExpectation.userIds.includes(uid));
+    const matchedByRole = Boolean(uRole && activeExpectation.roles.includes(uRole));
+    const matchedByDivision = Boolean(
+      uFn && activeExpectation.divisions.some((d) => d.toLowerCase() === uFn),
+    );
+
+    if (matchedByUser || matchedByRole || matchedByDivision) {
+      return {
+        dayCategory: 'HOLIDAY_EXPECTED_WORK',
+        holidayName: params.holiday.holidayName || 'Hari Libur Resmi',
+        isOptionalWorkday: true,
+        effectiveMorningOnTimeCutoff: holidayExpectedOnTime,
+        effectiveMorningLockCutoff: holidayExpectedLock,
+      };
+    }
+
+    return {
+      dayCategory: 'HOLIDAY_OPTIONAL_WORK',
+      holidayName: params.holiday.holidayName || 'Hari Libur Resmi',
+      isOptionalWorkday: true,
+      effectiveMorningOnTimeCutoff: optionalLock,
+      effectiveMorningLockCutoff: optionalLock,
+    };
+  }
+
+  // 3. Hari Kerja Normal (Senin-Jumat non-libur)
+  return {
+    dayCategory: 'REGULAR_WORKDAY',
+    holidayName: null,
+    isOptionalWorkday: false,
+    effectiveMorningOnTimeCutoff: normalOnTime,
+    effectiveMorningLockCutoff: normalLock,
+  };
+}
 
 export interface DivisionCommitmentLimit {
   minCommitmentsPerDay: number;
@@ -124,6 +265,10 @@ export interface CheckinTimingConfig {
   eodOnTimeCutoff: string;       // e.g. "17:00"
   eodLockCutoff: string;         // e.g. "21:00"
   timezone: string;              // "Asia/Jakarta"
+  holidayExpectedMorningOnTimeCutoff?: string; // e.g. "12:00"
+  holidayExpectedMorningLockCutoff?: string;   // e.g. "12:30"
+  optionalWorkdayMorningLockCutoff?: string;   // e.g. "21:00"
+  holidayWorkExpectations?: HolidayWorkExpectationsConfig;
 }
 
 export interface BlockerSlaConfig {
@@ -167,6 +312,10 @@ export const CANONICAL_POLICY_FALLBACKS: Record<PolicyCategory, any> = {
     eodOnTimeCutoff: '17:00',
     eodLockCutoff: '21:00',
     timezone: 'Asia/Jakarta',
+    holidayExpectedMorningOnTimeCutoff: '12:00',
+    holidayExpectedMorningLockCutoff: '12:30',
+    optionalWorkdayMorningLockCutoff: '21:00',
+    holidayWorkExpectations: { divisions: [], roles: [], userIds: [] },
   } as CheckinTimingConfig,
 
   [PolicyCategory.BLOCKER_SLA]: {

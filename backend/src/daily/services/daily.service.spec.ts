@@ -1734,5 +1734,77 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
       expect(violationNotifTargets).toContain('usr-emp');
       expect(violationNotifTargets).toContain('hrga-1');
     });
+
+    it('mengembalikan dayContext dan jam batas pagi dinamis untuk WEEKEND, HOLIDAY_OPTIONAL_WORK, dan HOLIDAY_EXPECTED_WORK (Fase 1.5 / R-04)', async () => {
+      mockPolicy.getActivePolicy.mockImplementation(async (cat: string) => {
+        if (cat === 'CHECKIN_TIMING') {
+          return {
+            configurationValues: {
+              morningOnTimeCutoff: '09:00',
+              morningLockCutoff: '09:30',
+              eodOnTimeCutoff: '17:00',
+              eodLockCutoff: '21:00',
+              timezone: 'Asia/Jakarta',
+              holidayExpectedMorningOnTimeCutoff: '12:00',
+              holidayExpectedMorningLockCutoff: '12:30',
+              optionalWorkdayMorningLockCutoff: '21:00',
+              holidayWorkExpectations: {
+                divisions: ['OperationsInfrastructure'],
+                roles: [],
+                userIds: [],
+              },
+            },
+          };
+        }
+        return { configurationValues: {} };
+      });
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue(null);
+
+      // 1. Sabtu (2026-12-12) pukul 14:00 WIB -> WEEKEND, terbuka sampai 21:00 WIB
+      mockClock.todayString = vi.fn(() => '2026-12-12');
+      mockClock.now = vi.fn(() => new Date('2026-12-12T07:00:00.000Z')); // 14:00 WIB
+      mockPrisma.companyHoliday = { findFirst: vi.fn().mockResolvedValue(null) };
+      mockPrisma.organizationalAssignment.findFirst.mockResolvedValue({
+        role: 'EMPLOYEE',
+        function: 'Engineering',
+      });
+
+      const weekendState = await service.getTodayState('usr-eng');
+      expect(weekendState.dayContext).toMatchObject({
+        dayCategory: 'WEEKEND',
+        isOptionalWorkday: true,
+        effectiveMorningLockCutoff: '21:00',
+      });
+      expect(weekendState.cutoffTimings.isMorningLocked).toBe(false);
+
+      // 2. Tanggal Merah (Jumat 2026-12-25) pukul 11:00 WIB:
+      //    - Karyawan Engineering (biasa) -> HOLIDAY_OPTIONAL_WORK (longgar s.d. 21:00 WIB)
+      mockClock.todayString = vi.fn(() => '2026-12-25');
+      mockClock.now = vi.fn(() => new Date('2026-12-25T04:00:00.000Z')); // 11:00 WIB
+      mockPrisma.companyHoliday.findFirst.mockResolvedValue({
+        holidayName: 'Hari Raya Natal',
+        expectedWorkOverride: null,
+      });
+      const optHolidayState = await service.getTodayState('usr-eng');
+      expect(optHolidayState.dayContext).toMatchObject({
+        dayCategory: 'HOLIDAY_OPTIONAL_WORK',
+        holidayName: 'Hari Raya Natal',
+        effectiveMorningLockCutoff: '21:00',
+      });
+
+      //    - Karyawan OperationsInfrastructure (diwajarkan masuk) -> HOLIDAY_EXPECTED_WORK (12:00 / 12:30 WIB)
+      mockPrisma.organizationalAssignment.findFirst.mockResolvedValue({
+        role: 'EMPLOYEE',
+        function: 'OperationsInfrastructure',
+      });
+      const expHolidayState = await service.getTodayState('usr-ops');
+      expect(expHolidayState.dayContext).toMatchObject({
+        dayCategory: 'HOLIDAY_EXPECTED_WORK',
+        holidayName: 'Hari Raya Natal',
+        effectiveMorningOnTimeCutoff: '12:00',
+        effectiveMorningLockCutoff: '12:30',
+      });
+      expect(expHolidayState.cutoffTimings.isMorningLocked).toBe(false);
+    });
   });
 });

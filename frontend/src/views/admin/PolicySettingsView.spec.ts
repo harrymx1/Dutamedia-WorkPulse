@@ -935,5 +935,98 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
       maxCommitmentsPerDay: 4,
     });
   });
+
+  it('displays and saves holiday/weekend morning cutoffs and holidayWorkExpectations in CHECKIN_TIMING modal (Fase 1.5 / R-04)', async () => {
+    const authStore = useAuthStore();
+    authStore.user = {
+      id: 'usr-dir',
+      fullName: 'Direktur',
+      email: 'dir@dutamedia.com',
+      role: 'CEO_MANAGEMENT',
+      status: 'ACTIVE',
+    };
+
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (String(url).includes('/policies/audit') || String(url).includes('/policies/holidays')) {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: [] }) });
+      }
+      if (init?.method === 'POST' && String(url).includes('/policies')) {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: { id: 'pol-t-new' } }) });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: {
+            policies: [
+              {
+                id: 'pol-timing',
+                category: 'CHECKIN_TIMING',
+                configurationValues: {
+                  morningOnTimeCutoff: '09:00',
+                  morningLockCutoff: '09:30',
+                  eodOnTimeCutoff: '17:00',
+                  eodLockCutoff: '21:00',
+                  holidayExpectedMorningOnTimeCutoff: '12:00',
+                  holidayExpectedMorningLockCutoff: '12:30',
+                  optionalWorkdayMorningLockCutoff: '21:00',
+                  holidayWorkExpectations: {
+                    divisions: ['OperationsInfrastructure'],
+                    roles: [],
+                    userIds: [],
+                  },
+                },
+                isIllustrative: false,
+                isFallback: false,
+                effectiveDate: '2026-12-01',
+                endDate: null,
+                createdBy: { id: 'usr-dir', fullName: 'Direktur', email: 'dir@dutamedia.com' },
+                createdAt: '2026-12-01',
+              },
+            ],
+            owners: [
+              {
+                id: 'own-t',
+                policyCategory: 'CHECKIN_TIMING',
+                user: { id: 'usr-dir', fullName: 'Direktur', email: 'dir@dutamedia.com' },
+              },
+            ],
+          },
+        }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(PolicySettingsView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const summary = wrapper.find('[data-testid="holiday-work-expectations-summary"]');
+    expect(summary.exists()).toBe(true);
+    expect(summary.text()).toContain('Tepat Waktu 12:00 · Kunci 12:30 WIB');
+    expect(summary.text()).toContain('Operations & Infrastructure');
+
+    const openBtn = wrapper.findAll('button').find((b) => b.text().includes('Buat Versi Kebijakan Baru'));
+    await openBtn!.trigger('click');
+    await wrapper.find('#select-cat').setValue('CHECKIN_TIMING');
+    await wrapper.vm.$nextTick();
+
+    await wrapper.find('[data-testid="input-holiday-ontime"]').setValue('11:30');
+    await wrapper.find('[data-testid="input-holiday-lock"]').setValue('12:15');
+    await wrapper.find('[data-testid="chk-holiday-div-Delivery"]').setValue(true);
+    await wrapper.find('#input-reason').setValue('Penyesuaian jadwal libur tim operasional dan delivery');
+    await wrapper.find('.modal-form').trigger('submit.prevent');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const postCall = fetchMock.mock.calls.find(
+      ([u, o]) => String(u).includes('/policies') && !String(u).includes('holidays') && o?.method === 'POST',
+    );
+    expect(postCall).toBeDefined();
+    const sentBody = JSON.parse(String(postCall?.[1]?.body));
+    expect(sentBody.configurationValues.holidayExpectedMorningOnTimeCutoff).toBe('11:30');
+    expect(sentBody.configurationValues.holidayExpectedMorningLockCutoff).toBe('12:15');
+    expect(sentBody.configurationValues.holidayWorkExpectations.divisions).toContain('Delivery');
+  });
 });
 

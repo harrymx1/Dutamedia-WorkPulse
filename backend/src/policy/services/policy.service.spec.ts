@@ -934,5 +934,44 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
         'Batas Komitmen Operations & Infrastructure: 1–3 → 1–6 komitmen/hari',
       );
     });
+
+    it('validates holiday/weekend morning cutoffs and holidayWorkExpectations on CHECKIN_TIMING (Fase 1.5 / R-04)', async () => {
+      // Tolak holidayExpectedMorningLockCutoff <= holidayExpectedMorningOnTimeCutoff
+      await expect(
+        service.createPolicyVersion('usr-1', {
+          category: PolicyCategory.CHECKIN_TIMING,
+          configurationValues: {
+            morningOnTimeCutoff: '09:00',
+            morningLockCutoff: '09:30',
+            eodOnTimeCutoff: '17:00',
+            eodLockCutoff: '21:00',
+            holidayExpectedMorningOnTimeCutoff: '12:30',
+            holidayExpectedMorningLockCutoff: '12:00',
+          },
+          effectiveDate: '2026-10-28',
+          changeJustification: 'Uji batas kunci pagi tanggal merah terbalik',
+        }),
+      ).rejects.toMatchObject({ status: 400, code: ErrorCode.VALIDATION_FAILED });
+
+      // Tolak divisi tidak dikenal pada holidayWorkExpectations
+      await expect(
+        service.createPolicyVersion('usr-1', {
+          category: PolicyCategory.CHECKIN_TIMING,
+          configurationValues: {
+            morningOnTimeCutoff: '09:00',
+            morningLockCutoff: '09:30',
+            eodOnTimeCutoff: '17:00',
+            eodLockCutoff: '21:00',
+            holidayWorkExpectations: {
+              divisions: ['DivisiTidakAda'],
+              roles: [],
+              userIds: [],
+            },
+          },
+          effectiveDate: '2026-10-28',
+          changeJustification: 'Uji divisi tidak valid pada kelompok tanggal merah',
+        }),
+      ).rejects.toMatchObject({ status: 400, code: ErrorCode.VALIDATION_FAILED });
+    });
   });
 });

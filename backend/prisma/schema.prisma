@@ -779,11 +779,12 @@ model SupportContribution {
 }
 
 model CompanyHoliday {
-  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  holidayDate     DateTime @unique @map("holiday_date") @db.Date
-  holidayName     String   @map("holiday_name") @db.VarChar(150)
-  createdByUserId String   @map("created_by_user_id") @db.Uuid
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  holidayDate          DateTime @unique @map("holiday_date") @db.Date
+  holidayName          String   @map("holiday_name") @db.VarChar(150)
+  expectedWorkOverride Json?    @map("expected_work_override") @db.JsonB
+  createdByUserId      String   @map("created_by_user_id") @db.Uuid
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz()
 
   createdBy User @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
 

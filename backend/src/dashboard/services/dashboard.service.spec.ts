@@ -949,4 +949,52 @@ describe('DashboardService (WP-EP12 / Executive Pulse Dashboard & Project Risk R
     expect(missingUserIds).not.toContain('u-approved-clean');
     expect(missingUserIds).toContain('u-approved-addwork');
   });
+
+  it('never adds unsubmitted employees to notSubmittedList or noSubmissionCount on weekends or CompanyHoliday (Fase 1.5 / R-04)', async () => {
+    // 2026-12-25 = Jumat (Tanggal Merah Hari Raya Natal)
+    mockClock.todayString = vi.fn(() => '2026-12-25');
+    mockClock.now = vi.fn(() => new Date('2026-12-25T04:00:00.000Z'));
+    mockClock.currentDate.mockReturnValue(new Date('2026-12-25T00:00:00.000Z'));
+    mockPrisma.user.count.mockResolvedValue(2);
+    mockPrisma.organizationalAssignment = {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          userId: 'u-1',
+          role: 'EMPLOYEE',
+          function: 'Engineering',
+          jobTitle: 'Developer',
+          employmentStatus: 'PERMANENT',
+          user: { id: 'u-1', fullName: 'Budi' },
+        },
+        {
+          userId: 'u-2',
+          role: 'EMPLOYEE',
+          function: 'OperationsInfrastructure',
+          jobTitle: 'Infra',
+          employmentStatus: 'PERMANENT',
+          user: { id: 'u-2', fullName: 'Reza' },
+        },
+      ]),
+    };
+    mockPrisma.companyHoliday = {
+      findFirst: vi.fn().mockResolvedValue({ holidayName: 'Hari Raya Natal' }),
+    };
+    mockPrisma.dailyAccountabilityRecord.findMany.mockResolvedValue([]);
+    mockPrisma.blockerTicket.findMany.mockResolvedValue([]);
+
+    const pulse = await service.getPulseMetrics({
+      userId: 'u-ceo',
+      userRole: 'CEO_MANAGEMENT',
+      scope: 'management',
+      period: 'today',
+    });
+
+    expect(pulse.dayContext).toEqual({
+      dayCategory: 'HOLIDAY',
+      holidayName: 'Hari Raya Natal',
+      isOptionalWorkday: true,
+    });
+    expect(pulse.noSubmissionCount).toBe(0);
+    expect(pulse.notSubmittedList).toEqual([]);
+  });
 });

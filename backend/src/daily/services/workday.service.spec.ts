@@ -110,5 +110,28 @@ describe('WorkdayService (FR-11 & DEC-013 / Previous Workday Calculation)', () =
     const result = await service.getPreviousWorkday('usr-1', wednesday);
     expect(result).toBe('2026-10-26');
   });
+
+  it('pulls Saturday/holiday record containing CONTINUE task on Monday while skipping empty weekend (Fase 1.5 / K-03B)', async () => {
+    const monday = new Date('2026-10-26T08:00:00.000Z'); // Senin; Jumat = 2026-10-23, Sabtu = 2026-10-24
+    mockPrisma.dailyAccountabilityRecord = {
+      findFirst: vi.fn().mockResolvedValueOnce({
+        workDate: new Date('2026-10-24T00:00:00.000Z'), // Sabtu bekerja & ada CONTINUE
+      }),
+      findMany: vi.fn().mockResolvedValueOnce([
+        { workDate: new Date('2026-10-24T00:00:00.000Z') },
+      ]),
+    };
+
+    const prevWithSatWork = await service.getPreviousWorkday('usr-1', monday);
+    expect(prevWithSatWork).toBe('2026-10-24');
+
+    const sourceDates = await service.getCarryOverSourceDates('usr-1', monday);
+    expect(sourceDates).toEqual(['2026-10-24', '2026-10-23']);
+
+    // Akhir pekan kosong -> tetap lompat ke Jumat 2026-10-23
+    mockPrisma.dailyAccountabilityRecord.findFirst.mockResolvedValueOnce(null);
+    const prevEmptyWeekend = await service.getPreviousWorkday('usr-1', monday);
+    expect(prevEmptyWeekend).toBe('2026-10-23');
+  });
 });
 

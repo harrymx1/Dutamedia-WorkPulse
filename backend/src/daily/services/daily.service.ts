@@ -2,7 +2,11 @@ import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClockService } from '../../common/time/clock.service';
 import { PolicyService } from '../../policy/services/policy.service';
-import { resolveDivisionCommitmentLimit } from '../../policy/policy.constants';
+import {
+  CalendarDayContext,
+  resolveCalendarDayContext,
+  resolveDivisionCommitmentLimit,
+} from '../../policy/policy.constants';
 import { WorkdayService } from './workday.service';
 import {
   WORK_EVIDENCE_METADATA_SELECT,
@@ -87,6 +91,53 @@ export class DailyService {
   }
 
   /**
+   * Resolusi konteks kalender hari (REGULAR_WORKDAY / WEEKEND / HOLIDAY_EXPECTED_WORK / HOLIDAY_OPTIONAL_WORK)
+   * beserta batas jam pagi yang berlaku untuk pengguna (Fase 1.5 / R-04).
+   */
+  private async resolveDayContextForUser(
+    userId: string,
+    dateStr: string,
+    timingConfig: Record<string, any>,
+    activeOrgOverride?: { role?: string | null; function?: string | null } | null,
+  ): Promise<CalendarDayContext> {
+    const targetDate = new Date(dateStr);
+    let holiday: { holidayName?: string | null; expectedWorkOverride?: any } | null = null;
+    if ((this.prisma as any).companyHoliday?.findFirst) {
+      try {
+        holiday = await (this.prisma as any).companyHoliday.findFirst({
+          where: { holidayDate: targetDate },
+          select: { holidayName: true, expectedWorkOverride: true },
+        });
+      } catch {
+        holiday = null;
+      }
+    }
+
+    let userRole: string | null = activeOrgOverride?.role || null;
+    let userFunction: string | null = activeOrgOverride?.function || null;
+    if (activeOrgOverride === undefined && this.prisma.organizationalAssignment?.findFirst) {
+      const activeOrg = await this.prisma.organizationalAssignment.findFirst({
+        where: {
+          userId,
+          effectiveDate: { lte: targetDate },
+          OR: [{ endDate: null }, { endDate: { gte: targetDate } }],
+        },
+        orderBy: { effectiveDate: 'desc' },
+        select: { role: true, function: true },
+      });
+      userRole = activeOrg?.role || null;
+      userFunction = activeOrg?.function || null;
+    }
+
+    return resolveCalendarDayContext({
+      dateStr,
+      holiday,
+      timingConfig,
+      user: { id: userId, role: userRole, function: userFunction },
+    });
+  }
+
+  /**
    * Mengambil status komitmen harian user (hari ini), status cutoff jam kerja,
    * dan daftar tugas carry-over yang tersedia dari hari kerja sebelumnya.
    */
@@ -114,9 +165,29 @@ export class DailyService {
         hour12: false,
       });
 
-    const morningLockCutoff = timingConfig.morningLockCutoff || '09:30';
+    // Ambil konteks organisasi aktif sekali untuk resolusi kategori hari & batas divisi
+    const activeOrgForToday = this.prisma.organizationalAssignment?.findFirst
+      ? await this.prisma.organizationalAssignment.findFirst({
+          where: {
+            userId,
+            effectiveDate: { lte: todayDate },
+            OR: [{ endDate: null }, { endDate: { gte: todayDate } }],
+          },
+          orderBy: { effectiveDate: 'desc' },
+          select: { role: true, function: true },
+        })
+      : null;
+
+    const dayContext = await this.resolveDayContextForUser(
+      userId,
+      todayStr,
+      timingConfig,
+      activeOrgForToday || null,
+    );
+
+    const morningOnTimeCutoff = dayContext.effectiveMorningOnTimeCutoff;
+    const morningLockCutoff = dayContext.effectiveMorningLockCutoff;
     const eodLockCutoff = timingConfig.eodLockCutoff || '21:00';
-    const morningOnTimeCutoff = timingConfig.morningOnTimeCutoff || '09:00';
     const eodOnTimeCutoff = timingConfig.eodOnTimeCutoff || '17:00';
 
     const isMorningLocked = currentTimeStr > morningLockCutoff;
@@ -164,29 +235,53 @@ export class DailyService {
       },
     });
 
-    // Ambil prioritas esok hari (H-1) & komitmen carry-over dari previousWorkday (FR-11, DEC-013)
+    // Ambil prioritas esok hari (H-1) & komitmen carry-over dari hari kerja sebelumnya + hari libur/akhir pekan yang ada CONTINUE (FR-11, DEC-013, K-03B)
     let availableCarryOvers: any[] = [];
     let tomorrowPriority: string | null = null;
-    const prevWorkdayStr = await this.workdayService.getPreviousWorkday(userId, todayDate);
-    const prevRecord = await this.prisma.dailyAccountabilityRecord.findUnique({
-      where: {
-        userId_workDate: {
-          userId,
-          workDate: new Date(prevWorkdayStr),
-        },
-      },
-      include: {
-        commitments: true,
-      },
-    });
+    const carryOverSourceDates =
+      typeof (this.workdayService as any).getCarryOverSourceDates === 'function'
+        ? await (this.workdayService as any).getCarryOverSourceDates(userId, todayDate)
+        : [await this.workdayService.getPreviousWorkday(userId, todayDate)];
 
-    if (prevRecord) {
-      tomorrowPriority = (prevRecord.orgContextSnapshot as any)?.tomorrowPriority || null;
+    const continuedOriginIds = new Set<string>();
+    const seenCarryOverIds = new Set<string>();
+
+    for (const srcDateStr of carryOverSourceDates) {
+      const prevRecord = await this.prisma.dailyAccountabilityRecord.findUnique({
+        where: {
+          userId_workDate: {
+            userId,
+            workDate: new Date(srcDateStr),
+          },
+        },
+        include: {
+          commitments: true,
+        },
+      });
+
+      if (!prevRecord) continue;
+      if (!tomorrowPriority) {
+        tomorrowPriority = (prevRecord.orgContextSnapshot as any)?.tomorrowPriority || null;
+      }
+
+      // Catat originCommitmentId yang sudah diambil/dilanjutkan pada hari yang lebih baru (mis. Sabtu melanjutkan tugas Jumat)
+      for (const c of prevRecord.commitments || []) {
+        if (c.originCommitmentId) {
+          continuedOriginIds.add(c.originCommitmentId);
+        }
+      }
+
       if (!record || record.commitments.length === 0) {
         const prevMeta = (prevRecord.orgContextSnapshot as any)?.commitmentMeta || {};
-        availableCarryOvers = (prevRecord.commitments || [])
-          .filter((c) => c.continuation === ContinuationStatus.CONTINUE)
+        const items = (prevRecord.commitments || [])
+          .filter(
+            (c) =>
+              c.continuation === ContinuationStatus.CONTINUE &&
+              !continuedOriginIds.has(c.id) &&
+              !seenCarryOverIds.has(c.id),
+          )
           .map((c) => {
+            seenCarryOverIds.add(c.id);
             const nextCount = c.carryOverDaysCount + 1;
             const cMeta = prevMeta[String(c.sequenceNo)] || {};
             return {
@@ -201,6 +296,7 @@ export class DailyService {
               continuationReason: c.continuationReason || null,
             };
           });
+        availableCarryOvers.push(...items);
       }
     }
 
@@ -323,7 +419,11 @@ export class DailyService {
     }
 
     // Resolusi batas minimal & maksimal komitmen per divisi (R-01, K-10)
-    const liveCommitmentLimits = await this.resolveUserCommitmentLimits(userId, todayDate);
+    const liveCommitmentLimits = await this.resolveUserCommitmentLimits(
+      userId,
+      todayDate,
+      activeOrgForToday || null,
+    );
     const snapLimits =
       record?.morningSubmittedAt != null &&
       (record.policySnapshot as any)?.commitmentLimits &&
@@ -347,6 +447,7 @@ export class DailyService {
     return {
       workDate: todayStr,
       currentTime: currentTimeStr,
+      dayContext,
       cutoffTimings: {
         morningOnTimeCutoff,
         morningLockCutoff,
@@ -457,16 +558,7 @@ export class DailyService {
       });
     }
 
-    // Penegakan DEC-002: Penguncian cut-off (dikecualikan selama jendela buka ulang 60 menit aktif)
-    if (currentTimeStr > (timingConfig.morningLockCutoff || '09:30') && !isReopenedWindow) {
-      throw new AppException({
-        code: ErrorCode.BUSINESS_RULE_CUTOFF_LOCKED,
-        message: `Batas waktu pengisian Morning Commitment telah terlewati (${timingConfig.morningLockCutoff || '09:30'} WIB) dan formulir terkunci. Silakan ajukan permohonan koreksi jika diperlukan.`,
-        statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
-      });
-    }
-
-    // Ambil snapshot konteks organisasi user saat ini terlebih dahulu untuk resolusi batas divisi (R-01)
+    // Ambil snapshot konteks organisasi user saat ini terlebih dahulu untuk resolusi hari & batas divisi (R-01, R-04)
     const activeOrg = await this.prisma.organizationalAssignment.findFirst({
       where: {
         userId,
@@ -475,6 +567,22 @@ export class DailyService {
       },
       orderBy: { effectiveDate: 'desc' },
     });
+
+    const dayContext = await this.resolveDayContextForUser(
+      userId,
+      inputWorkDate,
+      timingConfig,
+      activeOrg || null,
+    );
+
+    // Penegakan DEC-002 & R-04: Penguncian cut-off sesuai kategori hari (dikecualikan selama jendela buka ulang 60 menit aktif)
+    if (currentTimeStr > dayContext.effectiveMorningLockCutoff && !isReopenedWindow) {
+      throw new AppException({
+        code: ErrorCode.BUSINESS_RULE_CUTOFF_LOCKED,
+        message: `Batas waktu pengisian Morning Commitment telah terlewati (${dayContext.effectiveMorningLockCutoff} WIB) dan formulir terkunci. Silakan ajukan permohonan koreksi jika diperlukan.`,
+        statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+    }
 
     const commitmentLimits = await this.resolveUserCommitmentLimits(
       userId,
@@ -526,7 +634,7 @@ export class DailyService {
     // Evaluasi status timing (On-Time vs Late; pengisian ulang pasca penolakan 0 Komitmen selalu dicatat LATE sesuai K-04)
     const morningTiming = isReopenedWindow
       ? TimingStatus.LATE
-      : currentTimeStr <= (timingConfig.morningOnTimeCutoff || '09:00')
+      : currentTimeStr <= dayContext.effectiveMorningOnTimeCutoff
         ? TimingStatus.ON_TIME
         : TimingStatus.LATE;
 
@@ -556,10 +664,16 @@ export class DailyService {
     const morningPolicySnapshot = {
       ...timingConfig,
       commitmentLimits,
+      dayContext,
     };
 
-    // Validasi & resolusi copy-forward komitmen (DEC-013)
-    const prevWorkdayStr = await this.workdayService.getPreviousWorkday(userId, workDate);
+    // Validasi & resolusi copy-forward komitmen (DEC-013 & K-03B)
+    const carryOverSourceDates: string[] =
+      typeof (this.workdayService as any).getCarryOverSourceDates === 'function'
+        ? await (this.workdayService as any).getCarryOverSourceDates(userId, workDate)
+        : [await this.workdayService.getPreviousWorkday(userId, workDate)];
+    const carryOverSourceSet = new Set<string>(carryOverSourceDates);
+    const prevWorkdayStr = carryOverSourceDates[0] || (await this.workdayService.getPreviousWorkday(userId, workDate));
     const resolvedCommitments: any[] = [];
     const commitmentMeta: Record<string, { projectCode?: string | null; linkedBlockerId?: string | null }> = {};
 
@@ -629,7 +743,7 @@ export class DailyService {
         if (
           !parentCommitment ||
           parentCommitment.dailyRecord.userId !== userId ||
-          parentCommitment.dailyRecord.workDate.toISOString().split('T')[0] !== prevWorkdayStr
+          !carryOverSourceSet.has(parentCommitment.dailyRecord.workDate.toISOString().split('T')[0])
         ) {
           throw new AppException({
             code: ErrorCode.VALIDATION_FAILED,

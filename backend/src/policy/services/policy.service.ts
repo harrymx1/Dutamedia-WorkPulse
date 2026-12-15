@@ -15,7 +15,9 @@ import { UpdatePolicyOwnerDto } from '../dto/update-policy-owner.dto';
 import {
   CANONICAL_DIVISION_KEYS,
   CANONICAL_POLICY_FALLBACKS,
+  CANONICAL_ROLE_KEYS,
   formatCanonicalDivisionLabel,
+  normalizeHolidayWorkExpectations,
 } from '../policy.constants';
 import { ensurePolicyOwnersBaselineSynced } from '../policy-owner-sync.util';
 import { assertUserIsNotIntern } from '../../organization/utils/employment-status.util';
@@ -117,6 +119,9 @@ export class PolicyService {
         ['morningLockCutoff', 'Batas Kunci Pengisian Pagi (Cut-Off)'],
         ['eodOnTimeCutoff', 'Batas Tepat Waktu Sore (EOD)'],
         ['eodLockCutoff', 'Batas Kunci Pengisian Sore (Cut-Off)'],
+        ['holidayExpectedMorningOnTimeCutoff', 'Batas Tepat Waktu Pagi Kelompok Tanggal Merah'],
+        ['holidayExpectedMorningLockCutoff', 'Batas Kunci Pagi Kelompok Tanggal Merah'],
+        ['optionalWorkdayMorningLockCutoff', 'Batas Kunci Pagi Akhir Pekan / Sukarela Tanggal Merah'],
       ];
 
       for (const [key, label] of timeFields) {
@@ -168,6 +173,77 @@ export class PolicyService {
             'Batas Kunci Pengisian Sore (Cut-Off) harus lebih lambat daripada Batas Tepat Waktu Sore (EOD).',
           statusCode: HttpStatus.BAD_REQUEST,
         });
+      }
+
+      if (
+        cfg.holidayExpectedMorningOnTimeCutoff &&
+        cfg.holidayExpectedMorningLockCutoff &&
+        cfg.holidayExpectedMorningLockCutoff <= cfg.holidayExpectedMorningOnTimeCutoff
+      ) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Batas Kunci Pagi Kelompok Tanggal Merah harus lebih lambat daripada Batas Tepat Waktu Pagi Kelompok Tanggal Merah.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
+      const effectiveEodLock = cfg.eodLockCutoff || '21:00';
+      if (
+        cfg.holidayExpectedMorningLockCutoff &&
+        cfg.holidayExpectedMorningLockCutoff > effectiveEodLock
+      ) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Batas Kunci Pagi Kelompok Tanggal Merah tidak boleh melampaui Batas Kunci Pengisian Sore (Cut-Off).',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
+      if (
+        cfg.optionalWorkdayMorningLockCutoff &&
+        cfg.optionalWorkdayMorningLockCutoff > effectiveEodLock
+      ) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Batas Kunci Pagi Akhir Pekan / Sukarela Tanggal Merah tidak boleh melampaui Batas Kunci Pengisian Sore (Cut-Off).',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
+      if (cfg.holidayWorkExpectations !== undefined && cfg.holidayWorkExpectations !== null) {
+        if (
+          typeof cfg.holidayWorkExpectations !== 'object' ||
+          Array.isArray(cfg.holidayWorkExpectations)
+        ) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Pengaturan Kelompok Diwajarkan Masuk Tanggal Merah harus berupa objek yang valid.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        const normalizedExp = normalizeHolidayWorkExpectations(cfg.holidayWorkExpectations);
+        for (const div of normalizedExp.divisions) {
+          if (!CANONICAL_DIVISION_KEYS.includes(div as any)) {
+            throw new AppException({
+              code: ErrorCode.VALIDATION_FAILED,
+              message: `Kode divisi "${div}" pada Kelompok Diwajarkan Masuk Tanggal Merah tidak dikenali.`,
+              statusCode: HttpStatus.BAD_REQUEST,
+            });
+          }
+        }
+        for (const role of normalizedExp.roles) {
+          if (!CANONICAL_ROLE_KEYS.includes(role as any)) {
+            throw new AppException({
+              code: ErrorCode.VALIDATION_FAILED,
+              message: `Kode peran "${role}" pada Kelompok Diwajarkan Masuk Tanggal Merah tidak dikenali.`,
+              statusCode: HttpStatus.BAD_REQUEST,
+            });
+          }
+        }
+        cfg.holidayWorkExpectations = normalizedExp;
       }
       return;
     }
@@ -1896,7 +1972,7 @@ export class PolicyService {
    */
   async createCompanyHoliday(
     actorUserId: string,
-    dto: { holidayDate: string; holidayName: string },
+    dto: { holidayDate: string; holidayName: string; expectedWorkOverride?: any },
     meta?: { ipAddress?: string; userAgent?: string },
   ) {
     const rawDate = String(dto?.holidayDate || '').trim();
@@ -1937,10 +2013,16 @@ export class PolicyService {
       });
     }
 
+    const normalizedOverride =
+      dto?.expectedWorkOverride !== undefined && dto?.expectedWorkOverride !== null
+        ? normalizeHolidayWorkExpectations(dto.expectedWorkOverride)
+        : undefined;
+
     const created = await this.prisma.companyHoliday.create({
       data: {
         holidayDate: parsedDate,
         holidayName: rawName,
+        ...(normalizedOverride ? { expectedWorkOverride: normalizedOverride as any } : {}),
         createdByUserId: actorUserId,
       },
       include: {

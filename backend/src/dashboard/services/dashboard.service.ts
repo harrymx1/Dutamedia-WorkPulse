@@ -565,11 +565,34 @@ export class DashboardService {
       (b: any) => b.status === BlockerStatus.OPEN,
     ).length;
 
+    // Cek apakah tanggal akhir periode (range.endStr) adalah Akhir Pekan (Sabtu/Minggu) atau Tanggal Merah Resmi (Fase 1.5 / R-04)
+    const endMiddayWib = new Date(`${range.endStr}T12:00:00+07:00`);
+    const endDayOfWeek = Number.isNaN(endMiddayWib.getTime())
+      ? range.endDate.getUTCDay()
+      : endMiddayWib.getUTCDay();
+    const isEndDateWeekend = endDayOfWeek === 0 || endDayOfWeek === 6;
+    let endDateHoliday: { holidayName: string } | null = null;
+    if ((this.prisma as any).companyHoliday?.findFirst) {
+      try {
+        endDateHoliday = await (this.prisma as any).companyHoliday.findFirst({
+          where: { holidayDate: range.endDate },
+          select: { holidayName: true },
+        });
+      } catch {
+        endDateHoliday = null;
+      }
+    }
+    const isEndDateNonMandatoryDay = isEndDateWeekend || Boolean(endDateHoliday);
+
     const participationRate =
       eligibleEmployees > 0
         ? Math.min(100, Math.round((checkedInCount / eligibleEmployees) * 100))
         : 0;
-    const noSubmissionCount = Math.max(0, eligibleEmployees - checkedInCount);
+    const isSingleDayView = range.startStr === range.endStr;
+    const noSubmissionCount =
+      isSingleDayView && isEndDateNonMandatoryDay
+        ? 0
+        : Math.max(0, eligibleEmployees - checkedInCount);
 
     // Susun daftar personil butuh perhatian secara dinamis dari record & blocker nyata
     const userJobMap = new Map<
@@ -814,6 +837,7 @@ export class DashboardService {
     }> = [];
 
     for (const uid of candidateUserIds) {
+      if (isEndDateNonMandatoryDay) break;
       if (excusedOnEndDateUserIds.has(uid)) continue;
       const userRecs = recordsByUserId.get(uid) || [];
       const endDateRec =
@@ -1367,6 +1391,15 @@ export class DashboardService {
       date: range.endStr,
       period: range.period,
       dateRange: { startDate: range.startStr, endDate: range.endStr },
+      dayContext: {
+        dayCategory: isEndDateWeekend
+          ? 'WEEKEND'
+          : endDateHoliday
+            ? 'HOLIDAY'
+            : 'REGULAR_WORKDAY',
+        holidayName: endDateHoliday?.holidayName || null,
+        isOptionalWorkday: isEndDateNonMandatoryDay,
+      },
       totalEmployees: eligibleEmployees,
       exemptedOrLeaveCount,
       checkedInCount,

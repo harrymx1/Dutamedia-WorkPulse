@@ -109,6 +109,11 @@ const isLate = ref(false);
 const morningOnTimeCutoff = ref('09:00');
 const morningLockCutoff = ref('09:30');
 const morningSubmittedAt = ref<string | null>(null);
+const dayCategory = ref<
+  'REGULAR_WORKDAY' | 'WEEKEND' | 'HOLIDAY_EXPECTED_WORK' | 'HOLIDAY_OPTIONAL_WORK'
+>('REGULAR_WORKDAY');
+const holidayName = ref<string | null>(null);
+const hasOptedInHolidayWork = ref(false);
 const minCommitments = ref(1);
 const maxCommitments = ref(3);
 const commitmentDivisionLabel = ref<string | null>(null);
@@ -180,6 +185,14 @@ const hasSubmittedMorning = computed(() => {
   );
 });
 const isAutoExempted = computed(() => Boolean(activeLeave.value || activeExemption.value));
+const showHolidayOptionalGate = computed(
+  () =>
+    dayCategory.value === 'HOLIDAY_OPTIONAL_WORK' &&
+    !isAutoExempted.value &&
+    !hasSubmittedMorning.value &&
+    !isMorningReopenedActive.value &&
+    !hasOptedInHolidayWork.value,
+);
 const isFormLocked = computed(() => isMorningLocked.value || hasSubmittedMorning.value || isAutoExempted.value);
 
 const zeroCommitmentStatusMeta = computed(() => {
@@ -304,6 +317,11 @@ async function loadTodayState() {
     const res = await apiClient<{
       workDate: string;
       currentTime: string;
+      dayContext?: {
+        dayCategory: 'REGULAR_WORKDAY' | 'WEEKEND' | 'HOLIDAY_EXPECTED_WORK' | 'HOLIDAY_OPTIONAL_WORK';
+        holidayName: string | null;
+        isOptionalWorkday: boolean;
+      };
       cutoffTimings: {
         morningOnTimeCutoff: string;
         morningLockCutoff: string;
@@ -330,6 +348,8 @@ async function loadTodayState() {
     activeExemption.value = (data as any).activeExemption || null;
     workDate.value = data.workDate;
     currentTime.value = data.currentTime;
+    dayCategory.value = data.dayContext?.dayCategory || 'REGULAR_WORKDAY';
+    holidayName.value = data.dayContext?.holidayName || null;
     morningOnTimeCutoff.value = data.cutoffTimings.morningOnTimeCutoff;
     morningLockCutoff.value = data.cutoffTimings.morningLockCutoff;
     isMorningReopenedActive.value = Boolean(data.cutoffTimings.isMorningReopenedActive);
@@ -400,12 +420,16 @@ async function loadTodayState() {
         }));
       }
       isSubmittedSuccess.value = !!morningSubmittedAt.value && !isMorningReopenedActive.value;
+      if (morningSubmittedAt.value) {
+        hasOptedInHolidayWork.value = true;
+      }
     } else {
       morningSubmittedAt.value = null;
       zeroCommitmentReviewStatus.value = null;
       zeroCommitmentReviewNote.value = null;
       zeroCommitmentReviewedByName.value = null;
       isSubmittedSuccess.value = false;
+      hasOptedInHolidayWork.value = false;
     }
 
     // Pemulihan atau pembersihan draf lokal sesuai status formulir
@@ -1114,8 +1138,63 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <!-- Penanda Akhir Pekan (Sabtu/Minggu) & Tanggal Merah untuk Kelompok Diwajarkan Masuk (Fase 1.5 / R-04) -->
+      <div
+        v-if="!isAutoExempted && dayCategory === 'WEEKEND'"
+        class="alert-banner holiday-info"
+        role="status"
+        data-testid="weekend-optional-banner"
+      >
+        <CalendarCheck :size="20" class="text-green" />
+        <div>
+          <strong>Akhir Pekan (Sabtu/Minggu):</strong>
+          Tidak wajib lapor, namun formulir tetap terbuka hingga pukul <strong>{{ morningLockCutoff }} WIB</strong> jika Anda bekerja hari ini.
+        </div>
+      </div>
+      <div
+        v-else-if="!isAutoExempted && dayCategory === 'HOLIDAY_EXPECTED_WORK'"
+        class="alert-banner holiday-info"
+        role="status"
+        data-testid="holiday-expected-banner"
+      >
+        <CalendarCheck :size="20" class="text-green" />
+        <div>
+          <strong>Tanggal Merah Resmi ({{ holidayName || 'Hari Libur Nasional' }}) — Kelompok Diwajarkan Masuk:</strong>
+          Batas tepat waktu pagi hari ini pukul <strong>{{ morningOnTimeCutoff }} WIB</strong> (terkunci pukul <strong>{{ morningLockCutoff }} WIB</strong>). Jika hari ini Anda tidak bertugas, tidak ada pelanggaran otomatis.
+        </div>
+      </div>
+
       <!-- Status cuti/dispensasi sudah ditampilkan pada banner hijau di atas; tahan rantai v-else-if agar form/ringkasan tidak muncul -->
       <template v-if="isAutoExempted" />
+
+      <!-- Kartu Pilihan Hari Libur Resmi untuk Karyawan Biasa (Fase 1.5 / R-04) -->
+      <section
+        v-else-if="showHolidayOptionalGate"
+        class="panel holiday-optional-panel"
+        data-testid="holiday-optional-card"
+      >
+        <div class="panel-head">
+          <div>
+            <div class="kicker">Hari Libur Resmi Perusahaan</div>
+            <h2>Hari Ini Tanggal Merah Resmi ({{ holidayName || 'Hari Libur Nasional' }})</h2>
+          </div>
+          <span class="badge badge-active">Tidak Wajib Lapor</span>
+        </div>
+        <div class="panel-body holiday-optional-body">
+          <p class="holiday-optional-desc">
+            Anda tidak wajib mengisi laporan harian pada tanggal merah resmi ini dan tidak akan dicatat sebagai pelanggaran. Jika Anda tetap bekerja hari ini, silakan klik tombol di bawah untuk membuka formulir komitmen kerja (terbuka hingga pukul <strong>{{ morningLockCutoff }} WIB</strong>).
+          </p>
+          <button
+            type="button"
+            class="btn btn-primary"
+            data-testid="btn-opt-in-holiday-work"
+            @click="hasOptedInHolidayWork = true"
+          >
+            <CalendarCheck :size="16" />
+            <span>Tetap Isi Komitmen Kerja di Hari Libur</span>
+          </button>
+        </div>
+      </section>
 
       <!-- Mode 1: Komitmen Pagi Telah Terkunci (Baseline Locked / Read-Only Summary Mode) -->
       <template v-else-if="hasSubmittedMorning">
@@ -3488,6 +3567,30 @@ select.input-control {
   border: 1px solid var(--color-border-subtle);
   font-size: 12.5px;
   color: var(--color-text-primary);
+}
+
+.alert-banner.holiday-info {
+  background: var(--color-brand-tint);
+  border: 1px solid var(--color-brand-secondary);
+  color: var(--color-brand-primary);
+}
+
+.holiday-optional-panel {
+  border-color: var(--color-brand-secondary);
+}
+
+.holiday-optional-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.holiday-optional-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
 }
 
 </style>

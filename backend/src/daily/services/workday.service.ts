@@ -11,15 +11,9 @@ export class WorkdayService {
   ) {}
 
   /**
-   * Menghitung hari kerja sebelumnya (previousWorkday) untuk suatu user (FR-11 & DEC-013).
-   * Melompati:
-   * 1. Akhir pekan (Sabtu & Minggu)
-   * 2. Hari libur nasional resmi (company_holidays)
-   * 3. Cuti resmi tercatat (leave_requests berstatus APPROVED)
-   * 4. Dispensasi resmi tercatat (bounded_exemptions)
+   * Menghitung hari kerja reguler sebelumnya (melompati akhir pekan, libur, cuti, dispensasi).
    */
-  async getPreviousWorkday(userId: string, fromDate?: Date): Promise<string> {
-    const curDate = fromDate ? new Date(fromDate) : this.clockService.now();
+  private async findRegularPreviousWorkday(userId: string, curDate: Date): Promise<string> {
     let scan = new Date(curDate);
     // Mundur 1 hari dari target
     scan.setDate(scan.getDate() - 1);
@@ -86,6 +80,87 @@ export class WorkdayService {
     const fallback = new Date(curDate);
     fallback.setDate(fallback.getDate() - 1);
     return fallback.toISOString().split('T')[0];
+  }
+
+  /**
+   * Menghitung hari kerja sebelumnya (previousWorkday) untuk suatu user (FR-11, DEC-013, & Fase 1.5 K-03B).
+   * Melompati akhir pekan, libur nasional, cuti resmi, & dispensasi resmi,
+   * NAMUN apabila pengguna memiliki rekaman kerja pada Sabtu/Minggu/Tanggal Merah di antaranya
+   * yang memuat tugas berstatus CONTINUE, tanggal tersebut dikembalikan agar draf Carry-Over tidak terlewat.
+   */
+  async getPreviousWorkday(userId: string, fromDate?: Date): Promise<string> {
+    const curDate = fromDate ? new Date(fromDate) : this.clockService.now();
+    const curDateStr = curDate.toISOString().split('T')[0];
+    const regularPrevDateStr = await this.findRegularPreviousWorkday(userId, curDate);
+
+    // K-03B: Cek apakah ada rekaman kerja pada hari libur/akhir pekan di antara regularPrevDateStr dan curDateStr dengan tugas CONTINUE
+    if ((this.prisma as any).dailyAccountabilityRecord?.findFirst) {
+      const intermediateContinueRecord = await (
+        this.prisma as any
+      ).dailyAccountabilityRecord.findFirst({
+        where: {
+          userId,
+          workDate: {
+            gt: new Date(regularPrevDateStr),
+            lt: new Date(curDateStr),
+          },
+          commitments: {
+            some: {
+              continuation: 'CONTINUE',
+            },
+          },
+        },
+        orderBy: { workDate: 'desc' },
+        select: { workDate: true },
+      });
+
+      if (intermediateContinueRecord?.workDate) {
+        return new Date(intermediateContinueRecord.workDate).toISOString().split('T')[0];
+      }
+    }
+
+    return regularPrevDateStr;
+  }
+
+  /**
+   * Mengembalikan seluruh tanggal sumber Carry-Over yang sah (hari kerja reguler sebelumnya +
+   * hari Sabtu/Minggu/Tanggal Merah di antaranya yang memiliki komitmen CONTINUE) — K-03B.
+   */
+  async getCarryOverSourceDates(userId: string, fromDate?: Date): Promise<string[]> {
+    const curDate = fromDate ? new Date(fromDate) : this.clockService.now();
+    const curDateStr = curDate.toISOString().split('T')[0];
+    const regularPrevDateStr = await this.findRegularPreviousWorkday(userId, curDate);
+    const dates = new Set<string>([regularPrevDateStr]);
+
+    if ((this.prisma as any).dailyAccountabilityRecord?.findMany) {
+      const intermediateRecords = await (
+        this.prisma as any
+      ).dailyAccountabilityRecord.findMany({
+        where: {
+          userId,
+          workDate: {
+            gt: new Date(regularPrevDateStr),
+            lt: new Date(curDateStr),
+          },
+          commitments: {
+            some: {
+              continuation: 'CONTINUE',
+            },
+          },
+        },
+        orderBy: { workDate: 'desc' },
+        select: { workDate: true },
+      });
+
+      for (const r of intermediateRecords || []) {
+        if (r?.workDate) {
+          dates.add(new Date(r.workDate).toISOString().split('T')[0]);
+        }
+      }
+    }
+
+    // Urutkan terbaru ke terlama agar tugas yang sudah dilanjutkan di Sabtu diprioritaskan
+    return Array.from(dates).sort((a, b) => b.localeCompare(a));
   }
 
   /**
