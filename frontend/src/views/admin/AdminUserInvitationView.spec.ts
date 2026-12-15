@@ -321,7 +321,13 @@ describe('AdminUsersView & AdminUserInvitationView (Audit #25 - Kelola Pengguna 
     expect(wrapper.text()).toContain('24');
   });
 
-  it('allows Admin/HRGA to issue password reset link for active non-self user and displays link + token (Fase 1.2)', async () => {
+  it('allows Admin/HRGA to issue direct password reset link with single link box, auto-copy, backdrop lock, and 1-click quick regenerate (Fase 1.2 + Pilihan A)', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
     const wrapper = mount(AdminUsersView, {
       global: {
         plugins: [router],
@@ -351,17 +357,91 @@ describe('AdminUsersView & AdminUserInvitationView (Audit #25 - Kelola Pengguna 
       reason: 'Karyawan lupa kata sandi',
     });
 
+    // Hanya tampil 1 kotak tautan langsung (tanpa kotak kode token 64 karakter kedua)
     expect(wrapper.find('[data-testid="generated-direct-link"]').text()).toContain(
       '/reset-password?token=reset-token-72h-xyz',
     );
-    expect(wrapper.find('[data-testid="generated-raw-token"]').text()).toContain(
-      'reset-token-72h-xyz',
+    expect(wrapper.find('[data-testid="generated-raw-token"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="btn-copy-direct-link"]').text()).toContain('Salin Tautan');
+    expect(wrapper.find('[data-testid="btn-copy-raw-token"]').exists()).toBe(false);
+
+    // Otomatis tersalin ke clipboard & spanduk hijau tampil
+    expect(writeTextMock).toHaveBeenCalledWith(
+      expect.stringContaining('/reset-password?token=reset-token-72h-xyz'),
     );
-    expect(wrapper.find('[data-testid="btn-copy-direct-link"]').text()).toContain(
-      'Salin Tautan Lengkap',
-    );
-    expect(wrapper.find('[data-testid="btn-copy-raw-token"]').text()).toContain(
-      'Salin Token Reset',
+    expect(wrapper.find('[data-testid="autocopy-status-banner"]').exists()).toBe(true);
+
+    // Klik area gelap di luar modal tidak menutup modal tautan reset
+    await wrapper.find('.modal-backdrop').trigger('click');
+    expect(wrapper.find('[data-testid="generated-direct-link"]').exists()).toBe(true);
+  });
+
+  it('shows 1-click Buat Tautan Baru button when user already has mustResetPassword=true', async () => {
+    fetchMock.mockImplementation((url: string, opts?: any) => {
+      if (String(url).includes('/reset-password') && opts?.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: {
+              token: 'regen-token-72h-abc',
+              expiresAt: '2026-12-18T10:00:00.000Z',
+              user: { fullName: 'Eko Prasetyo', email: 'ga@dutamedia.com' },
+            },
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: {
+            data: [
+              {
+                id: 'usr-pending-reset',
+                fullName: 'Eko Prasetyo',
+                email: 'ga@dutamedia.com',
+                status: 'ACTIVE',
+                mustResetPassword: true,
+                currentRole: 'EMPLOYEE',
+                currentFunction: 'HRGA',
+                currentJobTitle: 'GA Officer',
+                createdAt: '2026-01-01T00:00:00Z',
+              },
+            ],
+            summary: {
+              total: 1,
+              active: 1,
+              invited: 0,
+              invitedPending: 0,
+              invitedExpired: 0,
+              invitedRevoked: 0,
+              inactive: 0,
+              needsAttention: 0,
+            },
+          },
+        }),
+      });
+    });
+
+    const wrapper = mount(AdminUsersView, {
+      global: {
+        plugins: [router],
+        stubs: { RouterLink: true },
+      },
+    });
+    await flushPromises();
+
+    const quickBtn = wrapper.find('[data-testid="btn-quick-regen-reset"]');
+    expect(quickBtn.exists()).toBe(true);
+    expect(quickBtn.text()).toContain('Buat Tautan Baru');
+    expect(wrapper.find('[data-testid="btn-reset-password"]').exists()).toBe(false);
+
+    await quickBtn.trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="generated-direct-link"]').text()).toContain(
+      '/reset-password?token=regen-token-72h-abc',
     );
   });
 });

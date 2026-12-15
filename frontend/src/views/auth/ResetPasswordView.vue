@@ -134,15 +134,15 @@ const strengthLabel = computed(() => {
   }
 });
 
+const hasTokenInLink = computed(() => token.value.trim().length > 0);
+
 const showInvalidTokenWarning = computed(() => {
+  if (!hasTokenInLink.value) return false;
   if (!resetPreview.value || resetPreview.value.valid) return false;
-  if (['USED', 'REVOKED', 'EXPIRED', 'INACTIVE_USER'].includes(resetPreview.value.status)) {
+  if (['USED', 'REVOKED', 'EXPIRED', 'INACTIVE_USER', 'NOT_FOUND'].includes(resetPreview.value.status)) {
     return true;
   }
-  return (
-    resetPreview.value.status === 'NOT_FOUND' &&
-    (openedWithQueryToken.value || token.value.trim().length >= 20)
-  );
+  return false;
 });
 
 const loginRedirectLocation = computed(() => ({
@@ -288,11 +288,45 @@ async function handleResetPassword() {
             </router-link>
           </div>
 
+          <div v-else-if="!hasTokenInLink" class="result-state-card" data-testid="missing-reset-link-card">
+            <div class="result-circle-icon warning">
+              <AlertTriangle :size="30" />
+            </div>
+            <h3>Tautan Atur Ulang Tidak Ditemukan</h3>
+            <p>
+              Halaman ini hanya dapat dibuka melalui tautan atur ulang kata sandi resmi yang dikirim oleh Admin Sistem atau Tim HRGA.
+            </p>
+            <router-link
+              to="/login"
+              class="btn btn-primary"
+              data-testid="btn-back-login-missing-link"
+              style="margin-top: 20px;"
+            >
+              Kembali ke Masuk Sistem
+            </router-link>
+          </div>
+
+          <div v-else-if="showInvalidTokenWarning" class="result-state-card" data-testid="invalid-reset-token-banner" role="alert">
+            <div class="result-circle-icon warning">
+              <AlertTriangle :size="30" />
+            </div>
+            <h3>Tautan Tidak Berlaku</h3>
+            <p>{{ resetPreview?.message || 'Tautan atur ulang kata sandi sudah tidak berlaku atau sudah digunakan.' }}</p>
+            <router-link
+              to="/login"
+              class="btn btn-primary"
+              data-testid="btn-back-login-invalid-link"
+              style="margin-top: 20px;"
+            >
+              Kembali ke Masuk Sistem
+            </router-link>
+          </div>
+
           <div v-else>
             <span class="screen-tag">PEMULIHAN AKSES</span>
             <h2>Atur Ulang Kata Sandi</h2>
             <p class="lead-text">
-              Masukkan token atur ulang kata sandi dari Admin Sistem atau HRGA, lalu buat kata sandi baru Anda.
+              Buat kata sandi baru untuk akun Anda di bawah ini.
             </p>
 
             <div
@@ -306,24 +340,11 @@ async function handleResetPassword() {
               <div class="account-info">
                 <div class="account-head-row">
                   <div class="account-name-txt">{{ resetPreview.account.fullName }}</div>
-                  <span class="role-badge-tag">TOKEN SAH</span>
+                  <span class="role-badge-tag">TAUTAN SAH</span>
                 </div>
                 <div class="account-detail-txt">
                   {{ resetPreview.account.email }}<span v-if="resetPreview.account.department"> · {{ resetPreview.account.department }}</span>
                 </div>
-              </div>
-            </div>
-
-            <div
-              v-else-if="showInvalidTokenWarning"
-              class="alert-banner warning"
-              data-testid="invalid-reset-token-banner"
-              role="alert"
-            >
-              <AlertTriangle :size="18" class="alert-icon" />
-              <div>
-                <strong>Token Tidak Berlaku</strong><br />
-                {{ resetPreview?.message }}
               </div>
             </div>
 
@@ -333,24 +354,6 @@ async function handleResetPassword() {
             </div>
 
             <form @submit.prevent="handleResetPassword" novalidate>
-              <div class="field-group">
-                <div class="field-label-row">
-                  <label for="reset-token">Token Atur Ulang Kata Sandi</label>
-                </div>
-                <div class="input-container">
-                  <input
-                    id="reset-token"
-                    v-model="token"
-                    type="text"
-                    placeholder="Tempel token dari Admin Sistem atau HRGA"
-                    class="mono-num"
-                    :aria-invalid="!!tokenError"
-                    required
-                  />
-                </div>
-                <p v-if="tokenError" class="field-error-msg show">{{ tokenError }}</p>
-              </div>
-
               <div class="field-group">
                 <div class="field-label-row">
                   <label for="reset-password">Kata Sandi Baru</label>
@@ -461,7 +464,7 @@ async function handleResetPassword() {
             <div class="divider-rule"></div>
 
             <div class="help-hint">
-              <span>Belum punya token atau token kedaluwarsa? Hubungi Admin Sistem atau Tim HRGA untuk menerbitkan tautan baru.</span>
+              <span>Tautan bermasalah atau kedaluwarsa? Hubungi Admin Sistem atau Tim HRGA untuk meminta tautan baru.</span>
             </div>
           </div>
         </div>
@@ -933,6 +936,11 @@ input[aria-invalid='true'] {
   display: grid;
   place-items: center;
   margin: 0 auto 16px;
+}
+
+.result-circle-icon.warning {
+  background: var(--color-status-amber-bg);
+  color: var(--color-status-amber-fg);
 }
 
 .result-state-card h3 {

@@ -160,6 +160,10 @@ const createdTargetName = ref('');
 const createdTargetEmail = ref('');
 const createdExpiresAt = ref<string | null>(null);
 const tokenModalMode = ref<'create' | 'resend' | 'reset'>('create');
+const hasCopiedResetLink = ref(false);
+const autoCopySucceeded = ref(false);
+const showUnCopiedCloseWarning = ref(false);
+const quickRegenUserId = ref<string | null>(null);
 
 const createdDirectLink = computed(() => {
   if (!createdToken.value) return '';
@@ -504,6 +508,9 @@ function openModal() {
   createdTargetEmail.value = '';
   createdExpiresAt.value = null;
   tokenModalMode.value = 'create';
+  hasCopiedResetLink.value = false;
+  autoCopySucceeded.value = false;
+  showUnCopiedCloseWarning.value = false;
   form.value = {
     fullName: '',
     email: '',
@@ -516,9 +523,34 @@ function openModal() {
   isModalOpen.value = true;
 }
 
-function closeModal() {
+function forceCloseModal() {
   isModalOpen.value = false;
   createdToken.value = null;
+  hasCopiedResetLink.value = false;
+  autoCopySucceeded.value = false;
+  showUnCopiedCloseWarning.value = false;
+}
+
+function closeModal() {
+  if (
+    tokenModalMode.value === 'reset' &&
+    createdToken.value &&
+    !hasCopiedResetLink.value &&
+    !showUnCopiedCloseWarning.value
+  ) {
+    showUnCopiedCloseWarning.value = true;
+    return;
+  }
+  forceCloseModal();
+}
+
+function handleBackdropClick() {
+  if (isSubmitting.value) return;
+  // Cegah jendela tautan reset tertutup tidak sengaja saat tersentuh area luar
+  if (tokenModalMode.value === 'reset' && createdToken.value) {
+    return;
+  }
+  closeModal();
 }
 
 async function handleCreateUser() {
@@ -620,25 +652,8 @@ async function submitLifecycleAction() {
       showToast('Undangan pengguna berhasil dicabut.');
       await loadUsers();
     } else if (confirmModal.value.action === 'resetPassword') {
-      const res = await apiClient<{
-        token: string;
-        expiresAt: string;
-        user?: { fullName: string; email: string };
-      }>(`/v1/admin/users/${target.id}/reset-password`, {
-        method: 'POST',
-        body: JSON.stringify({ reason: reasonPayload }),
-      });
-
       closeConfirmModal();
-      tokenModalMode.value = 'reset';
-      createdToken.value = res.data.token;
-      createdExpiresAt.value = res.data.expiresAt;
-      createdTargetName.value = res.data.user?.fullName || target.fullName;
-      createdTargetEmail.value = res.data.user?.email || target.email;
-      modalError.value = null;
-      isModalOpen.value = true;
-      showToast('Tautan atur ulang kata sandi (berlaku 72 jam) berhasil diterbitkan.');
-      await loadUsers();
+      await issuePasswordResetForUser(target, reasonPayload);
     } else {
       const nextStatus =
         confirmModal.value.action === 'deactivate' ? 'INACTIVE' : 'ACTIVE';
@@ -665,6 +680,59 @@ async function submitLifecycleAction() {
   }
 }
 
+async function issuePasswordResetForUser(target: AdminUserRow, reasonPayload?: string) {
+  const res = await apiClient<{
+    token: string;
+    expiresAt: string;
+    user?: { fullName: string; email: string };
+  }>(`/v1/admin/users/${target.id}/reset-password`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: reasonPayload }),
+  });
+
+  tokenModalMode.value = 'reset';
+  createdToken.value = res.data.token;
+  createdExpiresAt.value = res.data.expiresAt;
+  createdTargetName.value = res.data.user?.fullName || target.fullName;
+  createdTargetEmail.value = res.data.user?.email || target.email;
+  modalError.value = null;
+  hasCopiedResetLink.value = false;
+  autoCopySucceeded.value = false;
+  showUnCopiedCloseWarning.value = false;
+  isModalOpen.value = true;
+
+  // Pilihan A: salin otomatis tautan reset ke clipboard segera setelah terbit
+  try {
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard?.writeText &&
+      createdDirectLink.value
+    ) {
+      await navigator.clipboard.writeText(createdDirectLink.value);
+      hasCopiedResetLink.value = true;
+      autoCopySucceeded.value = true;
+      showToast('Tautan atur ulang kata sandi diterbitkan dan otomatis tersalin ke clipboard!');
+    } else {
+      showToast('Tautan atur ulang kata sandi (berlaku 72 jam) berhasil diterbitkan.');
+    }
+  } catch {
+    showToast('Tautan atur ulang kata sandi (berlaku 72 jam) berhasil diterbitkan.');
+  }
+
+  await loadUsers();
+}
+
+async function handleQuickRegenResetPassword(target: AdminUserRow) {
+  if (quickRegenUserId.value) return;
+  quickRegenUserId.value = target.id;
+  try {
+    await issuePasswordResetForUser(target, 'Penerbitan ulang tautan atur ulang kata sandi');
+  } catch (err: any) {
+    showToast(err.message || 'Gagal menerbitkan tautan atur ulang kata sandi baru.', true);
+  } finally {
+    quickRegenUserId.value = null;
+  }
+}
 function showToast(msg: string, isError = false) {
   if (isError) {
     errorMessage.value = msg;
@@ -678,10 +746,14 @@ async function copyToClipboard(text: string, successText?: string) {
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
     }
+    if (tokenModalMode.value === 'reset') {
+      hasCopiedResetLink.value = true;
+      showUnCopiedCloseWarning.value = false;
+    }
     showToast(
       successText ||
         (tokenModalMode.value === 'reset'
-          ? 'Token atur ulang kata sandi berhasil disalin.'
+          ? 'Tautan atur ulang kata sandi berhasil disalin.'
           : 'Token aktivasi berhasil disalin.'),
     );
   } catch {
@@ -1028,7 +1100,19 @@ async function copyToClipboard(text: string, successText?: string) {
                       </span>
                       <template v-else>
                         <button
-                          v-if="u.status === 'ACTIVE'"
+                          v-if="u.status === 'ACTIVE' && u.mustResetPassword"
+                          type="button"
+                          class="btn-action"
+                          data-testid="btn-quick-regen-reset"
+                          :disabled="quickRegenUserId === u.id"
+                          :aria-label="'Buat tautan reset baru untuk ' + u.fullName"
+                          @click="handleQuickRegenResetPassword(u)"
+                        >
+                          <RotateCw :size="14" />
+                          <span>{{ quickRegenUserId === u.id ? 'Membuat...' : 'Buat Tautan Baru' }}</span>
+                        </button>
+                        <button
+                          v-else-if="u.status === 'ACTIVE'"
                           type="button"
                           class="btn-action"
                           data-testid="btn-reset-password"
@@ -1057,7 +1141,7 @@ async function copyToClipboard(text: string, successText?: string) {
     </main>
 
     <!-- Modal 1: Undang Pengguna Baru & Hasil Tautan Aktivasi -->
-    <div v-if="isModalOpen" class="modal-backdrop" @click.self="!isSubmitting && closeModal()">
+    <div v-if="isModalOpen" class="modal-backdrop" @click.self="handleBackdropClick">
       <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <div class="modal-header">
           <h3 id="modal-title">
@@ -1102,7 +1186,7 @@ async function copyToClipboard(text: string, successText?: string) {
           <p class="token-validity">
             {{
               tokenModalMode === 'reset'
-                ? 'Tautan dan token atur ulang kata sandi sekali pakai ini berlaku 72 jam'
+                ? 'Tautan atur ulang kata sandi sekali pakai ini berlaku 72 jam'
                 : 'Token aktivasi sekali pakai ini berlaku 72 jam'
             }}
             <template v-if="createdExpiresAt">
@@ -1111,14 +1195,45 @@ async function copyToClipboard(text: string, successText?: string) {
           </p>
 
           <template v-if="tokenModalMode === 'reset'">
-            <div class="token-label-mini">Tautan Langsung Atur Ulang Kata Sandi</div>
+            <div
+              v-if="hasCopiedResetLink"
+              class="autocopy-status-banner"
+              data-testid="autocopy-status-banner"
+            >
+              <CheckCircle2 :size="15" />
+              <span>
+                {{
+                  autoCopySucceeded
+                    ? 'Tautan otomatis tersalin ke clipboard — tinggal tempel (Ctrl+V) ke karyawan.'
+                    : 'Tautan sudah tersalin ke clipboard — siap dikirim ke karyawan.'
+                }}
+              </span>
+            </div>
+
+            <div class="token-label-mini">Tautan Atur Ulang Kata Sandi</div>
             <div class="token-display mono-num" data-testid="generated-direct-link">
               {{ createdDirectLink }}
             </div>
 
-            <div class="token-label-mini">Kode Token Reset</div>
-            <div class="token-display mono-num" data-testid="generated-raw-token">
-              {{ createdToken }}
+            <p class="reset-onetime-hint">
+              Kirim tautan ini ke karyawan; saat diklik, karyawan langsung mengisi kata sandi baru. Demi keamanan, tautan hanya ditampilkan sekali — jika perlu mengirim ulang, cukup klik <strong>Buat Tautan Baru</strong> pada baris akun ini.
+            </p>
+
+            <div
+              v-if="showUnCopiedCloseWarning"
+              class="uncopied-warning-box"
+              data-testid="uncopied-close-warning"
+              role="alert"
+            >
+              <span>Anda belum menyalin tautan ini. Salin dulu sebelum menutup, atau klik Tutup Tetap.</span>
+              <button
+                type="button"
+                class="btn-link-danger"
+                data-testid="btn-force-close-reset-modal"
+                @click="forceCloseModal"
+              >
+                Tutup Tetap
+              </button>
             </div>
           </template>
           <div v-else class="token-display mono-num" data-testid="generated-raw-token">
@@ -1131,21 +1246,24 @@ async function copyToClipboard(text: string, successText?: string) {
               type="button"
               class="btn btn-secondary"
               data-testid="btn-copy-direct-link"
-              @click="copyToClipboard(createdDirectLink, 'Tautan lengkap berhasil disalin.')"
+              @click="copyToClipboard(createdDirectLink, 'Tautan atur ulang kata sandi berhasil disalin.')"
             >
               <Link2 :size="16" />
-              <span>Salin Tautan Lengkap</span>
+              <span>Salin Tautan</span>
             </button>
             <button
+              v-else
               type="button"
               class="btn btn-secondary"
               data-testid="btn-copy-raw-token"
               @click="copyToClipboard(createdToken)"
             >
               <Copy :size="16" />
-              <span>{{ tokenModalMode === 'reset' ? 'Salin Token Reset' : 'Salin Token Aktivasi' }}</span>
+              <span>Salin Token Aktivasi</span>
             </button>
-            <button type="button" class="btn btn-primary" @click="closeModal">Selesai</button>
+            <button type="button" class="btn btn-primary" data-testid="btn-close-token-modal" @click="closeModal">
+              Selesai
+            </button>
           </div>
         </div>
 
@@ -2125,6 +2243,59 @@ async function copyToClipboard(text: string, successText?: string) {
 .security-note-icon {
   flex-shrink: 0;
   margin-top: 1px;
+}
+
+.autocopy-status-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-status-green-bg);
+  border: 1px solid var(--color-status-green-border);
+  color: var(--color-status-green-fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+
+.reset-onetime-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+  margin: 10px 0 4px;
+}
+
+.uncopied-warning-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-top: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-status-amber-bg);
+  border: 1px solid var(--color-status-amber-border);
+  color: var(--color-status-amber-fg);
+  font-size: 12.5px;
+  text-align: left;
+}
+
+.btn-link-danger {
+  border: 0;
+  background: transparent;
+  color: var(--color-status-red-fg);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 4px;
+  white-space: nowrap;
+}
+
+.btn-link-danger:hover {
+  text-decoration: underline;
 }
 
 .target-summary-card {

@@ -16,6 +16,7 @@ const email = ref('');
 const password = ref('');
 const rememberMe = ref(false);
 const showPassword = ref(false);
+const showForgotPasswordInfo = ref(false);
 const errorMessage = ref<string | null>(null);
 const noticeMessage = ref<string | null>(null);
 const emailError = ref<string | null>(null);
@@ -290,9 +291,14 @@ async function handleLogin() {
             <div class="field-group">
               <div class="field-label-row">
                 <label for="login-password">Kata Sandi</label>
-                <router-link to="/reset-password" class="forgot-link" data-testid="forgot-password-link">
+                <button
+                  type="button"
+                  class="forgot-link forgot-link-btn"
+                  data-testid="forgot-password-link"
+                  @click="showForgotPasswordInfo = !showForgotPasswordInfo"
+                >
                   Lupa kata sandi?
-                </router-link>
+                </button>
               </div>
               <div class="input-container">
                 <input
@@ -316,6 +322,14 @@ async function handleLogin() {
                 </button>
               </div>
               <p v-if="passwordError" class="field-error-msg show">{{ passwordError }}</p>
+              <div
+                v-if="showForgotPasswordInfo"
+                class="forgot-info-box"
+                role="status"
+                data-testid="forgot-password-info"
+              >
+                Hubungi <strong>Admin Sistem</strong> atau <strong>Tim HRGA</strong> untuk meminta tautan atur ulang kata sandi (berlaku 72 jam). Anda cukup mengklik tautan yang dikirimkan untuk membuat kata sandi baru.
+              </div>
             </div>
 
             <!-- Opsi Tambahan -->
@@ -722,6 +736,29 @@ input[aria-invalid="true"] {
 .forgot-link {
   font-size: 12.5px;
   font-weight: 600;
+}
+
+.forgot-link-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--color-brand-primary);
+  cursor: pointer;
+}
+
+.forgot-link-btn:hover {
+  text-decoration: underline;
+}
+
+.forgot-info-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-brand-tint);
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text-primary);
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
 .btn {

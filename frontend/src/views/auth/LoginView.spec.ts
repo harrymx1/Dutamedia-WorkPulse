@@ -236,7 +236,7 @@ describe('LoginView.vue (WP-EP02-TK005 / Prototipe 01)', () => {
     expect((wrapper2.find('#login-email').element as HTMLInputElement).value).toBe('fajar@dutamedia.com');
   });
 
-  it('shows forgot password link to /reset-password and displays post-reset notice banner (Fase 1.2)', async () => {
+  it('shows in-page forgot password info box when clicking Lupa kata sandi? and displays post-reset notice banner (Fase 1.2)', async () => {
     await router.push('/login?reset=1&email=budi%40dutamedia.com');
     await router.isReady();
 
@@ -247,9 +247,15 @@ describe('LoginView.vue (WP-EP02-TK005 / Prototipe 01)', () => {
     });
     await new Promise((r) => setTimeout(r, 20));
 
-    const forgotLink = wrapper.find('[data-testid="forgot-password-link"]');
-    expect(forgotLink.exists()).toBe(true);
-    expect(forgotLink.text()).toContain('Lupa kata sandi?');
+    const forgotBtn = wrapper.find('[data-testid="forgot-password-link"]');
+    expect(forgotBtn.exists()).toBe(true);
+    expect(forgotBtn.text()).toContain('Lupa kata sandi?');
+    expect(wrapper.find('[data-testid="forgot-password-info"]').exists()).toBe(false);
+
+    await forgotBtn.trigger('click');
+    const infoBox = wrapper.find('[data-testid="forgot-password-info"]');
+    expect(infoBox.exists()).toBe(true);
+    expect(infoBox.text()).toContain('Hubungi Admin Sistem atau Tim HRGA');
 
     const noticeBanner = wrapper.find('[data-testid="login-notice-banner"]');
     expect(noticeBanner.exists()).toBe(true);

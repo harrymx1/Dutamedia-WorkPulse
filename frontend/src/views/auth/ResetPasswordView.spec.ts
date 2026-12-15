@@ -5,7 +5,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { createRouter, createWebHistory } from 'vue-router';
 import { useAuthStore } from '../../stores/auth';
 
-describe('ResetPasswordView.vue (Fase 1.2 / L-02: Atur Ulang Kata Sandi)', () => {
+describe('ResetPasswordView.vue (Fase 1.2 / L-02: Atur Ulang Kata Sandi Murni Tautan)', () => {
   let router: any;
 
   beforeEach(() => {
@@ -20,22 +20,23 @@ describe('ResetPasswordView.vue (Fase 1.2 / L-02: Atur Ulang Kata Sandi)', () =>
     });
   });
 
-  it('renders reset password form with clean back-to-login link (no inconsistent tab switcher) and password criteria checklist', () => {
+  it('shows friendly missing-link card without manual token box or tab switcher when opened without query token', async () => {
+    await router.push('/reset-password');
+    await router.isReady();
+
     const wrapper = mount(ResetPasswordView, {
       global: { plugins: [router] },
     });
 
     expect(wrapper.find('.tab-switcher').exists()).toBe(false);
-    const backLink = wrapper.find('[data-testid="btn-back-to-login"]');
-    expect(backLink.exists()).toBe(true);
-    expect(backLink.text()).toContain('Kembali ke Masuk Sistem');
-    expect(wrapper.find('#reset-token').exists()).toBe(true);
-    expect(wrapper.find('#reset-password').exists()).toBe(true);
-    expect(wrapper.find('#reset-confirm').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="reset-password-criteria-checklist"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="btn-back-to-login"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="missing-reset-link-card"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('Tautan Atur Ulang Tidak Ditemukan');
+    expect(wrapper.find('#reset-token').exists()).toBe(false);
+    expect(wrapper.find('#reset-password').exists()).toBe(false);
   });
 
-  it('fetches token preview from query param, validates password rules, and completes password reset', async () => {
+  it('fetches token preview from query param without showing manual token input, validates password rules, and completes password reset', async () => {
     const authStore = useAuthStore();
     vi.spyOn(authStore, 'previewPasswordReset').mockResolvedValueOnce({
       valid: true,
@@ -61,12 +62,16 @@ describe('ResetPasswordView.vue (Fase 1.2 / L-02: Atur Ulang Kata Sandi)', () =>
     });
     await flushPromises();
 
+    // Tidak ada input token manual 64 karakter
+    expect(wrapper.find('#reset-token').exists()).toBe(false);
+
     const previewCard = wrapper.find('[data-testid="reset-account-preview-card"]');
     expect(previewCard.exists()).toBe(true);
     expect(previewCard.text()).toContain('BS');
     expect(previewCard.text()).toContain('Budi Santoso');
     expect(previewCard.text()).toContain('budi@dutamedia.com · Engineering');
-    expect(previewCard.text()).toContain('TOKEN SAH');
+    expect(previewCard.text()).toContain('TAUTAN SAH');
+    expect(wrapper.find('[data-testid="reset-password-criteria-checklist"]').exists()).toBe(true);
 
     // Tolak kata sandi lemah (tanpa angka)
     await wrapper.find('#reset-password').setValue('hanyahuruf');
@@ -102,7 +107,7 @@ describe('ResetPasswordView.vue (Fase 1.2 / L-02: Atur Ulang Kata Sandi)', () =>
     expect(gotoLogin.exists()).toBe(true);
   });
 
-  it('displays warning banner when reset token is expired or already used', async () => {
+  it('displays invalid-link card and hides password form when reset token is expired or already used', async () => {
     const authStore = useAuthStore();
     vi.spyOn(authStore, 'previewPasswordReset').mockResolvedValueOnce({
       valid: false,
@@ -120,7 +125,8 @@ describe('ResetPasswordView.vue (Fase 1.2 / L-02: Atur Ulang Kata Sandi)', () =>
 
     const warningBanner = wrapper.find('[data-testid="invalid-reset-token-banner"]');
     expect(warningBanner.exists()).toBe(true);
-    expect(warningBanner.text()).toContain('Token Tidak Berlaku');
+    expect(warningBanner.text()).toContain('Tautan Tidak Berlaku');
     expect(warningBanner.text()).toContain('kedaluwarsa');
+    expect(wrapper.find('#reset-password').exists()).toBe(false);
   });
 });
