@@ -43,11 +43,32 @@ interface ProjectAuthorityRow {
   projectManagerId: string;
   escalationReviewerId: string;
   involvedFunction: string;
+  involvedFunctions?: string[];
   effectiveDate: string;
   endDate: string | null;
   assignmentReason: string;
   projectManager: { id: string; fullName: string; email: string };
   escalationReviewer: { id: string; fullName: string; email: string };
+}
+
+const PROJECT_DIVISION_OPTIONS = [
+  'Engineering',
+  'Quality',
+  'Operations & Infrastructure',
+  'R&D',
+  'Delivery',
+  'Business Development',
+  'Sales Enablement & Presales',
+  'Finance',
+  'HRGA',
+  'Management',
+];
+
+function getPaDivisions(pa: ProjectAuthorityRow): string[] {
+  if (Array.isArray(pa.involvedFunctions) && pa.involvedFunctions.length > 0) {
+    return pa.involvedFunctions;
+  }
+  return pa.involvedFunction ? [pa.involvedFunction] : [];
 }
 
 interface SimpleUser {
@@ -164,7 +185,7 @@ const filteredProjectAuthorities = computed(() => {
     const name = (pa.projectName || '').toLowerCase();
     const pm = (pa.projectManager?.fullName || '').toLowerCase();
     const rev = (pa.escalationReviewer?.fullName || '').toLowerCase();
-    const fn = (pa.involvedFunction || '').toLowerCase();
+    const fn = getPaDivisions(pa).join(' ').toLowerCase();
     return code.includes(q) || name.includes(q) || pm.includes(q) || rev.includes(q) || fn.includes(q);
   });
 });
@@ -198,6 +219,9 @@ function handleOrgEmploymentStatusChange() {
 
 // Modal Project Authority State
 const isPaModalOpen = ref(false);
+const paModalMode = ref<'create' | 'edit'>('create');
+const editingPaId = ref<string | null>(null);
+const isCodeManuallyEdited = ref(false);
 const isPaSubmitting = ref(false);
 const paModalError = ref<string | null>(null);
 const paForm = ref({
@@ -205,10 +229,52 @@ const paForm = ref({
   projectName: '',
   projectManagerId: '',
   escalationReviewerId: '',
-  involvedFunction: 'Engineering',
+  involvedFunctions: ['Engineering'] as string[],
   effectiveDate: getTodayIsoWib(),
   assignmentReason: '',
 });
+
+function generateSuggestedProjectCode(projectName: string): string {
+  const words = projectName
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]+/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (words.length === 0) return '';
+
+  let base = '';
+  if (words.length >= 2) {
+    base = `${words[0].slice(0, 4)}-${words[1].slice(0, 4)}`;
+  } else {
+    base = `PRJ-${words[0].slice(0, 8)}`;
+  }
+  base = base.slice(0, 40);
+
+  const existingCodes = new Set(
+    projectAuthorities.value.map((pa) => String(pa.projectCode || '').trim().toUpperCase()),
+  );
+  if (!existingCodes.has(base)) {
+    return base;
+  }
+  let counter = 2;
+  while (existingCodes.has(`${base}-${counter}`)) {
+    counter += 1;
+  }
+  return `${base}-${counter}`;
+}
+
+function handleProjectNameInput() {
+  if (paModalMode.value !== 'create' || isCodeManuallyEdited.value) return;
+  paForm.value.projectCode = generateSuggestedProjectCode(paForm.value.projectName);
+}
+
+function handleProjectCodeInput() {
+  if (paModalMode.value !== 'create') return;
+  const trimmed = paForm.value.projectCode.trim();
+  isCodeManuallyEdited.value = trimmed.length > 0;
+}
 
 async function loadData() {
   isLoading.value = true;
@@ -268,6 +334,9 @@ function openOrgModal() {
 }
 
 function openPaModal() {
+  paModalMode.value = 'create';
+  editingPaId.value = null;
+  isCodeManuallyEdited.value = false;
   paModalError.value = null;
   paForm.value = {
     projectCode: '',
@@ -275,7 +344,25 @@ function openPaModal() {
     projectManagerId: eligibleAuthorityUsers.value[0]?.id || '',
     escalationReviewerId:
       eligibleAuthorityUsers.value[1]?.id || eligibleAuthorityUsers.value[0]?.id || '',
-    involvedFunction: 'Engineering',
+    involvedFunctions: ['Engineering'],
+    effectiveDate: getTodayIsoWib(),
+    assignmentReason: '',
+  };
+  isPaModalOpen.value = true;
+}
+
+function openEditPaModal(pa: ProjectAuthorityRow) {
+  paModalMode.value = 'edit';
+  editingPaId.value = pa.id;
+  isCodeManuallyEdited.value = true;
+  paModalError.value = null;
+  const divisions = getPaDivisions(pa);
+  paForm.value = {
+    projectCode: pa.projectCode,
+    projectName: pa.projectName,
+    projectManagerId: pa.projectManagerId,
+    escalationReviewerId: pa.escalationReviewerId,
+    involvedFunctions: divisions.length > 0 ? [...divisions] : ['Engineering'],
     effectiveDate: getTodayIsoWib(),
     assignmentReason: '',
   };
@@ -318,34 +405,65 @@ async function handleCreateOrgAssignment() {
   }
 }
 
-async function handleCreatePa() {
+async function handleSubmitPa() {
   paModalError.value = null;
-  if (
-    !paForm.value.projectCode.trim() ||
-    !paForm.value.projectName.trim() ||
-    !paForm.value.projectManagerId ||
-    !paForm.value.escalationReviewerId ||
-    !paForm.value.assignmentReason.trim()
-  ) {
-    paModalError.value = 'Semua field wajib diisi.';
+  const trimmedCode = paForm.value.projectCode.trim().toUpperCase();
+  const trimmedName = paForm.value.projectName.trim();
+  const selectedDivisions = Array.from(new Set(paForm.value.involvedFunctions.filter(Boolean)));
+
+  if (!trimmedName || !paForm.value.projectManagerId || !paForm.value.escalationReviewerId) {
+    paModalError.value = 'Nama proyek, Project Manager, dan Pengarah Proyek wajib diisi.';
+    return;
+  }
+  if (paModalMode.value === 'create' && !trimmedCode) {
+    paModalError.value = 'Kode proyek wajib diisi.';
+    return;
+  }
+  if (selectedDivisions.length === 0) {
+    paModalError.value = 'Minimal 1 divisi terlibat wajib dipilih.';
     return;
   }
   if (paForm.value.projectManagerId === paForm.value.escalationReviewerId) {
-    paModalError.value = 'Project Manager dan Escalation Reviewer tidak boleh dijabat oleh orang yang sama.';
+    paModalError.value = 'Project Manager dan Pengarah Proyek tidak boleh dijabat oleh orang yang sama.';
     return;
   }
 
   isPaSubmitting.value = true;
   try {
-    await apiClient('/v1/admin/project-authorities', {
-      method: 'POST',
-      body: JSON.stringify(paForm.value),
-    });
-    isPaModalOpen.value = false;
-    showToast('Kewenangan proyek berhasil ditetapkan!');
+    if (paModalMode.value === 'edit' && editingPaId.value) {
+      await apiClient(`/v1/admin/project-authorities/${editingPaId.value}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          projectName: trimmedName,
+          projectManagerId: paForm.value.projectManagerId,
+          escalationReviewerId: paForm.value.escalationReviewerId,
+          involvedFunction: selectedDivisions[0],
+          involvedFunctions: selectedDivisions,
+          effectiveDate: paForm.value.effectiveDate,
+          assignmentReason: paForm.value.assignmentReason.trim() || undefined,
+        }),
+      });
+      isPaModalOpen.value = false;
+      showToast('Perubahan data proyek berhasil disimpan!');
+    } else {
+      await apiClient('/v1/admin/project-authorities', {
+        method: 'POST',
+        body: JSON.stringify({
+          projectCode: trimmedCode,
+          projectName: trimmedName,
+          projectManagerId: paForm.value.projectManagerId,
+          escalationReviewerId: paForm.value.escalationReviewerId,
+          involvedFunction: selectedDivisions[0],
+          involvedFunctions: selectedDivisions,
+          effectiveDate: paForm.value.effectiveDate,
+        }),
+      });
+      isPaModalOpen.value = false;
+      showToast('Proyek baru berhasil ditambahkan!');
+    }
     await loadData();
   } catch (err: any) {
-    paModalError.value = err.message || 'Gagal menetapkan kewenangan proyek.';
+    paModalError.value = err.message || 'Gagal menyimpan data proyek.';
   } finally {
     isPaSubmitting.value = false;
   }
@@ -587,8 +705,8 @@ function showToast(msg: string, isError = false) {
               <tr>
                 <th class="col-project">KODE &amp; NAMA PROYEK</th>
                 <th>PROJECT MANAGER</th>
-                <th>ESCALATION REVIEWER</th>
-                <th>FUNGSI TERLIBAT</th>
+                <th>PENGARAH PROYEK</th>
+                <th>DIVISI TERLIBAT</th>
                 <th>MASA BERLAKU</th>
                 <th>AKSI</th>
               </tr>
@@ -608,7 +726,9 @@ function showToast(msg: string, isError = false) {
                   <span class="reviewer-email mono-num">{{ pa.escalationReviewer?.email || '-' }}</span>
                 </td>
                 <td>
-                  <span class="func-pill">{{ pa.involvedFunction }}</span>
+                  <div class="func-pill-list">
+                    <span v-for="div in getPaDivisions(pa)" :key="div" class="func-pill">{{ div }}</span>
+                  </div>
                 </td>
                 <td>
                   <span class="date-text mono-num wp-datetime">
@@ -618,14 +738,23 @@ function showToast(msg: string, isError = false) {
                   </span>
                 </td>
                 <td>
-                  <button
-                    v-if="isProjectAuthorityActiveWib(pa.endDate)"
-                    type="button"
-                    class="btn-end-pa"
-                    @click="openEndPaConfirm(pa)"
-                  >
-                    Tutup Wewenang
-                  </button>
+                  <div v-if="isProjectAuthorityActiveWib(pa.endDate)" class="action-btn-group">
+                    <button
+                      type="button"
+                      class="btn-edit-pa"
+                      data-testid="btn-edit-pa"
+                      @click="openEditPaModal(pa)"
+                    >
+                      Ubah
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-end-pa"
+                      @click="openEndPaConfirm(pa)"
+                    >
+                      Tutup Wewenang
+                    </button>
+                  </div>
                   <span v-else class="pa-closed-badge" data-testid="pa-closed-badge">Ditutup</span>
                 </td>
               </tr>
@@ -765,14 +894,14 @@ function showToast(msg: string, isError = false) {
       </div>
     </div>
 
-    <!-- Modal Tetapkan Kewenangan Proyek -->
+    <!-- Modal Tambah / Ubah Proyek & Penanggung Jawab -->
     <div v-if="isPaModalOpen" class="modal-backdrop" @click.self="isPaModalOpen = false">
       <div class="modal-box" role="dialog" aria-modal="true">
         <div class="modal-header">
-          <h3>Tetapkan Kewenangan Proyek (Project Authority)</h3>
+          <h3>{{ paModalMode === 'edit' ? 'Ubah Proyek &amp; Penanggung Jawab' : 'Tambah Proyek &amp; Penanggung Jawab' }}</h3>
           <button type="button" class="close-btn" aria-label="Tutup" @click="isPaModalOpen = false"><X :size="20" /></button>
         </div>
-        <form @submit.prevent="handleCreatePa">
+        <form @submit.prevent="handleSubmitPa">
           <div v-if="paModalError" class="alert-banner error">
             <AlertCircle :size="18" />
             <span>{{ paModalError }}</span>
@@ -780,12 +909,35 @@ function showToast(msg: string, isError = false) {
 
           <div class="form-row">
             <div class="form-group">
-              <label for="pa-code">Kode Proyek</label>
-              <input id="pa-code" v-model="paForm.projectCode" type="text" placeholder="Contoh: PRJ-CORP-WEB" class="mono-num" required />
+              <label for="pa-name">Nama Proyek</label>
+              <input
+                id="pa-name"
+                v-model="paForm.projectName"
+                type="text"
+                placeholder="Contoh: WorkPulse Dutamedia"
+                required
+                @input="handleProjectNameInput"
+              />
             </div>
             <div class="form-group">
-              <label for="pa-name">Nama Proyek</label>
-              <input id="pa-name" v-model="paForm.projectName" type="text" placeholder="Contoh: Corporate Web Revamp" required />
+              <label for="pa-code">Kode Proyek</label>
+              <input
+                id="pa-code"
+                v-model="paForm.projectCode"
+                type="text"
+                placeholder="Otomatis dari nama proyek"
+                class="mono-num"
+                :disabled="paModalMode === 'edit'"
+                required
+                @input="handleProjectCodeInput"
+              />
+              <span class="field-hint">
+                {{
+                  paModalMode === 'edit'
+                    ? 'Kode proyek dikunci agar riwayat proyek tetap terhubung.'
+                    : 'Terisi otomatis dari nama proyek, bisa diubah jika punya kode sendiri.'
+                }}
+              </span>
             </div>
           </div>
 
@@ -799,45 +951,67 @@ function showToast(msg: string, isError = false) {
           </div>
 
           <div class="form-group">
-            <label for="pa-rev">Escalation Reviewer</label>
+            <label for="pa-rev">Pengarah Proyek</label>
             <select id="pa-rev" v-model="paForm.escalationReviewerId" required>
               <option v-for="u in eligibleAuthorityUsers" :key="u.id" :value="u.id">
                 {{ u.fullName }} ({{ u.email }})
               </option>
             </select>
-          </div>
-
-          <div class="form-row">
-            <div class="form-group">
-              <label for="pa-func">Fungsi Terlibat</label>
-              <select id="pa-func" v-model="paForm.involvedFunction" required>
-                <option value="Engineering">Engineering</option>
-                <option value="Quality">Quality</option>
-                <option value="Operations & Infrastructure">Operations & Infrastructure</option>
-                <option value="R&D">R&D</option>
-                <option value="Delivery">Delivery</option>
-                <option value="Business Development">Business Development</option>
-                <option value="Sales Enablement & Presales">Sales Enablement & Presales</option>
-                <option value="Finance">Finance</option>
-                <option value="HRGA">HRGA</option>
-                <option value="Management">Management</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label for="pa-date">Tanggal Efektif</label>
-              <input id="pa-date" v-model="paForm.effectiveDate" type="date" required />
-            </div>
+            <span class="field-hint">
+              Pihak yang menerima eskalasi kendala proyek jika Project Manager sedang cuti atau kendala melewati batas waktu.
+            </span>
           </div>
 
           <div class="form-group">
-            <label for="pa-reason">Alasan Penunjukan (Audit Log)</label>
-            <textarea id="pa-reason" v-model="paForm.assignmentReason" rows="2" placeholder="Jelaskan alasan penunjukan kewenangan proyek..." required></textarea>
+            <label class="divisions-label">
+              Divisi Terlibat
+              <span class="divisions-count">({{ paForm.involvedFunctions.length }} dipilih)</span>
+            </label>
+            <div class="divisions-checkbox-grid" data-testid="pa-divisions-picker">
+              <label
+                v-for="div in PROJECT_DIVISION_OPTIONS"
+                :key="div"
+                class="division-check-item"
+                :class="{ checked: paForm.involvedFunctions.includes(div) }"
+              >
+                <input
+                  type="checkbox"
+                  :value="div"
+                  v-model="paForm.involvedFunctions"
+                />
+                <span>{{ div }}</span>
+              </label>
+            </div>
+            <span class="field-hint">
+              Pilih minimal 1 divisi yang terlibat dalam proyek ini (boleh lebih dari satu).
+            </span>
+          </div>
+
+          <div class="form-group">
+            <label for="pa-date">Tanggal Efektif</label>
+            <input id="pa-date" v-model="paForm.effectiveDate" type="date" required />
+          </div>
+
+          <div v-if="paModalMode === 'edit'" class="form-group">
+            <label for="pa-reason">Catatan / Alasan Perubahan (Opsional)</label>
+            <textarea
+              id="pa-reason"
+              v-model="paForm.assignmentReason"
+              rows="2"
+              placeholder="Opsional — mis. Serah terima Project Manager atau penyesuaian divisi terlibat..."
+            ></textarea>
           </div>
 
           <div class="modal-footer">
             <button type="button" class="btn btn-secondary" @click="isPaModalOpen = false">Batal</button>
             <button type="submit" class="btn btn-primary" :disabled="isPaSubmitting">
-              {{ isPaSubmitting ? 'Menyimpan...' : 'Tetapkan Proyek' }}
+              {{
+                isPaSubmitting
+                  ? 'Menyimpan...'
+                  : paModalMode === 'edit'
+                    ? 'Simpan Perubahan'
+                    : 'Simpan Proyek'
+              }}
             </button>
           </div>
         </form>
@@ -1105,6 +1279,93 @@ function showToast(msg: string, isError = false) {
 .status-badge.inactive {
   background: var(--color-surface-subtle);
   color: var(--color-text-secondary);
+}
+
+.func-pill-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.action-btn-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.btn-edit-pa {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid #0E7490;
+  background: #ECFEFF;
+  color: #155E75;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-edit-pa:hover {
+  background: #CFFAFE;
+}
+
+.field-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--color-text-secondary);
+}
+
+.divisions-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.divisions-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-brand-primary);
+}
+
+.divisions-checkbox-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 4px;
+  padding: 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: #FAFCFB;
+  max-height: 170px;
+  overflow-y: auto;
+}
+
+.division-check-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  margin-bottom: 0;
+}
+
+.division-check-item input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  accent-color: var(--color-brand-primary);
+}
+
+.division-check-item.checked {
+  background: #ECFDF5;
+  color: #065F46;
+  font-weight: 600;
 }
 
 .btn-end-pa {

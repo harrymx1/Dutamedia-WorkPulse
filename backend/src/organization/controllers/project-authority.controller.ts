@@ -11,7 +11,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ProjectAuthorityService } from '../services/project-authority.service';
-import { CreateProjectAuthorityDto } from '../dto/project-authority.dto';
+import {
+  CreateProjectAuthorityDto,
+  UpdateProjectAuthorityDto,
+} from '../dto/project-authority.dto';
 import { AuthGuard } from '../../auth/guards/auth.guard';
 import { CsrfGuard } from '../../auth/guards/csrf.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
@@ -48,6 +51,17 @@ export class ProjectAuthorityController {
     @CurrentUser('id') adminUserId: string,
   ) {
     return await this.projectAuthService.createProjectAuthority(dto, adminUserId);
+  }
+
+  @Patch(':id')
+  @HttpCode(HttpStatus.OK)
+  @Roles(CanonicalRole.SYSTEM_ADMIN, CanonicalRole.HRGA, CanonicalRole.CEO_MANAGEMENT)
+  async updateProjectAuthority(
+    @Param('id') id: string,
+    @Body() dto: UpdateProjectAuthorityDto,
+    @CurrentUser('id') adminUserId: string,
+  ) {
+    return await this.projectAuthService.updateProjectAuthority(id, dto, adminUserId);
   }
 
   @Patch(':id/end')

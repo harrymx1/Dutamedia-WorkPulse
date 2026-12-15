@@ -1095,6 +1095,44 @@ export class BlockerService {
     return null;
   }
 
+  private getProjectDivisions(mapping: {
+    involvedFunctions?: CanonicalFunction[] | null;
+    involvedFunction?: CanonicalFunction | null;
+  }): CanonicalFunction[] {
+    if (Array.isArray(mapping?.involvedFunctions) && mapping.involvedFunctions.length > 0) {
+      return mapping.involvedFunctions;
+    }
+    return mapping?.involvedFunction ? [mapping.involvedFunction] : [];
+  }
+
+  private async resolveProjectFallbackFunction(
+    mapping: {
+      projectManagerId?: string | null;
+      involvedFunction?: CanonicalFunction | null;
+      involvedFunctions?: CanonicalFunction[] | null;
+    },
+    today: Date,
+  ): Promise<CanonicalFunction | null> {
+    if (mapping?.projectManagerId && this.prisma.organizationalAssignment?.findFirst) {
+      try {
+        const pmAssign = await this.prisma.organizationalAssignment.findFirst({
+          where: {
+            userId: mapping.projectManagerId,
+            ...this.activeDateWhere(today),
+          },
+          orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }],
+          select: { function: true },
+        });
+        if (pmAssign?.function) {
+          return pmAssign.function;
+        }
+      } catch {
+        // Fallback ke daftar divisi proyek jika query penugasan gagal
+      }
+    }
+    return mapping?.involvedFunction || this.getProjectDivisions(mapping)[0] || null;
+  }
+
   /**
    * Menentukan pejabat eskalasi satu tingkat di atas penanggung jawab saat ini (N+1 -> N+2 -> Direksi),
    * serta otomatis melewati pejabat yang sedang cuti resmi.
@@ -1120,10 +1158,11 @@ export class BlockerService {
           orderBy: { createdAt: 'desc' },
         });
         if (mapping?.escalationReviewerId && mapping.escalationReviewerId !== currentOwnerId) {
+          const fallbackFunc = await this.resolveProjectFallbackFunction(mapping, today);
           const resolved = await this.resolveAvailableManagerChain(
             mapping.escalationReviewerId,
             currentOwnerId,
-            mapping.involvedFunction,
+            fallbackFunc,
             { skipTempDelegation: true, excludeUserIds: [currentOwnerId] },
           );
           if (resolved.userId && resolved.userId !== currentOwnerId) {
@@ -1462,9 +1501,10 @@ export class BlockerService {
           }
         }
 
-        if (mapping.involvedFunction) {
+        const fallbackFunc = await this.resolveProjectFallbackFunction(mapping, today);
+        if (fallbackFunc) {
           const tempDelegateId = await this.findActiveTemporaryDelegate(
-            mapping.involvedFunction,
+            fallbackFunc,
             [userId, mapping.projectManagerId].filter(Boolean) as string[],
             today,
           );
@@ -1484,7 +1524,7 @@ export class BlockerService {
         const escChain = await this.resolveAvailableManagerChain(
           mapping.escalationReviewerId,
           userId,
-          mapping.involvedFunction,
+          fallbackFunc,
           { skipTempDelegation: true },
         );
         const escOwner = await pick(escChain.userId);
@@ -2357,6 +2397,7 @@ export class BlockerService {
               projectManagerId: true,
               escalationReviewerId: true,
               involvedFunction: true,
+              involvedFunctions: true,
             },
           })
         : Promise.resolve([]),
@@ -2498,10 +2539,11 @@ export class BlockerService {
           ) {
             return true;
           }
+          const projectDivisions = this.getProjectDivisions(mapping);
           if (
-            mapping.involvedFunction &&
-            (headFunctions.has(mapping.involvedFunction) ||
-              tempDelegateFunctions.has(mapping.involvedFunction))
+            projectDivisions.some(
+              (div) => headFunctions.has(div) || tempDelegateFunctions.has(div),
+            )
           ) {
             return true;
           }

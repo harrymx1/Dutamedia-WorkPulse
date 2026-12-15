@@ -67,6 +67,7 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
                   projectManagerId: 'u-3',
                   escalationReviewerId: 'u-1',
                   involvedFunction: 'Delivery',
+                  involvedFunctions: ['Delivery', 'Engineering'],
                   effectiveDate: '2026-01-01',
                   endDate: null,
                   assignmentReason: 'Lead portal',
@@ -163,7 +164,7 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
     expect(wrapper.text()).toContain('Dutamedia Client Portal v2.4 (PRJ-PORTAL)');
   });
 
-  it('rejects Project Authority submission when Project Manager and Escalation Reviewer are identical', async () => {
+  it('rejects Project Authority submission when Project Manager and Pengarah Proyek are identical', async () => {
     const wrapper = mount(OrgMappingView, {
       global: {
         plugins: [router],
@@ -175,15 +176,50 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
     await wrapper.findAll('.tab-bar-btn')[1].trigger('click');
     await wrapper.find('.header-actions .btn-primary').trigger('click');
 
-    await wrapper.find('#pa-code').setValue('PRJ-DUP');
+    // Alasan penunjukan tidak tampil di mode tambah proyek baru
+    expect(wrapper.find('#pa-reason').exists()).toBe(false);
+
     await wrapper.find('#pa-name').setValue('Proyek Duplikat');
+    // Kode proyek terisi otomatis dari nama proyek
+    expect((wrapper.find('#pa-code').element as HTMLInputElement).value).toBe('PROY-DUPL');
+
     await wrapper.find('#pa-pm').setValue('u-1');
     await wrapper.find('#pa-rev').setValue('u-1');
-    await wrapper.find('#pa-reason').setValue('Uji validasi orang sama');
     await wrapper.find('form').trigger('submit.prevent');
 
     expect(wrapper.find('.alert-banner.error').text()).toContain(
-      'Project Manager dan Escalation Reviewer tidak boleh dijabat oleh orang yang sama.',
+      'Project Manager dan Pengarah Proyek tidak boleh dijabat oleh orang yang sama.',
+    );
+  });
+
+  it('supports editing an active project with locked projectCode, multi-divisions, and optional reason', async () => {
+    const wrapper = mount(OrgMappingView, {
+      global: {
+        plugins: [router],
+      },
+    });
+
+    await flushPromises();
+
+    await wrapper.findAll('.tab-bar-btn')[1].trigger('click');
+    expect(wrapper.text()).toContain('PENGARAH PROYEK');
+    expect(wrapper.text()).toContain('DIVISI TERLIBAT');
+
+    await wrapper.find('[data-testid="btn-edit-pa"]').trigger('click');
+
+    expect(wrapper.text()).toContain('Ubah Proyek & Penanggung Jawab');
+    expect((wrapper.find('#pa-code').element as HTMLInputElement).disabled).toBe(true);
+    expect(wrapper.find('#pa-reason').exists()).toBe(true);
+
+    await wrapper.find('#pa-name').setValue('Dutamedia Client Portal v2.5');
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/v1/admin/project-authorities/pa-1'),
+      expect.objectContaining({
+        method: 'PATCH',
+      }),
     );
   });
 

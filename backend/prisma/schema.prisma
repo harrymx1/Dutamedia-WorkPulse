@@ -223,7 +223,8 @@ model ProjectAuthorityMapping {
   projectName          String            @map("project_name") @db.VarChar(150)
   projectManagerId     String            @map("project_manager_id") @db.Uuid
   escalationReviewerId String            @map("escalation_reviewer_id") @db.Uuid
-  involvedFunction     CanonicalFunction @map("involved_function")
+  involvedFunction     CanonicalFunction   @map("involved_function")
+  involvedFunctions    CanonicalFunction[] @default([]) @map("involved_functions")
   effectiveDate        DateTime          @map("effective_date") @db.Date
   endDate              DateTime?         @map("end_date") @db.Date
   assignmentReason     String            @map("assignment_reason") @db.Text

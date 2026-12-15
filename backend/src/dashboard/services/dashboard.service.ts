@@ -318,11 +318,17 @@ export class DashboardService {
           ? new Set(callerLedMappings.map((m) => m.projectCode.toUpperCase()))
           : new Set(availableProjects.map((p) => p.projectCode.toUpperCase()));
 
-      const involvedFunctions = new Set(
-        projectMappings
-          .filter((m) => activeProjectCodes.has(m.projectCode.toUpperCase()))
-          .map((m) => m.involvedFunction),
-      );
+      const involvedFunctions = new Set<string>();
+      for (const m of projectMappings) {
+        if (!activeProjectCodes.has(m.projectCode.toUpperCase())) continue;
+        const divs: string[] =
+          Array.isArray((m as any).involvedFunctions) && (m as any).involvedFunctions.length > 0
+            ? (m as any).involvedFunctions
+            : m.involvedFunction
+              ? [m.involvedFunction]
+              : [];
+        for (const d of divs) involvedFunctions.add(d);
+      }
 
       const pUsers = new Set<string>();
 
@@ -1560,13 +1566,21 @@ export class DashboardService {
         return ranks[b.severity] - ranks[a.severity];
       })[0];
 
+      const divisions: string[] =
+        Array.isArray((prj as any).involvedFunctions) && (prj as any).involvedFunctions.length > 0
+          ? (prj as any).involvedFunctions
+          : prj.involvedFunction
+            ? [prj.involvedFunction]
+            : [];
+
       return {
         id: prj.id,
         code: prj.projectCode,
         projectCode: prj.projectCode,
         name: prj.projectName,
         projectName: prj.projectName,
-        clientName: prj.involvedFunction,
+        involvedFunctions: divisions,
+        clientName: divisions.join(', '),
         leadName: prj.projectManager?.fullName || 'Project Lead',
         activeCommitmentsCount,
         openBlockersCount: prjBlockers.length,
@@ -1680,7 +1694,12 @@ export class DashboardService {
             effectiveDate: { lte: today },
             OR: [{ endDate: null }, { endDate: { gt: today } }],
           },
-          select: { projectCode: true, projectManagerId: true, involvedFunction: true },
+          select: {
+            projectCode: true,
+            projectManagerId: true,
+            involvedFunction: true,
+            involvedFunctions: true,
+          },
         })) || [];
     }
     const effectiveScope =
