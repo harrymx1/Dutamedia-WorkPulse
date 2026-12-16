@@ -1118,7 +1118,7 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
       role: 'CEO_MANAGEMENT',
       status: 'ACTIVE',
       isPolicyOwner: true,
-      ownedPolicyCategories: ['COMMITMENT_QUOTA'],
+      ownedPolicyCategories: ['COMMITMENT_QUOTA', 'HOLIDAY_WORK_POLICY'],
     } as any;
 
     vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => {
@@ -1140,6 +1140,11 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
                 policyCategory: 'COMMITMENT_QUOTA',
                 user: { id: 'usr-dir', fullName: 'Direktur', email: 'dir@dutamedia.com' },
               },
+              {
+                id: 'own-h',
+                policyCategory: 'HOLIDAY_WORK_POLICY',
+                user: { id: 'usr-dir', fullName: 'Direktur', email: 'dir@dutamedia.com' },
+              },
             ],
           },
         }),
@@ -1158,6 +1163,12 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
     const editLimitsBtn = wrapper.find('[data-testid="btn-edit-section-commitment-limits"]');
     expect(editLimitsBtn.exists()).toBe(true);
     expect(editLimitsBtn.text()).toContain('Ubah Batas Komitmen');
+
+    const editHolidayBtn = wrapper.find('[data-testid="btn-edit-section-holiday-policy"]');
+    expect(editHolidayBtn.exists()).toBe(true);
+    expect(editHolidayBtn.text()).toContain('Ubah Pengaturan');
+    expect(wrapper.text()).not.toContain('Ubah Jadwal Libur');
+    expect(wrapper.text()).not.toContain('Sedang Berlaku');
 
     await editLimitsBtn.trigger('click');
     await wrapper.vm.$nextTick();

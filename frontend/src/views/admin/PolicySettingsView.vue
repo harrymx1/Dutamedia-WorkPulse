@@ -1420,7 +1420,6 @@ onUnmounted(() => {
             <span v-if="policyMap.CHECKIN_TIMING?.isIllustrative" class="badge badge-illustrative">
               Nilai Awal
             </span>
-            <span class="badge badge-active">Sedang Berlaku</span>
             <button
               v-if="canEditCategory('CHECKIN_TIMING')"
               type="button"
@@ -1519,7 +1518,6 @@ onUnmounted(() => {
             <span v-if="policyMap.HOLIDAY_WORK_POLICY?.isIllustrative" class="badge badge-illustrative">
               Nilai Awal
             </span>
-            <span class="badge badge-active">Sedang Berlaku</span>
             <button
               v-if="canEditCategory('HOLIDAY_WORK_POLICY')"
               type="button"
@@ -1527,7 +1525,7 @@ onUnmounted(() => {
               data-testid="btn-edit-section-holiday-policy"
               @click="openCreateModal('HOLIDAY_WORK_POLICY')"
             >
-              Ubah Jadwal Libur
+              Ubah Pengaturan
             </button>
           </div>
         </div>
@@ -1585,7 +1583,6 @@ onUnmounted(() => {
             <span v-if="policyMap.BLOCKER_SLA?.isIllustrative" class="badge badge-illustrative">
               Nilai Awal
             </span>
-            <span class="badge badge-active">Sedang Berlaku</span>
             <button
               v-if="canEditCategory('BLOCKER_SLA')"
               type="button"
@@ -1669,7 +1666,6 @@ onUnmounted(() => {
             <span v-if="policyMap.COMPLIANCE_THRESHOLD?.isIllustrative" class="badge badge-illustrative">
               Nilai Awal
             </span>
-            <span class="badge badge-active">Sedang Berlaku</span>
             <button
               v-if="canEditCategory('COMPLIANCE_THRESHOLD')"
               type="button"
@@ -1723,7 +1719,9 @@ onUnmounted(() => {
             <p>Pengaturan toleransi hari kerja tanpa komitmen terencana untuk skenario pelatihan atau penugasan khusus.</p>
           </div>
           <div class="head-badges">
-            <span class="badge badge-active">Sedang Berlaku</span>
+            <span v-if="policyMap.COMMITMENT_QUOTA?.isIllustrative" class="badge badge-illustrative">
+              Nilai Awal
+            </span>
             <button
               v-if="canEditCategory('COMMITMENT_QUOTA')"
               type="button"
@@ -1794,7 +1792,6 @@ onUnmounted(() => {
             </h2>
             <p>Aturan integritas data legal agar histori performa masa lampau tidak dapat diubah surut.</p>
           </div>
-          <span class="badge badge-active">Sedang Berlaku</span>
         </div>
         <div class="policy-body">
           <div class="params-grid">
@@ -1840,7 +1837,6 @@ onUnmounted(() => {
             >
               Nilai Awal
             </span>
-            <span class="badge badge-active">Sedang Berlaku</span>
             <button
               v-if="canEditCategory('CORRECTION_WINDOW')"
               type="button"
@@ -3012,6 +3008,7 @@ h1 {
   gap: 8px;
   align-items: center;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .btn-section-edit {
