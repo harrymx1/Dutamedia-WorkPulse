@@ -1368,9 +1368,7 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
 
     // Slot awal otomatis 2 (= min Engineering)
     expect(wrapper.findAll('[data-testid^="commitment-slot-card-"]').length).toBe(2);
-    expect(wrapper.find('[data-testid="division-commitment-limit-badge"]').text()).toContain(
-      'Batas Engineering: 2–5 Komitmen',
-    );
+    expect(wrapper.find('[data-testid="division-commitment-limit-badge"]').exists()).toBe(false);
     expect(wrapper.text()).toContain('Tetapkan 2 hingga 5 komitmen terukur');
     expect(wrapper.text()).toContain('Daftar Komitmen Hari Ini (2/5)');
     // Tombol hapus tidak muncul saat jumlah slot masih tepat pada batas minimal (2)

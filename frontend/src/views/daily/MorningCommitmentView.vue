@@ -116,7 +116,6 @@ const holidayName = ref<string | null>(null);
 const hasOptedInHolidayWork = ref(false);
 const minCommitments = ref(1);
 const maxCommitments = ref(3);
-const commitmentDivisionLabel = ref<string | null>(null);
 const activeLeave = ref<ActiveLeave | null>(null);
 const activeExemption = ref<ActiveExemption | null>(null);
 
@@ -376,11 +375,9 @@ async function loadTodayState() {
         Number.isInteger(parsedMax) && parsedMax >= minCommitments.value && parsedMax <= 10
           ? parsedMax
           : Math.max(minCommitments.value, 3);
-      commitmentDivisionLabel.value = data.commitmentLimits.divisionLabel || null;
     } else {
       minCommitments.value = 1;
       maxCommitments.value = 3;
-      commitmentDivisionLabel.value = null;
     }
 
     // Jika record sudah ada di DB
@@ -1503,16 +1500,6 @@ onUnmounted(() => {
             <div class="kicker">Slot Komitmen Harian</div>
             <h2>Daftar Komitmen Hari Ini ({{ commitmentSlots.length }}/{{ maxCommitments }})</h2>
           </div>
-          <span
-            class="badge badge-info"
-            data-testid="division-commitment-limit-badge"
-          >
-            {{
-              commitmentDivisionLabel
-                ? `Batas ${commitmentDivisionLabel}: ${minCommitments === maxCommitments ? `${minCommitments}` : `${minCommitments}–${maxCommitments}`} Komitmen`
-                : `Batas: ${minCommitments === maxCommitments ? `${minCommitments}` : `${minCommitments}–${maxCommitments}`} Komitmen`
-            }}
-          </span>
         </div>
 
         <div class="panel-body slots-body">
