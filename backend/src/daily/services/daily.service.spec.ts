@@ -1733,6 +1733,10 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
       );
       expect(violationNotifTargets).toContain('usr-emp');
       expect(violationNotifTargets).toContain('hrga-1');
+      const hrgaNotifCall = mockPrisma.notification.create.mock.calls.find(
+        (c: any) => c[0]?.data?.recipientUserId === 'hrga-1',
+      );
+      expect(hrgaNotifCall?.[0]?.data?.actionUrl).toBe('/compliance');
     });
 
     it('mengembalikan dayContext dan jam batas pagi dinamis untuk WEEKEND, HOLIDAY_OPTIONAL_WORK, dan HOLIDAY_EXPECTED_WORK (Fase 1.5 / R-04)', async () => {

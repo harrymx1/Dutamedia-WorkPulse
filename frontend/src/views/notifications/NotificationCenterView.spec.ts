@@ -61,6 +61,7 @@ describe('NotificationCenterView.vue (Prototipe 07 / EP11 - Web Notification Cen
         { path: '/notifications', component: NotificationCenterView },
         { path: '/admin/notifications', component: { template: '<div>Admin Notif</div>' } },
         { path: '/admin/policies', component: { template: '<div>Admin Policies</div>' } },
+        { path: '/compliance', component: { template: '<div>Compliance</div>' } },
         { path: '/daily/morning', component: { template: '<div>Morning</div>' } },
         { path: '/daily/additional-work', component: { template: '<div>Additional Work</div>' } },
         { path: '/daily/eod', component: { template: '<div>EOD</div>' } },
@@ -940,6 +941,60 @@ describe('NotificationCenterView.vue (Prototipe 07 / EP11 - Web Notification Cen
     expect(wrapper.find('.delegation-note-callout').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('Mandat Wewenang & Tata Kelola Delegasi Reviewer');
     expect(wrapper.find('.modal-desc').exists()).toBe(false);
+
+    vi.unstubAllGlobals();
+  });
+
+  it('renders Buka Antrean Kepatuhan button to /compliance for HRGA on ZERO_COMMITMENT_VIOLATION including legacy /hrga/compliance actionUrl', async () => {
+    const authStore = useAuthStore();
+    authStore.user = {
+      id: 'usr-hrga',
+      fullName: 'Dewi Lestari',
+      role: 'HRGA',
+      hasSubordinates: false,
+    } as any;
+
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/notifications/unread-count')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ success: true, data: { unreadCount: 1 } }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({
+          success: true,
+          data: [
+            {
+              id: 'notif-zero-viol-1',
+              title: 'Pelanggaran 0 Komitmen: Bagas Saputra',
+              message: 'Dharma Putra menolak pengajuan 0 Komitmen milik Bagas Saputra (2026-12-16) sebagai pelanggaran (Tidak Lapor).',
+              type: 'ZERO_COMMITMENT_VIOLATION',
+              channel: 'IN_APP_CENTER',
+              read: false,
+              actionUrl: '/hrga/compliance',
+              createdAt: '2026-12-16T01:51:00Z',
+            },
+          ],
+        }),
+      });
+    }));
+
+    const wrapper = mount(NotificationCenterView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(wrapper.text()).toContain('Pelanggaran 0 Komitmen');
+    await wrapper.find('.notif-item').trigger('click');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const link = wrapper.find('[data-testid="notification-action-link"]');
+    expect(link.exists()).toBe(true);
+    expect(link.text()).toContain('Buka Antrean Kepatuhan');
 
     vi.unstubAllGlobals();
   });

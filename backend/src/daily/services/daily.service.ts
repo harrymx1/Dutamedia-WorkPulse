@@ -1945,7 +1945,7 @@ export class DailyService {
                 channel: NotificationChannel.IN_APP_CENTER,
                 title: `Pelanggaran 0 Komitmen: ${employeeName}`,
                 message: `${reviewerName} menolak pengajuan 0 Komitmen milik ${employeeName} (${recordDateStr}) sebagai pelanggaran (Tidak Lapor). Catatan: "${trimmedNote}". Peristiwa telah masuk ke Antrean Kepatuhan HRGA.`,
-                actionUrl: '/hrga/compliance',
+                actionUrl: '/compliance',
                 relatedEntityType: 'daily_accountability_records',
                 relatedEntityId: record.id,
                 status: NotificationStatus.SENT,

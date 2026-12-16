@@ -248,10 +248,19 @@ function closeDetail() {
   sharedNoteDetail.value = null;
 }
 
+function normalizeLegacyActionUrl(url?: string): string {
+  if (!url) return '';
+  if (url === '/hrga/compliance' || url.startsWith('/hrga/compliance?')) {
+    return url.replace('/hrga/compliance', '/compliance');
+  }
+  return url;
+}
+
 function canUserAccess(url?: string): boolean {
-  if (!url) return false;
-  if (url === '/notifications' || url === '#') return false;
-  return canAccessRoute(url, authStore.user);
+  const normalized = normalizeLegacyActionUrl(url);
+  if (!normalized) return false;
+  if (normalized === '/notifications' || normalized === '#') return false;
+  return canAccessRoute(normalized, authStore.user);
 }
 
 function formatNoteTypeLabel(type?: string): string {
@@ -340,6 +349,12 @@ function formatNotificationTypeLabel(type?: string): string {
       return 'Pekerjaan Tambahan';
     case 'ZERO_COMMITMENT_SUBMITTED':
       return 'Laporan 0 Komitmen';
+    case 'ZERO_COMMITMENT_APPROVED':
+      return 'Persetujuan 0 Komitmen';
+    case 'ZERO_COMMITMENT_REJECTED_REOPENED':
+      return 'Penolakan 0 Komitmen';
+    case 'ZERO_COMMITMENT_VIOLATION':
+      return 'Pelanggaran 0 Komitmen';
     case 'COMPLIANCE_PATTERN_ALERT':
       return 'Peringatan Kepatuhan';
     case 'TEST_SIMULATION':
@@ -539,6 +554,8 @@ function getNotificationPreview(message: string): string {
 
 const ACTION_BUTTON_LABELS: Record<string, string> = {
   '/admin/leaves': 'Buka Pencatatan Cuti Resmi',
+  '/compliance': 'Buka Antrean Kepatuhan',
+  '/dashboard': 'Buka Pulse Dashboard',
   '/blockers': 'Buka Antrean Eskalasi Blocker',
   '/daily/morning': 'Buka Morning Commitment',
   '/daily/additional-work': 'Buka Pekerjaan Tambahan',
@@ -551,16 +568,17 @@ const ACTION_BUTTON_LABELS: Record<string, string> = {
 };
 
 function getActionButtonLabel(actionUrl?: string): string {
-  if (!actionUrl) return 'Buka Halaman Terkait';
-  const basePath = actionUrl.split('?')[0];
-  if (ACTION_BUTTON_LABELS[actionUrl]) return ACTION_BUTTON_LABELS[actionUrl];
+  const normalized = normalizeLegacyActionUrl(actionUrl);
+  if (!normalized) return 'Buka Halaman Terkait';
+  const basePath = normalized.split('?')[0];
+  if (ACTION_BUTTON_LABELS[normalized]) return ACTION_BUTTON_LABELS[normalized];
   if (ACTION_BUTTON_LABELS[basePath]) return ACTION_BUTTON_LABELS[basePath];
   if (basePath === '/raise-blockers') return 'Lihat & Konfirmasi Tiket Saya';
   return 'Buka Halaman Terkait';
 }
 
 function resolveNotificationActionUrl(notif?: NotificationItem | null): string {
-  const raw = notif?.actionUrl;
+  const raw = normalizeLegacyActionUrl(notif?.actionUrl);
   if (!raw) return '';
   const basePath = raw.split('?')[0];
   const entityId = notif?.relatedEntityId ? String(notif.relatedEntityId).trim() : '';
