@@ -1504,13 +1504,13 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <!-- SECTION 1B: Jadwal Khusus Tanggal Merah, Akhir Pekan & Kelompok Diwajarkan Masuk -->
+      <!-- SECTION 2: Jadwal Tanggal Merah, Akhir Pekan & Kelompok Diwajarkan Masuk -->
       <section class="policy-section">
         <div class="policy-head">
           <div class="policy-head-info">
             <h2>
               <Calendar :size="18" />
-              <span>Jadwal Tanggal Merah, Akhir Pekan &amp; Kelompok Diwajarkan Masuk</span>
+              <span>2. Jadwal Tanggal Merah, Akhir Pekan &amp; Kelompok Diwajarkan Masuk</span>
             </h2>
             <p>Aturan batas jam pagi tersendiri untuk kelompok yang diwajarkan masuk di tanggal merah serta pengisian sukarela di Sabtu/Minggu dan hari libur resmi.</p>
           </div>
@@ -1569,13 +1569,13 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <!-- SECTION 2: Target Waktu Penanganan Kendala -->
+      <!-- SECTION 3: Target Waktu Penanganan Kendala -->
       <section class="policy-section">
         <div class="policy-head">
           <div class="policy-head-info">
             <h2>
               <AlertTriangle :size="18" />
-              <span>2. Target Waktu Respon &amp; Eskalasi Berjenjang Kendala</span>
+              <span>3. Target Waktu Respon &amp; Eskalasi Berjenjang Kendala</span>
             </h2>
             <p>Aturan batas waktu bagi penanggung jawab untuk menanggapi kendala di setiap jenjang wewenang sebelum dinaikkan ke pimpinan di atasnya.</p>
           </div>
@@ -1652,13 +1652,13 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <!-- SECTION 3: Carry-Over Threshold -->
+      <!-- SECTION 4: Carry-Over Threshold -->
       <section class="policy-section">
         <div class="policy-head">
           <div class="policy-head-info">
             <h2>
               <Layers :size="18" />
-              <span>3. Ambang Batas Carry-Over Berulang & Larangan Kunci GREEN</span>
+              <span>4. Ambang Batas Carry-Over Berulang & Larangan Kunci GREEN</span>
             </h2>
             <p>Aturan deteksi tugas berlanjut tanpa menghukum atau mengunci hak refleksi mandiri karyawan.</p>
           </div>
@@ -1708,13 +1708,13 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <!-- SECTION 4: Zero-Commitment Policy -->
+      <!-- SECTION 5: Zero-Commitment & Batas Komitmen per Divisi -->
       <section class="policy-section">
         <div class="policy-head">
           <div class="policy-head-info">
             <h2>
               <CheckCircle2 :size="18" />
-              <span>4. Kebijakan Hari Bebas Komitmen (Zero-Commitment)</span>
+              <span>5. Kebijakan Hari Bebas Komitmen (Zero-Commitment) &amp; Batas Komitmen per Divisi</span>
             </h2>
             <p>Pengaturan toleransi hari kerja tanpa komitmen terencana untuk skenario pelatihan atau penugasan khusus.</p>
           </div>
@@ -1782,13 +1782,13 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <!-- SECTION 5: Effective Date & Anti-Backdating -->
+      <!-- SECTION 6: Effective Date & Anti-Backdating -->
       <section class="policy-section">
         <div class="policy-head">
           <div class="policy-head-info">
             <h2>
               <ShieldAlert :size="18" />
-              <span>5. Penegakan Tanggal Efektif & Larangan Ubah Surut (Anti-Backdating)</span>
+              <span>6. Penegakan Tanggal Efektif & Larangan Ubah Surut (Anti-Backdating)</span>
             </h2>
             <p>Aturan integritas data legal agar histori performa masa lampau tidak dapat diubah surut.</p>
           </div>
@@ -1820,13 +1820,13 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <!-- SECTION 6: Jendela Pengajuan Koreksi & Pengingat Otomatis -->
+      <!-- SECTION 7: Jendela Pengajuan Koreksi & Pengingat Otomatis -->
       <section class="policy-section" id="secCorrectionAndReminder">
         <div class="policy-head">
           <div class="policy-head-info">
             <h2>
               <Bell :size="18" />
-              <span>6. Jendela Pengajuan Koreksi &amp; Ambang Pengingat Otomatis</span>
+              <span>7. Jendela Pengajuan Koreksi &amp; Ambang Pengingat Otomatis</span>
             </h2>
             <p>Pengaturan batas hari kerja pengajuan koreksi komitmen/evaluasi serta jadwal pengingat otomatis sebelum tenggat.</p>
           </div>
@@ -1913,7 +1913,94 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <!-- 7. Penugasan Pemilik Kebijakan (Policy Owners) -->
+      <!-- Daftar Hari Libur Kantor (CompanyHoliday) -->
+      <section
+        class="policy-section"
+        aria-label="Daftar Hari Libur Kantor"
+        data-testid="company-holidays-section"
+      >
+        <div class="policy-head">
+          <div class="policy-head-info">
+            <div class="policy-title-row">
+              <Calendar :size="20" class="policy-icon" />
+              <h2>Daftar Hari Libur Kantor &amp; Tanggal Merah</h2>
+              <span class="badge badge-info">{{ holidays.length }} Tanggal Terdaftar</span>
+            </div>
+            <p class="policy-desc">
+              Tanggal libur resmi yang didaftarkan di sini otomatis dilewati dalam perhitungan batas waktu Mode Jam Kerja dan rekap hari kerja harian.
+            </p>
+          </div>
+        </div>
+        <div class="policy-body">
+          <form
+            v-if="canManageHolidays"
+            class="holiday-add-form"
+            @submit.prevent="submitCompanyHoliday"
+          >
+            <input
+              v-model="newHolidayDate"
+              type="date"
+              class="input-control holiday-date-input"
+              aria-label="Tanggal hari libur"
+              data-testid="input-holiday-date"
+              required
+            />
+            <input
+              v-model="newHolidayName"
+              type="text"
+              class="input-control holiday-name-input"
+              placeholder="Nama hari libur (mis. Hari Raya Natal / Cuti Bersama)..."
+              aria-label="Nama hari libur"
+              data-testid="input-holiday-name"
+              required
+            />
+            <button
+              type="submit"
+              class="btn btn-primary"
+              data-testid="btn-add-holiday"
+              :disabled="holidaySubmitting"
+            >
+              <Plus :size="15" />
+              <span>{{ holidaySubmitting ? 'Menyimpan...' : 'Tambah Libur' }}</span>
+            </button>
+          </form>
+          <p v-if="holidayError" class="holiday-error-msg">{{ holidayError }}</p>
+
+          <div v-if="holidays.length === 0" class="empty-owners-box mt-2">
+            <span class="text-muted">Belum ada hari libur kantor tambahan yang tercatat.</span>
+          </div>
+          <div v-else class="table-card mt-2">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Tanggal</th>
+                  <th>Keterangan Hari Libur</th>
+                  <th v-if="canManageHolidays" style="text-align: right;">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="hol in holidays" :key="hol.id">
+                  <td><strong>{{ formatDateWib(hol.holidayDate) }}</strong></td>
+                  <td>{{ hol.holidayName }}</td>
+                  <td v-if="canManageHolidays" style="text-align: right;">
+                    <button
+                      type="button"
+                      class="btn-inline-danger"
+                      :data-testid="`btn-delete-holiday-${hol.id}`"
+                      @click="removeCompanyHoliday(hol.id)"
+                    >
+                      <Trash2 :size="13" />
+                      <span>Hapus</span>
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Penugasan Pemilik Kebijakan (Policy Owners) -->
       <section class="policy-section policy-owners-section" aria-label="Penugasan Pemilik Kebijakan (Policy Owners)">
         <div class="policy-head">
           <div class="policy-head-info">
@@ -2029,93 +2116,6 @@ onUnmounted(() => {
               </tr>
             </tbody>
           </table>
-        </div>
-      </section>
-
-      <!-- Daftar Hari Libur Kantor (CompanyHoliday) -->
-      <section
-        class="policy-section"
-        aria-label="Daftar Hari Libur Kantor"
-        data-testid="company-holidays-section"
-      >
-        <div class="policy-head">
-          <div class="policy-head-info">
-            <div class="policy-title-row">
-              <Calendar :size="20" class="policy-icon" />
-              <h2>Daftar Hari Libur Kantor &amp; Tanggal Merah</h2>
-              <span class="badge badge-info">{{ holidays.length }} Tanggal Terdaftar</span>
-            </div>
-            <p class="policy-desc">
-              Tanggal libur resmi yang didaftarkan di sini otomatis dilewati dalam perhitungan batas waktu Mode Jam Kerja dan rekap hari kerja harian.
-            </p>
-          </div>
-        </div>
-        <div class="policy-body">
-          <form
-            v-if="canManageHolidays"
-            class="holiday-add-form"
-            @submit.prevent="submitCompanyHoliday"
-          >
-            <input
-              v-model="newHolidayDate"
-              type="date"
-              class="input-control holiday-date-input"
-              aria-label="Tanggal hari libur"
-              data-testid="input-holiday-date"
-              required
-            />
-            <input
-              v-model="newHolidayName"
-              type="text"
-              class="input-control holiday-name-input"
-              placeholder="Nama hari libur (mis. Hari Raya Natal / Cuti Bersama)..."
-              aria-label="Nama hari libur"
-              data-testid="input-holiday-name"
-              required
-            />
-            <button
-              type="submit"
-              class="btn btn-primary"
-              data-testid="btn-add-holiday"
-              :disabled="holidaySubmitting"
-            >
-              <Plus :size="15" />
-              <span>{{ holidaySubmitting ? 'Menyimpan...' : 'Tambah Libur' }}</span>
-            </button>
-          </form>
-          <p v-if="holidayError" class="holiday-error-msg">{{ holidayError }}</p>
-
-          <div v-if="holidays.length === 0" class="empty-owners-box mt-2">
-            <span class="text-muted">Belum ada hari libur kantor tambahan yang tercatat.</span>
-          </div>
-          <div v-else class="table-card mt-2">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Tanggal</th>
-                  <th>Keterangan Hari Libur</th>
-                  <th v-if="canManageHolidays" style="text-align: right;">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="hol in holidays" :key="hol.id">
-                  <td><strong>{{ formatDateWib(hol.holidayDate) }}</strong></td>
-                  <td>{{ hol.holidayName }}</td>
-                  <td v-if="canManageHolidays" style="text-align: right;">
-                    <button
-                      type="button"
-                      class="btn-inline-danger"
-                      :data-testid="`btn-delete-holiday-${hol.id}`"
-                      @click="removeCompanyHoliday(hol.id)"
-                    >
-                      <Trash2 :size="13" />
-                      <span>Hapus</span>
-                    </button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
         </div>
       </section>
 

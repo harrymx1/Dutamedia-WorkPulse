@@ -74,14 +74,21 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
     });
 
     expect(wrapper.text()).toContain('1. Jam Kerja, Batas Pengiriman & Penguncian Cut-Off');
-    expect(wrapper.text()).toContain('2. Target Waktu Respon & Eskalasi Berjenjang Kendala');
+    expect(wrapper.text()).toContain('2. Jadwal Tanggal Merah, Akhir Pekan & Kelompok Diwajarkan Masuk');
+    expect(wrapper.text()).toContain('3. Target Waktu Respon & Eskalasi Berjenjang Kendala');
     expect(wrapper.text()).toContain('Batas Respon Jenjang Pertama');
     expect(wrapper.text()).toContain('Batas Penanganan Jenjang Lanjutan');
     expect(wrapper.text()).toContain('Batas Waktu Naik ke Atasan Berikutnya');
     expect(wrapper.text()).toContain('Jam Kerja Perhitungan Waktu');
-    expect(wrapper.text()).toContain('3. Ambang Batas Carry-Over Berulang & Larangan Kunci GREEN');
-    expect(wrapper.text()).toContain('4. Kebijakan Hari Bebas Komitmen (Zero-Commitment)');
-    expect(wrapper.text()).toContain('5. Penegakan Tanggal Efektif & Larangan Ubah Surut (Anti-Backdating)');
+    expect(wrapper.text()).toContain('4. Ambang Batas Carry-Over Berulang & Larangan Kunci GREEN');
+    expect(wrapper.text()).toContain('5. Kebijakan Hari Bebas Komitmen (Zero-Commitment) & Batas Komitmen per Divisi');
+    expect(wrapper.text()).toContain('6. Penegakan Tanggal Efektif & Larangan Ubah Surut (Anti-Backdating)');
+    expect(wrapper.text()).toContain('7. Jendela Pengajuan Koreksi & Ambang Pengingat Otomatis');
+    // Daftar Hari Libur Kantor berada di atas Penugasan Pemilik Kebijakan
+    const fullText = wrapper.text();
+    expect(fullText.indexOf('Daftar Hari Libur Kantor & Tanggal Merah')).toBeLessThan(
+      fullText.indexOf('Penugasan Pemilik Kebijakan (Policy Owners)'),
+    );
     expect(wrapper.text()).not.toContain('DEC-002');
     expect(wrapper.text()).not.toContain('DEC-003');
     expect(wrapper.text()).not.toContain('DEC-004');
@@ -493,7 +500,7 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    expect(wrapper.text()).toContain('6. Jendela Pengajuan Koreksi & Ambang Pengingat Otomatis');
+    expect(wrapper.text()).toContain('7. Jendela Pengajuan Koreksi & Ambang Pengingat Otomatis');
     expect(wrapper.text()).toContain('Batas Jendela Pengajuan Koreksi');
     expect(wrapper.text()).toContain('Pengingat Komitmen Pagi');
     expect(wrapper.text()).toContain('Pengingat Evaluasi Sore (EOD)');
