@@ -23,8 +23,15 @@ interface ComplianceEventItem {
   followUpStatus: string;
   followUpManagerNoteId?: string;
   user: { id: string; fullName: string; email: string };
+  dailyRecord?: {
+    id: string;
+    zeroCommitmentReviewStatus?: string | null;
+    zeroCommitmentReviewNote?: string | null;
+    zeroCommitmentReason?: string | null;
+  } | null;
   followUpManagerNote?: {
     id: string;
+    noteType?: 'COACHING' | 'RECOGNITION' | 'CORRECTIVE';
     content: string;
     authorUser: { fullName: string };
   };
@@ -52,6 +59,7 @@ const statusFilter = ref<string>('ALL');
 const isAddressModalOpen = ref(false);
 const selectedEvent = ref<ComplianceEventItem | null>(null);
 const managerNoteIdInput = ref('');
+const selectedNoteType = ref<'COACHING' | 'CORRECTIVE'>('COACHING');
 const submittingAddress = ref(false);
 
 // Toast
@@ -95,13 +103,44 @@ const filteredEvents = computed(() => {
   });
 });
 
+function isRejectedZeroCommitment(event: ComplianceEventItem | null | undefined): boolean {
+  if (!event) return false;
+  return (
+    event.stage === 'NO_SUBMISSION' &&
+    event.dailyRecord?.zeroCommitmentReviewStatus === 'REJECTED_VIOLATION'
+  );
+}
+
+function resolveDefaultNoteType(event: ComplianceEventItem): 'COACHING' | 'CORRECTIVE' {
+  if (event.followUpManagerNote?.noteType === 'CORRECTIVE') return 'CORRECTIVE';
+  if (event.followUpManagerNote?.noteType === 'COACHING') return 'COACHING';
+  if (
+    isRejectedZeroCommitment(event) ||
+    event.stage === 'RECORDED_WARNING' ||
+    event.stage === 'FORMAL_HR_ESCALATION'
+  ) {
+    return 'CORRECTIVE';
+  }
+  return 'COACHING';
+}
+
+function formatNoteTypeLabel(noteType?: string): string {
+  if (noteType === 'CORRECTIVE') return 'Tindakan Korektif';
+  if (noteType === 'RECOGNITION') return 'Apresiasi';
+  return 'Bimbingan';
+}
+
 function openAddressModal(event: ComplianceEventItem) {
   selectedEvent.value = event;
   managerNoteIdInput.value = event.followUpManagerNote?.content || '';
+  selectedNoteType.value = resolveDefaultNoteType(event);
   isAddressModalOpen.value = true;
 }
 
-function formatStageLabel(stage: string): string {
+function formatStageLabel(stage: string, event?: ComplianceEventItem): string {
+  if (event && isRejectedZeroCommitment(event)) {
+    return '0 Komitmen Ditolak (Pelanggaran)';
+  }
   switch (stage) {
     case 'PATTERN_FLAG_3X':
       return 'Pola Terlambat 3x';
@@ -143,6 +182,7 @@ async function submitAddressCompliance() {
       method: 'POST',
       body: JSON.stringify({
         managerNoteId: trimmedNote,
+        noteType: selectedNoteType.value,
       }),
     });
 
@@ -188,6 +228,15 @@ onMounted(() => {
 
       <!-- Top Metric Cards -->
       <div class="metrics-grid">
+        <div class="metric-card slate">
+          <div class="metric-top">
+            <span class="metric-title">Tidak Check-in / 0 Komitmen</span>
+            <AlertCircle :size="20" class="metric-icon" />
+          </div>
+          <div class="metric-value">{{ summary?.noSubmissionCount ?? 0 }}</div>
+          <div class="metric-sub">Tidak mengisi laporan atau 0 Komitmen ditolak atasan</div>
+        </div>
+
         <div class="metric-card amber">
           <div class="metric-top">
             <span class="metric-title">Pola 3x (Stage 1)</span>
@@ -221,7 +270,7 @@ onMounted(() => {
             <AlertCircle :size="20" class="metric-icon" />
           </div>
           <div class="metric-value">{{ summary?.openCount ?? 0 }}</div>
-          <div class="metric-sub">Peristiwa kepatuhan membutuhkan tindak lanjut</div>
+          <div class="metric-sub">Total peristiwa kepatuhan yang masih menunggu tindak lanjut</div>
         </div>
       </div>
 
@@ -236,7 +285,7 @@ onMounted(() => {
                 <option value="PATTERN_FLAG_3X">Pola Terlambat 3x</option>
                 <option value="RECORDED_WARNING">Peringatan Tertulis</option>
                 <option value="FORMAL_HR_ESCALATION">Eskalasi Direksi</option>
-                <option value="NO_SUBMISSION">Tidak Check-in</option>
+                <option value="NO_SUBMISSION">Tidak Check-in / 0 Komitmen Ditolak</option>
               </select>
 
               <select v-model="statusFilter" class="filter-select">
@@ -285,9 +334,18 @@ onMounted(() => {
                   {{ formatDateWib(item.eventDate) }}
                 </td>
                 <td class="col-stage">
-                  <span class="stage-badge" :class="item.stage.toLowerCase()">
-                    {{ formatStageLabel(item.stage) }}
+                  <span
+                    class="stage-badge"
+                    :class="isRejectedZeroCommitment(item) ? 'rejected_zero' : item.stage.toLowerCase()"
+                  >
+                    {{ formatStageLabel(item.stage, item) }}
                   </span>
+                  <div
+                    v-if="isRejectedZeroCommitment(item) && item.dailyRecord?.zeroCommitmentReviewNote"
+                    class="stage-sub-note"
+                  >
+                    Catatan atasan: "{{ item.dailyRecord.zeroCommitmentReviewNote }}"
+                  </div>
                 </td>
                 <td class="col-status">
                   <span
@@ -299,10 +357,18 @@ onMounted(() => {
                 </td>
                 <td class="col-note">
                   <div v-if="item.followUpManagerNote" class="linked-note">
-                    <strong>{{ item.followUpManagerNote.authorUser?.fullName }}:</strong>
+                    <div class="linked-note-head">
+                      <span
+                        class="note-type-pill"
+                        :class="item.followUpManagerNote.noteType === 'CORRECTIVE' ? 'corrective' : 'coaching'"
+                      >
+                        {{ formatNoteTypeLabel(item.followUpManagerNote.noteType) }}
+                      </span>
+                      <strong>{{ item.followUpManagerNote.authorUser?.fullName }}:</strong>
+                    </div>
                     <span>{{ item.followUpManagerNote.content }}</span>
                   </div>
-                  <span v-else class="no-note-text">Belum ada catatan pembinaan</span>
+                  <span v-else class="no-note-text">Belum ada catatan tindak lanjut</span>
                 </td>
                 <td class="col-action">
                   <button
@@ -332,8 +398,45 @@ onMounted(() => {
         </div>
         <div class="modal-body">
           <p class="modal-hint">
-            Tuliskan ringkasan pembinaan atau langkah tindak lanjut bersama atasan langsung karyawan (<strong>{{ selectedEvent?.user.fullName }}</strong>). Karyawan terkait juga akan menerima pemberitahuan di halaman Notifikasi.
+            Tuliskan ringkasan tindak lanjut untuk <strong>{{ selectedEvent?.user.fullName }}</strong>
+            <span v-if="selectedEvent"> ({{ formatStageLabel(selectedEvent.stage, selectedEvent) }})</span>.
+            Catatan ini akan otomatis tersimpan di halaman <strong>Catatan Coaching</strong> milik karyawan sesuai jenis yang Anda pilih dan dikirim ke halaman Notifikasi.
           </p>
+          <div class="form-group">
+            <label>Jenis Catatan di Catatan Coaching <span class="req">*</span></label>
+            <div class="note-type-choices" role="radiogroup" aria-label="Jenis Catatan Tindak Lanjut">
+              <label
+                class="note-type-choice coaching"
+                :class="{ selected: selectedNoteType === 'COACHING' }"
+              >
+                <input
+                  v-model="selectedNoteType"
+                  type="radio"
+                  value="COACHING"
+                  data-testid="radio-note-type-coaching"
+                />
+                <div>
+                  <strong>Bimbingan</strong>
+                  <small>Klarifikasi &amp; pendampingan jika terjadi kendala wajar.</small>
+                </div>
+              </label>
+              <label
+                class="note-type-choice corrective"
+                :class="{ selected: selectedNoteType === 'CORRECTIVE' }"
+              >
+                <input
+                  v-model="selectedNoteType"
+                  type="radio"
+                  value="CORRECTIVE"
+                  data-testid="radio-note-type-corrective"
+                />
+                <div>
+                  <strong>Tindakan Korektif</strong>
+                  <small>Pencatatan pelanggaran disiplin &amp; langkah perbaikan tegas.</small>
+                </div>
+              </label>
+            </div>
+          </div>
           <div class="form-group">
             <label for="followUpNoteInput">Catatan Tindak Lanjut / Pembinaan <span class="req">*</span></label>
             <textarea
@@ -341,7 +444,7 @@ onMounted(() => {
               v-model="managerNoteIdInput"
               rows="4"
               minlength="5"
-              placeholder="Tuliskan ringkasan pembinaan atau langkah tindak lanjut bersama atasan (minimal 5 karakter)..."
+              placeholder="Tuliskan ringkasan pembinaan atau tindakan korektif bersama atasan (minimal 5 karakter)..."
             ></textarea>
           </div>
         </div>
@@ -461,8 +564,8 @@ h1 {
 
 .metrics-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 14px;
   margin-bottom: 24px;
 }
 
@@ -470,9 +573,10 @@ h1 {
   background: #fff;
   border: 1px solid #DCE7E2;
   border-radius: 12px;
-  padding: 16px 20px;
+  padding: 16px 18px;
 }
 
+.metric-card.slate { border-left: 4px solid #475569; }
 .metric-card.amber { border-left: 4px solid #D97706; }
 .metric-card.red { border-left: 4px solid #DC2626; }
 .metric-card.dark-red { border-left: 4px solid #7F1D1D; }
@@ -496,6 +600,7 @@ h1 {
   margin: 6px 0 2px;
 }
 
+.slate .metric-value { color: #334155; }
 .amber .metric-value { color: #92400E; }
 .red .metric-value { color: #991B1B; }
 .dark-red .metric-value { color: #7F1D1D; }
@@ -599,7 +704,91 @@ h1 {
 .stage-badge.recorded_warning { background: #FEE2E2; color: #991B1B; }
 .stage-badge.formal_hr_escalation { background: #7F1D1D; color: #fff; }
 .stage-badge.no_submission { background: #EFF5F2; color: #5C6E68; }
+.stage-badge.rejected_zero { background: #FEE2E2; color: #991B1B; }
 .stage-badge.coaching_logged { background: #E0F2FE; color: #075985; }
+
+.stage-sub-note {
+  margin-top: 4px;
+  font-size: 11px;
+  color: #66736E;
+  white-space: normal;
+  max-width: 220px;
+  line-height: 1.35;
+}
+
+.linked-note-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+  flex-wrap: wrap;
+}
+
+.note-type-pill {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.note-type-pill.coaching {
+  background: #E6F4EE;
+  color: #00674D;
+}
+
+.note-type-pill.corrective {
+  background: #FEE2E2;
+  color: #991B1B;
+}
+
+.note-type-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.note-type-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1.5px solid #DCE7E2;
+  background: #fff;
+  cursor: pointer;
+  margin-bottom: 0;
+  font-weight: 500;
+}
+
+.note-type-choice input {
+  margin-top: 2px;
+}
+
+.note-type-choice strong {
+  display: block;
+  font-size: 12.5px;
+  margin-bottom: 2px;
+}
+
+.note-type-choice small {
+  display: block;
+  font-size: 11px;
+  color: #5C6E68;
+  line-height: 1.35;
+}
+
+.note-type-choice.coaching.selected {
+  border-color: #00674D;
+  background: #E6F4EE;
+  color: #00674D;
+}
+
+.note-type-choice.corrective.selected {
+  border-color: #DC2626;
+  background: #FEF2F2;
+  color: #991B1B;
+}
 
 .status-pill {
   font-size: 11px;
@@ -879,6 +1068,10 @@ textarea:focus {
   .modal-foot {
     flex-direction: column-reverse;
     align-items: stretch;
+  }
+
+  .note-type-choices {
+    grid-template-columns: 1fr;
   }
 
   .modal-foot .btn-primary,

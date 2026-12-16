@@ -3,7 +3,14 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { ClockService } from '../../common/time/clock.service';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
-import { CanonicalRole, ComplianceEventStage, NotificationChannel, UserStatus } from '@prisma/client';
+import {
+  CanonicalRole,
+  ComplianceEventStage,
+  ManagerNoteType,
+  NotificationChannel,
+  UserStatus,
+  ZeroCommitmentReviewStatus,
+} from '@prisma/client';
 
 @Injectable()
 export class ComplianceService {
@@ -36,12 +43,14 @@ export class ComplianceService {
   }
 
   /**
-   * Menindaklanjuti peristiwa kepatuhan dengan menautkan atau membuat catatan pembinaan manajerial.
+   * Menindaklanjuti peristiwa kepatuhan dengan menautkan, memperbarui, atau membuat
+   * catatan di Catatan Coaching (Bimbingan / Tindakan Korektif).
    */
   async addressComplianceEvent(
     eventId: string,
     followUpManagerNoteId: string,
     actorUserId?: string,
+    requestedNoteType?: string,
   ) {
     const cleanInput = followUpManagerNoteId?.trim() || '';
     const isUuid =
@@ -56,8 +65,30 @@ export class ComplianceService {
       });
     }
 
+    if (
+      requestedNoteType !== undefined &&
+      requestedNoteType !== null &&
+      requestedNoteType !== '' &&
+      requestedNoteType !== ManagerNoteType.COACHING &&
+      requestedNoteType !== ManagerNoteType.CORRECTIVE
+    ) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message:
+          'Jenis catatan tindak lanjut kepatuhan hanya boleh Bimbingan (COACHING) atau Tindakan Korektif (CORRECTIVE).',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
     const event = await this.prisma.complianceEvent.findUnique({
       where: { id: eventId },
+      include: {
+        dailyRecord: {
+          select: {
+            zeroCommitmentReviewStatus: true,
+          },
+        },
+      },
     });
 
     if (!event) {
@@ -67,6 +98,21 @@ export class ComplianceService {
         statusCode: HttpStatus.NOT_FOUND,
       });
     }
+
+    const isViolationDefault =
+      event.stage === ComplianceEventStage.RECORDED_WARNING ||
+      event.stage === ComplianceEventStage.FORMAL_HR_ESCALATION ||
+      event.dailyRecord?.zeroCommitmentReviewStatus ===
+        ZeroCommitmentReviewStatus.REJECTED_VIOLATION;
+
+    const resolvedNoteType: ManagerNoteType =
+      requestedNoteType === ManagerNoteType.CORRECTIVE
+        ? ManagerNoteType.CORRECTIVE
+        : requestedNoteType === ManagerNoteType.COACHING
+          ? ManagerNoteType.COACHING
+          : isViolationDefault
+            ? ManagerNoteType.CORRECTIVE
+            : ManagerNoteType.COACHING;
 
     let noteId: string | null = null;
 
@@ -86,7 +132,27 @@ export class ComplianceService {
         }
       }
 
-      // Jika input adalah teks bebas (bukan UUID) atau ID tidak ditemukan di DB, buatkan rekaman ManagerNote baru
+      // Jika peristiwa sudah memiliki catatan tertaut & HRGA sedang mengubah teks/jenisnya, perbarui catatan tertaut agar tidak menggandakan entri di Catatan Coaching
+      if (
+        !noteId &&
+        event.followUpManagerNoteId &&
+        this.prisma.managerNote.update
+      ) {
+        try {
+          const updatedNote = await this.prisma.managerNote.update({
+            where: { id: event.followUpManagerNoteId },
+            data: {
+              content: cleanInput,
+              noteType: resolvedNoteType,
+            },
+          });
+          noteId = updatedNote.id;
+        } catch {
+          // Fallback ke pembuatan catatan baru bila ID lama tidak valid
+        }
+      }
+
+      // Jika input adalah teks bebas (bukan UUID) atau belum ada catatan tertaut, buatkan rekaman ManagerNote baru
       if (!noteId && this.prisma.managerNote.create) {
         try {
           let resolvedAuthorId: string = actorUserId || '';
@@ -108,7 +174,7 @@ export class ComplianceService {
             data: {
               subjectUserId: event.userId,
               authorUserId: resolvedAuthorId,
-              noteType: 'COACHING',
+              noteType: resolvedNoteType,
               visibility: 'SHARED_WITH_EMPLOYEE',
               content: cleanInput,
             },
@@ -120,13 +186,18 @@ export class ComplianceService {
 
           if (this.prisma.notification?.create && event.userId) {
             const authorName = createdNote.authorUser?.fullName || 'Tim HRGA / Pimpinan';
+            const isCorrective = resolvedNoteType === ManagerNoteType.CORRECTIVE;
             await this.prisma.notification.create({
               data: {
                 recipientUserId: event.userId,
                 triggerType: 'MANAGER_NOTE_SHARED',
                 channel: NotificationChannel.IN_APP_CENTER,
-                title: 'Tindak Lanjut Kepatuhan & Pembinaan',
-                message: `${authorName} mencatat tindak lanjut kepatuhan: "${cleanInput}"`,
+                title: isCorrective
+                  ? 'Tindak Lanjut Kepatuhan (Tindakan Korektif)'
+                  : 'Tindak Lanjut Kepatuhan & Pembinaan',
+                message: isCorrective
+                  ? `${authorName} mencatat Tindakan Korektif atas peristiwa kepatuhan Anda: "${cleanInput}"`
+                  : `${authorName} mencatat tindak lanjut kepatuhan: "${cleanInput}"`,
                 actionUrl: '/notifications',
                 relatedEntityType: 'manager_notes',
                 relatedEntityId: createdNote.id,

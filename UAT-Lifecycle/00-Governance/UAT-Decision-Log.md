@@ -357,3 +357,20 @@
 - **Dampak Implementasi:** Menambah Tahap 2B (tabel Penanggung Jawab Kategori + data awal), mengubah `backend/src/daily/services/blocker.service.ts` (`resolveSuggestedOwner`), `backend/src/auth/guards/auth.guard.ts` (penanda `isCategoryOwner` agar staf penanggung jawab dapat membuka Antrean Blocker), serta menu/rute `frontend/src/router/` pada Tahap 4. Tidak mengubah susunan atasan akun yang sudah ada.
 
 ---
+
+### [DEC-015-UAT / DEC-018] Penetapan Status Waktu `Terlambat (LATE)` Mutlak pada Pengisian Ulang Komitmen Pagi Pasca-Penolakan `0 Komitmen`
+- **Decision ID:** `DEC-015-UAT` (Referensi Arsitektur: `DEC-018`)
+- **Tanggal:** 16/12/2026 — 09:04 WIB
+- **Pengambil Keputusan (Decision Maker):** Harry (Acceptance Owner)
+- **Konteks:** Pada pengujian langsung Fase 1.4 (**Uji 4 — Pemeriksaan `0 Komitmen`**), ketika karyawan mengajukan `0 Komitmen`, lalu atasan menolak dan memilih **`Tolak & Minta Isi Komitmen Sekarang`** (membuka ulang formulir selama 60 menit), pengiriman ulang komitmen oleh karyawan tercatat berstatus **`Terlambat (LATE)`** meskipun seluruh proses tersebut masih terjadi sebelum jam batas tepat waktu pagi (`09:00 WIB`). Muncul pertanyaan evaluasi apakah status tersebut sebaiknya tetap `LATE` secara mutlak atau mengikuti jam nyata saat pengiriman ulang.
+- **Opsi yang Dipertimbangkan:**
+  1. *Opsi A (Tetap `LATE` mutlak pada pengisian ulang pasca-penolakan `0 Komitmen`):* **Dipilih.**
+  2. *Opsi B (Mengikuti jam nyata saat pengiriman ulang — tetap `ON_TIME` jika masih sebelum `09:00 WIB`):* Ditolak.
+- **Keputusan Resmi yang Mengikat (`DEC-018`):** Memilih **Opsi A** — setiap pengisian ulang `Komitmen Pagi` dalam jendela pembukaan ulang 60 menit setelah pengajuan `0 Komitmen` ditolak atasan (`REJECTED_REOPENED`) **tetap dicatat berstatus `Terlambat (LATE)` secara mutlak**, berapa pun jam pengiriman ulangnya.
+- **Alasan (Rationale):**
+  1. **Mencegah penyalahgunaan fitur `0 Komitmen` untuk mengulur waktu:** tanpa aturan `LATE` mutlak, karyawan berpotensi mengirim `0 Komitmen` dulu menjelang batas pagi agar terhindar dari penguncian, lalu mengisi komitmen sesungguhnya belakangan dengan tetap mengincar status tepat waktu (`ON_TIME`).
+  2. **Mendorong kehati-hatian sebelum memilih `0 Komitmen`:** pengajuan `0 Komitmen` yang ditolak atasan menunjukkan karyawan belum menyiapkan komitmen kerja hariannya sejak awal, sehingga wajar hari tersebut tidak mendapat status tepat waktu (termasuk tidak mendapat bonus disiplin harian pada Sistem Poin).
+  3. **Konsistensi dan keadilan antar-karyawan:** status karyawan tidak bergantung pada kebetulan seberapa cepat atasan membuka dasbor (apakah atasan memeriksa sebelum atau sesudah pukul `09:00 WIB`).
+- **Dampak Implementasi:** Mempertahankan logika penentuan `morningTiming = TimingStatus.LATE` saat `isReopenedWindow === true` pada `backend/src/daily/services/daily.service.ts` dan ketentuan `K-04` pada `Dokumen-Rencana-Final-Launch/Rencana-Master-7-Fase-dan-Aturan-Wajib-Menuju-Launch.md`.
+
+---

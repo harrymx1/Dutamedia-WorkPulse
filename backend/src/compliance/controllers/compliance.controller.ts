@@ -49,11 +49,13 @@ export class ComplianceController {
     @Req() req: any,
     @Param('id') id: string,
     @Body('managerNoteId') managerNoteId: string,
+    @Body('noteType') noteType?: string,
   ) {
     return this.complianceService.addressComplianceEvent(
       id,
       managerNoteId,
       req.user?.id,
+      noteType,
     );
   }
 

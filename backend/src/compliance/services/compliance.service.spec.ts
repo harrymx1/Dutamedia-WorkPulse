@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ComplianceService } from './compliance.service';
-import { ComplianceEventStage, NotificationChannel } from '@prisma/client';
+import { ComplianceEventStage, ManagerNoteType, NotificationChannel, ZeroCommitmentReviewStatus } from '@prisma/client';
 import { AppException } from '../../common/exceptions/app.exception';
 
 describe('ComplianceService (WP-EP08 / HRGA Compliance Queue - Prototipe 11)', () => {
@@ -117,5 +117,106 @@ describe('ComplianceService (WP-EP08 / HRGA Compliance Queue - Prototipe 11)', (
         }),
       }),
     );
+  });
+
+  it('defaults to CORRECTIVE for rejected 0-commitment violation, allows choosing noteType, and rejects RECOGNITION', async () => {
+    mockPrisma.complianceEvent.findUnique.mockResolvedValue({
+      id: 'ev-zero-1',
+      userId: 'emp-bagas',
+      stage: ComplianceEventStage.NO_SUBMISSION,
+      followUpStatus: 'OPEN',
+      dailyRecord: {
+        zeroCommitmentReviewStatus: ZeroCommitmentReviewStatus.REJECTED_VIOLATION,
+      },
+    });
+    mockPrisma.managerNote = {
+      create: vi.fn().mockResolvedValue({
+        id: 'note-corr-1',
+        authorUserId: 'hrga-1',
+        noteType: ManagerNoteType.CORRECTIVE,
+        authorUser: { id: 'hrga-1', fullName: 'Dewi Lestari' },
+      }),
+      update: vi.fn(),
+    };
+    mockPrisma.notification = {
+      create: vi.fn().mockResolvedValue({ id: 'notif-corr-1' }),
+    };
+    mockPrisma.complianceEvent.update.mockResolvedValue({
+      id: 'ev-zero-1',
+      followUpStatus: 'ADDRESSED',
+      followUpManagerNoteId: 'note-corr-1',
+    });
+
+    await expect(
+      service.addressComplianceEvent(
+        'ev-zero-1',
+        'Catatan tidak boleh bertipe apresiasi',
+        'hrga-1',
+        ManagerNoteType.RECOGNITION,
+      ),
+    ).rejects.toThrowError(AppException);
+
+    await service.addressComplianceEvent(
+      'ev-zero-1',
+      'Teguran disiplin atas penolakan 0 komitmen tanpa dasar sah',
+      'hrga-1',
+    );
+
+    expect(mockPrisma.managerNote.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          noteType: ManagerNoteType.CORRECTIVE,
+          subjectUserId: 'emp-bagas',
+          authorUserId: 'hrga-1',
+        }),
+      }),
+    );
+    expect(mockPrisma.notification.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          title: 'Tindak Lanjut Kepatuhan (Tindakan Korektif)',
+        }),
+      }),
+    );
+  });
+
+  it('updates existing linked ManagerNote instead of creating a duplicate when editing follow-up', async () => {
+    mockPrisma.complianceEvent.findUnique.mockResolvedValue({
+      id: 'ev-edit-1',
+      userId: 'emp-1',
+      stage: ComplianceEventStage.NO_SUBMISSION,
+      followUpStatus: 'ADDRESSED',
+      followUpManagerNoteId: 'existing-note-id',
+      dailyRecord: null,
+    });
+    mockPrisma.managerNote = {
+      create: vi.fn(),
+      update: vi.fn().mockResolvedValue({
+        id: 'existing-note-id',
+        noteType: ManagerNoteType.CORRECTIVE,
+        content: 'Diperbarui menjadi tindakan korektif resmi',
+      }),
+    };
+    mockPrisma.complianceEvent.update.mockResolvedValue({
+      id: 'ev-edit-1',
+      followUpStatus: 'ADDRESSED',
+      followUpManagerNoteId: 'existing-note-id',
+    });
+
+    await service.addressComplianceEvent(
+      'ev-edit-1',
+      'Diperbarui menjadi tindakan korektif resmi',
+      'hrga-1',
+      ManagerNoteType.CORRECTIVE,
+    );
+
+    expect(mockPrisma.managerNote.update).toHaveBeenCalledWith({
+      where: { id: 'existing-note-id' },
+      data: {
+        content: 'Diperbarui menjadi tindakan korektif resmi',
+        noteType: ManagerNoteType.CORRECTIVE,
+      },
+    });
+    expect(mockPrisma.managerNote.create).not.toHaveBeenCalled();
   });
 });
