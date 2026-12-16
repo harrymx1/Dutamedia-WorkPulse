@@ -312,4 +312,28 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
     expect(body.involvedFunctions).not.toContain('Operations & Infrastructure');
     expect(body.involvedFunctions).not.toContain('R&D');
   });
+
+  it('displays PointTargetTier labels in org table and sends selected pointTargetTier on assignment submit', async () => {
+    const wrapper = mount(OrgMappingView, {
+      global: { plugins: [router] },
+    });
+
+    await flushPromises();
+    expect(wrapper.text()).toContain('Lead / Manager / Head / PM (500 poin)');
+    expect(wrapper.text()).toContain('Staf / Senior / Spesialis (500 poin)');
+
+    await wrapper.find('.header-actions .btn-primary').trigger('click');
+    await wrapper.find('#asg-title').setValue('Junior Backend Developer');
+    await wrapper.find('[data-testid="select-org-point-tier"]').setValue('JUNIOR_INTERN');
+    await wrapper.find('#asg-reason').setValue('Penugasan staf level Junior target 350 poin');
+    await wrapper.find('form').trigger('submit.prevent');
+    await flushPromises();
+
+    const postCall = fetchMock.mock.calls.find(
+      ([url, opts]) => String(url).includes('/v1/admin/organization/assignments') && opts?.method === 'POST',
+    );
+    expect(postCall).toBeDefined();
+    const sent = JSON.parse(String(postCall?.[1]?.body));
+    expect(sent.pointTargetTier).toBe('JUNIOR_INTERN');
+  });
 });

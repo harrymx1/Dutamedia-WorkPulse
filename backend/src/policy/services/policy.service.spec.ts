@@ -435,7 +435,7 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
       );
     });
 
-    it('runs one-time baseline sync for Direktur, Admin, and HRGA across all 7 categories even when 1 partial row already exists', async () => {
+    it('runs one-time baseline sync for Direktur, Admin, and HRGA across all 8 categories even when 1 partial row already exists', async () => {
       // Simulasikan penanda belum ada di audit_logs, dan baru ada 1 baris (Dewi Lestari pada CHECKIN_TIMING)
       mockPrisma.auditLog.findFirst.mockResolvedValue(null);
       mockPrisma.organizationalAssignment.findMany.mockResolvedValue([
@@ -454,8 +454,8 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
 
       await service.getPolicyOwners();
 
-      // 3 pemilik x 7 kategori = 21 total; 1 sudah ada -> 20 dibuat baru
-      expect(mockPrisma.policyOwnerAssignment.create).toHaveBeenCalledTimes(20);
+      // 3 pemilik x 8 kategori = 24 total; 1 sudah ada -> 23 dibuat baru
+      expect(mockPrisma.policyOwnerAssignment.create).toHaveBeenCalledTimes(23);
       expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -486,6 +486,7 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
         { userId: 'usr-adm', policyCategory: PolicyCategory.COMMITMENT_QUOTA },
         { userId: 'usr-adm', policyCategory: PolicyCategory.CORRECTION_WINDOW },
         { userId: 'usr-adm', policyCategory: PolicyCategory.NOTIFICATION_REMINDER_THRESHOLD },
+        { userId: 'usr-adm', policyCategory: PolicyCategory.POINT_SYSTEM },
       ]);
 
       await service.getPolicyOwners();
@@ -1258,6 +1259,88 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
       const recipients2 = sent2.map((r: any) => r.recipientUserId);
       expect(recipients2).toEqual(expect.arrayContaining(['usr-ops', 'usr-qa', 'usr-dir']));
       expect(sent2.find((r: any) => r.recipientUserId === 'usr-qa').message).toContain('21:00 → 20:00 WIB');
+    });
+
+    it('validates POINT_SYSTEM weight ordering & partial installments and emits clear Indonesian notification', async () => {
+      mockPrisma.policyOwnerAssignment.findFirst.mockResolvedValue({ id: 'own-pt' });
+
+      // Tolak jika cicilan Hari 1 + Hari 2 >= basePoints
+      await expect(
+        service.createPolicyVersion('usr-adm', {
+          category: PolicyCategory.POINT_SYSTEM,
+          configurationValues: {
+            validationMode: 'MODE_1_MANUAL',
+            pointsEffectiveStartDate: '2026-12-16',
+            basePoints: { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 },
+            partialInstallments: { LOW: [3, 2], MEDIUM: [3, 3], HIGH: [6, 6], VERY_HIGH: [9, 9] },
+          },
+          effectiveDate: '2026-12-16',
+          changeJustification: 'Uji validasi total cicilan melebihi poin dasar',
+        }),
+      ).rejects.toThrowError(AppException);
+
+      // Tolak jika urutan bobot tidak menanjak (LOW >= MEDIUM)
+      await expect(
+        service.createPolicyVersion('usr-adm', {
+          category: PolicyCategory.POINT_SYSTEM,
+          configurationValues: {
+            validationMode: 'MODE_1_MANUAL',
+            pointsEffectiveStartDate: '2026-12-16',
+            basePoints: { LOW: 12, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 },
+            partialInstallments: { LOW: [2, 0], MEDIUM: [3, 3], HIGH: [6, 6], VERY_HIGH: [9, 9] },
+          },
+          effectiveDate: '2026-12-16',
+          changeJustification: 'Uji validasi urutan bobot yang salah',
+        }),
+      ).rejects.toThrowError(AppException);
+
+      // Simpan konfigurasi POINT_SYSTEM yang sah
+      mockPrisma.policy.findFirst.mockResolvedValueOnce(null);
+      mockPrisma.policy.create.mockResolvedValueOnce({
+        id: 'pol-pt-1',
+        category: PolicyCategory.POINT_SYSTEM,
+        configurationValues: {
+          validationMode: 'MODE_1_MANUAL',
+          pointsEffectiveStartDate: '2026-12-16',
+          targetPointsJuniorIntern: 350,
+          targetPointsStaffSenior: 500,
+          targetPointsLeadManagement: 500,
+          basePoints: { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 },
+          partialInstallments: { LOW: [2, 0], MEDIUM: [3, 3], HIGH: [6, 6], VERY_HIGH: [9, 9] },
+          overtimeBonusPoints: 5,
+          holidayWorkBonusPoints: 5,
+          disciplineOnTimePoints: 2,
+        },
+        effectiveDate: new Date('2026-12-16'),
+        createdBy: { id: 'usr-adm', fullName: 'Sistem Administrator', email: 'admin@dutamedia.com' },
+      });
+      mockPrisma.policyOwnerAssignment.findMany.mockResolvedValueOnce([{ userId: 'usr-dir' }]);
+      mockPrisma.user.findMany.mockResolvedValueOnce([{ id: 'usr-emp' }]);
+      mockPrisma.notification.createMany.mockClear();
+
+      const saved = await service.createPolicyVersion('usr-adm', {
+        category: PolicyCategory.POINT_SYSTEM,
+        configurationValues: {
+          validationMode: 'MODE_1_MANUAL',
+          pointsEffectiveStartDate: '2026-12-16',
+          targetPointsJuniorIntern: 350,
+          targetPointsStaffSenior: 500,
+          targetPointsLeadManagement: 500,
+          basePoints: { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 },
+          partialInstallments: { LOW: [2, 0], MEDIUM: [3, 3], HIGH: [6, 6], VERY_HIGH: [9, 9] },
+          overtimeBonusPoints: 5,
+          holidayWorkBonusPoints: 5,
+          disciplineOnTimePoints: 2,
+        },
+        effectiveDate: '2026-12-16',
+        changeJustification: 'Aktivasi kebijakan angka dasar dan mode validasi sistem poin performa',
+      });
+
+      expect(saved.id).toBe('pol-pt-1');
+      const sentPt = mockPrisma.notification.createMany.mock.calls[0][0].data;
+      expect(sentPt[0].title).toBe('Perubahan Kebijakan Sistem Poin Performa');
+      expect(sentPt[0].message).toContain('Mode 1 (Pemeriksaan & Persetujuan Atasan)');
+      expect(sentPt[0].actionUrl).toBe('/daily/morning');
     });
   });
 });

@@ -601,6 +601,160 @@ export class PolicyService {
           'Ambang Peringatan Batas Waktu Kendala',
         );
       }
+      return;
+    }
+
+    if (category === PolicyCategory.POINT_SYSTEM) {
+      if (
+        cfg.validationMode !== undefined &&
+        cfg.validationMode !== 'MODE_1_MANUAL' &&
+        cfg.validationMode !== 'MODE_2_AI'
+      ) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Mode validasi bobot hanya boleh Mode 1 (Persetujuan Atasan) atau Mode 2 (Rekomendasi AI).',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
+      if (cfg.aiConfidenceThreshold !== undefined) {
+        assertIntInRange(
+          cfg.aiConfidenceThreshold,
+          50,
+          99,
+          'Batas Minimal Keyakinan Rekomendasi AI (%)',
+        );
+      }
+
+      if (cfg.pointsEffectiveStartDate !== undefined) {
+        if (
+          typeof cfg.pointsEffectiveStartDate !== 'string' ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(cfg.pointsEffectiveStartDate.trim())
+        ) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Tanggal Mulai Berlaku Sistem Poin harus berformat YYYY-MM-DD.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+      }
+
+      if (cfg.monthlyClosingWorkday !== undefined) {
+        assertIntInRange(
+          cfg.monthlyClosingWorkday,
+          1,
+          10,
+          'Hari Kerja Tutup Buku Akhir Bulan',
+        );
+      }
+
+      if (cfg.targetPointsJuniorIntern !== undefined) {
+        assertIntInRange(cfg.targetPointsJuniorIntern, 50, 2000, 'Target Bulanan Magang / Junior');
+      }
+      if (cfg.targetPointsStaffSenior !== undefined) {
+        assertIntInRange(cfg.targetPointsStaffSenior, 50, 2000, 'Target Bulanan Staf / Senior');
+      }
+      if (cfg.targetPointsLeadManagement !== undefined) {
+        assertIntInRange(cfg.targetPointsLeadManagement, 50, 2000, 'Target Bulanan Lead / Head / PM');
+      }
+
+      const fallbackPt = CANONICAL_POLICY_FALLBACKS[PolicyCategory.POINT_SYSTEM];
+      const base = {
+        ...fallbackPt.basePoints,
+        ...(cfg.basePoints && typeof cfg.basePoints === 'object' ? cfg.basePoints : {}),
+      };
+      const baseLow = assertIntInRange(base.LOW, 1, 200, 'Poin Dasar Low');
+      const baseMed = assertIntInRange(base.MEDIUM, 1, 200, 'Poin Dasar Medium');
+      const baseHigh = assertIntInRange(base.HIGH, 1, 200, 'Poin Dasar High');
+      const baseVeryHigh = assertIntInRange(base.VERY_HIGH, 1, 200, 'Poin Dasar Very High');
+
+      if (!(baseLow < baseMed && baseMed < baseHigh && baseHigh < baseVeryHigh)) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Urutan nilai poin dasar wajib menanjak: Low < Medium < High < Very High.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
+      const partial = {
+        ...fallbackPt.partialInstallments,
+        ...(cfg.partialInstallments && typeof cfg.partialInstallments === 'object'
+          ? cfg.partialInstallments
+          : {}),
+      };
+      const baseByWeight: Record<'LOW' | 'MEDIUM' | 'HIGH' | 'VERY_HIGH', number> = {
+        LOW: baseLow,
+        MEDIUM: baseMed,
+        HIGH: baseHigh,
+        VERY_HIGH: baseVeryHigh,
+      };
+      for (const wKey of ['LOW', 'MEDIUM', 'HIGH', 'VERY_HIGH'] as const) {
+        const pair = partial[wKey];
+        if (!Array.isArray(pair) || pair.length !== 2) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: `Cicilan Sebagian untuk bobot ${wKey} harus berisi tepat 2 angka (Hari 1 dan Hari 2).`,
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        const h1 = assertIntInRange(pair[0], 0, 199, `Cicilan Hari 1 (${wKey})`);
+        const h2 = assertIntInRange(pair[1], 0, 199, `Cicilan Hari 2 (${wKey})`);
+        if (h1 + h2 >= baseByWeight[wKey]) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: `Total cicilan Hari 1 + Hari 2 untuk bobot ${wKey} (${h1 + h2}) harus lebih kecil dari poin dasarnya (${baseByWeight[wKey]}) agar tetap ada sisa poin saat Selesai.`,
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+      }
+
+      const intChecks: Array<[any, number, number, string]> = [
+        [cfg.priorityBonusLowMedium, 0, 100, 'Bonus Prioritas Tinggi (Low/Medium)'],
+        [cfg.priorityBonusHighVeryHigh, 0, 100, 'Bonus Prioritas Tinggi (High/Very High)'],
+        [cfg.maxSelfHighPriorityPerDay, 1, 10, 'Batas Pilihan Prioritas Tinggi Sendiri per Hari'],
+        [cfg.disciplineOnTimePoints, 0, 20, 'Poin Disiplin Check-In Tepat Waktu'],
+        [cfg.overtimeBonusPoints, 0, 50, 'Tambahan Poin Lembur'],
+        [cfg.holidayWorkBonusPoints, 0, 50, 'Tambahan Poin Kerja Tanggal Merah'],
+        [cfg.blockerFastBonusLowMedium, 0, 50, 'Bonus Cepat Tanggap Blocker (Low/Medium)'],
+        [cfg.blockerFastBonusHighCritical, 0, 50, 'Bonus Cepat Tanggap Blocker (High/Critical)'],
+        [cfg.blockerCrossDivisionBonus, 0, 50, 'Bonus Bantuan Lintas Divisi'],
+        [cfg.blockerPartialSupportPoints, 0, 50, 'Poin Membantu Sebagian Blocker'],
+        [cfg.blockerAutoApproveWorkdays, 1, 10, 'Batas Hari Kerja Cair Otomatis Blocker'],
+        [cfg.penaltyNoSubmissionOneSession, 0, 50, 'Pengurangan Tidak Lapor 1 Sesi'],
+        [cfg.penaltyNoSubmissionFullDay, 0, 100, 'Pengurangan Tidak Lapor Seharian'],
+        [cfg.penaltyCarryOverPerDay, 0, 50, 'Pengurangan Tugas Berlanjut per Hari'],
+        [cfg.penaltyBlockerInternalPauseOverdue, 0, 50, 'Pengurangan Jeda Internal Lewat Janji'],
+        [cfg.penaltyHiddenRiskTeam, 0, 100, 'Pengurangan Menyembunyikan Risiko (Tim)'],
+        [cfg.penaltyHiddenRiskCritical, 0, 150, 'Pengurangan Menyembunyikan Risiko (Kritis)'],
+        [cfg.penaltyFakeOrSplitManipulation, 0, 100, 'Pengurangan Bukti Palsu / Manipulasi'],
+        [cfg.maxSelfLowTasksBeforeReview, 1, 20, 'Batas Tugas Low Buatan Sendiri Sebelum Diperiksa'],
+        [cfg.sameTopicLowTasksThreshold, 2, 10, 'Ambang Tugas Low Topik Sama per Hari'],
+        [cfg.abnormalNewHighPerDayThreshold, 1, 10, 'Ambang Tugas High Baru per Hari'],
+        [cfg.abnormalWeeklyHeavyRatioPercent, 20, 100, 'Ambang Porsi Tugas Berat Mingguan (%)'],
+        [cfg.minWeeklyTasksForHeavyRatio, 2, 20, 'Minimal Tugas Mingguan untuk Hitung Rasio'],
+        [cfg.managerManualAdjustmentLimit, 5, 100, 'Batas Penyesuaian Manual Head / Atasan'],
+        [cfg.pmProjectAdjustmentLimit, 5, 100, 'Batas Penyesuaian Proyek oleh PM'],
+        [cfg.disputeWindowWorkdays, 1, 10, 'Jendela Klarifikasi / Banding Karyawan (Hari Kerja)'],
+      ];
+      for (const [val, min, max, label] of intChecks) {
+        if (val !== undefined) {
+          assertIntInRange(val, min, max, label);
+        }
+      }
+
+      if (cfg.blockerBasePoints && typeof cfg.blockerBasePoints === 'object') {
+        assertIntInRange(cfg.blockerBasePoints.LOW ?? 8, 0, 100, 'Poin Blocker PIC (Low)');
+        assertIntInRange(cfg.blockerBasePoints.MEDIUM ?? 12, 0, 100, 'Poin Blocker PIC (Medium)');
+        assertIntInRange(cfg.blockerBasePoints.HIGH ?? 20, 0, 100, 'Poin Blocker PIC (High)');
+        assertIntInRange(cfg.blockerBasePoints.CRITICAL ?? 30, 0, 150, 'Poin Blocker PIC (Critical)');
+      }
+      if (cfg.penaltyBlockerSlaBreach && typeof cfg.penaltyBlockerSlaBreach === 'object') {
+        assertIntInRange(cfg.penaltyBlockerSlaBreach.LOW ?? 5, 0, 100, 'Pengurangan Blocker Telat (Low)');
+        assertIntInRange(cfg.penaltyBlockerSlaBreach.MEDIUM ?? 10, 0, 100, 'Pengurangan Blocker Telat (Medium)');
+        assertIntInRange(cfg.penaltyBlockerSlaBreach.HIGH ?? 15, 0, 100, 'Pengurangan Blocker Telat (High)');
+        assertIntInRange(cfg.penaltyBlockerSlaBreach.CRITICAL ?? 25, 0, 150, 'Pengurangan Blocker Telat (Critical)');
+      }
     }
   }
 
@@ -1745,6 +1899,35 @@ export class PolicyService {
       };
     }
 
+    if (category === PolicyCategory.POINT_SYSTEM) {
+      const modeLabel =
+        after.validationMode === 'MODE_2_AI'
+          ? 'Mode 2 (Rekomendasi Layanan AI + Pengaman Atasan)'
+          : 'Mode 1 (Pemeriksaan & Persetujuan Atasan)';
+      const intro = isEffectiveToday
+        ? `Mulai hari ini (${effDateLabel}, berlaku mulai sekarang), Aturan Angka & Mode Sistem Poin Performa telah diperbarui.`
+        : `Mulai ${effDateLabel}, Aturan Angka & Mode Sistem Poin Performa akan disesuaikan.`;
+
+      const baseAfter = after.basePoints || { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 };
+      const message = [
+        intro,
+        'Kategori Kebijakan: Aturan Angka & Mode Sistem Poin Performa',
+        `Mulai Berlaku: ${effectiveDisplay}`,
+        `Mode Validasi Bobot: ${modeLabel}`,
+        `Target Bulanan (20 Hari Kerja): Magang/Junior ${after.targetPointsJuniorIntern ?? 350} · Staf/Senior ${after.targetPointsStaffSenior ?? 500} · Lead/Head/PM ${after.targetPointsLeadManagement ?? 500}`,
+        `Poin Dasar Hasil Kerja: Low +${baseAfter.LOW ?? 5} · Medium +${baseAfter.MEDIUM ?? 10} · High +${baseAfter.HIGH ?? 20} · Very High +${baseAfter.VERY_HIGH ?? 30}`,
+        `Tambahan Waktu (Wajib Persetujuan Atasan): Lembur +${after.overtimeBonusPoints ?? 5} · Kerja Tanggal Merah (Karyawan Biasa) +${after.holidayWorkBonusPoints ?? 5} · Disiplin Tepat Waktu +${after.disciplineOnTimePoints ?? 2}/hari`,
+        `Alasan Perubahan: "${changeJustification}"`,
+        `Diubah Oleh: ${issuerName}`,
+      ].join('\n');
+
+      return {
+        title: 'Perubahan Kebijakan Sistem Poin Performa',
+        message,
+        actionUrl: '/daily/morning',
+      };
+    }
+
     const morningReminder = after.morningReminderMinutesBefore ?? 60;
     const eodReminder = after.eodReminderMinutesBefore ?? 60;
     const blockerWarnPct = after.slaWarningPercent ?? 75;
@@ -2204,6 +2387,8 @@ export class PolicyService {
         return 'Jendela Waktu Koreksi Mandiri';
       case PolicyCategory.NOTIFICATION_REMINDER_THRESHOLD:
         return 'Ambang Batas Pengingat & Notifikasi';
+      case PolicyCategory.POINT_SYSTEM:
+        return 'Aturan Angka & Mode Sistem Poin Performa';
       default:
         return String(category);
     }

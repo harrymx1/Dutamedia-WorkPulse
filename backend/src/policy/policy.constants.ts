@@ -336,6 +336,69 @@ export interface NotificationReminderConfig {
   slaWarningPercent: number;            // 75% durasi target penanganan kendala
 }
 
+export type PointValidationMode = 'MODE_1_MANUAL' | 'MODE_2_AI';
+
+export interface PointSystemPolicyConfig {
+  validationMode: PointValidationMode;
+  aiConfidenceThreshold: number;
+  pointsEffectiveStartDate: string;
+  isTrialPeriod: boolean;
+  monthlyClosingWorkday: number;
+  targetPointsJuniorIntern: number;
+  targetPointsStaffSenior: number;
+  targetPointsLeadManagement: number;
+  basePoints: {
+    LOW: number;
+    MEDIUM: number;
+    HIGH: number;
+    VERY_HIGH: number;
+  };
+  partialInstallments: {
+    LOW: [number, number];
+    MEDIUM: [number, number];
+    HIGH: [number, number];
+    VERY_HIGH: [number, number];
+  };
+  priorityBonusLowMedium: number;
+  priorityBonusHighVeryHigh: number;
+  maxSelfHighPriorityPerDay: number;
+  disciplineOnTimePoints: number;
+  overtimeBonusPoints: number;
+  holidayWorkBonusPoints: number;
+  blockerBasePoints: {
+    LOW: number;
+    MEDIUM: number;
+    HIGH: number;
+    CRITICAL: number;
+  };
+  blockerFastBonusLowMedium: number;
+  blockerFastBonusHighCritical: number;
+  blockerCrossDivisionBonus: number;
+  blockerPartialSupportPoints: number;
+  blockerAutoApproveWorkdays: number;
+  penaltyNoSubmissionOneSession: number;
+  penaltyNoSubmissionFullDay: number;
+  penaltyCarryOverPerDay: number;
+  penaltyBlockerSlaBreach: {
+    LOW: number;
+    MEDIUM: number;
+    HIGH: number;
+    CRITICAL: number;
+  };
+  penaltyBlockerInternalPauseOverdue: number;
+  penaltyHiddenRiskTeam: number;
+  penaltyHiddenRiskCritical: number;
+  penaltyFakeOrSplitManipulation: number;
+  maxSelfLowTasksBeforeReview: number;
+  sameTopicLowTasksThreshold: number;
+  abnormalNewHighPerDayThreshold: number;
+  abnormalWeeklyHeavyRatioPercent: number;
+  minWeeklyTasksForHeavyRatio: number;
+  managerManualAdjustmentLimit: number;
+  pmProjectAdjustmentLimit: number;
+  disputeWindowWorkdays: number;
+}
+
 export const CANONICAL_POLICY_FALLBACKS: Record<PolicyCategory, any> = {
   [PolicyCategory.CHECKIN_TIMING]: {
     morningOnTimeCutoff: '09:00',
@@ -391,5 +454,66 @@ export const CANONICAL_POLICY_FALLBACKS: Record<PolicyCategory, any> = {
     eodReminderMinutesBefore: 60,
     slaWarningPercent: 75,
   } as NotificationReminderConfig,
+
+  [PolicyCategory.POINT_SYSTEM]: {
+    validationMode: 'MODE_1_MANUAL',
+    aiConfidenceThreshold: 75,
+    pointsEffectiveStartDate: '2026-12-16',
+    isTrialPeriod: true,
+    monthlyClosingWorkday: 3,
+    targetPointsJuniorIntern: 350,
+    targetPointsStaffSenior: 500,
+    targetPointsLeadManagement: 500,
+    basePoints: {
+      LOW: 5,
+      MEDIUM: 10,
+      HIGH: 20,
+      VERY_HIGH: 30,
+    },
+    partialInstallments: {
+      LOW: [2, 0],
+      MEDIUM: [3, 3],
+      HIGH: [6, 6],
+      VERY_HIGH: [9, 9],
+    },
+    priorityBonusLowMedium: 5,
+    priorityBonusHighVeryHigh: 10,
+    maxSelfHighPriorityPerDay: 2,
+    disciplineOnTimePoints: 2,
+    overtimeBonusPoints: 5,
+    holidayWorkBonusPoints: 5,
+    blockerBasePoints: {
+      LOW: 8,
+      MEDIUM: 12,
+      HIGH: 20,
+      CRITICAL: 30,
+    },
+    blockerFastBonusLowMedium: 5,
+    blockerFastBonusHighCritical: 10,
+    blockerCrossDivisionBonus: 5,
+    blockerPartialSupportPoints: 5,
+    blockerAutoApproveWorkdays: 2,
+    penaltyNoSubmissionOneSession: 5,
+    penaltyNoSubmissionFullDay: 10,
+    penaltyCarryOverPerDay: 5,
+    penaltyBlockerSlaBreach: {
+      LOW: 5,
+      MEDIUM: 10,
+      HIGH: 15,
+      CRITICAL: 25,
+    },
+    penaltyBlockerInternalPauseOverdue: 10,
+    penaltyHiddenRiskTeam: 25,
+    penaltyHiddenRiskCritical: 50,
+    penaltyFakeOrSplitManipulation: 20,
+    maxSelfLowTasksBeforeReview: 5,
+    sameTopicLowTasksThreshold: 3,
+    abnormalNewHighPerDayThreshold: 2,
+    abnormalWeeklyHeavyRatioPercent: 60,
+    minWeeklyTasksForHeavyRatio: 5,
+    managerManualAdjustmentLimit: 30,
+    pmProjectAdjustmentLimit: 20,
+    disputeWindowWorkdays: 2,
+  } as PointSystemPolicyConfig,
 };
 

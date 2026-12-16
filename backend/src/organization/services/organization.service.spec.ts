@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { OrganizationService } from './organization.service';
-import { CanonicalFunction, CanonicalRole } from '@prisma/client';
+import { CanonicalFunction, CanonicalRole, EmploymentStatus, PointTargetTier } from '@prisma/client';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 
@@ -354,6 +354,79 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
         'admin-id',
       );
       expect(resUpward.id).toBe('asg-head-1');
+    });
+
+    it('resolves PointTargetTier defaults and validates INTERN / EXEMPT constraints cleanly', async () => {
+      // 1. Tolak EXEMPT untuk peran operasional (EMPLOYEE)
+      mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'usr-emp' });
+      await expect(
+        service.assignUser(
+          {
+            userId: 'usr-emp',
+            jobTitle: 'Backend Developer',
+            role: CanonicalRole.EMPLOYEE,
+            function: CanonicalFunction.Engineering,
+            pointTargetTier: PointTargetTier.EXEMPT,
+            effectiveDate: '2026-12-16',
+            assignmentReason: 'Tes tolak EXEMPT untuk staf operasional',
+          },
+          'admin-id',
+        ),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: expect.stringContaining('Manajemen Dispensasi'),
+      });
+
+      // 2. Tolak jika INTERN diberi tier selain JUNIOR_INTERN
+      mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'usr-intern' });
+      await expect(
+        service.assignUser(
+          {
+            userId: 'usr-intern',
+            jobTitle: 'Frontend Developer',
+            role: CanonicalRole.EMPLOYEE,
+            function: CanonicalFunction.Engineering,
+            employmentStatus: EmploymentStatus.INTERN,
+            pointTargetTier: PointTargetTier.STAFF_SENIOR,
+            effectiveDate: '2026-12-16',
+            endDate: '2027-03-16',
+            assignmentReason: 'Tes tolak STAFF_SENIOR untuk Intern',
+          },
+          'admin-id',
+        ),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: expect.stringContaining('Magang / Junior'),
+      });
+
+      // 3. Simpan EMPLOYEE Junior dengan pilihan eksplisit JUNIOR_INTERN
+      mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'usr-jr' });
+      mockPrisma.organizationalAssignment.findMany.mockResolvedValueOnce([]);
+      mockPrisma.organizationalAssignment.create.mockResolvedValueOnce({
+        id: 'asg-jr',
+        pointTargetTier: PointTargetTier.JUNIOR_INTERN,
+      });
+
+      const savedJr = await service.assignUser(
+        {
+          userId: 'usr-jr',
+          jobTitle: 'Junior QA Engineer',
+          role: CanonicalRole.EMPLOYEE,
+          function: CanonicalFunction.Quality,
+          pointTargetTier: PointTargetTier.JUNIOR_INTERN,
+          effectiveDate: '2026-12-16',
+          assignmentReason: 'Penetapan staf level Junior (target 350 poin)',
+        },
+        'admin-id',
+      );
+      expect(savedJr.pointTargetTier).toBe(PointTargetTier.JUNIOR_INTERN);
+      expect(mockPrisma.organizationalAssignment.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            pointTargetTier: PointTargetTier.JUNIOR_INTERN,
+          }),
+        }),
+      );
     });
   });
 });

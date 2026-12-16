@@ -36,6 +36,7 @@ import NotificationChannelSetupView from '../views/admin/NotificationChannelSetu
 import PulseDashboardView from '../views/dashboard/PulseDashboardView.vue';
 import ProjectRiskView from '../views/projects/ProjectRiskView.vue';
 import ExecutiveReportsView from '../views/reports/ExecutiveReportsView.vue';
+import WorkWeightExamplesView from '../views/points/WorkWeightExamplesView.vue';
 import AdminUserInvitationView from '../views/admin/AdminUserInvitationView.vue';
 import ErrorPageView from '../views/system/ErrorPageView.vue';
 
@@ -220,6 +221,12 @@ const routes: RouteRecordRaw[] = [
     path: '/reports',
     name: 'executive-reports',
     component: ExecutiveReportsView,
+    meta: { requiresAuth: true, roles: ['SYSTEM_ADMIN', 'CEO_MANAGEMENT', 'HEAD', 'HRGA'] },
+  },
+  {
+    path: '/point-examples',
+    name: 'point-examples',
+    component: WorkWeightExamplesView,
     meta: { requiresAuth: true, roles: ['SYSTEM_ADMIN', 'CEO_MANAGEMENT', 'HEAD', 'HRGA'] },
   },
   {

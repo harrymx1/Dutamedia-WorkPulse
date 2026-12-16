@@ -46,6 +46,7 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
         { path: '/admin/organization', component: { template: '<div>Org</div>' } },
         { path: '/admin/temporary-reviewers', component: { template: '<div>Reviewers</div>' } },
         { path: '/admin/users', component: { template: '<div>Users</div>' } },
+        { path: '/point-examples', component: { template: '<div>Point Examples</div>' } },
         { path: '/profile', component: { template: '<div>Profile</div>' } },
       ],
     });
@@ -1183,6 +1184,116 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
     const selectEl = wrapper.find('#select-cat').element as HTMLSelectElement;
     expect(selectEl.value).toBe('COMMITMENT_QUOTA');
     expect(wrapper.find('#select-cat').text()).toContain('Batas Komitmen Harian per Divisi');
+  });
+
+  it('renders Section 8 POINT_SYSTEM, shortcut to /point-examples, validates basePoints order, submits POST /policies, and formats audit trail in plain Indonesian', async () => {
+    const authStore = useAuthStore();
+    authStore.user = {
+      id: 'usr-adm',
+      email: 'admin@dutamedia.com',
+      fullName: 'Sistem Administrator',
+      role: 'SYSTEM_ADMIN',
+      status: 'ACTIVE',
+      isPolicyOwner: true,
+      ownedPolicyCategories: ['POINT_SYSTEM'],
+    } as any;
+
+    const fetchMock = vi.fn().mockImplementation((url: string, options?: any) => {
+      if (String(url).includes('/policies/audit')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: [
+              {
+                id: 'aud-pt-1',
+                timestamp: '2026-12-16T04:00:00.000Z',
+                actor: { fullName: 'Sistem Administrator', email: 'admin@dutamedia.com' },
+                actionCode: 'POLICY_VERSION_CREATED',
+                category: 'POINT_SYSTEM',
+                effectiveDate: '2026-12-16',
+                changeJustification: 'Aktivasi konfigurasi awal sistem poin performa',
+                valueBefore: null,
+                valueAfter: {
+                  validationMode: 'MODE_1_MANUAL',
+                  targetPointsJuniorIntern: 350,
+                  targetPointsStaffSenior: 500,
+                  basePoints: { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 },
+                  overtimeBonusPoints: 5,
+                  holidayWorkBonusPoints: 5,
+                },
+              },
+            ],
+          }),
+        });
+      }
+      if (String(url).includes('/policies/holidays')) {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: [] }) });
+      }
+      if (String(url).includes('/v1/admin/users') || String(url).includes('/v1/organization/users')) {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: { data: [] } }) });
+      }
+      if (String(url).includes('/policies') && options?.method === 'POST') {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: { id: 'pol-pt-new' } }) });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: {
+            policies: [],
+            owners: [
+              {
+                id: 'own-pt',
+                policyCategory: 'POINT_SYSTEM',
+                user: { id: 'usr-adm', fullName: 'Sistem Administrator', email: 'admin@dutamedia.com' },
+              },
+            ],
+          },
+        }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(PolicySettingsView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    expect(wrapper.find('[data-testid="point-system-section"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="link-point-examples"]').attributes('href')).toBe('/point-examples');
+    expect(wrapper.text()).toContain('8. Aturan Angka & Mode Sistem Poin Performa');
+    expect(wrapper.text()).toContain('Mode: Mode 1 (Persetujuan Atasan)');
+    expect(wrapper.text()).toContain('Target: 350/500');
+
+    await wrapper.find('[data-testid="btn-edit-section-point-system"]').trigger('click');
+    await wrapper.vm.$nextTick();
+
+    expect((wrapper.find('#select-cat').element as HTMLSelectElement).value).toBe('POINT_SYSTEM');
+    expect(wrapper.find('[data-testid="point-system-editor"]').exists()).toBe(true);
+
+    // Uji validasi urutan poin dasar yang salah (Low = 15 >= Medium = 10)
+    await wrapper.find('[data-testid="input-pt-base-low"]').setValue(15);
+    await wrapper.find('#input-reason').setValue('Uji ubah konfigurasi aturan angka sistem poin');
+    await wrapper.find('.modal-form').trigger('submit.prevent');
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    expect(wrapper.find('.modal-error-alert').exists()).toBe(true);
+    expect(wrapper.find('.modal-error-alert').text()).toContain('Low < Medium < High < Very High');
+
+    // Perbaiki kembali Low = 5, ubah tambahan lembur ke 7, lalu simpan sukses
+    await wrapper.find('[data-testid="input-pt-base-low"]').setValue(5);
+    await wrapper.find('[data-testid="input-pt-overtime"]').setValue(7);
+    await wrapper.find('.modal-form').trigger('submit.prevent');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    const postCall = fetchMock.mock.calls.find(
+      ([u, o]) => String(u).includes('/policies') && !String(u).includes('holidays') && o?.method === 'POST',
+    );
+    expect(postCall).toBeDefined();
+    const sentBody = JSON.parse(String(postCall?.[1]?.body));
+    expect(sentBody.category).toBe('POINT_SYSTEM');
+    expect(sentBody.configurationValues.overtimeBonusPoints).toBe(7);
   });
 });
 

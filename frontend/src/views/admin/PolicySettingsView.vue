@@ -24,6 +24,8 @@ import {
   Bell,
   Search,
   Calendar,
+  Award,
+  ExternalLink,
 } from 'lucide-vue-next';
 
 interface CompanyHolidayItem {
@@ -151,6 +153,11 @@ const policyCategoryOptions = [
     value: 'NOTIFICATION_REMINDER_THRESHOLD',
     label: 'Ambang Batas Pengingat & Notifikasi',
     description: 'Jadwal pengingat otomatis sebelum batas tepat waktu pagi & sore serta ambang peringatan kendala.',
+  },
+  {
+    value: 'POINT_SYSTEM',
+    label: 'Aturan Angka & Mode Sistem Poin Performa',
+    description: 'Target bulanan, poin dasar Low/Medium/High/Very High, cicilan Sebagian, lembur/tanggal merah, pengurangan, serta pilihan Mode 1/Mode 2.',
   },
 ];
 
@@ -312,6 +319,77 @@ const formMaxCorrectionDays = ref(7);
 const formMorningReminderMinutes = ref(60);
 const formEodReminderMinutes = ref(60);
 const formSlaWarningPercent = ref(75);
+
+function createDefaultPointSystemForm() {
+  return {
+    validationMode: 'MODE_1_MANUAL' as 'MODE_1_MANUAL' | 'MODE_2_AI',
+    aiConfidenceThreshold: 75,
+    pointsEffectiveStartDate: getTodayIsoWib(),
+    isTrialPeriod: true,
+    monthlyClosingWorkday: 3,
+    targetPointsJuniorIntern: 350,
+    targetPointsStaffSenior: 500,
+    targetPointsLeadManagement: 500,
+    basePoints: { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 },
+    partialInstallments: {
+      LOW: [2, 0] as [number, number],
+      MEDIUM: [3, 3] as [number, number],
+      HIGH: [6, 6] as [number, number],
+      VERY_HIGH: [9, 9] as [number, number],
+    },
+    priorityBonusLowMedium: 5,
+    priorityBonusHighVeryHigh: 10,
+    maxSelfHighPriorityPerDay: 2,
+    disciplineOnTimePoints: 2,
+    overtimeBonusPoints: 5,
+    holidayWorkBonusPoints: 5,
+    blockerBasePoints: { LOW: 8, MEDIUM: 12, HIGH: 20, CRITICAL: 30 },
+    blockerFastBonusLowMedium: 5,
+    blockerFastBonusHighCritical: 10,
+    blockerCrossDivisionBonus: 5,
+    blockerPartialSupportPoints: 5,
+    blockerAutoApproveWorkdays: 2,
+    penaltyNoSubmissionOneSession: 5,
+    penaltyNoSubmissionFullDay: 10,
+    penaltyCarryOverPerDay: 5,
+    penaltyBlockerSlaBreach: { LOW: 5, MEDIUM: 10, HIGH: 15, CRITICAL: 25 },
+    penaltyBlockerInternalPauseOverdue: 10,
+    penaltyHiddenRiskTeam: 25,
+    penaltyHiddenRiskCritical: 50,
+    penaltyFakeOrSplitManipulation: 20,
+    maxSelfLowTasksBeforeReview: 5,
+    sameTopicLowTasksThreshold: 3,
+    abnormalNewHighPerDayThreshold: 2,
+    abnormalWeeklyHeavyRatioPercent: 60,
+    minWeeklyTasksForHeavyRatio: 5,
+    managerManualAdjustmentLimit: 30,
+    pmProjectAdjustmentLimit: 20,
+    disputeWindowWorkdays: 2,
+  };
+}
+
+const formPointSystem = ref(createDefaultPointSystemForm());
+
+const activePointSystem = computed(() => {
+  const defaults = createDefaultPointSystemForm();
+  const saved = policyMap.value.POINT_SYSTEM?.configurationValues || {};
+  return {
+    ...defaults,
+    ...saved,
+    basePoints: { ...defaults.basePoints, ...(saved.basePoints || {}) },
+    partialInstallments: {
+      LOW: saved.partialInstallments?.LOW || defaults.partialInstallments.LOW,
+      MEDIUM: saved.partialInstallments?.MEDIUM || defaults.partialInstallments.MEDIUM,
+      HIGH: saved.partialInstallments?.HIGH || defaults.partialInstallments.HIGH,
+      VERY_HIGH: saved.partialInstallments?.VERY_HIGH || defaults.partialInstallments.VERY_HIGH,
+    },
+    blockerBasePoints: { ...defaults.blockerBasePoints, ...(saved.blockerBasePoints || {}) },
+    penaltyBlockerSlaBreach: {
+      ...defaults.penaltyBlockerSlaBreach,
+      ...(saved.penaltyBlockerSlaBreach || {}),
+    },
+  };
+});
 
 const todayStr = computed(() => getTodayIsoWib());
 
@@ -715,6 +793,25 @@ function syncFormWithActivePolicy() {
     formEodReminderMinutes.value = notif.eodReminderMinutesBefore ?? 60;
     formSlaWarningPercent.value = notif.slaWarningPercent ?? 75;
   }
+
+  const ptDefaults = createDefaultPointSystemForm();
+  const ptSaved = policyMap.value.POINT_SYSTEM?.configurationValues || {};
+  formPointSystem.value = {
+    ...ptDefaults,
+    ...ptSaved,
+    basePoints: { ...ptDefaults.basePoints, ...(ptSaved.basePoints || {}) },
+    partialInstallments: {
+      LOW: [...(ptSaved.partialInstallments?.LOW || ptDefaults.partialInstallments.LOW)] as [number, number],
+      MEDIUM: [...(ptSaved.partialInstallments?.MEDIUM || ptDefaults.partialInstallments.MEDIUM)] as [number, number],
+      HIGH: [...(ptSaved.partialInstallments?.HIGH || ptDefaults.partialInstallments.HIGH)] as [number, number],
+      VERY_HIGH: [...(ptSaved.partialInstallments?.VERY_HIGH || ptDefaults.partialInstallments.VERY_HIGH)] as [number, number],
+    },
+    blockerBasePoints: { ...ptDefaults.blockerBasePoints, ...(ptSaved.blockerBasePoints || {}) },
+    penaltyBlockerSlaBreach: {
+      ...ptDefaults.penaltyBlockerSlaBreach,
+      ...(ptSaved.penaltyBlockerSlaBreach || {}),
+    },
+  };
 }
 
 function openCreateModal(defaultCategory?: string) {
@@ -920,6 +1017,86 @@ async function submitNewVersion() {
       requireDirectManagerApproval: true,
       requireHrgaApproval: true,
     };
+  } else if (formCategory.value === 'POINT_SYSTEM') {
+    const pt = formPointSystem.value;
+    const ptIntErr =
+      checkIntRange(pt.targetPointsJuniorIntern, 50, 2000, 'Target Bulanan Magang / Junior') ||
+      checkIntRange(pt.targetPointsStaffSenior, 50, 2000, 'Target Bulanan Staf / Senior') ||
+      checkIntRange(pt.targetPointsLeadManagement, 50, 2000, 'Target Bulanan Lead / Head / PM') ||
+      checkIntRange(pt.basePoints.LOW, 1, 200, 'Poin Dasar Low') ||
+      checkIntRange(pt.basePoints.MEDIUM, 1, 200, 'Poin Dasar Medium') ||
+      checkIntRange(pt.basePoints.HIGH, 1, 200, 'Poin Dasar High') ||
+      checkIntRange(pt.basePoints.VERY_HIGH, 1, 200, 'Poin Dasar Very High') ||
+      checkIntRange(pt.priorityBonusLowMedium, 0, 100, 'Bonus Prioritas Tinggi (Low/Medium)') ||
+      checkIntRange(pt.priorityBonusHighVeryHigh, 0, 100, 'Bonus Prioritas Tinggi (High/Very High)') ||
+      checkIntRange(pt.disciplineOnTimePoints, 0, 20, 'Poin Disiplin Harian') ||
+      checkIntRange(pt.overtimeBonusPoints, 0, 50, 'Tambahan Poin Lembur') ||
+      checkIntRange(pt.holidayWorkBonusPoints, 0, 50, 'Tambahan Poin Kerja Tanggal Merah') ||
+      checkIntRange(pt.penaltyNoSubmissionOneSession, 0, 50, 'Pengurangan Tidak Lapor 1 Sesi') ||
+      checkIntRange(pt.penaltyNoSubmissionFullDay, 0, 100, 'Pengurangan Tidak Lapor Seharian') ||
+      checkIntRange(pt.penaltyCarryOverPerDay, 0, 50, 'Pengurangan Tugas Berlanjut per Hari') ||
+      checkIntRange(pt.penaltyHiddenRiskTeam, 0, 100, 'Pengurangan Menyembunyikan Risiko (Tim)') ||
+      checkIntRange(pt.penaltyHiddenRiskCritical, 0, 150, 'Pengurangan Menyembunyikan Risiko (Kritis)') ||
+      checkIntRange(pt.penaltyFakeOrSplitManipulation, 0, 100, 'Pengurangan Bukti Palsu / Manipulasi');
+
+    if (ptIntErr) {
+      modalError.value = ptIntErr;
+      return;
+    }
+    if (
+      !(
+        Number(pt.basePoints.LOW) < Number(pt.basePoints.MEDIUM) &&
+        Number(pt.basePoints.MEDIUM) < Number(pt.basePoints.HIGH) &&
+        Number(pt.basePoints.HIGH) < Number(pt.basePoints.VERY_HIGH)
+      )
+    ) {
+      modalError.value = 'Urutan poin dasar harus menanjak: Low < Medium < High < Very High.';
+      return;
+    }
+    for (const wKey of ['LOW', 'MEDIUM', 'HIGH', 'VERY_HIGH'] as const) {
+      const h1 = Number(pt.partialInstallments[wKey][0]);
+      const h2 = Number(pt.partialInstallments[wKey][1]);
+      const bVal = Number(pt.basePoints[wKey]);
+      if (!Number.isInteger(h1) || !Number.isInteger(h2) || h1 < 0 || h2 < 0 || h1 + h2 >= bVal) {
+        modalError.value = `Total cicilan Hari 1 + Hari 2 untuk bobot ${wKey} harus lebih kecil dari poin dasarnya (${bVal}).`;
+        return;
+      }
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(pt.pointsEffectiveStartDate || '').trim())) {
+      modalError.value = 'Tanggal Mulai Berlaku Perhitungan Poin wajib diisi.';
+      return;
+    }
+    configurationValues = {
+      ...pt,
+      basePoints: {
+        LOW: Number(pt.basePoints.LOW),
+        MEDIUM: Number(pt.basePoints.MEDIUM),
+        HIGH: Number(pt.basePoints.HIGH),
+        VERY_HIGH: Number(pt.basePoints.VERY_HIGH),
+      },
+      partialInstallments: {
+        LOW: [Number(pt.partialInstallments.LOW[0]), Number(pt.partialInstallments.LOW[1])],
+        MEDIUM: [Number(pt.partialInstallments.MEDIUM[0]), Number(pt.partialInstallments.MEDIUM[1])],
+        HIGH: [Number(pt.partialInstallments.HIGH[0]), Number(pt.partialInstallments.HIGH[1])],
+        VERY_HIGH: [Number(pt.partialInstallments.VERY_HIGH[0]), Number(pt.partialInstallments.VERY_HIGH[1])],
+      },
+      targetPointsJuniorIntern: Number(pt.targetPointsJuniorIntern),
+      targetPointsStaffSenior: Number(pt.targetPointsStaffSenior),
+      targetPointsLeadManagement: Number(pt.targetPointsLeadManagement),
+      priorityBonusLowMedium: Number(pt.priorityBonusLowMedium),
+      priorityBonusHighVeryHigh: Number(pt.priorityBonusHighVeryHigh),
+      disciplineOnTimePoints: Number(pt.disciplineOnTimePoints),
+      overtimeBonusPoints: Number(pt.overtimeBonusPoints),
+      holidayWorkBonusPoints: Number(pt.holidayWorkBonusPoints),
+      penaltyNoSubmissionOneSession: Number(pt.penaltyNoSubmissionOneSession),
+      penaltyNoSubmissionFullDay: Number(pt.penaltyNoSubmissionFullDay),
+      penaltyCarryOverPerDay: Number(pt.penaltyCarryOverPerDay),
+      penaltyHiddenRiskTeam: Number(pt.penaltyHiddenRiskTeam),
+      penaltyHiddenRiskCritical: Number(pt.penaltyHiddenRiskCritical),
+      penaltyFakeOrSplitManipulation: Number(pt.penaltyFakeOrSplitManipulation),
+      aiConfidenceThreshold: Number(pt.aiConfidenceThreshold),
+      monthlyClosingWorkday: Number(pt.monthlyClosingWorkday),
+    };
   } else {
     const errMorn = checkIntRange(formMorningReminderMinutes.value, 5, 180, 'Pengingat Pagi');
     const errEod = checkIntRange(formEodReminderMinutes.value, 5, 180, 'Pengingat Sore EOD');
@@ -1014,6 +1191,8 @@ function formatCategoryLabel(cat?: string): string {
       return 'Jendela Pengajuan Koreksi';
     case 'NOTIFICATION_REMINDER_THRESHOLD':
       return 'Ambang Notifikasi & Pengingat';
+    case 'POINT_SYSTEM':
+      return 'Aturan Angka & Mode Sistem Poin Performa';
     default:
       return cat || 'Umum';
   }
@@ -1219,6 +1398,15 @@ function formatAuditChanges(log: AuditLogItem): string {
       }
     }
     return parts.join(' · ') || 'Pengaturan Pengingat & Notifikasi Diperbarui';
+  }
+
+  if (log.category === 'POINT_SYSTEM') {
+    const modeTxt =
+      after.validationMode === 'MODE_2_AI'
+        ? 'Mode 2 (Rekomendasi Layanan AI)'
+        : 'Mode 1 (Persetujuan Atasan)';
+    const bp = after.basePoints || { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 };
+    return `Mode: ${modeTxt} · Target: ${after.targetPointsJuniorIntern ?? 350}/${after.targetPointsStaffSenior ?? 500} · Bobot: ${bp.LOW}/${bp.MEDIUM}/${bp.HIGH}/${bp.VERY_HIGH} · Lembur +${after.overtimeBonusPoints ?? 5} · Tgl Merah +${after.holidayWorkBonusPoints ?? 5}`;
   }
 
   return 'Versi Kebijakan Diterapkan';
@@ -1913,6 +2101,118 @@ onUnmounted(() => {
         </div>
       </section>
 
+      <!-- SECTION 8: Aturan Angka & Mode Sistem Poin Performa -->
+      <section class="policy-section" id="secPointSystem" data-testid="point-system-section">
+        <div class="policy-head">
+          <div class="policy-head-info">
+            <h2>
+              <Award :size="18" />
+              <span>8. Aturan Angka &amp; Mode Sistem Poin Performa</span>
+            </h2>
+            <p>Pengaturan mode validasi bobot, target poin bulanan, angka poin hasil kerja, bonus lembur/tanggal merah, Blocker, serta pengurangan poin.</p>
+          </div>
+          <div class="head-badges">
+            <span
+              v-if="policyMap.POINT_SYSTEM?.isIllustrative"
+              class="badge badge-illustrative"
+            >
+              Nilai Awal
+            </span>
+            <router-link
+              to="/point-examples"
+              class="btn-section-edit"
+              data-testid="link-point-examples"
+            >
+              <ExternalLink :size="14" />
+              <span>Kelola Contoh Bobot Divisi</span>
+            </router-link>
+            <button
+              v-if="canEditCategory('POINT_SYSTEM')"
+              type="button"
+              class="btn-section-edit"
+              data-testid="btn-edit-section-point-system"
+              @click="openCreateModal('POINT_SYSTEM')"
+            >
+              Ubah Pengaturan
+            </button>
+          </div>
+        </div>
+        <div class="policy-body">
+          <div class="params-grid">
+            <div class="param-item">
+              <div class="param-item-header">
+                <span class="param-title">Mode Validasi Bobot Aktif</span>
+                <span class="badge badge-ontime">
+                  {{ activePointSystem.isTrialPeriod ? 'Masa Uji Coba 1 Bulan' : 'Berlaku Resmi' }}
+                </span>
+              </div>
+              <div class="param-value-box">
+                <span class="param-value text-sm-val">
+                  {{
+                    activePointSystem.validationMode === 'MODE_2_AI'
+                      ? 'Mode 2 · Rekomendasi AI'
+                      : 'Mode 1 · Persetujuan Atasan'
+                  }}
+                </span>
+              </div>
+              <div class="param-desc">
+                Mulai dihitung sejak {{ formatDateDisplay(activePointSystem.pointsEffectiveStartDate) }} · Tutup buku Hari Kerja ke-{{ activePointSystem.monthlyClosingWorkday }} bulan berikutnya.
+              </div>
+            </div>
+
+            <div class="param-item">
+              <div class="param-item-header">
+                <span class="param-title">Target Poin Bulanan (Acuan 20 Hari)</span>
+                <span class="badge badge-info">Otomatis Sesuai Libur</span>
+              </div>
+              <div class="param-value-box">
+                <span class="param-value">
+                  {{ activePointSystem.targetPointsJuniorIntern }} / {{ activePointSystem.targetPointsStaffSenior }}
+                </span>
+                <span class="param-unit">Poin / Bulan</span>
+              </div>
+              <div class="param-desc">
+                Magang / Junior: {{ activePointSystem.targetPointsJuniorIntern }} · Staf / Senior: {{ activePointSystem.targetPointsStaffSenior }} · Lead / Head / PM: {{ activePointSystem.targetPointsLeadManagement }}.
+              </div>
+            </div>
+
+            <div class="param-item">
+              <div class="param-item-header">
+                <span class="param-title">Poin Dasar Hasil Kerja</span>
+                <span class="badge badge-info">4 Bobot Resmi</span>
+              </div>
+              <div class="param-value-box">
+                <span class="param-value text-sm-val">
+                  Low +{{ activePointSystem.basePoints.LOW }} · Med +{{ activePointSystem.basePoints.MEDIUM }} · High +{{ activePointSystem.basePoints.HIGH }} · Very High +{{ activePointSystem.basePoints.VERY_HIGH }}
+                </span>
+              </div>
+              <div class="param-desc">
+                Cicilan Sebagian H1/H2: Low {{ activePointSystem.partialInstallments.LOW.join('+') }} · Med {{ activePointSystem.partialInstallments.MEDIUM.join('+') }} · High {{ activePointSystem.partialInstallments.HIGH.join('+') }} · Very High {{ activePointSystem.partialInstallments.VERY_HIGH.join('+') }}.
+              </div>
+            </div>
+
+            <div class="param-item">
+              <div class="param-item-header">
+                <span class="param-title">Bonus Prioritas, Disiplin, &amp; Tambahan Waktu</span>
+                <span class="badge badge-ontime">Wajib Persetujuan Atasan</span>
+              </div>
+              <div class="param-value-box">
+                <span class="param-value text-sm-val">
+                  Prioritas +{{ activePointSystem.priorityBonusLowMedium }}/+{{ activePointSystem.priorityBonusHighVeryHigh }} · Lembur +{{ activePointSystem.overtimeBonusPoints }} · Tgl Merah +{{ activePointSystem.holidayWorkBonusPoints }}
+                </span>
+              </div>
+              <div class="param-desc">
+                Disiplin Check-In tepat waktu: +{{ activePointSystem.disciplineOnTimePoints }}/hari · Blocker PIC: +{{ activePointSystem.blockerBasePoints.LOW }}/+{{ activePointSystem.blockerBasePoints.MEDIUM }}/+{{ activePointSystem.blockerBasePoints.HIGH }}/+{{ activePointSystem.blockerBasePoints.CRITICAL }}.
+              </div>
+            </div>
+          </div>
+
+          <div class="policy-guidance">
+            <strong>Aturan Pengurangan Aktif:</strong> Tidak Lapor ke-2 dst. (1 sesi -{{ activePointSystem.penaltyNoSubmissionOneSession }} / seharian -{{ activePointSystem.penaltyNoSubmissionFullDay }}) · Tugas Berlanjut tanpa Blocker aktif (-{{ activePointSystem.penaltyCarryOverPerDay }}/hari) · Menyembunyikan Risiko (-{{ activePointSystem.penaltyHiddenRiskTeam }} Head / -{{ activePointSystem.penaltyHiddenRiskCritical }} + Direktur) · Bukti palsu / pecah bobot (-{{ activePointSystem.penaltyFakeOrSplitManipulation }}).
+          </div>
+        </div>
+      </section>
+
       <!-- Daftar Hari Libur Kantor (CompanyHoliday) -->
       <section
         class="policy-section"
@@ -2266,6 +2566,9 @@ onUnmounted(() => {
               <option value="NOTIFICATION_REMINDER_THRESHOLD">
                 Ambang Notifikasi &amp; Pengingat {{ canEditCategory('NOTIFICATION_REMINDER_THRESHOLD') ? '— [Wewenang Anda Aktif]' : '— [Terkunci: Bukan Pemilik]' }}
               </option>
+              <option value="POINT_SYSTEM">
+                Aturan Angka &amp; Mode Sistem Poin Performa {{ canEditCategory('POINT_SYSTEM') ? '— [Wewenang Anda Aktif]' : '— [Terkunci: Bukan Pemilik]' }}
+              </option>
             </select>
             <div v-if="!canEditCategory(formCategory)" class="category-wewenang-alert mt-2">
               <AlertTriangle :size="16" />
@@ -2481,6 +2784,93 @@ onUnmounted(() => {
             <div class="form-group">
               <label for="input-sla-warning">Ambang Peringatan Batas Waktu Kendala (%) *</label>
               <input id="input-sla-warning" v-model="formSlaWarningPercent" type="number" min="10" max="99" class="input-control" required />
+            </div>
+          </div>
+
+          <div v-else-if="formCategory === 'POINT_SYSTEM'" class="compliance-form-block" data-testid="point-system-editor">
+            <div class="form-row">
+              <div class="form-group">
+                <label for="input-pt-mode">Mode Validasi Bobot Pekerjaan *</label>
+                <select id="input-pt-mode" v-model="formPointSystem.validationMode" class="input-control" data-testid="select-pt-mode">
+                  <option value="MODE_1_MANUAL">Mode 1 — Wajib Pemeriksaan &amp; Persetujuan Atasan</option>
+                  <option value="MODE_2_AI">Mode 2 — Rekomendasi Layanan AI + Pengaman Atasan</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="input-pt-start">Tanggal Mulai Perhitungan Poin *</label>
+                <input id="input-pt-start" v-model="formPointSystem.pointsEffectiveStartDate" type="date" class="input-control" data-testid="input-pt-start" required />
+              </div>
+              <div class="form-group">
+                <label for="input-pt-trial">Status Masa Penerapan</label>
+                <select id="input-pt-trial" v-model="formPointSystem.isTrialPeriod" class="input-control">
+                  <option :value="true">Masa Uji Coba 1 Bulan (Belum Mengikat)</option>
+                  <option :value="false">Berlaku Resmi Penuh</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="input-pt-target-jr">Target Magang / Junior *</label>
+                <input id="input-pt-target-jr" v-model.number="formPointSystem.targetPointsJuniorIntern" type="number" min="50" max="2000" class="input-control" required />
+              </div>
+              <div class="form-group">
+                <label for="input-pt-target-sr">Target Staf / Senior *</label>
+                <input id="input-pt-target-sr" v-model.number="formPointSystem.targetPointsStaffSenior" type="number" min="50" max="2000" class="input-control" required />
+              </div>
+              <div class="form-group">
+                <label for="input-pt-target-lead">Target Lead / Head / PM *</label>
+                <input id="input-pt-target-lead" v-model.number="formPointSystem.targetPointsLeadManagement" type="number" min="50" max="2000" class="input-control" required />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="input-pt-base-low">Poin Dasar Low *</label>
+                <input id="input-pt-base-low" v-model.number="formPointSystem.basePoints.LOW" type="number" min="1" max="200" class="input-control" data-testid="input-pt-base-low" required />
+              </div>
+              <div class="form-group">
+                <label for="input-pt-base-med">Poin Dasar Medium *</label>
+                <input id="input-pt-base-med" v-model.number="formPointSystem.basePoints.MEDIUM" type="number" min="1" max="200" class="input-control" required />
+              </div>
+              <div class="form-group">
+                <label for="input-pt-base-high">Poin Dasar High *</label>
+                <input id="input-pt-base-high" v-model.number="formPointSystem.basePoints.HIGH" type="number" min="1" max="200" class="input-control" required />
+              </div>
+              <div class="form-group">
+                <label for="input-pt-base-vh">Poin Dasar Very High *</label>
+                <input id="input-pt-base-vh" v-model.number="formPointSystem.basePoints.VERY_HIGH" type="number" min="1" max="200" class="input-control" required />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="input-pt-overtime">Tambahan Poin Lembur *</label>
+                <input id="input-pt-overtime" v-model.number="formPointSystem.overtimeBonusPoints" type="number" min="0" max="50" class="input-control" data-testid="input-pt-overtime" required />
+              </div>
+              <div class="form-group">
+                <label for="input-pt-holiday">Tambahan Kerja Tanggal Merah *</label>
+                <input id="input-pt-holiday" v-model.number="formPointSystem.holidayWorkBonusPoints" type="number" min="0" max="50" class="input-control" data-testid="input-pt-holiday" required />
+              </div>
+              <div class="form-group">
+                <label for="input-pt-discipline">Disiplin Check-In Tepat Waktu *</label>
+                <input id="input-pt-discipline" v-model.number="formPointSystem.disciplineOnTimePoints" type="number" min="0" max="20" class="input-control" required />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="input-pt-pen-1s">Pengurangan Tidak Lapor 1 Sesi *</label>
+                <input id="input-pt-pen-1s" v-model.number="formPointSystem.penaltyNoSubmissionOneSession" type="number" min="0" max="50" class="input-control" required />
+              </div>
+              <div class="form-group">
+                <label for="input-pt-pen-full">Pengurangan Tidak Lapor Seharian *</label>
+                <input id="input-pt-pen-full" v-model.number="formPointSystem.penaltyNoSubmissionFullDay" type="number" min="0" max="100" class="input-control" required />
+              </div>
+              <div class="form-group">
+                <label for="input-pt-pen-co">Pengurangan Tugas Berlanjut / Hari *</label>
+                <input id="input-pt-pen-co" v-model.number="formPointSystem.penaltyCarryOverPerDay" type="number" min="0" max="50" class="input-control" required />
+              </div>
             </div>
           </div>
 
@@ -4258,5 +4648,10 @@ h1 {
   font-weight: 600;
   color: var(--color-text-primary);
   cursor: pointer;
+}
+
+.text-sm-val {
+  font-size: 14.5px !important;
+  line-height: 1.35;
 }
 </style>

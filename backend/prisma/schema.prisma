@@ -66,8 +66,118 @@ enum PolicyCategory {
   COMMITMENT_QUOTA
   CORRECTION_WINDOW
   NOTIFICATION_REMINDER_THRESHOLD
+  POINT_SYSTEM
 
   @@map("policy_category_enum")
+}
+
+enum PointTargetTier {
+  JUNIOR_INTERN
+  STAFF_SENIOR
+  LEAD_MANAGEMENT
+  EXEMPT
+
+  @@map("point_target_tier_enum")
+}
+
+enum WorkWeight {
+  LOW
+  MEDIUM
+  HIGH
+  VERY_HIGH
+
+  @@map("work_weight_enum")
+}
+
+enum TaskPriorityLevel {
+  NORMAL
+  HIGH
+
+  @@map("task_priority_level_enum")
+}
+
+enum PointApprovalStatus {
+  NOT_REQUIRED
+  PENDING
+  APPROVED
+  REVISED
+  REJECTED
+
+  @@map("point_approval_status_enum")
+}
+
+enum SupportReporterDecision {
+  PENDING
+  RESOLVE_AND_CLOSE
+  ACCEPT_AS_SUPPORT
+  REJECT_SUPPORT
+
+  @@map("support_reporter_decision_enum")
+}
+
+enum PointSourceType {
+  OUTPUT_BASE
+  OUTPUT_PARTIAL
+  PRIORITY_BONUS
+  OVERTIME_BONUS
+  HOLIDAY_WORK_BONUS
+  BLOCKER_PIC
+  BLOCKER_FAST_BONUS
+  BLOCKER_SUPPORT
+  DISCIPLINE_ONTIME
+  PENALTY_NOSUB
+  PENALTY_CARRYOVER
+  PENALTY_SLA_BREACH
+  PENALTY_PAUSE_OVERDUE
+  PENALTY_INTEGRITY
+  MANUAL_ADJUSTMENT
+  PROJECT_CONTRIBUTION
+  CORRECTION_REVERSAL
+
+  @@map("point_source_type_enum")
+}
+
+enum PointLedgerStatus {
+  PENDING_MANAGER_REVIEW
+  PENDING_DIRECTOR_APPROVAL
+  APPROVED
+  REJECTED
+  REVERSED
+
+  @@map("point_ledger_status_enum")
+}
+
+enum PointDisputeStatus {
+  OPEN
+  RESOLVED_ACCEPTED
+  RESOLVED_REJECTED
+  ESCALATED
+  ESCALATION_ACCEPTED
+  ESCALATION_REJECTED
+
+  @@map("point_dispute_status_enum")
+}
+
+enum IntegrityAlertType {
+  HIDDEN_RISK
+  CANCELLED_AFTER_PARTIAL_3X
+  LOW_TASK_SPLITTING
+  SUPPORT_PAIR_4X
+  ABNORMAL_HEAVY_RATIO
+
+  @@map("integrity_alert_type_enum")
+}
+
+enum IntegrityAlertStatus {
+  OPEN
+  DISMISSED_VALID
+  PENALIZED_20
+  PENALIZED_25
+  PENDING_DIRECTOR_50
+  PENALIZED_50
+  DIRECTOR_REJECTED
+
+  @@map("integrity_alert_status_enum")
 }
 
 enum NotificationChannel {
@@ -139,6 +249,24 @@ model User {
   blockerPauseActions        BlockerPauseLog[]            @relation("BlockerPauseActor")
   blockerResumeActions       BlockerPauseLog[]            @relation("BlockerResumeActor")
   reviewedZeroCommitments    DailyAccountabilityRecord[]  @relation("ReviewedZeroCommitments")
+  reviewedCommitmentWeights    Commitment[]                 @relation("ReviewedCommitmentWeights")
+  reviewedCommitmentTimeBonus  Commitment[]                 @relation("ReviewedCommitmentTimeBonus")
+  reviewedAdditionalWeights    AdditionalWork[]             @relation("ReviewedAdditionalWorkWeights")
+  reviewedAdditionalTimeBonus  AdditionalWork[]             @relation("ReviewedAdditionalWorkTimeBonus")
+  createdWorkWeightExamples    WorkWeightExample[]          @relation("CreatedWorkWeightExamples")
+  updatedWorkWeightExamples    WorkWeightExample[]          @relation("UpdatedWorkWeightExamples")
+  pointLedgerEntries           PointLedgerEntry[]           @relation("UserPointLedgerEntries")
+  actedPointLedgerEntries      PointLedgerEntry[]           @relation("ActorPointLedgerEntries")
+  approvedPointLedgerEntries   PointLedgerEntry[]           @relation("ApprovedPointLedgerEntries")
+  requestedPointDisputes       PointDispute[]               @relation("RequestedPointDisputes")
+  assignedPointDisputes        PointDispute[]               @relation("AssignedPointDisputes")
+  escalatedPointDisputes       PointDispute[]               @relation("EscalatedPointDisputes")
+  resolvedEscalationDisputes   PointDispute[]               @relation("ResolvedEscalationPointDisputes")
+  subjectPointIntegrityAlerts  PointIntegrityAlert[]        @relation("SubjectPointIntegrityAlerts")
+  reviewedPointIntegrityAlerts PointIntegrityAlert[]        @relation("ReviewedPointIntegrityAlerts")
+  directorPointIntegrityAlerts PointIntegrityAlert[]        @relation("DirectorDecidedPointIntegrityAlerts")
+  monthlyPointClosings         MonthlyPointClosing[]        @relation("UserMonthlyPointClosings")
+  lockedMonthlyPointClosings   MonthlyPointClosing[]        @relation("LockedMonthlyPointClosings")
 
   @@map("users")
 }
@@ -203,6 +331,7 @@ model OrganizationalAssignment {
   role             CanonicalRole
   function         CanonicalFunction
   employmentStatus EmploymentStatus  @default(PERMANENT) @map("employment_status")
+  pointTargetTier  PointTargetTier   @default(STAFF_SENIOR) @map("point_target_tier")
   directManagerId  String?           @map("direct_manager_id") @db.Uuid
   effectiveDate    DateTime          @map("effective_date") @db.Date
   endDate          DateTime?         @map("end_date") @db.Date
@@ -610,18 +739,43 @@ model Commitment {
   continuationReason       String?             @map("continuation_reason") @db.Text
   isMorningLocked          Boolean             @default(false) @map("is_morning_locked")
   isEodLocked              Boolean             @default(false) @map("is_eod_locked")
+  weight                   WorkWeight          @default(MEDIUM)
+  approvedWeight           WorkWeight?         @map("approved_weight")
+  weightApprovalStatus     PointApprovalStatus @default(NOT_REQUIRED) @map("weight_approval_status")
+  weightReviewedById       String?             @map("weight_reviewed_by_id") @db.Uuid
+  weightReviewedAt         DateTime?           @map("weight_reviewed_at") @db.Timestamptz()
+  weightReviewNote         String?             @map("weight_review_note") @db.Text
+  priorityLevel            TaskPriorityLevel   @default(NORMAL) @map("priority_level")
+  isOvertimeClaim          Boolean             @default(false) @map("is_overtime_claim")
+  overtimeNote             String?             @map("overtime_note") @db.Text
+  overtimeWorkDate         DateTime?           @map("overtime_work_date") @db.Date
+  overtimeApprovalStatus   PointApprovalStatus? @map("overtime_approval_status")
+  isHolidayWorkClaim       Boolean             @default(false) @map("is_holiday_work_claim")
+  holidayWorkNote          String?             @map("holiday_work_note") @db.Text
+  holidayApprovalStatus    PointApprovalStatus? @map("holiday_approval_status")
+  timeBonusReviewedById    String?             @map("time_bonus_reviewed_by_id") @db.Uuid
+  timeBonusReviewedAt      DateTime?           @map("time_bonus_reviewed_at") @db.Timestamptz()
+  timeBonusReviewNote      String?             @map("time_bonus_review_note") @db.Text
+  aiRecommendedWeight      WorkWeight?         @map("ai_recommended_weight")
+  aiConfidence             Int?                @map("ai_confidence") @db.SmallInt
+  aiReason                 String?             @map("ai_reason") @db.Text
+  originAdditionalWorkId   String?             @map("origin_additional_work_id") @db.Uuid
+  chainRootId              String?             @map("chain_root_id") @db.Uuid
   createdAt                DateTime            @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt                DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
-  dailyRecord        DailyAccountabilityRecord @relation(fields: [dailyRecordId], references: [id], onDelete: Cascade)
-  originCommitment   Commitment?               @relation("CommitmentCarryOver", fields: [originCommitmentId], references: [id], onDelete: Restrict)
-  childCommitments   Commitment[]              @relation("CommitmentCarryOver")
-  blockers           BlockerTicket[]
-  correctionRequests CorrectionRequest[]
-  evidences          WorkEvidence[]
+  dailyRecord         DailyAccountabilityRecord @relation(fields: [dailyRecordId], references: [id], onDelete: Cascade)
+  originCommitment    Commitment?               @relation("CommitmentCarryOver", fields: [originCommitmentId], references: [id], onDelete: Restrict)
+  childCommitments    Commitment[]              @relation("CommitmentCarryOver")
+  weightReviewedBy    User?                     @relation("ReviewedCommitmentWeights", fields: [weightReviewedById], references: [id], onDelete: SetNull)
+  timeBonusReviewedBy User?                     @relation("ReviewedCommitmentTimeBonus", fields: [timeBonusReviewedById], references: [id], onDelete: SetNull)
+  blockers            BlockerTicket[]
+  correctionRequests  CorrectionRequest[]
+  evidences           WorkEvidence[]
 
   @@unique([dailyRecordId, sequenceNo], map: "uq_record_sequence")
   @@index([originCommitmentId], map: "idx_commitments_origin")
+  @@index([chainRootId], map: "idx_commitments_chain_root")
   @@map("commitments")
 }
 
@@ -632,18 +786,45 @@ model AdditionalWork {
   reason                   AdditionalWorkReason
   noBeforeEvidenceDeclared Boolean              @default(false) @map("no_before_evidence_declared")
   assignedByUserId         String?              @map("assigned_by_user_id") @db.Uuid
+  linkedBlockerId          String?              @map("linked_blocker_id") @db.Uuid
   outcome                  CommitmentOutcome?
   outcomeReason            String?              @map("outcome_reason") @db.Text
   continuation             ContinuationStatus?
   continuationReason       String?              @map("continuation_reason") @db.Text
   isEodLocked              Boolean              @default(false) @map("is_eod_locked")
+  weight                   WorkWeight           @default(MEDIUM)
+  approvedWeight           WorkWeight?          @map("approved_weight")
+  weightApprovalStatus     PointApprovalStatus  @default(NOT_REQUIRED) @map("weight_approval_status")
+  weightReviewedById       String?              @map("weight_reviewed_by_id") @db.Uuid
+  weightReviewedAt         DateTime?            @map("weight_reviewed_at") @db.Timestamptz()
+  weightReviewNote         String?              @map("weight_review_note") @db.Text
+  priorityLevel            TaskPriorityLevel    @default(NORMAL) @map("priority_level")
+  isOvertimeClaim          Boolean              @default(false) @map("is_overtime_claim")
+  overtimeNote             String?              @map("overtime_note") @db.Text
+  overtimeWorkDate         DateTime?            @map("overtime_work_date") @db.Date
+  overtimeApprovalStatus   PointApprovalStatus? @map("overtime_approval_status")
+  isHolidayWorkClaim       Boolean              @default(false) @map("is_holiday_work_claim")
+  holidayWorkNote          String?              @map("holiday_work_note") @db.Text
+  holidayApprovalStatus    PointApprovalStatus? @map("holiday_approval_status")
+  timeBonusReviewedById    String?              @map("time_bonus_reviewed_by_id") @db.Uuid
+  timeBonusReviewedAt      DateTime?            @map("time_bonus_reviewed_at") @db.Timestamptz()
+  timeBonusReviewNote      String?              @map("time_bonus_review_note") @db.Text
+  aiRecommendedWeight      WorkWeight?          @map("ai_recommended_weight")
+  aiConfidence             Int?                 @map("ai_confidence") @db.SmallInt
+  aiReason                 String?              @map("ai_reason") @db.Text
+  chainRootId              String?              @map("chain_root_id") @db.Uuid
   createdAt                DateTime             @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt                DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
-  dailyRecord    DailyAccountabilityRecord @relation(fields: [dailyRecordId], references: [id], onDelete: Cascade)
-  assignedByUser User?                     @relation("AssignedAdditionalWorks", fields: [assignedByUserId], references: [id], onDelete: Restrict)
-  evidences      WorkEvidence[]
+  dailyRecord         DailyAccountabilityRecord @relation(fields: [dailyRecordId], references: [id], onDelete: Cascade)
+  assignedByUser      User?                     @relation("AssignedAdditionalWorks", fields: [assignedByUserId], references: [id], onDelete: Restrict)
+  linkedBlocker       BlockerTicket?            @relation("BlockerAdditionalWorks", fields: [linkedBlockerId], references: [id], onDelete: SetNull)
+  weightReviewedBy    User?                     @relation("ReviewedAdditionalWorkWeights", fields: [weightReviewedById], references: [id], onDelete: SetNull)
+  timeBonusReviewedBy User?                     @relation("ReviewedAdditionalWorkTimeBonus", fields: [timeBonusReviewedById], references: [id], onDelete: SetNull)
+  evidences           WorkEvidence[]
 
+  @@index([linkedBlockerId], map: "idx_additional_works_blocker")
+  @@index([chainRootId], map: "idx_additional_works_chain_root")
   @@map("additional_works")
 }
 
@@ -713,8 +894,9 @@ model BlockerTicket {
   raisedBy             User                  @relation("RaisedBlockers", fields: [raisedByUserId], references: [id], onDelete: Restrict)
   assignedOwner        User                  @relation("AssignedBlockers", fields: [assignedOwnerId], references: [id], onDelete: Restrict)
   pausedBy             User?                 @relation("PausedBlockers", fields: [pausedByUserId], references: [id], onDelete: SetNull)
-  linkedCommitment     Commitment?           @relation(fields: [linkedCommitmentId], references: [id], onDelete: SetNull)
-  supportContributions SupportContribution[]
+  linkedCommitment       Commitment?           @relation(fields: [linkedCommitmentId], references: [id], onDelete: SetNull)
+  linkedAdditionalWorks  AdditionalWork[]      @relation("BlockerAdditionalWorks")
+  supportContributions   SupportContribution[]
   dependencies         BlockerDependency[]   @relation("BlockerDependencies")
   dependents           BlockerDependency[]   @relation("BlockerDependents")
   pauseLogs            BlockerPauseLog[]
@@ -768,12 +950,14 @@ model BlockerPauseLog {
 }
 
 model SupportContribution {
-  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  blockerId       String   @map("blocker_id") @db.Uuid
-  supporterUserId String   @map("supporter_user_id") @db.Uuid
-  actionTaken     String   @map("action_taken") @db.Text
-  resultNote      String   @map("result_note") @db.Text
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  id               String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  blockerId        String                  @map("blocker_id") @db.Uuid
+  supporterUserId  String                  @map("supporter_user_id") @db.Uuid
+  actionTaken      String                  @map("action_taken") @db.Text
+  resultNote       String                  @map("result_note") @db.Text
+  reporterDecision SupportReporterDecision @default(PENDING) @map("reporter_decision")
+  decidedAt        DateTime?               @map("decided_at") @db.Timestamptz()
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz()
 
   blocker   BlockerTicket @relation(fields: [blockerId], references: [id], onDelete: Cascade)
   supporter User          @relation(fields: [supporterUserId], references: [id], onDelete: Restrict)
@@ -943,4 +1127,146 @@ model BoundedExemption {
 
   @@index([userId, startDate, endDate], map: "idx_bounded_exemptions_date")
   @@map("bounded_exemptions")
+}
+
+model WorkWeightExample {
+  id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  function        CanonicalFunction
+  roleTitleScope  String?           @map("role_title_scope") @db.VarChar(120)
+  weight          WorkWeight
+  exampleText     String            @map("example_text") @db.Text
+  hintNote        String?           @map("hint_note") @db.Text
+  sortOrder       Int               @default(100) @map("sort_order")
+  isActive        Boolean           @default(true) @map("is_active")
+  isSystemDefault Boolean           @default(false) @map("is_system_default")
+  sourceTaskId    String?           @map("source_task_id") @db.Uuid
+  createdByUserId String?           @map("created_by_user_id") @db.Uuid
+  updatedByUserId String?           @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt       DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  createdBy User? @relation("CreatedWorkWeightExamples", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  updatedBy User? @relation("UpdatedWorkWeightExamples", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([function, weight, isActive, sortOrder], map: "idx_work_weight_examples_lookup")
+  @@map("work_weight_examples")
+}
+
+model PointLedgerEntry {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String            @map("user_id") @db.Uuid
+  workDate         DateTime          @map("work_date") @db.Date
+  periodMonth      String            @map("period_month") @db.VarChar(7)
+  sourceType       PointSourceType   @map("source_type")
+  sourceEntityType String            @map("source_entity_type") @db.VarChar(64)
+  sourceEntityId   String            @map("source_entity_id") @db.Uuid
+  chainRootId      String?           @map("chain_root_id") @db.Uuid
+  idempotencyKey   String            @unique @map("idempotency_key") @db.VarChar(180)
+  pointsDelta      Int               @map("points_delta")
+  status           PointLedgerStatus @default(APPROVED)
+  projectCode      String?           @map("project_code") @db.VarChar(50)
+  reasonCategory   String            @map("reason_category") @db.VarChar(80)
+  reasonNote       String            @map("reason_note") @db.Text
+  actorUserId      String?           @map("actor_user_id") @db.Uuid
+  approvedByUserId String?           @map("approved_by_user_id") @db.Uuid
+  approvedAt       DateTime?         @map("approved_at") @db.Timestamptz()
+  reversedEntryId  String?           @map("reversed_entry_id") @db.Uuid
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz()
+
+  user       User  @relation("UserPointLedgerEntries", fields: [userId], references: [id], onDelete: Restrict)
+  actor      User? @relation("ActorPointLedgerEntries", fields: [actorUserId], references: [id], onDelete: SetNull)
+  approvedBy User? @relation("ApprovedPointLedgerEntries", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([userId, periodMonth, status], map: "idx_point_ledger_user_month")
+  @@index([workDate, status], map: "idx_point_ledger_date_status")
+  @@index([chainRootId], map: "idx_point_ledger_chain_root")
+  @@map("point_ledger_entries")
+}
+
+model PointDispute {
+  id                       String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ledgerEntryId            String?            @map("ledger_entry_id") @db.Uuid
+  relatedEntityType        String             @map("related_entity_type") @db.VarChar(64)
+  relatedEntityId          String             @map("related_entity_id") @db.Uuid
+  requesterUserId          String             @map("requester_user_id") @db.Uuid
+  workDate                 DateTime           @map("work_date") @db.Date
+  periodMonth              String             @map("period_month") @db.VarChar(7)
+  disputeReason            String             @map("dispute_reason") @db.Text
+  evidenceUrl              String?            @map("evidence_url") @db.VarChar(1000)
+  status                   PointDisputeStatus @default(OPEN)
+  assignedReviewerId       String?            @map("assigned_reviewer_id") @db.Uuid
+  reviewerNote             String?            @map("reviewer_note") @db.Text
+  reviewedAt               DateTime?          @map("reviewed_at") @db.Timestamptz()
+  escalatedToUserId        String?            @map("escalated_to_user_id") @db.Uuid
+  escalationReason         String?            @map("escalation_reason") @db.Text
+  escalatedAt              DateTime?          @map("escalated_at") @db.Timestamptz()
+  escalationResolutionNote String?            @map("escalation_resolution_note") @db.Text
+  escalationResolvedById   String?            @map("escalation_resolved_by_id") @db.Uuid
+  escalationResolvedAt     DateTime?          @map("escalation_resolved_at") @db.Timestamptz()
+  pointsAdjustmentDelta    Int                @default(0) @map("points_adjustment_delta")
+  createdAt                DateTime           @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt                DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  requester            User  @relation("RequestedPointDisputes", fields: [requesterUserId], references: [id], onDelete: Restrict)
+  assignedReviewer     User? @relation("AssignedPointDisputes", fields: [assignedReviewerId], references: [id], onDelete: SetNull)
+  escalatedTo          User? @relation("EscalatedPointDisputes", fields: [escalatedToUserId], references: [id], onDelete: SetNull)
+  escalationResolvedBy User? @relation("ResolvedEscalationPointDisputes", fields: [escalationResolvedById], references: [id], onDelete: SetNull)
+
+  @@index([requesterUserId, periodMonth], map: "idx_point_disputes_requester_month")
+  @@index([assignedReviewerId, status], map: "idx_point_disputes_reviewer_status")
+  @@map("point_disputes")
+}
+
+model PointIntegrityAlert {
+  id                   String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  subjectUserId        String               @map("subject_user_id") @db.Uuid
+  workDate             DateTime             @map("work_date") @db.Date
+  periodMonth          String               @map("period_month") @db.VarChar(7)
+  alertType            IntegrityAlertType   @map("alert_type")
+  status               IntegrityAlertStatus @default(OPEN)
+  relatedEntityType    String               @map("related_entity_type") @db.VarChar(64)
+  relatedEntityId      String               @map("related_entity_id") @db.Uuid
+  idempotencyKey       String               @unique @map("idempotency_key") @db.VarChar(180)
+  summaryTitle         String               @map("summary_title") @db.VarChar(200)
+  detailPayload        Json                 @map("detail_payload") @db.JsonB
+  reviewedByUserId     String?              @map("reviewed_by_user_id") @db.Uuid
+  reviewNote           String?              @map("review_note") @db.Text
+  reviewedAt           DateTime?            @map("reviewed_at") @db.Timestamptz()
+  directorDecidedById  String?              @map("director_decided_by_id") @db.Uuid
+  directorDecisionNote String?              @map("director_decision_note") @db.Text
+  directorDecidedAt    DateTime?            @map("director_decided_at") @db.Timestamptz()
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt            DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  subjectUser       User  @relation("SubjectPointIntegrityAlerts", fields: [subjectUserId], references: [id], onDelete: Restrict)
+  reviewedBy        User? @relation("ReviewedPointIntegrityAlerts", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  directorDecidedBy User? @relation("DirectorDecidedPointIntegrityAlerts", fields: [directorDecidedById], references: [id], onDelete: SetNull)
+
+  @@index([subjectUserId, periodMonth, status], map: "idx_point_integrity_user_month")
+  @@map("point_integrity_alerts")
+}
+
+model MonthlyPointClosing {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  periodMonth         String   @map("period_month") @db.VarChar(7)
+  userId              String   @map("user_id") @db.Uuid
+  targetTierSummary   String   @map("target_tier_summary") @db.VarChar(120)
+  activeWorkdays      Int      @map("active_workdays")
+  monthlyTargetPoints Int      @map("monthly_target_points")
+  isExempt            Boolean  @default(false) @map("is_exempt")
+  grossPositivePoints Int      @default(0) @map("gross_positive_points")
+  totalPenaltyPoints  Int      @default(0) @map("total_penalty_points")
+  netPoints           Int      @default(0) @map("net_points")
+  achievementPercent  Float    @default(0) @map("achievement_percent")
+  performanceCategory String   @map("performance_category") @db.VarChar(50)
+  weightDistribution  Json     @map("weight_distribution") @db.JsonB
+  lockedAt            DateTime @default(now()) @map("locked_at") @db.Timestamptz()
+  lockedByUserId      String?  @map("locked_by_user_id") @db.Uuid
+
+  user     User  @relation("UserMonthlyPointClosings", fields: [userId], references: [id], onDelete: Restrict)
+  lockedBy User? @relation("LockedMonthlyPointClosings", fields: [lockedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([periodMonth, userId], map: "uq_monthly_point_closing_period_user")
+  @@index([periodMonth], map: "idx_monthly_point_closing_period")
+  @@map("monthly_point_closings")
 }

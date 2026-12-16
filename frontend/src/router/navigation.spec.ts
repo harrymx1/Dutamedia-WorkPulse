@@ -298,4 +298,15 @@ describe('Navigasi & RBAC frontend (Aturan Poin 1, 2, dan 3)', () => {
     expect(getLandingRouteForRole(permanentExemptCtx)).toBe('/raise-blockers');
     expect(getLandingRouteForRole('EMPLOYEE')).toBe('/daily/morning');
   });
+
+  it('menu Contoh Bobot Pekerjaan (/point-examples) berada di grup Management untuk HEAD, HRGA, CEO_MANAGEMENT, dan SYSTEM_ADMIN', () => {
+    for (const allowedRole of ['HEAD', 'HRGA', 'CEO_MANAGEMENT', 'SYSTEM_ADMIN']) {
+      expect(flatten(allowedRole), `${allowedRole} wajib melihat /point-examples`).toContain('/point-examples');
+      expect(canAccessRoute('/point-examples', allowedRole)).toBe(true);
+    }
+    for (const deniedRole of ['EMPLOYEE', 'SUPERVISOR', 'PROJECT_MANAGER']) {
+      expect(flatten(deniedRole), `${deniedRole} tidak boleh melihat /point-examples`).not.toContain('/point-examples');
+      expect(canAccessRoute('/point-examples', deniedRole)).toBe(false);
+    }
+  });
 });

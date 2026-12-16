@@ -117,6 +117,7 @@ export async function ensurePolicyOwnersBaselineSynced(
       PolicyCategory.COMMITMENT_QUOTA,
       PolicyCategory.CORRECTION_WINDOW,
       PolicyCategory.NOTIFICATION_REMINDER_THRESHOLD,
+      PolicyCategory.POINT_SYSTEM,
     ];
 
     for (const category of allCategories) {

@@ -10,11 +10,15 @@ import {
   DEFAULT_BLOCKER_CATEGORIES,
   DEFAULT_BLOCKER_IMPACTS,
 } from '../src/daily/constants/blocker-taxonomy.defaults';
+import { CANONICAL_POLICY_FALLBACKS } from '../src/policy/policy.constants';
+import { resolveDefaultPointTargetTier } from '../src/organization/utils/point-target-tier.util';
+import { STARTER_WORK_WEIGHT_EXAMPLES } from '../src/points/constants/starter-work-weight-examples';
 import {
   PrismaClient,
   CanonicalRole,
   CanonicalFunction,
   EmploymentStatus,
+  PointTargetTier,
   PolicyCategory,
   BlockerSeverity,
   BlockerType,
@@ -282,6 +286,11 @@ async function main() {
   const officialEmails = usersData.map((u) => u.email);
 
   // Bersihkan seluruh data dinamis/latihan demo agar setiap kali seed dijalankan kondisi kembali 100% bersih
+  await prisma.pointDispute.deleteMany({});
+  await prisma.pointIntegrityAlert.deleteMany({});
+  await prisma.pointLedgerEntry.deleteMany({});
+  await prisma.monthlyPointClosing.deleteMany({});
+  await prisma.workWeightExample.deleteMany({});
   await prisma.notification.deleteMany({});
   await prisma.correctionRequest.deleteMany({});
   await prisma.blockerTicket.deleteMany({});
@@ -438,6 +447,7 @@ async function main() {
       jobTitle: 'Junior Developer',
       role: CanonicalRole.EMPLOYEE,
       function: CanonicalFunction.Engineering,
+      pointTargetTier: PointTargetTier.JUNIOR_INTERN,
       directManagerId: headEngUser.id,
       effectiveDate: todayDate,
       assignmentReason: 'Onboarding Junior Developer di bawah Head of Engineering',
@@ -638,6 +648,9 @@ async function main() {
 
   for (const assignment of orgAssignments) {
     const targetEmploymentStatus = (assignment as any).employmentStatus || EmploymentStatus.PERMANENT;
+    const targetPointTargetTier =
+      (assignment as any).pointTargetTier ||
+      resolveDefaultPointTargetTier(assignment.role, targetEmploymentStatus);
     const targetEndDate = (assignment as any).endDate ?? null;
     const allRows = await prisma.organizationalAssignment.findMany({
       where: { userId: assignment.userId },
@@ -649,6 +662,7 @@ async function main() {
         data: {
           ...assignment,
           employmentStatus: targetEmploymentStatus,
+          pointTargetTier: targetPointTargetTier,
           endDate: targetEndDate,
         },
       });
@@ -661,6 +675,7 @@ async function main() {
           role: assignment.role,
           function: assignment.function,
           employmentStatus: targetEmploymentStatus,
+          pointTargetTier: targetPointTargetTier,
           directManagerId: assignment.directManagerId,
           endDate: targetEndDate,
           assignmentReason: assignment.assignmentReason,
@@ -776,6 +791,15 @@ async function main() {
       effectiveDate: todayDate,
       createdByUserId: adminUser.id,
     },
+    {
+      category: PolicyCategory.POINT_SYSTEM,
+      configurationValues: {
+        ...CANONICAL_POLICY_FALLBACKS[PolicyCategory.POINT_SYSTEM],
+        pointsEffectiveStartDate: todayStr,
+      },
+      effectiveDate: todayDate,
+      createdByUserId: adminUser.id,
+    },
   ];
 
   for (const pol of policiesData) {
@@ -790,7 +814,7 @@ async function main() {
   // =========================================================================
   // 3b. SEED POLICY OWNER ASSIGNMENTS (Baseline Authorized Policy Owners BR-15 & FR-34)
   // =========================================================================
-  console.log('🛡️ [3b/6] Menugaskan Pemilik Kebijakan Resmi (Direktur, Admin, HRGA untuk 7 Kategori)...');
+  console.log('🛡️ [3b/6] Menugaskan Pemilik Kebijakan Resmi (Direktur, Admin, HRGA untuk 8 Kategori)...');
   const allPolicyCategories = [
     PolicyCategory.CHECKIN_TIMING,
     PolicyCategory.HOLIDAY_WORK_POLICY,
@@ -799,6 +823,7 @@ async function main() {
     PolicyCategory.COMMITMENT_QUOTA,
     PolicyCategory.CORRECTION_WINDOW,
     PolicyCategory.NOTIFICATION_REMINDER_THRESHOLD,
+    PolicyCategory.POINT_SYSTEM,
   ];
   const initialOwnerIds = [direkturUser.id, adminUser.id, hrgaUser.id];
 
@@ -823,6 +848,25 @@ async function main() {
       }
     }
   }
+
+  // =========================================================================
+  // 3c. SEED CONTOH BOBOT PEKERJAAN DIVISI (WorkWeightExample)
+  // =========================================================================
+  console.log('📊 [3c/6] Seeding Contoh Bobot Pekerjaan per Divisi (Low / Medium / High / Very High)...');
+  await prisma.workWeightExample.createMany({
+    data: STARTER_WORK_WEIGHT_EXAMPLES.map((item) => ({
+      function: item.function,
+      roleTitleScope: item.roleTitleScope || null,
+      weight: item.weight,
+      exampleText: item.exampleText,
+      hintNote: item.hintNote || null,
+      sortOrder: item.sortOrder,
+      isActive: true,
+      isSystemDefault: true,
+      createdByUserId: adminUser.id,
+      updatedByUserId: adminUser.id,
+    })),
+  });
 
   // =========================================================================
   // 4. SEED COMPANY HOLIDAYS 2026 (Baseline Hari Libur Nasional)

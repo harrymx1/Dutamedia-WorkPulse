@@ -32,6 +32,8 @@ import {
   Sliders,
   Tags,
   Megaphone,
+  ListChecks,
+  Award,
   LogOut,
   X,
 } from 'lucide-vue-next';
@@ -163,6 +165,8 @@ const iconMap: Record<string, any> = {
   Sliders,
   Tags,
   Megaphone,
+  ListChecks,
+  Award,
 };
 
 function getIconComponent(name: string) {

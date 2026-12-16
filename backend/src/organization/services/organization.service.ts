@@ -4,9 +4,10 @@ import { AssignOrgDto } from '../dto/assign-org.dto';
 import { HierarchyCycleDetector } from '../utils/hierarchy-cycle.detector';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
-import { CanonicalFunction, CanonicalRole, EmploymentStatus } from '@prisma/client';
+import { CanonicalFunction, CanonicalRole, EmploymentStatus, PointTargetTier } from '@prisma/client';
 import { toJakartaDateOnly } from '../../common/time/date-only.util';
 import { assertUserIsNotIntern } from '../utils/employment-status.util';
+import { resolveDefaultPointTargetTier } from '../utils/point-target-tier.util';
 
 const ROLE_RANK: Record<CanonicalRole, number> = {
   [CanonicalRole.EMPLOYEE]: 1,
@@ -77,7 +78,33 @@ export class OrganizationService {
           statusCode: HttpStatus.BAD_REQUEST,
         });
       }
+      if (dto.pointTargetTier && dto.pointTargetTier !== PointTargetTier.JUNIOR_INTERN) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Karyawan berstatus Magang / Intern wajib menggunakan Kelompok Target Poin Magang / Junior.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
     }
+
+    const isNonTargetExecRole =
+      dto.role === CanonicalRole.CEO_MANAGEMENT || dto.role === CanonicalRole.SYSTEM_ADMIN;
+
+    if (dto.pointTargetTier === PointTargetTier.EXEMPT && !isNonTargetExecRole) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message:
+          'Kelompok Dikecualikan Target Poin hanya untuk Direktur / Admin Sistem. Untuk karyawan operasional, gunakan menu Manajemen Dispensasi.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const resolvedPointTargetTier =
+      targetEmploymentStatus === EmploymentStatus.INTERN
+        ? PointTargetTier.JUNIOR_INTERN
+        : isNonTargetExecRole
+          ? PointTargetTier.EXEMPT
+          : dto.pointTargetTier || resolveDefaultPointTargetTier(dto.role, targetEmploymentStatus);
 
     if (parsedEndDate && parsedEndDate < effectiveDate) {
       throw new AppException({
@@ -255,6 +282,7 @@ export class OrganizationService {
           role: dto.role,
           function: dto.function,
           employmentStatus: targetEmploymentStatus,
+          pointTargetTier: resolvedPointTargetTier,
           directManagerId: dto.directManagerId || null,
           effectiveDate,
           endDate: parsedEndDate,
@@ -342,6 +370,7 @@ export class OrganizationService {
     role?: CanonicalRole | null;
     function?: CanonicalFunction | null;
     employmentStatus?: EmploymentStatus;
+    pointTargetTier?: PointTargetTier;
     assignmentEndDate?: string | null;
     directManagerId?: string | null;
   }>> {
@@ -364,6 +393,7 @@ export class OrganizationService {
             role: true,
             function: true,
             employmentStatus: true,
+            pointTargetTier: true,
             endDate: true,
             directManagerId: true,
           },
@@ -382,6 +412,9 @@ export class OrganizationService {
         role: activeOrg?.role || null,
         function: activeOrg?.function || null,
         employmentStatus: (activeOrg as any)?.employmentStatus || EmploymentStatus.PERMANENT,
+        pointTargetTier:
+          (activeOrg as any)?.pointTargetTier ||
+          resolveDefaultPointTargetTier(activeOrg?.role, (activeOrg as any)?.employmentStatus),
         assignmentEndDate: activeOrg?.endDate
           ? new Date(activeOrg.endDate).toISOString().split('T')[0]
           : null,
