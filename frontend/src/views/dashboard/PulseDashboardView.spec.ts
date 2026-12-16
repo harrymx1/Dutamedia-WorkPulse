@@ -684,6 +684,7 @@ describe('PulseDashboardView.vue (Prototipe 08 / EP12 - Pulse Dashboard & Except
     expect(panel.exists()).toBe(true);
     expect(panel.text()).toContain('Budi Santoso');
     expect(panel.text()).toContain('Pelatihan internal seharian penuh');
+    expect(panel.text()).not.toContain('WIB WIB');
     expect(wrapper.find('[data-testid="btn-zero-approve-rec-z-1"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="btn-zero-reopen-rec-z-1"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="btn-zero-violation-rec-z-1"]').exists()).toBe(true);

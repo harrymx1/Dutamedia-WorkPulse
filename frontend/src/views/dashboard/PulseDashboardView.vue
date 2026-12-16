@@ -588,7 +588,7 @@ function getZeroReviewBadge(item: ZeroCommitmentReviewItem): { label: string; cl
     return item.isReopenExpired
       ? { label: 'Jendela 60 Menit Berakhir', cls: 'red' }
       : {
-          label: `Diminta Isi Ulang (s.d. ${item.morningReopenedUntil ? formatTimeWib(item.morningReopenedUntil) : '—'} WIB)`,
+          label: `Diminta Isi Ulang (s.d. ${item.morningReopenedUntil ? formatTimeWib(item.morningReopenedUntil) : '—'})`,
           cls: 'amber',
         };
   }
@@ -997,7 +997,7 @@ onMounted(() => {
                 </div>
                 <div class="zero-review-meta">
                   Tanggal: <strong>{{ item.workDate }}</strong>
-                  <span v-if="item.morningSubmittedAt"> · Dikirim pukul {{ formatTimeWib(item.morningSubmittedAt) }} WIB</span>
+                  <span v-if="item.morningSubmittedAt"> · Dikirim pukul {{ formatTimeWib(item.morningSubmittedAt) }}</span>
                   <span v-if="item.additionalWorksCount > 0">
                     · Memiliki {{ item.additionalWorksCount }} Pekerjaan Tambahan
                   </span>
@@ -2555,6 +2555,7 @@ h1 {
 }
 
 .zero-review-panel {
+  margin-bottom: 18px;
   border-color: var(--color-status-amber-border);
 }
 
