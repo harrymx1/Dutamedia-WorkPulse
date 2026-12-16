@@ -16,7 +16,9 @@ import {
   CANONICAL_DIVISION_KEYS,
   CANONICAL_POLICY_FALLBACKS,
   CANONICAL_ROLE_KEYS,
+  HolidayWorkExpectationsConfig,
   formatCanonicalDivisionLabel,
+  normalizeCanonicalDivisionKey,
   normalizeHolidayWorkExpectations,
 } from '../policy.constants';
 import { ensurePolicyOwnersBaselineSynced } from '../policy-owner-sync.util';
@@ -900,8 +902,43 @@ export class PolicyService {
   }
 
   /**
-   * Menyusun dan mengirimkan notifikasi perubahan kebijakan ke seluruh pengguna aktif
-   * kecuali pembuat kebijakan dan akun System Administrator (IMP-063).
+   * Memeriksa apakah seorang pengguna termasuk ke dalam kelompok diwajarkan masuk tanggal merah
+   * berdasarkan kecocokan ID pengguna, peran aktif, atau divisi aktif.
+   */
+  private isUserInHolidayExpectedGroup(
+    user: {
+      id: string;
+      orgAssignments?: Array<{ function?: string | null; role?: string | null }>;
+    },
+    exp: HolidayWorkExpectationsConfig,
+  ): boolean {
+    if (exp.userIds.includes(user.id)) return true;
+    const assignments = Array.isArray(user.orgAssignments) ? user.orgAssignments : [];
+    for (const a of assignments) {
+      const role = a.role ? String(a.role).trim() : '';
+      if (role && exp.roles.includes(role)) return true;
+      const fnNorm = normalizeCanonicalDivisionKey(a.function).toLowerCase();
+      if (
+        fnNorm &&
+        exp.divisions.some(
+          (d) => normalizeCanonicalDivisionKey(d).toLowerCase() === fnNorm,
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Menyusun dan mengirimkan notifikasi perubahan kebijakan ke pengguna terdampak
+   * (dan Pemilik Kebijakan aktif yang bukan pelaku perubahan).
+   * - Untuk COMMITMENT_QUOTA: hanya dikirim ke karyawan di divisi yang batasnya berubah
+   *   + notifikasi tata kelola ke Pemilik Kebijakan lain di luar divisi tersebut.
+   * - Untuk HOLIDAY_WORK_POLICY: jika jam kunci akhir pekan/sukarela berubah dikirim ke semua;
+   *   jika hanya kelompok/jam khusus tanggal merah yang berubah, hanya dikirim ke karyawan
+   *   yang masuk/keluar/terdampak kelompok tersebut + Pemilik Kebijakan lain.
+   * - Untuk kategori umum lainnya: dikirim ke seluruh pengguna aktif non-System Admin (IMP-063).
    */
   private async broadcastPolicyChangeNotification(params: {
     created: {
@@ -924,6 +961,97 @@ export class PolicyService {
 
       const { created, previousValues, changeJustification, actorUserId, todayStr, inputEffectiveStr } = params;
       const effectiveDate = created.effectiveDate;
+      const before = previousValues || {};
+      const after = (created.configurationValues as Record<string, any>) || {};
+      const issuerName = created.createdBy?.fullName || 'Sistem Administrator';
+      const isEffectiveToday = inputEffectiveStr <= todayStr;
+      const trimmedJustification = changeJustification.trim();
+
+      // Sertakan juga pemilik kebijakan aktif yang bukan pelaku perubahan
+      let ownerRecipients: Array<{ userId: string }> = [];
+      if (this.prisma.policyOwnerAssignment?.findMany) {
+        ownerRecipients = await this.prisma.policyOwnerAssignment.findMany({
+          where: {
+            policyCategory: created.category,
+            effectiveDate: { lte: effectiveDate },
+            OR: [{ endDate: null }, { endDate: { gte: effectiveDate } }],
+            userId: { not: actorUserId },
+          },
+          select: { userId: true },
+        });
+      }
+      const ownerRecipientIds = Array.from(new Set(ownerRecipients.map((o) => o.userId)));
+
+      // Jalur khusus tepat sasaran untuk COMMITMENT_QUOTA dan HOLIDAY_WORK_POLICY
+      if (
+        created.category === PolicyCategory.COMMITMENT_QUOTA ||
+        created.category === PolicyCategory.HOLIDAY_WORK_POLICY
+      ) {
+        const activeUsersWithOrg = (await this.prisma.user.findMany({
+          where: {
+            status: UserStatus.ACTIVE,
+            id: { not: actorUserId },
+            NOT: {
+              orgAssignments: {
+                some: {
+                  role: CanonicalRole.SYSTEM_ADMIN,
+                  OR: [{ endDate: null }, { endDate: { gte: effectiveDate } }],
+                },
+              },
+            },
+          },
+          select: {
+            id: true,
+            orgAssignments: {
+              where: {
+                effectiveDate: { lte: effectiveDate },
+                OR: [{ endDate: null }, { endDate: { gte: effectiveDate } }],
+              },
+              orderBy: { effectiveDate: 'desc' },
+              take: 1,
+              select: {
+                function: true,
+                role: true,
+              },
+            },
+          },
+        })) as Array<{
+          id: string;
+          orgAssignments?: Array<{ function?: string | null; role?: string | null }>;
+        }>;
+
+        const notificationRows =
+          created.category === PolicyCategory.COMMITMENT_QUOTA
+            ? this.buildTargetedCommitmentQuotaNotifications({
+                createdId: created.id,
+                users: activeUsersWithOrg,
+                ownerRecipientIds,
+                before,
+                after,
+                effectiveDate,
+                isEffectiveToday,
+                changeJustification: trimmedJustification,
+                issuerName,
+              })
+            : this.buildTargetedHolidayPolicyNotifications({
+                createdId: created.id,
+                users: activeUsersWithOrg,
+                ownerRecipientIds,
+                before,
+                after,
+                effectiveDate,
+                isEffectiveToday,
+                changeJustification: trimmedJustification,
+                issuerName,
+              });
+
+        if (notificationRows.length > 0) {
+          await this.prisma.notification.createMany({
+            data: notificationRows,
+          });
+        }
+        return;
+      }
 
       const recipients = await this.prisma.user.findMany({
         where: {
@@ -941,37 +1069,22 @@ export class PolicyService {
         select: { id: true },
       });
 
-      // Sertakan juga pemilik kebijakan aktif yang bukan pelaku perubahan
-      let ownerRecipients: Array<{ userId: string }> = [];
-      if (this.prisma.policyOwnerAssignment?.findMany) {
-        ownerRecipients = await this.prisma.policyOwnerAssignment.findMany({
-          where: {
-            policyCategory: created.category,
-            effectiveDate: { lte: effectiveDate },
-            OR: [{ endDate: null }, { endDate: { gte: effectiveDate } }],
-            userId: { not: actorUserId },
-          },
-          select: { userId: true },
-        });
-      }
-
       const allRecipientIds = Array.from(
         new Set([
           ...recipients.map((r: { id: string }) => r.id),
-          ...ownerRecipients.map((o) => o.userId),
+          ...ownerRecipientIds,
         ]),
       );
 
       if (allRecipientIds.length === 0) return;
 
-      const issuerName = created.createdBy?.fullName || 'Sistem Administrator';
       const payload = this.buildPolicyNotificationPayload({
         category: created.category,
-        before: previousValues || {},
-        after: (created.configurationValues as Record<string, any>) || {},
+        before,
+        after,
         effectiveDate,
-        isEffectiveToday: inputEffectiveStr <= todayStr,
-        changeJustification: changeJustification.trim(),
+        isEffectiveToday,
+        changeJustification: trimmedJustification,
         issuerName,
       });
 
@@ -990,6 +1103,365 @@ export class PolicyService {
     } catch (err) {
       console.error('Gagal mengirim notifikasi perubahan kebijakan:', err);
     }
+  }
+
+  /**
+   * Menyusun daftar notifikasi tepat sasaran untuk perubahan COMMITMENT_QUOTA:
+   * - Karyawan pada divisi yang batasnya berubah hanya menerima rincian divisinya sendiri.
+   * - Karyawan pada divisi yang tidak berubah tidak dikirimi notifikasi.
+   * - Pemilik Kebijakan di luar divisi terdampak menerima ringkasan tata kelola menuju /admin/policies.
+   */
+  private buildTargetedCommitmentQuotaNotifications(params: {
+    createdId: string;
+    users: Array<{
+      id: string;
+      orgAssignments?: Array<{ function?: string | null; role?: string | null }>;
+    }>;
+    ownerRecipientIds: string[];
+    before: Record<string, any>;
+    after: Record<string, any>;
+    effectiveDate: Date;
+    isEffectiveToday: boolean;
+    changeJustification: string;
+    issuerName: string;
+  }) {
+    const {
+      createdId,
+      users,
+      ownerRecipientIds,
+      before,
+      after,
+      effectiveDate,
+      isEffectiveToday,
+      changeJustification,
+      issuerName,
+    } = params;
+
+    const effDateLabel = effectiveDate.toLocaleDateString('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    const effectiveDisplay = isEffectiveToday
+      ? `${effDateLabel} (Berlaku Mulai Sekarang)`
+      : `Mulai ${effDateLabel}`;
+
+    const beforeLimits = before.divisionCommitmentLimits || {};
+    const afterLimits = after.divisionCommitmentLimits || {};
+    const changedDivisions: Array<{
+      divKey: string;
+      label: string;
+      line: string;
+    }> = [];
+
+    for (const divKey of CANONICAL_DIVISION_KEYS) {
+      const bLim = beforeLimits[divKey] || { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 };
+      const aLim = afterLimits[divKey];
+      if (!aLim) continue;
+      const bStr = `${bLim.minCommitmentsPerDay ?? 1}–${bLim.maxCommitmentsPerDay ?? 3}`;
+      const aStr = `${aLim.minCommitmentsPerDay ?? 1}–${aLim.maxCommitmentsPerDay ?? 3}`;
+      if (bStr !== aStr) {
+        const label = formatCanonicalDivisionLabel(divKey);
+        changedDivisions.push({
+          divKey,
+          label,
+          line: `• Batas Komitmen ${label}: ${bStr} → ${aStr} komitmen/hari`,
+        });
+      }
+    }
+
+    const changedMap = new Map(changedDivisions.map((d) => [d.divKey.toLowerCase(), d]));
+    const rows: Array<{
+      recipientUserId: string;
+      triggerType: string;
+      channel: NotificationChannel;
+      title: string;
+      message: string;
+      actionUrl: string | null;
+      relatedEntityType: string;
+      relatedEntityId: string;
+    }> = [];
+    const notifiedIds = new Set<string>();
+
+    if (changedDivisions.length > 0) {
+      for (const user of users) {
+        const assignments = Array.isArray(user.orgAssignments) ? user.orgAssignments : [];
+        const matchedDivsMap = new Map<string, { divKey: string; label: string; line: string }>();
+        for (const a of assignments) {
+          const fnNorm = normalizeCanonicalDivisionKey(a.function).toLowerCase();
+          const matched = fnNorm ? changedMap.get(fnNorm) : undefined;
+          if (matched) {
+            matchedDivsMap.set(matched.divKey, matched);
+          }
+        }
+        const matchedDivs = Array.from(matchedDivsMap.values());
+        if (matchedDivs.length === 0) continue;
+
+        const divNames = matchedDivs.map((d) => d.label).join(', ');
+        const intro = isEffectiveToday
+          ? `Mulai hari ini (${effDateLabel}, berlaku mulai sekarang), Batas Komitmen Harian untuk divisi ${divNames} telah diperbarui.`
+          : `Mulai ${effDateLabel}, Batas Komitmen Harian untuk divisi ${divNames} akan disesuaikan.`;
+
+        const message = [
+          intro,
+          'Kategori Kebijakan: Batas Komitmen Harian per Divisi',
+          `Mulai Berlaku: ${effectiveDisplay}`,
+          ...matchedDivs.map((d) => d.line),
+          'Artinya bagi Anda: Jumlah minimal dan maksimal Komitmen Pagi di formulir harian Anda otomatis menyesuaikan aturan terbaru divisi Anda.',
+          `Alasan Perubahan: "${changeJustification}"`,
+          `Diubah Oleh: ${issuerName}`,
+        ].join('\n');
+
+        rows.push({
+          recipientUserId: user.id,
+          triggerType: 'POLICY_UPDATED',
+          channel: NotificationChannel.IN_APP_CENTER,
+          title: `Perubahan Kebijakan Batas Komitmen Harian (${divNames})`,
+          message,
+          actionUrl: '/daily/morning',
+          relatedEntityType: 'policies',
+          relatedEntityId: createdId,
+        });
+        notifiedIds.add(user.id);
+      }
+    }
+
+    // Ringkasan tata kelola bagi Pemilik Kebijakan lain di luar divisi yang terdampak
+    for (const ownerId of ownerRecipientIds) {
+      if (notifiedIds.has(ownerId)) continue;
+      const intro = isEffectiveToday
+        ? `Mulai hari ini (${effDateLabel}, berlaku mulai sekarang), Batas Komitmen Harian per Divisi telah diperbarui.`
+        : `Mulai ${effDateLabel}, Batas Komitmen Harian per Divisi akan disesuaikan.`;
+      const message = [
+        intro,
+        'Kategori Kebijakan: Batas Komitmen Harian per Divisi',
+        `Mulai Berlaku: ${effectiveDisplay}`,
+        ...(changedDivisions.length > 0
+          ? changedDivisions.map((d) => d.line)
+          : ['• Pengaturan batas komitmen harian per divisi diperbarui.']),
+        'Pemberitahuan Tata Kelola: Anda menerima ringkasan ini sebagai Pemilik Kebijakan. Batas komitmen formulir harian divisi Anda tidak mengalami perubahan.',
+        `Alasan Perubahan: "${changeJustification}"`,
+        `Diubah Oleh: ${issuerName}`,
+      ].join('\n');
+
+      rows.push({
+        recipientUserId: ownerId,
+        triggerType: 'POLICY_UPDATED',
+        channel: NotificationChannel.IN_APP_CENTER,
+        title: 'Perubahan Kebijakan Batas Komitmen Harian per Divisi',
+        message,
+        actionUrl: '/admin/policies',
+        relatedEntityType: 'policies',
+        relatedEntityId: createdId,
+      });
+      notifiedIds.add(ownerId);
+    }
+
+    return rows;
+  }
+
+  /**
+   * Menyusun daftar notifikasi tepat sasaran untuk perubahan HOLIDAY_WORK_POLICY:
+   * - Jika jam kunci akhir pekan & sukarela berubah: dikirim ke semua karyawan aktif dengan pesan sesuai status kelompoknya.
+   * - Jika hanya kelompok diwajarkan masuk atau jam khusus kelompok yang berubah: hanya dikirim ke karyawan
+   *   yang baru masuk, baru keluar, atau sedang berada di kelompok tersebut (saat jam khususnya berubah),
+   *   serta ringkasan tata kelola bagi Pemilik Kebijakan lain menuju /admin/policies.
+   */
+  private buildTargetedHolidayPolicyNotifications(params: {
+    createdId: string;
+    users: Array<{
+      id: string;
+      orgAssignments?: Array<{ function?: string | null; role?: string | null }>;
+    }>;
+    ownerRecipientIds: string[];
+    before: Record<string, any>;
+    after: Record<string, any>;
+    effectiveDate: Date;
+    isEffectiveToday: boolean;
+    changeJustification: string;
+    issuerName: string;
+  }) {
+    const {
+      createdId,
+      users,
+      ownerRecipientIds,
+      before,
+      after,
+      effectiveDate,
+      isEffectiveToday,
+      changeJustification,
+      issuerName,
+    } = params;
+
+    const effDateLabel = effectiveDate.toLocaleDateString('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    const effectiveDisplay = isEffectiveToday
+      ? `${effDateLabel} (Berlaku Mulai Sekarang)`
+      : `Mulai ${effDateLabel}`;
+
+    const beforeExpOnTime = before.holidayExpectedMorningOnTimeCutoff || '12:00';
+    const afterExpOnTime = after.holidayExpectedMorningOnTimeCutoff || '12:00';
+    const beforeExpLock = before.holidayExpectedMorningLockCutoff || '12:30';
+    const afterExpLock = after.holidayExpectedMorningLockCutoff || '12:30';
+    const beforeOptLock = before.optionalWorkdayMorningLockCutoff || '21:00';
+    const afterOptLock = after.optionalWorkdayMorningLockCutoff || '21:00';
+
+    const optionalLockChanged = beforeOptLock !== afterOptLock;
+    const expectedOnTimeChanged = beforeExpOnTime !== afterExpOnTime;
+    const expectedLockChanged = beforeExpLock !== afterExpLock;
+    const expectedTimingChanged = expectedOnTimeChanged || expectedLockChanged;
+
+    const beforeExp = normalizeHolidayWorkExpectations(before.holidayWorkExpectations);
+    const afterExp = normalizeHolidayWorkExpectations(after.holidayWorkExpectations);
+
+    const rows: Array<{
+      recipientUserId: string;
+      triggerType: string;
+      channel: NotificationChannel;
+      title: string;
+      message: string;
+      actionUrl: string | null;
+      relatedEntityType: string;
+      relatedEntityId: string;
+    }> = [];
+    const notifiedIds = new Set<string>();
+
+    const intro = isEffectiveToday
+      ? `Mulai hari ini (${effDateLabel}, berlaku mulai sekarang), pengaturan Jadwal Tanggal Merah & Akhir Pekan telah diperbarui.`
+      : `Mulai ${effDateLabel}, pengaturan Jadwal Tanggal Merah & Akhir Pekan akan disesuaikan.`;
+
+    for (const user of users) {
+      const wasInGroup = this.isUserInHolidayExpectedGroup(user, beforeExp);
+      const isNowInGroup = this.isUserInHolidayExpectedGroup(user, afterExp);
+      const newlyAdded = !wasInGroup && isNowInGroup;
+      const newlyRemoved = wasInGroup && !isNowInGroup;
+      const stayedAndTimingChanged = wasInGroup && isNowInGroup && expectedTimingChanged;
+
+      const isAffected =
+        optionalLockChanged || newlyAdded || newlyRemoved || stayedAndTimingChanged;
+      if (!isAffected) continue;
+
+      const detailLines: string[] = [];
+      let impactLine = '';
+
+      if (newlyAdded) {
+        detailLines.push('Status Anda di Tanggal Merah: Masuk kelompok yang diwajarkan masuk');
+        detailLines.push(
+          `Batas Tepat Waktu Pagi (Tanggal Merah): ${expectedOnTimeChanged ? `${beforeExpOnTime} → ${afterExpOnTime} WIB` : `${afterExpOnTime} WIB`}`,
+        );
+        detailLines.push(
+          `Batas Kunci Pagi (Tanggal Merah): ${expectedLockChanged ? `${beforeExpLock} → ${afterExpLock} WIB` : `${afterExpLock} WIB`}`,
+        );
+        if (optionalLockChanged) {
+          detailLines.push(
+            `Batas Kunci Pagi (Akhir Pekan): ${beforeOptLock} → ${afterOptLock} WIB`,
+          );
+        }
+        impactLine = `Artinya bagi Anda: Jika Anda bertugas pada tanggal merah resmi, isi Komitmen Pagi sebelum pukul ${afterExpOnTime} WIB (formulir terkunci pukul ${afterExpLock} WIB).`;
+      } else if (newlyRemoved) {
+        detailLines.push(
+          'Status Anda di Tanggal Merah: Tidak lagi termasuk kelompok diwajarkan masuk',
+        );
+        if (optionalLockChanged) {
+          detailLines.push(
+            `Batas Kunci Pagi (Akhir Pekan & Sukarela Libur): ${beforeOptLock} → ${afterOptLock} WIB`,
+          );
+        } else {
+          detailLines.push(
+            `Batas Kunci Pagi (Akhir Pekan & Sukarela Libur): ${afterOptLock} WIB`,
+          );
+        }
+        impactLine = `Artinya bagi Anda: Pada tanggal merah resmi dan akhir pekan, pengisian laporan harian kini bersifat sukarela (terbuka hingga pukul ${afterOptLock} WIB jika Anda tetap bekerja).`;
+      } else if (isNowInGroup) {
+        if (expectedOnTimeChanged) {
+          detailLines.push(
+            `Batas Tepat Waktu Pagi (Kelompok Tanggal Merah): ${beforeExpOnTime} → ${afterExpOnTime} WIB`,
+          );
+        }
+        if (expectedLockChanged) {
+          detailLines.push(
+            `Batas Kunci Pagi (Kelompok Tanggal Merah): ${beforeExpLock} → ${afterExpLock} WIB`,
+          );
+        }
+        if (optionalLockChanged) {
+          detailLines.push(
+            `Batas Kunci Pagi (Akhir Pekan): ${beforeOptLock} → ${afterOptLock} WIB`,
+          );
+        }
+        impactLine = `Artinya bagi Anda: Sebagai bagian dari kelompok diwajarkan masuk tanggal merah, batas pengisian pagi Anda pada tanggal merah adalah pukul ${afterExpOnTime} WIB (terkunci pukul ${afterExpLock} WIB), dan akhir pekan terbuka hingga pukul ${afterOptLock} WIB.`;
+      } else {
+        // Karyawan biasa di luar kelompok khusus (hanya terpanggil saat optionalLockChanged = true)
+        detailLines.push(
+          `Batas Kunci Pagi (Akhir Pekan & Sukarela Libur): ${beforeOptLock} → ${afterOptLock} WIB`,
+        );
+        impactLine = `Artinya bagi Anda: Pengisian laporan harian secara sukarela pada Sabtu/Minggu dan tanggal merah kini terbuka hingga pukul ${afterOptLock} WIB.`;
+      }
+
+      const message = [
+        intro,
+        'Kategori Kebijakan: Jadwal Tanggal Merah & Akhir Pekan',
+        `Mulai Berlaku: ${effectiveDisplay}`,
+        ...detailLines,
+        impactLine,
+        `Alasan Perubahan: "${changeJustification}"`,
+        `Diubah Oleh: ${issuerName}`,
+      ].join('\n');
+
+      rows.push({
+        recipientUserId: user.id,
+        triggerType: 'POLICY_UPDATED',
+        channel: NotificationChannel.IN_APP_CENTER,
+        title: 'Perubahan Kebijakan Jadwal Tanggal Merah & Akhir Pekan',
+        message,
+        actionUrl: '/daily/morning',
+        relatedEntityType: 'policies',
+        relatedEntityId: createdId,
+      });
+      notifiedIds.add(user.id);
+    }
+
+    // Ringkasan tata kelola bagi Pemilik Kebijakan yang belum menerima notifikasi individu
+    const govPayload = this.buildPolicyNotificationPayload({
+      category: PolicyCategory.HOLIDAY_WORK_POLICY,
+      before,
+      after,
+      effectiveDate,
+      isEffectiveToday,
+      changeJustification,
+      issuerName,
+    });
+    for (const ownerId of ownerRecipientIds) {
+      if (notifiedIds.has(ownerId)) continue;
+      const lines = govPayload.message.split('\n');
+      const reasonIdx = lines.findIndex((l) => l.startsWith('Alasan Perubahan:'));
+      const govNotice =
+        'Pemberitahuan Tata Kelola: Anda menerima ringkasan ini sebagai Pemilik Kebijakan.';
+      if (reasonIdx >= 0) {
+        lines.splice(reasonIdx, 0, govNotice);
+      } else {
+        lines.push(govNotice);
+      }
+      rows.push({
+        recipientUserId: ownerId,
+        triggerType: 'POLICY_UPDATED',
+        channel: NotificationChannel.IN_APP_CENTER,
+        title: govPayload.title,
+        message: lines.join('\n'),
+        actionUrl: '/admin/policies',
+        relatedEntityType: 'policies',
+        relatedEntityId: createdId,
+      });
+      notifiedIds.add(ownerId);
+    }
+
+    return rows;
   }
 
   private buildPolicyNotificationPayload(params: {

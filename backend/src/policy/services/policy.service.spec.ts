@@ -1042,5 +1042,222 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
         }),
       ).rejects.toMatchObject({ status: 400, code: ErrorCode.VALIDATION_FAILED });
     });
+
+    it('sends COMMITMENT_QUOTA notification ONLY to affected divisions + governance notice to policy owners outside those divisions', async () => {
+      mockPrisma.policyOwnerAssignment.findFirst.mockResolvedValue({ id: 'own-ok' });
+      mockPrisma.policy.findFirst.mockResolvedValueOnce({
+        id: 'old-quota-1',
+        category: PolicyCategory.COMMITMENT_QUOTA,
+        configurationValues: {
+          divisionCommitmentLimits: {
+            Engineering: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+            Finance: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+            Delivery: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+          },
+        },
+        isIllustrative: false,
+        effectiveDate: new Date('2026-10-01'),
+        endDate: null,
+      });
+      mockPrisma.policy.create.mockResolvedValueOnce({
+        id: 'new-quota-2',
+        category: PolicyCategory.COMMITMENT_QUOTA,
+        configurationValues: {
+          divisionCommitmentLimits: {
+            Engineering: { minCommitmentsPerDay: 2, maxCommitmentsPerDay: 4 },
+            Finance: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 2 },
+            Delivery: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+          },
+        },
+        effectiveDate: new Date('2026-10-28'),
+        createdBy: { id: 'usr-hrga', fullName: 'Dewi Lestari', email: 'hrga@dutamedia.com' },
+      });
+      mockPrisma.policyOwnerAssignment.findMany.mockResolvedValueOnce([
+        { userId: 'usr-dir' },
+        { userId: 'usr-admin' },
+      ]);
+      mockPrisma.user.findMany.mockResolvedValueOnce([
+        { id: 'usr-eng', orgAssignments: [{ function: 'Engineering', role: 'EMPLOYEE' }] },
+        { id: 'usr-fin', orgAssignments: [{ function: 'Finance', role: 'EMPLOYEE' }] },
+        { id: 'usr-qa', orgAssignments: [{ function: 'Delivery', role: 'EMPLOYEE' }] },
+        { id: 'usr-dir', orgAssignments: [{ function: 'Management', role: 'CEO_MANAGEMENT' }] },
+      ]);
+      mockPrisma.notification.createMany.mockClear();
+
+      await service.createPolicyVersion('usr-hrga', {
+        category: PolicyCategory.COMMITMENT_QUOTA,
+        configurationValues: {
+          divisionCommitmentLimits: {
+            Engineering: { minCommitmentsPerDay: 2, maxCommitmentsPerDay: 4 },
+            Finance: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 2 },
+            Delivery: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+          },
+        },
+        effectiveDate: '2026-10-28',
+        changeJustification: 'Uji batas komitmen khusus divisi Engineering dan Finance',
+      });
+
+      const sent = mockPrisma.notification.createMany.mock.calls[0][0].data;
+      const recipients = sent.map((r: any) => r.recipientUserId);
+
+      // Delivery/QA tidak berubah -> tidak boleh menerima notifikasi
+      expect(recipients).not.toContain('usr-qa');
+      expect(recipients).toEqual(expect.arrayContaining(['usr-eng', 'usr-fin', 'usr-dir', 'usr-admin']));
+      expect(sent).toHaveLength(4);
+
+      const engNotif = sent.find((r: any) => r.recipientUserId === 'usr-eng');
+      expect(engNotif.actionUrl).toBe('/daily/morning');
+      expect(engNotif.message).toContain('Batas Komitmen Engineering: 1–3 → 2–4 komitmen/hari');
+      expect(engNotif.message).not.toContain('Batas Komitmen Finance');
+
+      const finNotif = sent.find((r: any) => r.recipientUserId === 'usr-fin');
+      expect(finNotif.actionUrl).toBe('/daily/morning');
+      expect(finNotif.message).toContain('Batas Komitmen Finance: 1–3 → 1–2 komitmen/hari');
+      expect(finNotif.message).not.toContain('Batas Komitmen Engineering');
+
+      const dirNotif = sent.find((r: any) => r.recipientUserId === 'usr-dir');
+      expect(dirNotif.actionUrl).toBe('/admin/policies');
+      expect(dirNotif.message).toContain('Pemberitahuan Tata Kelola');
+      expect(dirNotif.message).toContain('Batas Komitmen Engineering: 1–3 → 2–4 komitmen/hari');
+      expect(dirNotif.message).toContain('Batas Komitmen Finance: 1–3 → 1–2 komitmen/hari');
+    });
+
+    it('sends HOLIDAY_WORK_POLICY notification ONLY to added/removed/affected group members when optionalWorkdayMorningLockCutoff is unchanged, and to all when optional cutoff changes', async () => {
+      mockPrisma.policyOwnerAssignment.findFirst.mockResolvedValue({ id: 'own-ok' });
+
+      // Skenario 1: Hanya mengubah kelompok diwajarkan masuk (tambah OpsInfra, hapus usr-old-ops), jam sukarela tetap 21:00
+      mockPrisma.policy.findFirst.mockResolvedValueOnce({
+        id: 'old-hol-1',
+        category: PolicyCategory.HOLIDAY_WORK_POLICY,
+        configurationValues: {
+          holidayExpectedMorningOnTimeCutoff: '12:00',
+          holidayExpectedMorningLockCutoff: '12:30',
+          optionalWorkdayMorningLockCutoff: '21:00',
+          holidayWorkExpectations: {
+            divisions: [],
+            roles: [],
+            userIds: ['usr-old-ops'],
+          },
+        },
+        isIllustrative: false,
+        effectiveDate: new Date('2026-10-01'),
+        endDate: null,
+      });
+      mockPrisma.policy.create.mockResolvedValueOnce({
+        id: 'new-hol-2',
+        category: PolicyCategory.HOLIDAY_WORK_POLICY,
+        configurationValues: {
+          holidayExpectedMorningOnTimeCutoff: '12:00',
+          holidayExpectedMorningLockCutoff: '12:30',
+          optionalWorkdayMorningLockCutoff: '21:00',
+          holidayWorkExpectations: {
+            divisions: ['OperationsInfrastructure'],
+            roles: [],
+            userIds: [],
+          },
+        },
+        effectiveDate: new Date('2026-10-28'),
+        createdBy: { id: 'usr-hrga', fullName: 'Dewi Lestari', email: 'hrga@dutamedia.com' },
+      });
+      mockPrisma.policyOwnerAssignment.findMany.mockResolvedValueOnce([{ userId: 'usr-dir' }]);
+      mockPrisma.user.findMany.mockResolvedValueOnce([
+        { id: 'usr-ops', orgAssignments: [{ function: 'OperationsInfrastructure', role: 'EMPLOYEE' }] },
+        { id: 'usr-old-ops', orgAssignments: [{ function: 'Engineering', role: 'EMPLOYEE' }] },
+        { id: 'usr-qa', orgAssignments: [{ function: 'Delivery', role: 'EMPLOYEE' }] },
+        { id: 'usr-dir', orgAssignments: [{ function: 'Management', role: 'CEO_MANAGEMENT' }] },
+      ]);
+      mockPrisma.notification.createMany.mockClear();
+
+      await service.createPolicyVersion('usr-hrga', {
+        category: PolicyCategory.HOLIDAY_WORK_POLICY,
+        configurationValues: {
+          holidayExpectedMorningOnTimeCutoff: '12:00',
+          holidayExpectedMorningLockCutoff: '12:30',
+          optionalWorkdayMorningLockCutoff: '21:00',
+          holidayWorkExpectations: {
+            divisions: ['OperationsInfrastructure'],
+            roles: [],
+            userIds: [],
+          },
+        },
+        effectiveDate: '2026-10-28',
+        changeJustification: 'Tetapkan Ops & Infra sebagai kelompok diwajarkan masuk tanggal merah',
+      });
+
+      const sent1 = mockPrisma.notification.createMany.mock.calls[0][0].data;
+      const recipients1 = sent1.map((r: any) => r.recipientUserId);
+      expect(recipients1).not.toContain('usr-qa');
+      expect(recipients1).toEqual(expect.arrayContaining(['usr-ops', 'usr-old-ops', 'usr-dir']));
+      expect(sent1).toHaveLength(3);
+      expect(sent1.find((r: any) => r.recipientUserId === 'usr-ops').message).toContain(
+        'Masuk kelompok yang diwajarkan masuk',
+      );
+      expect(sent1.find((r: any) => r.recipientUserId === 'usr-old-ops').message).toContain(
+        'Tidak lagi termasuk kelompok diwajarkan masuk',
+      );
+      expect(sent1.find((r: any) => r.recipientUserId === 'usr-dir').actionUrl).toBe('/admin/policies');
+
+      // Skenario 2: Mengubah optionalWorkdayMorningLockCutoff (21:00 -> 20:00) -> seluruh karyawan biasa ikut menerima
+      mockPrisma.policy.findFirst.mockResolvedValueOnce({
+        id: 'new-hol-2',
+        category: PolicyCategory.HOLIDAY_WORK_POLICY,
+        configurationValues: {
+          holidayExpectedMorningOnTimeCutoff: '12:00',
+          holidayExpectedMorningLockCutoff: '12:30',
+          optionalWorkdayMorningLockCutoff: '21:00',
+          holidayWorkExpectations: {
+            divisions: ['OperationsInfrastructure'],
+            roles: [],
+            userIds: [],
+          },
+        },
+        isIllustrative: false,
+        effectiveDate: new Date('2026-10-28'),
+        endDate: null,
+      });
+      mockPrisma.policy.create.mockResolvedValueOnce({
+        id: 'new-hol-3',
+        category: PolicyCategory.HOLIDAY_WORK_POLICY,
+        configurationValues: {
+          holidayExpectedMorningOnTimeCutoff: '12:00',
+          holidayExpectedMorningLockCutoff: '12:30',
+          optionalWorkdayMorningLockCutoff: '20:00',
+          holidayWorkExpectations: {
+            divisions: ['OperationsInfrastructure'],
+            roles: [],
+            userIds: [],
+          },
+        },
+        effectiveDate: new Date('2026-10-29'),
+        createdBy: { id: 'usr-hrga', fullName: 'Dewi Lestari', email: 'hrga@dutamedia.com' },
+      });
+      mockPrisma.policyOwnerAssignment.findMany.mockResolvedValueOnce([{ userId: 'usr-dir' }]);
+      mockPrisma.user.findMany.mockResolvedValueOnce([
+        { id: 'usr-ops', orgAssignments: [{ function: 'OperationsInfrastructure', role: 'EMPLOYEE' }] },
+        { id: 'usr-qa', orgAssignments: [{ function: 'Delivery', role: 'EMPLOYEE' }] },
+      ]);
+      mockPrisma.notification.createMany.mockClear();
+
+      await service.createPolicyVersion('usr-hrga', {
+        category: PolicyCategory.HOLIDAY_WORK_POLICY,
+        configurationValues: {
+          holidayExpectedMorningOnTimeCutoff: '12:00',
+          holidayExpectedMorningLockCutoff: '12:30',
+          optionalWorkdayMorningLockCutoff: '20:00',
+          holidayWorkExpectations: {
+            divisions: ['OperationsInfrastructure'],
+            roles: [],
+            userIds: [],
+          },
+        },
+        effectiveDate: '2026-10-29',
+        changeJustification: 'Majukan batas kunci akhir pekan dan sukarela libur ke 20:00 WIB',
+      });
+
+      const sent2 = mockPrisma.notification.createMany.mock.calls[0][0].data;
+      const recipients2 = sent2.map((r: any) => r.recipientUserId);
+      expect(recipients2).toEqual(expect.arrayContaining(['usr-ops', 'usr-qa', 'usr-dir']));
+      expect(sent2.find((r: any) => r.recipientUserId === 'usr-qa').message).toContain('21:00 → 20:00 WIB');
+    });
   });
 });
