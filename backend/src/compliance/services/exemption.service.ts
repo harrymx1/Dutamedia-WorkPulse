@@ -1,9 +1,10 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClockService } from '../../common/time/clock.service';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 import { NotificationChannel } from '@prisma/client';
+import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
 import {
   CreateBoundedExemptionDto,
   UpdateBoundedExemptionDto,
@@ -29,6 +30,7 @@ export class ExemptionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly clockService: ClockService,
+    @Optional() private readonly pointLedgerEngine?: PointLedgerEngineService,
   ) {}
 
   /**
@@ -114,6 +116,20 @@ export class ExemptionService {
           eventDate: end ? { gte: start, lte: end } : { gte: start },
         },
       });
+    }
+
+    if (this.pointLedgerEngine) {
+      try {
+        await this.pointLedgerEngine.reverseNoSubmissionForLeaveOrExemption({
+          userId: dto.userId,
+          startDate: start,
+          endDate: end,
+          actorUserId: createdByUserId,
+          reasonLabel: `Dispensasi Resmi (${trimmedCategory}) didaftarkan`,
+        });
+      } catch {
+        // Jangan gagalkan pendaftaran dispensasi
+      }
     }
 
     if (this.prisma.notification?.create) {
@@ -259,6 +275,20 @@ export class ExemptionService {
           eventDate: end ? { gte: start, lte: end } : { gte: start },
         },
       });
+    }
+
+    if (this.pointLedgerEngine) {
+      try {
+        await this.pointLedgerEngine.reverseNoSubmissionForLeaveOrExemption({
+          userId: nextUserId,
+          startDate: start,
+          endDate: end,
+          actorUserId,
+          reasonLabel: `Pembaruan Dispensasi Resmi (${trimmedCategory})`,
+        });
+      } catch {
+        // Jangan gagalkan pembaruan dispensasi
+      }
     }
 
     if (this.prisma.notification?.create) {

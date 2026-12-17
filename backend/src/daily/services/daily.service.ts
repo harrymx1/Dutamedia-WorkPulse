@@ -49,6 +49,7 @@ import { SubmitAdditionalWorkDto } from '../dto/submit-additional-work.dto';
 import { SubmitEodOutcomeDto } from '../dto/submit-eod-outcome.dto';
 import { ReviewZeroCommitmentDto } from '../dto/review-zero-commitment.dto';
 import { ScopeResolverService } from '../../organization/services/scope-resolver.service';
+import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
 
 const SELF_CREATED_ADDITIONAL_REASONS = new Set<AdditionalWorkReason>([
   AdditionalWorkReason.MISSED_IN_PLANNING,
@@ -71,6 +72,7 @@ export class DailyService {
     private readonly workdayService: WorkdayService,
     @Optional() private readonly workEvidenceService?: WorkEvidenceService,
     @Optional() private readonly scopeResolver?: ScopeResolverService,
+    @Optional() private readonly pointLedgerEngine?: PointLedgerEngineService,
   ) {}
 
   private async resolveActivePointPolicy(targetDate?: Date) {
@@ -2409,6 +2411,23 @@ export class DailyService {
       return saved;
     });
 
+    // Pengurangan #1 (0 Komitmen ditolak sebagai pelanggaran -> langsung -5 poin 1 sesi)
+    if (this.pointLedgerEngine) {
+      try {
+        await this.pointLedgerEngine.recordNoSubmissionPenalty({
+          userId: record.userId,
+          workDateStr: recordDateStr,
+          dailyRecordId: record.id,
+          scope: 'ONE_SESSION',
+          isZeroCommitmentViolation: true,
+          actorUserId: reviewerUserId,
+          note: `Pengajuan 0 Komitmen (${recordDateStr}) ditolak sebagai pelanggaran oleh ${reviewerName}: "${trimmedNote}".`,
+        });
+      } catch {
+        // Jangan gagalkan pencatatan pelanggaran bila pencatatan poin bermasalah
+      }
+    }
+
     // Notifikasi ke karyawan dan seluruh tim HRGA aktif
     if ((this.prisma as any).notification?.create) {
       try {
@@ -3682,6 +3701,15 @@ export class DailyService {
         },
       });
     });
+
+    // Mesin Hitung Poin Otomatis (Sumber A, Sumber C Disiplin, Pengurangan #2 Carry-Over, & Notifikasi Gabungan K-01)
+    if (this.pointLedgerEngine && savedEodRecord?.id) {
+      try {
+        await this.pointLedgerEngine.processEodSubmissionPoints(savedEodRecord.id);
+      } catch {
+        // Jangan gagalkan pengiriman Evaluasi Sore bila mesin poin mengalami gangguan sementara
+      }
+    }
 
     const snap = (savedEodRecord?.orgContextSnapshot as any) || {};
     const awMeta = snap.additionalWorkMeta || {};

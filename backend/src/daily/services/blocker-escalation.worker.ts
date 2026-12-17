@@ -10,6 +10,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { ClockService } from '../../common/time/clock.service';
 import { BlockerService, flattenInlineNotificationText, parseBlockerDescription } from './blocker.service';
 import { OperatingHoursCalculator } from './operating-hours.calculator';
+import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
 
 export interface EscalationEvaluationResult {
   evaluatedAt: string;
@@ -29,6 +30,7 @@ export class BlockerEscalationWorkerService {
     private readonly clockService: ClockService,
     private readonly blockerService: BlockerService,
     @Optional() private readonly operatingHoursCalculator?: OperatingHoursCalculator,
+    @Optional() private readonly pointLedgerEngine?: PointLedgerEngineService,
   ) {}
 
   private getCalculator(): OperatingHoursCalculator {
@@ -114,6 +116,20 @@ export class BlockerEscalationWorkerService {
         holidays,
         policyCfg,
       );
+
+      // Pengurangan #3 — Blocker lewat batas waktu (1x idempoten per tiket)
+      const severityTargetMinutes = Number(
+        policyCfg.severityMinutes[
+          ticket.severity as keyof typeof policyCfg.severityMinutes
+        ] || 240,
+      );
+      if (this.pointLedgerEngine && elapsedSeconds > severityTargetMinutes * 60) {
+        try {
+          await this.pointLedgerEngine.recordBlockerSlaBreachPenalty(ticket, now);
+        } catch {
+          // Jangan hentikan eskalasi bila pencatatan penalti poin gagal
+        }
+      }
 
       let level1ThresholdSeconds: number;
       let level2ThresholdSeconds: number;
@@ -264,6 +280,15 @@ export class BlockerEscalationWorkerService {
       }
 
       escalatedIds.push(ticket.id);
+    }
+
+    // Evaluasi Jeda Kondisi Internal > 24 jam kerja tanpa pembaruan (Pengurangan #3)
+    if (this.pointLedgerEngine) {
+      try {
+        await this.pointLedgerEngine.evaluateOverdueInternalPauses(now);
+      } catch {
+        // Abaikan agar worker eskalasi tetap mengembalikan hasil normal
+      }
     }
 
     return {

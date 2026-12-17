@@ -4,9 +4,10 @@ import { CorrectionService } from './services/correction.service';
 import { ClockService } from '../common/time/clock.service';
 import { AuthModule } from '../auth/auth.module';
 import { PolicyModule } from '../policy/policy.module';
+import { PointsModule } from '../points/points.module';
 
 @Module({
-  imports: [AuthModule, PolicyModule],
+  imports: [AuthModule, PolicyModule, PointsModule],
   controllers: [CorrectionController],
   providers: [CorrectionService, ClockService],
   exports: [CorrectionService],

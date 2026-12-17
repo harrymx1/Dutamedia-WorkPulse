@@ -1,0 +1,736 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import {
+  AdditionalWorkReason,
+  BlockerPauseCategory,
+  BlockerSeverity,
+  BlockerStatus,
+  CanonicalFunction,
+  CanonicalRole,
+  CommitmentOutcome,
+  CommitmentRisk,
+  ContinuationStatus,
+  DailyRiskStatus,
+  IntegrityAlertType,
+  PointApprovalStatus,
+  PointLedgerStatus,
+  PointSourceType,
+  PointTargetTier,
+  PolicyCategory,
+  SlaClockMode,
+  SupportReporterDecision,
+  TaskPriorityLevel,
+  TimingStatus,
+  WorkWeight,
+} from '@prisma/client';
+import { PointLedgerEngineService } from './point-ledger-engine.service';
+import { PointTargetCalculatorService } from './point-target-calculator.service';
+import { CANONICAL_POLICY_FALLBACKS } from '../../policy/policy.constants';
+import { OperatingHoursCalculator } from '../../daily/services/operating-hours.calculator';
+
+describe('PointLedgerEngineService (Fase 3.3)', () => {
+  let prismaMock: any;
+  let clockMock: any;
+  let policyServiceMock: any;
+  let targetCalc: PointTargetCalculatorService;
+  let service: PointLedgerEngineService;
+  const pointCfg = CANONICAL_POLICY_FALLBACKS[PolicyCategory.POINT_SYSTEM];
+
+  beforeEach(() => {
+    const ledgerStore: any[] = [];
+    const alertStore: any[] = [];
+    const notifStore: any[] = [];
+
+    prismaMock = {
+      _ledgerStore: ledgerStore,
+      _alertStore: alertStore,
+      _notifStore: notifStore,
+      $transaction: vi.fn().mockImplementation(async (fn: any) => fn(prismaMock)),
+      pointLedgerEntry: {
+        findUnique: vi.fn().mockImplementation(async ({ where }: any) => {
+          return ledgerStore.find((e) => e.idempotencyKey === where?.idempotencyKey) || null;
+        }),
+        findMany: vi.fn().mockResolvedValue([]),
+        count: vi.fn().mockResolvedValue(0),
+        create: vi.fn().mockImplementation(async ({ data }: any) => {
+          const entry = { id: `le-${ledgerStore.length + 1}`, ...data };
+          ledgerStore.push(entry);
+          return entry;
+        }),
+        update: vi.fn().mockImplementation(async ({ where, data }: any) => {
+          const found = ledgerStore.find((e) => e.id === where.id);
+          if (found) Object.assign(found, data);
+          return found || { id: where.id, ...data };
+        }),
+      },
+      pointIntegrityAlert: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockImplementation(async ({ data }: any) => {
+          const row = { id: `alert-${alertStore.length + 1}`, ...data };
+          alertStore.push(row);
+          return row;
+        }),
+      },
+      notification: {
+        create: vi.fn().mockImplementation(async ({ data }: any) => {
+          const row = { id: `notif-${notifStore.length + 1}`, ...data };
+          notifStore.push(row);
+          return row;
+        }),
+      },
+      monthlyPointClosing: {
+        findUnique: vi.fn().mockResolvedValue(null),
+      },
+      companyHoliday: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      leaveRequest: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      boundedExemption: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      organizationalAssignment: {
+        findFirst: vi.fn().mockResolvedValue({
+          directManagerId: 'mgr-1',
+          function: CanonicalFunction.Engineering,
+          role: CanonicalRole.EMPLOYEE,
+          pointTargetTier: PointTargetTier.STAFF_SENIOR,
+        }),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      temporaryReviewerAssignment: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      dailyAccountabilityRecord: {
+        findUnique: vi.fn().mockResolvedValue(null),
+      },
+      commitment: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
+        update: vi.fn().mockImplementation(async ({ where, data }: any) => ({ id: where.id, ...data })),
+      },
+      additionalWork: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
+        update: vi.fn().mockImplementation(async ({ where, data }: any) => ({ id: where.id, ...data })),
+      },
+      blockerTicket: {
+        findUnique: vi.fn().mockResolvedValue(null),
+      },
+      blockerPauseLog: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
+      supportContribution: {
+        findMany: vi.fn().mockResolvedValue([]),
+        count: vi.fn().mockResolvedValue(0),
+      },
+    };
+
+    clockMock = {
+      now: vi.fn().mockReturnValue(new Date('2026-12-17T10:30:00.000Z')),
+      todayString: vi.fn().mockReturnValue('2026-12-17'),
+      currentTimeString: vi.fn().mockReturnValue('17:30'),
+    };
+
+    policyServiceMock = {
+      getActivePolicy: vi.fn().mockImplementation(async (cat: PolicyCategory) => ({
+        configurationValues: CANONICAL_POLICY_FALLBACKS[cat],
+      })),
+    };
+
+    targetCalc = new PointTargetCalculatorService(prismaMock, policyServiceMock);
+    service = new PointLedgerEngineService(
+      prismaMock,
+      clockMock,
+      policyServiceMock,
+      targetCalc,
+      new OperatingHoursCalculator(),
+    );
+  });
+
+  describe('computeTaskOutputPoints (Sumber A, K-02, K-03A, K-07)', () => {
+    it('menghitung cicilan Sebagian dan rekonsiliasi revisi bobot Carry-Over (K-03A: Hari 1 High +6 -> Hari 2 direvisi Medium tuntas = +4 agar total 10)', () => {
+      const day1 = service.computeTaskOutputPoints({
+        outcome: CommitmentOutcome.PARTIALLY_COMPLETED,
+        finalWeight: WorkWeight.HIGH,
+        priorityLevel: TaskPriorityLevel.NORMAL,
+        carryOverDaysCount: 0,
+        hasActiveBlockerForPriorityGrace: false,
+        priorApprovedChainBasePoints: 0,
+        priorPartialCountOnChain: 0,
+        blockerBaseAlreadyEarned: 0,
+        isOvertimeClaim: false,
+        isHolidayWorkClaim: false,
+        pointCfg,
+      });
+      expect(day1.baseSourceType).toBe(PointSourceType.OUTPUT_PARTIAL);
+      expect(day1.basePointsDelta).toBe(6);
+
+      // Hari 2 tuntas namun atasan merevisi bobot dari HIGH (20) ke MEDIUM (10): sisa = 10 - 6 = +4
+      const day2Revised = service.computeTaskOutputPoints({
+        outcome: CommitmentOutcome.COMPLETED,
+        finalWeight: WorkWeight.MEDIUM,
+        priorityLevel: TaskPriorityLevel.NORMAL,
+        carryOverDaysCount: 1,
+        hasActiveBlockerForPriorityGrace: false,
+        priorApprovedChainBasePoints: 6,
+        priorPartialCountOnChain: 1,
+        blockerBaseAlreadyEarned: 0,
+        isOvertimeClaim: false,
+        isHolidayWorkClaim: false,
+        pointCfg,
+      });
+      expect(day2Revised.baseSourceType).toBe(PointSourceType.OUTPUT_BASE);
+      expect(day2Revised.basePointsDelta).toBe(4);
+    });
+
+    it('menghitung Bonus Prioritas Tinggi mengikuti bobot final (K-02) dan mematikan bonus untuk tugas lupa catat pagi', () => {
+      // HIGH (20) Prioritas Tinggi selesai Carry-Over Hari ke-1 -> Bonus +10
+      const highUrgent = service.computeTaskOutputPoints({
+        outcome: CommitmentOutcome.COMPLETED,
+        finalWeight: WorkWeight.HIGH,
+        priorityLevel: TaskPriorityLevel.HIGH,
+        carryOverDaysCount: 1,
+        hasActiveBlockerForPriorityGrace: false,
+        priorApprovedChainBasePoints: 0,
+        priorPartialCountOnChain: 0,
+        blockerBaseAlreadyEarned: 0,
+        isOvertimeClaim: true,
+        isHolidayWorkClaim: false,
+        pointCfg,
+      });
+      expect(highUrgent.basePointsDelta).toBe(20);
+      expect(highUrgent.priorityBonusPoints).toBe(10);
+      expect(highUrgent.overtimeBonusPoints).toBe(5);
+
+      // Lupa catat pagi (MISSED_IN_PLANNING): hanya poin dasar, tanpa bonus prioritas & tanpa lembur/tanggal merah
+      const missedMorning = service.computeTaskOutputPoints({
+        outcome: CommitmentOutcome.COMPLETED,
+        finalWeight: WorkWeight.MEDIUM,
+        priorityLevel: TaskPriorityLevel.HIGH,
+        carryOverDaysCount: 0,
+        reason: AdditionalWorkReason.MISSED_IN_PLANNING,
+        hasActiveBlockerForPriorityGrace: false,
+        priorApprovedChainBasePoints: 0,
+        priorPartialCountOnChain: 0,
+        blockerBaseAlreadyEarned: 0,
+        isOvertimeClaim: true,
+        isHolidayWorkClaim: true,
+        pointCfg,
+      });
+      expect(missedMorning.basePointsDelta).toBe(10);
+      expect(missedMorning.priorityBonusPoints).toBe(0);
+      expect(missedMorning.overtimeBonusPoints).toBe(0);
+      expect(missedMorning.holidayBonusPoints).toBe(0);
+    });
+
+    it('menghindari poin dasar ganda saat Blocker tertaut sudah menghasilkan poin lebih tinggi namun tetap menjaga +5 Lembur/Tanggal Merah (K-07)', () => {
+      const res = service.computeTaskOutputPoints({
+        outcome: CommitmentOutcome.COMPLETED,
+        finalWeight: WorkWeight.MEDIUM, // dasar 10
+        priorityLevel: TaskPriorityLevel.NORMAL,
+        carryOverDaysCount: 0,
+        hasActiveBlockerForPriorityGrace: false,
+        priorApprovedChainBasePoints: 0,
+        priorPartialCountOnChain: 0,
+        blockerBaseAlreadyEarned: 20, // sudah dapat +20 dari Blocker High
+        isOvertimeClaim: true,
+        isHolidayWorkClaim: false,
+        pointCfg,
+      });
+      expect(res.basePointsDelta).toBe(0);
+      expect(res.overtimeBonusPoints).toBe(5);
+    });
+  });
+
+  describe('processEodSubmissionPoints (Disiplin +2, Carry-Over -5, Sorotan, & K-01 Notifikasi Gabungan)', () => {
+    it('mencatat Disiplin +2 (termasuk pengecualian lembur), poin sementara PENDING_MANAGER_REVIEW, penalti Carry-Over -5 tanpa Blocker aktif, dan tepat 1 notifikasi gabungan ke atasan (K-01)', async () => {
+      prismaMock.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+        id: 'rec-1',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-17'),
+        morningTiming: TimingStatus.ON_TIME,
+        eodSubmittedAt: new Date('2026-12-17T12:30:00.000Z'), // 19:30 WIB (lewat 18:00, tapi ada lembur -> tetap +2!)
+        finalDailyStatus: DailyRiskStatus.RED,
+        orgContextSnapshot: {},
+        user: { id: 'emp-1', fullName: 'Budi Santoso' },
+        commitments: [
+          {
+            id: 'c-1',
+            sequenceNo: 1,
+            taskText: 'Perbaiki integrasi API',
+            weight: WorkWeight.HIGH,
+            approvedWeight: null,
+            priorityLevel: TaskPriorityLevel.NORMAL,
+            carryOverDaysCount: 0,
+            chainRootId: 'c-1',
+            outcome: CommitmentOutcome.COMPLETED,
+            continuation: null,
+            isOvertimeClaim: false,
+            isHolidayWorkClaim: false,
+            blockers: [],
+          },
+          {
+            id: 'c-2',
+            sequenceNo: 2,
+            taskText: 'Tugas tertunda berulang tanpa blocker',
+            weight: WorkWeight.MEDIUM,
+            approvedWeight: null,
+            priorityLevel: TaskPriorityLevel.NORMAL,
+            isCarryOver: true,
+            carryOverDaysCount: 2, // Carry-Over Hari ke-2 (hari kerja ke-3) tanpa Blocker -> kena -5!
+            chainRootId: 'c-root-2',
+            outcome: CommitmentOutcome.NOT_COMPLETED,
+            continuation: ContinuationStatus.CONTINUE,
+            isOvertimeClaim: false,
+            isHolidayWorkClaim: false,
+            blockers: [],
+          },
+        ],
+        additionalWorks: [
+          {
+            id: 'aw-1',
+            taskText: 'Perbaikan bug produksi malam hari',
+            reason: AdditionalWorkReason.OPERATIONAL_INCIDENT,
+            weight: WorkWeight.HIGH,
+            approvedWeight: null,
+            priorityLevel: TaskPriorityLevel.HIGH,
+            chainRootId: 'aw-1',
+            outcome: CommitmentOutcome.COMPLETED,
+            continuation: null,
+            isOvertimeClaim: true,
+            isHolidayWorkClaim: false,
+            linkedBlockerId: null,
+            linkedBlocker: null,
+          },
+        ],
+      });
+
+      const res = await service.processEodSubmissionPoints('rec-1');
+      expect(res?.disciplineAwarded).toBe(true);
+      expect(res?.pendingTaskCount).toBe(2); // c-1 & aw-1
+      expect(res?.pendingTimeClaimCount).toBe(1); // aw-1 lembur
+      expect(res?.carryOverPenaltiesRecorded).toBe(1); // c-2 -5
+
+      const disciplineEntry = prismaMock._ledgerStore.find(
+        (e: any) => e.sourceType === PointSourceType.DISCIPLINE_ONTIME,
+      );
+      expect(disciplineEntry?.pointsDelta).toBe(2);
+      expect(disciplineEntry?.status).toBe(PointLedgerStatus.APPROVED);
+
+      const carryPenalty = prismaMock._ledgerStore.find(
+        (e: any) => e.sourceType === PointSourceType.PENALTY_CARRYOVER,
+      );
+      expect(carryPenalty?.pointsDelta).toBe(-5);
+
+      const pendingOutputs = prismaMock._ledgerStore.filter(
+        (e: any) => e.status === PointLedgerStatus.PENDING_MANAGER_REVIEW,
+      );
+      expect(pendingOutputs.length).toBeGreaterThanOrEqual(3); // c-1 base, aw-1 base, aw-1 priority, aw-1 overtime
+
+      // K-01: Tepat 1 notifikasi gabungan ke atasan mgr-1
+      expect(prismaMock._notifStore).toHaveLength(1);
+      expect(prismaMock._notifStore[0].recipientUserId).toBe('mgr-1');
+      expect(prismaMock._notifStore[0].triggerType).toBe('POINT_DAILY_REVIEW_PENDING');
+      expect(prismaMock._notifStore[0].actionUrl).toBe('/points/reviews');
+    });
+
+    it('membebaskan tugas Carry-Over dari pengurangan -5 ketika tertahan Blocker aktif', async () => {
+      prismaMock.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+        id: 'rec-2',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-17'),
+        morningTiming: TimingStatus.ON_TIME,
+        eodSubmittedAt: new Date('2026-12-17T10:00:00.000Z'), // 17:00 WIB
+        finalDailyStatus: DailyRiskStatus.AMBER,
+        orgContextSnapshot: {},
+        user: { id: 'emp-1', fullName: 'Budi Santoso' },
+        commitments: [
+          {
+            id: 'c-blocked',
+            sequenceNo: 1,
+            taskText: 'Menunggu akses server',
+            weight: WorkWeight.MEDIUM,
+            priorityLevel: TaskPriorityLevel.HIGH,
+            carryOverDaysCount: 3,
+            chainRootId: 'c-blocked-root',
+            outcome: CommitmentOutcome.NOT_COMPLETED,
+            continuation: ContinuationStatus.CONTINUE,
+            isOvertimeClaim: false,
+            isHolidayWorkClaim: false,
+            blockers: [{ id: 'blk-1', status: BlockerStatus.IN_PROGRESS, severity: BlockerSeverity.HIGH }],
+          },
+        ],
+        additionalWorks: [],
+      });
+
+      const res = await service.processEodSubmissionPoints('rec-2');
+      expect(res?.carryOverPenaltiesRecorded).toBe(0);
+      expect(
+        prismaMock._ledgerStore.some((e: any) => e.sourceType === PointSourceType.PENALTY_CARRYOVER),
+      ).toBe(false);
+    });
+
+    it('mengalihkan notifikasi pemeriksaan poin ke Reviewer Sementara saat atasan langsung cuti resmi (DEC-014)', async () => {
+      // mgr-1 sedang cuti resmi
+      prismaMock.leaveRequest.findFirst.mockImplementation(async ({ where }: any) => {
+        if (where?.userId === 'mgr-1') return { id: 'lv-mgr-1' };
+        return null;
+      });
+      prismaMock.temporaryReviewerAssignment.findMany.mockResolvedValue([
+        { delegateUserId: 'temp-rev-1' },
+      ]);
+
+      const recipients = await service.resolvePointReviewerUserIds('emp-1', new Date('2026-12-17'));
+      expect(recipients).toEqual(['temp-rev-1']);
+    });
+
+    it('memicu peringatan HIDDEN_RISK (tanpa potong poin otomatis) ketika rantai tugas GREEN 2+ hari tiba-tiba RED Tidak Selesai', async () => {
+      prismaMock.commitment.findMany.mockResolvedValue([
+        { initialRisk: CommitmentRisk.GREEN, blockers: [] },
+        { initialRisk: CommitmentRisk.GREEN, blockers: [] },
+      ]);
+      prismaMock.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+        id: 'rec-hidden',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-17'),
+        morningTiming: TimingStatus.ON_TIME,
+        eodSubmittedAt: new Date('2026-12-17T10:00:00.000Z'),
+        finalDailyStatus: DailyRiskStatus.RED,
+        orgContextSnapshot: {},
+        user: { id: 'emp-1', fullName: 'Budi Santoso' },
+        commitments: [
+          {
+            id: 'c-hidden',
+            sequenceNo: 1,
+            taskText: 'Integrasi pembayaran',
+            weight: WorkWeight.HIGH,
+            priorityLevel: TaskPriorityLevel.NORMAL,
+            carryOverDaysCount: 2,
+            chainRootId: 'c-hidden-root',
+            outcome: CommitmentOutcome.NOT_COMPLETED,
+            continuation: ContinuationStatus.CONTINUE,
+            isOvertimeClaim: false,
+            isHolidayWorkClaim: false,
+            blockers: [],
+          },
+        ],
+        additionalWorks: [],
+      });
+
+      await service.processEodSubmissionPoints('rec-hidden');
+      expect(
+        prismaMock._alertStore.some((a: any) => a.alertType === IntegrityAlertType.HIDDEN_RISK),
+      ).toBe(true);
+      expect(
+        prismaMock._ledgerStore.some((e: any) => e.sourceType === PointSourceType.PENALTY_INTEGRITY),
+      ).toBe(false);
+    });
+  });
+
+  describe('settleTaskReviewDecision (K-02 Pemisahan Bobot vs Klaim Lembur/Tanggal Merah)', () => {
+    it('mengizinkan bobot disetujui/direvisi sementara klaim Lembur ditolak secara terpisah', async () => {
+      prismaMock.additionalWork.findUnique.mockResolvedValue({
+        id: 'aw-10',
+        taskText: 'Perbaikan laporan',
+        reason: AdditionalWorkReason.PRIORITY_CHANGE,
+        weight: WorkWeight.HIGH,
+        approvedWeight: null,
+        priorityLevel: TaskPriorityLevel.HIGH,
+        chainRootId: 'aw-10',
+        outcome: CommitmentOutcome.COMPLETED,
+        isOvertimeClaim: true,
+        isHolidayWorkClaim: false,
+        overtimeApprovalStatus: PointApprovalStatus.PENDING,
+        holidayApprovalStatus: null,
+        linkedBlockerId: null,
+        linkedBlocker: null,
+        dailyRecord: {
+          id: 'rec-10',
+          userId: 'emp-1',
+          workDate: new Date('2026-12-17'),
+          orgContextSnapshot: {},
+        },
+      });
+
+      // Ada entri pending sebelumnya sesuai idempotencyKey resmi
+      const pendingBase = {
+        id: 'le-old-base',
+        idempotencyKey: 'task-base:additional_works:aw-10',
+        userId: 'emp-1',
+        periodMonth: '2026-12',
+        sourceType: PointSourceType.OUTPUT_BASE,
+        sourceEntityId: 'aw-10',
+        pointsDelta: 20,
+        status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
+        reasonNote: 'pending',
+      };
+      const pendingPriority = {
+        id: 'le-old-prio',
+        idempotencyKey: 'task-priority:additional_works:aw-10',
+        userId: 'emp-1',
+        periodMonth: '2026-12',
+        sourceType: PointSourceType.PRIORITY_BONUS,
+        sourceEntityId: 'aw-10',
+        pointsDelta: 10,
+        status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
+        reasonNote: 'pending prio',
+      };
+      const pendingOt = {
+        id: 'le-old-ot',
+        idempotencyKey: 'task-overtime:additional_works:aw-10',
+        userId: 'emp-1',
+        periodMonth: '2026-12',
+        sourceType: PointSourceType.OVERTIME_BONUS,
+        sourceEntityId: 'aw-10',
+        pointsDelta: 5,
+        status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
+        reasonNote: 'pending ot',
+      };
+      prismaMock._ledgerStore.push(pendingBase, pendingPriority, pendingOt);
+
+      const res = await service.settleTaskReviewDecision({
+        entityType: 'additional_works',
+        entityId: 'aw-10',
+        reviewerUserId: 'mgr-1',
+        weightDecision: 'REVISE',
+        revisedWeight: WorkWeight.MEDIUM, // turun dari HIGH (20+10) ke MEDIUM (10+5)
+        weightReviewNote: 'Cakupan pekerjaan setara Medium',
+        timeBonusDecision: 'REJECT',
+        timeBonusReviewNote: 'Dikerjakan di jam kerja reguler',
+      });
+
+      expect(res?.finalWeight).toBe(WorkWeight.MEDIUM);
+      // Poin dasar direvisi ke MEDIUM (+10) & disetujui
+      expect(pendingBase.pointsDelta).toBe(10);
+      expect(pendingBase.status).toBe(PointLedgerStatus.APPROVED);
+      // K-02: Bonus Prioritas Tinggi ikut bobot final MEDIUM (+5)
+      expect(pendingPriority.pointsDelta).toBe(5);
+      expect(pendingPriority.status).toBe(PointLedgerStatus.APPROVED);
+      // K-02: Klaim lembur ditolak secara independen (0 poin, REJECTED)
+      expect(pendingOt.pointsDelta).toBe(0);
+      expect(pendingOt.status).toBe(PointLedgerStatus.REJECTED);
+    });
+  });
+
+  describe('Sumber B — Blocker PIC, Beri Bantuan, & Pengurangan #3 SLA / Jeda Internal', () => {
+    it('mencairkan poin penuh PIC Blocker + Bonus Cepat Tanggap (<= 50% SLA) dan mencegah poin ganda saat tiket milik sendiri', async () => {
+      // Tiket HIGH (SLA 240 menit = 4 jam), selesai dalam 1 jam kerja (<= 50%)
+      prismaMock.blockerTicket.findUnique.mockResolvedValue({
+        id: 'blk-fast',
+        raisedByUserId: 'emp-reporter',
+        assignedOwnerId: 'pic-1',
+        severity: BlockerSeverity.HIGH,
+        status: BlockerStatus.RESOLVED,
+        slaClockMode: SlaClockMode.BUSINESS_HOURS,
+        raisedAt: new Date('2026-12-17T02:00:00.000Z'), // 09:00 WIB
+        resolvedAt: new Date('2026-12-17T03:00:00.000Z'), // 10:00 WIB (1 jam aktif)
+        resolutionNote: 'Server sudah dipulihkan',
+        riskMitigationPlan: null,
+        projectCodeReference: 'PRJ-01',
+        pauseLogs: [],
+        supportContributions: [],
+      });
+
+      const res: any = await service.awardBlockerPicPoints('blk-fast', 'REPORTER_CLOSE', 'emp-reporter');
+      expect(res.basePointsAwarded).toBe(20);
+      expect(res.fastBonusAwarded).toBe(10);
+      expect(res.isOnTime).toBe(true);
+
+      // Tiket milik sendiri (raisedBy == assignedOwner) -> diabaikan (anti-kolusi)
+      prismaMock.blockerTicket.findUnique.mockResolvedValueOnce({
+        id: 'blk-self',
+        raisedByUserId: 'emp-1',
+        assignedOwnerId: 'emp-1',
+        severity: BlockerSeverity.HIGH,
+        status: BlockerStatus.RESOLVED,
+        pauseLogs: [],
+        supportContributions: [],
+      });
+      const selfRes: any = await service.awardBlockerPicPoints('blk-self', 'REPORTER_CLOSE');
+      expect(selfRes.skippedSelfTicket).toBe(true);
+    });
+
+    it('memberikan 50% poin dasar untuk Lanjut dengan Mitigasi (ACCEPTED_RISK) tanpa Bonus Cepat Tanggap', async () => {
+      prismaMock.blockerTicket.findUnique.mockResolvedValue({
+        id: 'blk-risk',
+        raisedByUserId: 'emp-reporter',
+        assignedOwnerId: 'pic-1',
+        severity: BlockerSeverity.HIGH, // dasar 20 -> 50% = 10
+        status: BlockerStatus.ACCEPTED_RISK,
+        slaClockMode: SlaClockMode.BUSINESS_HOURS,
+        raisedAt: new Date('2026-12-17T02:00:00.000Z'),
+        resolvedAt: new Date('2026-12-17T02:30:00.000Z'),
+        resolutionNote: null,
+        riskMitigationPlan: 'Gunakan jalur cadangan sementara',
+        pauseLogs: [],
+        supportContributions: [],
+      });
+
+      const res: any = await service.awardBlockerPicPoints('blk-risk', 'AUTO_2_WORKDAYS');
+      expect(res.isAcceptedRisk).toBe(true);
+      expect(res.basePointsAwarded).toBe(10);
+      expect(res.fastBonusAwarded).toBe(0);
+    });
+
+    it('menghitung Beri Bantuan Sebagian (+5, maks 2 penolong) & Penuntasan Lintas Divisi (+poin dasar +5 lintas divisi - 5 sebagian sebelumnya)', async () => {
+      prismaMock.blockerTicket.findUnique.mockResolvedValue({
+        id: 'blk-sup',
+        raisedByUserId: 'emp-reporter',
+        assignedOwnerId: 'pic-1',
+        severity: BlockerSeverity.MEDIUM, // dasar 12
+        status: BlockerStatus.IN_PROGRESS,
+        slaClockMode: SlaClockMode.BUSINESS_HOURS,
+        raisedAt: new Date('2026-12-17T02:00:00.000Z'),
+        resolvedAt: new Date('2026-12-17T04:00:00.000Z'), // 2 jam aktif (on-time)
+        pauseLogs: [],
+      });
+
+      // Beda divisi: reporter Engineering, supporter OperationsInfrastructure
+      prismaMock.organizationalAssignment.findFirst.mockImplementation(async ({ where }: any) => {
+        if (where?.userId === 'sup-1') return { function: CanonicalFunction.OperationsInfrastructure };
+        return { function: CanonicalFunction.Engineering };
+      });
+
+      // Tahap 1: Membantu Sebagian -> +5
+      const partialRes: any = await service.awardBlockerSupportPoints({
+        blockerId: 'blk-sup',
+        supportId: 'sc-1',
+        supporterUserId: 'sup-1',
+        decision: 'ACCEPT_AS_SUPPORT',
+        actorUserId: 'emp-reporter',
+      });
+      expect(partialRes.awardedPoints).toBe(5);
+
+      // Tahap 2: sup-1 menuntaskan tiket lintas divisi tepat waktu -> (dasar 12 + lintas divisi 5) - 5 (sudah diterima partial) = +12
+      const resolveRes: any = await service.awardBlockerSupportPoints({
+        blockerId: 'blk-sup',
+        supportId: 'sc-2',
+        supporterUserId: 'sup-1',
+        decision: 'RESOLVE_AND_CLOSE',
+        actorUserId: 'emp-reporter',
+      });
+      expect(resolveRes.awardedPoints).toBe(12);
+    });
+
+    it('mencatat Pengurangan #3 Blocker Lewat Batas Waktu (1x idempoten) dan Jeda Internal > 24 jam kerja (-10)', async () => {
+      const ticket = {
+        id: 'blk-late',
+        assignedOwnerId: 'pic-1',
+        raisedByUserId: 'emp-reporter',
+        severity: BlockerSeverity.CRITICAL, // -25
+        isPaused: false,
+        projectCodeReference: 'PRJ-01',
+      };
+      const first: any = await service.recordBlockerSlaBreachPenalty(
+        ticket,
+        new Date('2026-12-17T10:00:00.000Z'),
+      );
+      expect(first.pointsDelta).toBe(-25);
+
+      // Pemanggilan kedua pada tiket sama tidak membuat entri baru (idempoten)
+      const second: any = await service.recordBlockerSlaBreachPenalty(
+        ticket,
+        new Date('2026-12-17T11:00:00.000Z'),
+      );
+      expect(second.id).toBe(first.id);
+      expect(
+        prismaMock._ledgerStore.filter((e: any) => e.sourceType === PointSourceType.PENALTY_SLA_BREACH),
+      ).toHaveLength(1);
+
+      // Jeda internal > 24 jam kerja -> -10 (1x per pauseLogId)
+      prismaMock.blockerPauseLog.findMany.mockResolvedValue([
+        {
+          id: 'pl-overdue-1',
+          category: BlockerPauseCategory.INTERNAL_JUSTIFIED,
+          expectedResumeAt: new Date('2026-12-11T02:00:00.000Z'), // 4 hari kerja lalu (> 24 jam kerja)
+          blocker: {
+            id: 'blk-pause',
+            assignedOwnerId: 'pic-2',
+            projectCodeReference: null,
+            status: BlockerStatus.PAUSED,
+          },
+        },
+      ]);
+      const pausePenalties = await service.evaluateOverdueInternalPauses(
+        new Date('2026-12-17T10:00:00.000Z'),
+      );
+      expect(pausePenalties).toBe(1);
+      const pauseEntry = prismaMock._ledgerStore.find(
+        (e: any) => e.sourceType === PointSourceType.PENALTY_PAUSE_OVERDUE,
+      );
+      expect(pauseEntry?.pointsDelta).toBe(-10);
+    });
+  });
+
+  describe('Pengurangan #1 Tidak Lapor, Reversal Cuti/Dispensasi, & Reversal Bulan Terkunci', () => {
+    it('mencatat kejadian ke-1 sebagai 0 poin (pengingat), kejadian ke-2 sebagai -5/-10, dan 0 Komitmen pelanggaran langsung -5', async () => {
+      // Kejadian ke-1 bulan ini (count = 0) -> 0 poin
+      prismaMock.pointLedgerEntry.count.mockResolvedValueOnce(0);
+      const first: any = await service.recordNoSubmissionPenalty({
+        userId: 'emp-1',
+        workDateStr: '2026-12-17',
+        scope: 'FULL_DAY',
+      });
+      expect(first.pointsDelta).toBe(0);
+      expect(first.reasonCategory).toBe('NO_SUBMISSION_FIRST_REMINDER');
+
+      // Kejadian ke-2 bulan ini (count = 1) -> -10 seharian
+      prismaMock.pointLedgerEntry.count.mockResolvedValueOnce(1);
+      const second: any = await service.recordNoSubmissionPenalty({
+        userId: 'emp-1',
+        workDateStr: '2026-12-18',
+        scope: 'FULL_DAY',
+      });
+      expect(second.pointsDelta).toBe(-10);
+
+      // 0 Komitmen ditolak sebagai pelanggaran -> langsung -5 tanpa bebas ke-1
+      const zeroViol: any = await service.recordNoSubmissionPenalty({
+        userId: 'emp-2',
+        workDateStr: '2026-12-17',
+        dailyRecordId: 'rec-z1',
+        scope: 'ONE_SESSION',
+        isZeroCommitmentViolation: true,
+      });
+      expect(zeroViol.pointsDelta).toBe(-5);
+      expect(zeroViol.reasonCategory).toBe('ZERO_COMMITMENT_REJECTED_VIOLATION');
+    });
+
+    it('membalikkan pengurangan Tidak Lapor ke bulan berjalan (CORRECTION_REVERSAL) apabila bulan aslinya sudah dikunci Tutup Buku', async () => {
+      const lockedEntry = {
+        id: 'le-nov-nosub',
+        userId: 'emp-1',
+        periodMonth: '2026-11',
+        sourceType: PointSourceType.PENALTY_NOSUB,
+        sourceEntityType: 'users',
+        sourceEntityId: 'emp-1',
+        pointsDelta: -10,
+        status: PointLedgerStatus.APPROVED,
+        reasonNote: 'Tidak mengisi seharian',
+      };
+      prismaMock.pointLedgerEntry.findMany.mockResolvedValue([lockedEntry]);
+      // Bulan 2026-11 sudah dikunci
+      prismaMock.monthlyPointClosing.findUnique.mockResolvedValue({ id: 'close-nov' });
+
+      const reversedCount = await service.reverseNoSubmissionForLeaveOrExemption({
+        userId: 'emp-1',
+        startDate: new Date('2026-11-20'),
+        endDate: new Date('2026-11-21'),
+        actorUserId: 'hrga-1',
+        reasonLabel: 'Cuti Sakit Resmi didaftarkan',
+      });
+
+      expect(reversedCount).toBe(1);
+      // Entri bulan terkunci tidak diubah, melainkan dibuat entri balik +10 di bulan berjalan (2026-12)
+      expect(lockedEntry.status).toBe(PointLedgerStatus.APPROVED);
+      const reversalEntry = prismaMock._ledgerStore.find(
+        (e: any) => e.sourceType === PointSourceType.CORRECTION_REVERSAL,
+      );
+      expect(reversalEntry?.pointsDelta).toBe(10);
+      expect(reversalEntry?.periodMonth).toBe('2026-12');
+    });
+  });
+});

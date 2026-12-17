@@ -1,8 +1,9 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClockService } from '../../common/time/clock.service';
 import { PolicyService } from '../../policy/services/policy.service';
 import { ScopeResolverService } from '../../organization/services/scope-resolver.service';
+import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 import {
@@ -52,6 +53,7 @@ export class CorrectionService {
     private readonly clockService: ClockService,
     private readonly policyService: PolicyService,
     private readonly scopeResolverService: ScopeResolverService,
+    @Optional() private readonly pointLedgerEngine?: PointLedgerEngineService,
   ) {}
 
   /**
@@ -840,7 +842,7 @@ export class CorrectionService {
         ? '/corrections/eod'
         : '/corrections/morning';
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       if (dto.decision === 'APPROVE') {
         const valReq = req.valueRequested as Record<string, any>;
 
@@ -921,5 +923,25 @@ export class CorrectionService {
         return updatedReq;
       }
     });
+
+    // K-05: Sinkronisasi selisih poin otomatis saat Koreksi Material disetujui (Koreksi Minor tidak mengubah poin)
+    if (
+      dto.decision === 'APPROVE' &&
+      req.classification === CorrectionClassification.MATERIAL &&
+      this.pointLedgerEngine
+    ) {
+      try {
+        await this.pointLedgerEngine.reconcileMaterialCorrectionPoints({
+          commitmentId: req.targetCommitmentId,
+          reviewerUserId,
+          revisedWeight: dto.revisedWeight,
+          reviewNote: trimmedNote,
+        });
+      } catch {
+        // Jangan gagalkan persetujuan koreksi bila rekonsiliasi poin mengalami gangguan
+      }
+    }
+
+    return result;
   }
 }

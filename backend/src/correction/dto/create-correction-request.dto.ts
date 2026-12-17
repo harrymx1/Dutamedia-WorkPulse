@@ -2,6 +2,7 @@ import {
   IsEnum,
   IsNotEmpty,
   IsObject,
+  IsOptional,
   IsString,
   IsUUID,
   MinLength,
@@ -9,6 +10,7 @@ import {
 import {
   CorrectionClassification,
   CorrectionScopeType,
+  WorkWeight,
 } from '@prisma/client';
 
 export class CreateCorrectionRequestDto {
@@ -37,5 +39,9 @@ export class ReviewCorrectionRequestDto {
   @IsString({ message: 'Catatan review peninjau wajib diisi' })
   @MinLength(5, { message: 'Catatan review peninjau minimal 5 karakter' })
   reviewNote!: string;
+
+  @IsOptional()
+  @IsEnum(WorkWeight, { message: 'Bobot revisi harus LOW, MEDIUM, HIGH, atau VERY_HIGH' })
+  revisedWeight?: WorkWeight;
 }
 

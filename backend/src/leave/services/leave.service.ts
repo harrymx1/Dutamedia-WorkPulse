@@ -1,9 +1,10 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClockService } from '../../common/time/clock.service';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 import { ScopeResolverService } from '../../organization/services/scope-resolver.service';
+import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
 import { EmploymentStatus, LeaveStatus, NotificationChannel } from '@prisma/client';
 import { toJakartaDateOnly } from '../../common/time/date-only.util';
 import {
@@ -72,6 +73,7 @@ export class LeaveService {
     private readonly prisma: PrismaService,
     private readonly clockService: ClockService,
     private readonly _scopeResolverService?: ScopeResolverService,
+    @Optional() private readonly pointLedgerEngine?: PointLedgerEngineService,
   ) {}
 
   private async validateLeavePayload(params: {
@@ -211,7 +213,7 @@ export class LeaveService {
 
     const now = this.clockService.now();
 
-    return this.prisma.$transaction(async (tx) => {
+    const createdLeave = await this.prisma.$transaction(async (tx) => {
       const created = await tx.leaveRequest.create({
         data: {
           userId: dto.userId,
@@ -260,6 +262,23 @@ export class LeaveService {
 
       return created;
     });
+
+    // Batalkan otomatis pengurangan Tidak Lapor yang pernah tercatat pada rentang Cuti Resmi ini
+    if (this.pointLedgerEngine) {
+      try {
+        await this.pointLedgerEngine.reverseNoSubmissionForLeaveOrExemption({
+          userId: dto.userId,
+          startDate: start,
+          endDate: end,
+          actorUserId,
+          reasonLabel: `Cuti Resmi (${getLeaveTypeLabel(normalizedLeaveType)}) didaftarkan`,
+        });
+      } catch {
+        // Jangan gagalkan pencatatan cuti bila pembatalan penalti poin mengalami gangguan
+      }
+    }
+
+    return createdLeave;
   }
 
   /**
@@ -304,7 +323,7 @@ export class LeaveService {
 
     const now = this.clockService.now();
 
-    return this.prisma.$transaction(async (tx) => {
+    const updatedLeave = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.leaveRequest.update({
         where: { id },
         data: {
@@ -353,6 +372,22 @@ export class LeaveService {
 
       return updated;
     });
+
+    if (this.pointLedgerEngine) {
+      try {
+        await this.pointLedgerEngine.reverseNoSubmissionForLeaveOrExemption({
+          userId: nextUserId,
+          startDate: start,
+          endDate: end,
+          actorUserId,
+          reasonLabel: `Pembaruan Cuti Resmi (${getLeaveTypeLabel(normalizedLeaveType)})`,
+        });
+      } catch {
+        // Jangan gagalkan pembaruan cuti
+      }
+    }
+
+    return updatedLeave;
   }
 
   /**

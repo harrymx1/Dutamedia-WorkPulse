@@ -15,9 +15,10 @@ import { StorageModule } from '../common/storage/storage.module';
 import { AuthModule } from '../auth/auth.module';
 import { PolicyModule } from '../policy/policy.module';
 import { OrganizationModule } from '../organization/organization.module';
+import { PointsModule } from '../points/points.module';
 
 @Module({
-  imports: [AuthModule, PolicyModule, OrganizationModule, StorageModule],
+  imports: [AuthModule, PolicyModule, OrganizationModule, StorageModule, PointsModule],
   controllers: [DailyController, BlockerController, BlockerTaxonomyController],
   providers: [
     DailyService,

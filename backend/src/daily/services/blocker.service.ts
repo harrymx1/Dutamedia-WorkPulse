@@ -15,6 +15,7 @@ import {
   NotificationChannel,
   PolicyCategory,
   SlaClockMode,
+  SupportReporterDecision,
 } from '@prisma/client';
 import {
   AcceptRiskBlockerDto,
@@ -49,6 +50,7 @@ import {
   OperatingHoursCalculator,
   OperatingHoursPolicyConfig,
 } from './operating-hours.calculator';
+import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
 
 // Kategori kendala yang membutuhkan keahlian divisi tertentu (sinkron otomatis dengan Master Kategori Blocker)
 const BLOCKER_TYPE_DIVISION_ROUTING = DYNAMIC_BLOCKER_DIVISION_ROUTING;
@@ -626,6 +628,7 @@ export class BlockerService {
     @Optional() private readonly taxonomyService?: BlockerTaxonomyService,
     @Optional() private readonly dependencySlaService?: BlockerDependencySlaService,
     @Optional() private readonly operatingHoursCalculator?: OperatingHoursCalculator,
+    @Optional() private readonly pointLedgerEngine?: PointLedgerEngineService,
   ) {}
 
   private getCalculator(): OperatingHoursCalculator {
@@ -2064,6 +2067,19 @@ export class BlockerService {
       await this.dependencySlaService.handlePrerequisiteCompleted(blockerId, actorUserId);
     }
 
+    // Sumber B — Pencairan poin PIC Blocker saat pelapor menutup tiket
+    if (this.pointLedgerEngine) {
+      try {
+        await this.pointLedgerEngine.awardBlockerPicPoints(
+          blockerId,
+          'REPORTER_CLOSE',
+          actorUserId,
+        );
+      } catch {
+        // Jangan gagalkan penutupan tiket karena gangguan pencatatan poin
+      }
+    }
+
     return updated;
   }
 
@@ -3316,6 +3332,8 @@ export class BlockerService {
         where: { id: supportId },
         data: {
           actionTaken: `${SUPPORT_RESOLVED_CLOSED_PREFIX} ${rawAction}`,
+          reporterDecision: SupportReporterDecision.RESOLVE_AND_CLOSE,
+          decidedAt: now,
         },
       });
 
@@ -3352,6 +3370,21 @@ export class BlockerService {
         relatedEntityId: ticket.id,
       });
 
+      // Sumber B — Pencairan poin Beri Bantuan (Tuntas & Tutup Tiket + Bonus Lintas Divisi)
+      if (this.pointLedgerEngine) {
+        try {
+          await this.pointLedgerEngine.awardBlockerSupportPoints({
+            blockerId,
+            supportId,
+            supporterUserId: contribution.supporterUserId,
+            decision: 'RESOLVE_AND_CLOSE',
+            actorUserId,
+          });
+        } catch {
+          // Jangan gagalkan respons bantuan karena gangguan pencatatan poin
+        }
+      }
+
       return {
         ...updatedTicket,
         respondedContribution: updatedContribution,
@@ -3369,11 +3402,14 @@ export class BlockerService {
         });
       }
 
+      const now = this.clockService.now();
       const updatedContribution = await this.prisma.supportContribution.update({
         where: { id: supportId },
         data: {
           actionTaken: `${SUPPORT_ACCEPTED_PROGRESS_PREFIX} ${rawAction}`,
           resultNote: `${rawResult}${REPORTER_PROGRESS_NOTE_MARKER}${trimmedReason}`,
+          reporterDecision: SupportReporterDecision.ACCEPT_AS_SUPPORT,
+          decidedAt: now,
         },
       });
       const inlineReason = flattenInlineNotificationText(trimmedReason);
@@ -3394,6 +3430,21 @@ export class BlockerService {
         relatedEntityId: ticket.id,
       });
 
+      // Sumber B — Poin Beri Bantuan Sebagian (+5, maks. 1x/orang/tiket & maks. 2 penolong/tiket)
+      if (this.pointLedgerEngine) {
+        try {
+          await this.pointLedgerEngine.awardBlockerSupportPoints({
+            blockerId,
+            supportId,
+            supporterUserId: contribution.supporterUserId,
+            decision: 'ACCEPT_AS_SUPPORT',
+            actorUserId,
+          });
+        } catch {
+          // Jangan gagalkan respons bantuan karena gangguan pencatatan poin
+        }
+      }
+
       return {
         status: ticket.status,
         contribution: updatedContribution,
@@ -3409,11 +3460,14 @@ export class BlockerService {
       });
     }
 
+    const rejectedAt = this.clockService.now();
     const updatedContribution = await this.prisma.supportContribution.update({
       where: { id: supportId },
       data: {
         actionTaken: `${SUPPORT_REJECTED_PREFIX} ${rawAction}`,
         resultNote: `${rawResult}${REPORTER_REJECTION_NOTE_MARKER}${trimmedReason}`,
+        reporterDecision: SupportReporterDecision.REJECT_SUPPORT,
+        decidedAt: rejectedAt,
       },
     });
 

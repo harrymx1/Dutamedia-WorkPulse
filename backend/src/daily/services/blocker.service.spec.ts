@@ -1000,9 +1000,11 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
       expect(mockPrisma.supportContribution.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: 'sup-1' },
-          data: {
+          data: expect.objectContaining({
             actionTaken: '[SUPPORT_RESOLVED_CLOSED] Mengaktifkan role policy staging-reader',
-          },
+            reporterDecision: 'RESOLVE_AND_CLOSE',
+            decidedAt: expect.any(Date),
+          }),
         }),
       );
       expect(mockPrisma.blockerTicket.update).toHaveBeenCalledWith(
@@ -1104,11 +1106,13 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
       expect(res.status).toBe(BlockerStatus.ACKNOWLEDGED);
       expect(mockPrisma.supportContribution.update).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: {
+          data: expect.objectContaining({
             actionTaken: '[SUPPORT_ACCEPTED_PROGRESS] Membuka firewall port staging',
             resultNote:
               'Port sudah terbuka untuk koneksi internal\n[CATATAN_PROGRES_PELAPOR]: Koneksi ke host staging sudah terbuka, namun endpoint /secrets masih mengembalikan 403.',
-          },
+            reporterDecision: 'ACCEPT_AS_SUPPORT',
+            decidedAt: expect.any(Date),
+          }),
         }),
       );
       expect(mockPrisma.notification.create).toHaveBeenCalledWith(
@@ -1169,11 +1173,13 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
       expect(res.status).toBe(BlockerStatus.ACKNOWLEDGED);
       expect(mockPrisma.supportContribution.update).toHaveBeenCalledWith(
         expect.objectContaining({
-          data: {
+          data: expect.objectContaining({
             actionTaken: '[SUPPORT_REJECTED] Reset password VPN pribadi',
             resultNote:
               'Silakan dicoba ulang\n[CATATAN_PENOLAKAN_PELAPOR]: Masalahnya bukan di akun VPN melainkan role IAM policy vault.',
-          },
+            reporterDecision: 'REJECT_SUPPORT',
+            decidedAt: expect.any(Date),
+          }),
         }),
       );
       expect(mockPrisma.notification.create).toHaveBeenCalledWith(
