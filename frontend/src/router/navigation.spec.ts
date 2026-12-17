@@ -309,4 +309,15 @@ describe('Navigasi & RBAC frontend (Aturan Poin 1, 2, dan 3)', () => {
       expect(canAccessRoute('/point-examples', deniedRole)).toBe(false);
     }
   });
+
+  it('menu Pemeriksaan Poin Tim (/points/reviews) tampil di grup Management untuk SUPERVISOR, HEAD, HRGA, CEO_MANAGEMENT, dan Reviewer Sementara aktif', () => {
+    for (const allowedRole of ['SUPERVISOR', 'HEAD', 'HRGA', 'CEO_MANAGEMENT']) {
+      expect(flatten(allowedRole), `${allowedRole} wajib melihat /points/reviews`).toContain('/points/reviews');
+      expect(canAccessRoute('/points/reviews', allowedRole)).toBe(true);
+    }
+    expect(flatten({ role: 'EMPLOYEE', isTemporaryReviewer: false })).not.toContain('/points/reviews');
+    expect(canAccessRoute('/points/reviews', { role: 'EMPLOYEE', isTemporaryReviewer: false })).toBe(false);
+    expect(flatten({ role: 'EMPLOYEE', isTemporaryReviewer: true })).toContain('/points/reviews');
+    expect(canAccessRoute('/points/reviews', { role: 'EMPLOYEE', isTemporaryReviewer: true })).toBe(true);
+  });
 });

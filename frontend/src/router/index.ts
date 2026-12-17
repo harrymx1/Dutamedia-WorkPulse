@@ -37,6 +37,7 @@ import PulseDashboardView from '../views/dashboard/PulseDashboardView.vue';
 import ProjectRiskView from '../views/projects/ProjectRiskView.vue';
 import ExecutiveReportsView from '../views/reports/ExecutiveReportsView.vue';
 import WorkWeightExamplesView from '../views/points/WorkWeightExamplesView.vue';
+import PointReviewsView from '../views/points/PointReviewsView.vue';
 import AdminUserInvitationView from '../views/admin/AdminUserInvitationView.vue';
 import ErrorPageView from '../views/system/ErrorPageView.vue';
 
@@ -228,6 +229,16 @@ const routes: RouteRecordRaw[] = [
     name: 'point-examples',
     component: WorkWeightExamplesView,
     meta: { requiresAuth: true, roles: ['SYSTEM_ADMIN', 'CEO_MANAGEMENT', 'HEAD', 'HRGA'] },
+  },
+  {
+    path: '/points/reviews',
+    name: 'point-reviews',
+    component: PointReviewsView,
+    meta: {
+      requiresAuth: true,
+      roles: ['SUPERVISOR', 'HEAD', 'HRGA', 'CEO_MANAGEMENT'],
+      allowTemporaryReviewer: true,
+    },
   },
   {
     path: '/admin/invitations',

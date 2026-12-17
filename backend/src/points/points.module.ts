@@ -9,10 +9,12 @@ import { WorkWeightExamplesService } from './services/work-weight-examples.servi
 import { PointTargetCalculatorService } from './services/point-target-calculator.service';
 import { PointLedgerEngineService } from './services/point-ledger-engine.service';
 import { PointDailySchedulerService } from './services/point-daily-scheduler.service';
+import { PointReviewsService } from './services/point-reviews.service';
+import { PointReviewsController } from './controllers/point-reviews.controller';
 
 @Module({
   imports: [PrismaModule, AuthModule, PolicyModule],
-  controllers: [WorkWeightExamplesController],
+  controllers: [WorkWeightExamplesController, PointReviewsController],
   providers: [
     ClockService,
     OperatingHoursCalculator,
@@ -20,12 +22,14 @@ import { PointDailySchedulerService } from './services/point-daily-scheduler.ser
     PointTargetCalculatorService,
     PointLedgerEngineService,
     PointDailySchedulerService,
+    PointReviewsService,
   ],
   exports: [
     WorkWeightExamplesService,
     PointTargetCalculatorService,
     PointLedgerEngineService,
     PointDailySchedulerService,
+    PointReviewsService,
   ],
 })
 export class PointsModule {}

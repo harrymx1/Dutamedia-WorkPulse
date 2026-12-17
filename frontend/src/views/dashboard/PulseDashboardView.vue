@@ -565,6 +565,35 @@ function formatRelativeTime(dateStr: string) {
 const zeroReviewNotes = ref<Record<string, string>>({});
 const zeroReviewSubmittingId = ref<string | null>(null);
 
+interface PointReviewSummaryBanner {
+  pendingCardsCount: number;
+  pendingTasksCount: number;
+  openAlertsCount: number;
+  directorPendingCount: number;
+  openDisputesCount: number;
+  totalActionableCount: number;
+}
+
+const pointReviewSummary = ref<PointReviewSummaryBanner>({
+  pendingCardsCount: 0,
+  pendingTasksCount: 0,
+  openAlertsCount: 0,
+  directorPendingCount: 0,
+  openDisputesCount: 0,
+  totalActionableCount: 0,
+});
+
+async function loadPointReviewSummary() {
+  try {
+    const res = await apiClient<PointReviewSummaryBanner>('/points/reviews/summary');
+    if (res?.data && typeof res.data.totalActionableCount === 'number') {
+      pointReviewSummary.value = res.data;
+    }
+  } catch {
+    // Abaikan bila pengguna bukan peninjau poin atau endpoint belum aktif
+  }
+}
+
 const zeroCommitmentReviewsList = computed<ZeroCommitmentReviewItem[]>(() => {
   return metrics.value.zeroCommitmentReviews || [];
 });
@@ -636,6 +665,7 @@ async function handleReviewZeroCommitment(
 
 onMounted(() => {
   loadDashboardData();
+  void loadPointReviewSummary();
 });
 </script>
 
@@ -841,6 +871,40 @@ onMounted(() => {
           </div>
         </div>
       </div>
+
+      <!-- Kotak Pengingat Ringkas Pemeriksaan Poin Tim (Keputusan #2 Fase 3) -->
+      <section
+        v-if="pointReviewSummary.totalActionableCount > 0"
+        class="point-review-reminder-banner"
+        data-testid="point-review-reminder-banner"
+      >
+        <div class="prrb-left">
+          <CheckCircle2 :size="18" class="prrb-icon" />
+          <div>
+            <div class="prrb-title">
+              {{ pointReviewSummary.totalActionableCount }} Pengajuan Poin Menunggu Pemeriksaan Anda
+            </div>
+            <div class="prrb-meta">
+              <template v-if="pointReviewSummary.pendingCardsCount > 0">
+                {{ pointReviewSummary.pendingCardsCount }} kartu harian ({{ pointReviewSummary.pendingTasksCount }} tugas)
+              </template>
+              <template v-if="pointReviewSummary.openAlertsCount > 0">
+                · {{ pointReviewSummary.openAlertsCount }} sorotan integritas
+              </template>
+              <template v-if="pointReviewSummary.directorPendingCount > 0">
+                · {{ pointReviewSummary.directorPendingCount }} usulan -50 Direktur
+              </template>
+              <template v-if="pointReviewSummary.openDisputesCount > 0">
+                · {{ pointReviewSummary.openDisputesCount }} klarifikasi/banding
+              </template>
+            </div>
+          </div>
+        </div>
+        <AccessLink to="/points/reviews" class="btn btn-primary btn-sm">
+          <span>Buka Pemeriksaan Poin Tim</span>
+          <ArrowRight :size="14" />
+        </AccessLink>
+      </section>
 
       <!-- Strip Rasio Penyelesaian Output & Ringkasan Operasional (Gelombang 2A) -->
       <section class="output-summary-strip" data-testid="output-summary-strip">
@@ -2700,5 +2764,42 @@ h1 {
 .btn-zero-violation:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+.point-review-reminder-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  margin-bottom: 18px;
+  border-radius: 12px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+}
+
+.prrb-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.prrb-icon {
+  color: #0f766e;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.prrb-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #065f46;
+}
+
+.prrb-meta {
+  font-size: 12.5px;
+  color: #047857;
+  margin-top: 2px;
 }
 </style>
