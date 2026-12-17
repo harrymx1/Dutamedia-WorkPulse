@@ -5,6 +5,17 @@ import AccessLink from '../../components/AccessLink.vue';
 import EvidenceUploader from '../../components/EvidenceUploader.vue';
 import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
 import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
+import {
+  DEFAULT_POINT_SYSTEM_SUMMARY,
+  getWorkWeightBadgeClass,
+  getWorkWeightBasePoints,
+  getWorkWeightLabel,
+  normalizePriorityLevel,
+  normalizeWorkWeight,
+  type PointSystemSummary,
+  type TaskPriorityKey,
+  type WorkWeightKey,
+} from '../../utils/workWeight';
 import { useAuthStore } from '../../stores/auth';
 import { ref, computed, onMounted, watch } from 'vue';
 import { apiClient } from '../../api/client';
@@ -58,6 +69,16 @@ interface CommitmentOutcomeItem {
   taskText: string;
   initialRisk: string;
   carryOverDaysCount: number;
+  weight: WorkWeightKey;
+  approvedWeight?: WorkWeightKey | null;
+  weightApprovalStatus?: string;
+  priorityLevel: TaskPriorityKey;
+  isOvertimeClaim: boolean;
+  overtimeNote: string;
+  overtimeApprovalStatus?: string | null;
+  isHolidayWorkClaim: boolean;
+  holidayWorkNote: string;
+  holidayApprovalStatus?: string | null;
   outcome: 'COMPLETED' | 'PARTIALLY_COMPLETED' | 'NOT_COMPLETED' | 'CANCELLED';
   outcomeReason: string;
   continuation: 'CONTINUE' | 'DO_NOT_CONTINUE';
@@ -73,6 +94,17 @@ interface AdditionalWorkOutcomeItem {
   id: string;
   taskText: string;
   reason: string;
+  weight: WorkWeightKey;
+  approvedWeight?: WorkWeightKey | null;
+  weightApprovalStatus?: string;
+  priorityLevel: TaskPriorityKey;
+  isOvertimeClaim: boolean;
+  overtimeNote: string;
+  overtimeWorkDate?: string | null;
+  overtimeApprovalStatus?: string | null;
+  isHolidayWorkClaim: boolean;
+  holidayWorkNote: string;
+  holidayApprovalStatus?: string | null;
   outcome: 'COMPLETED' | 'PARTIALLY_COMPLETED' | 'NOT_COMPLETED' | 'CANCELLED';
   outcomeReason: string;
   continuation: 'CONTINUE' | 'DO_NOT_CONTINUE';
@@ -90,6 +122,11 @@ const loading = ref(false);
 const submitting = ref(false);
 const workDate = ref('');
 const currentTime = ref('');
+const dayCategory = ref<
+  'REGULAR_WORKDAY' | 'WEEKEND' | 'HOLIDAY_EXPECTED_WORK' | 'HOLIDAY_OPTIONAL_WORK'
+>('REGULAR_WORKDAY');
+const holidayName = ref<string | null>(null);
+const pointSystem = ref<PointSystemSummary>({ ...DEFAULT_POINT_SYSTEM_SUMMARY });
 const recordId = ref<string | null>(null);
 const isMorningLocked = ref(false);
 const morningTiming = ref<string | null>(null);
@@ -270,6 +307,47 @@ function needsContinuation(outcome: CommitmentOutcomeItem['outcome']): boolean {
   return outcome === 'PARTIALLY_COMPLETED' || outcome === 'NOT_COMPLETED';
 }
 
+function hasPositiveProgressOutcome(outcome: CommitmentOutcomeItem['outcome']): boolean {
+  return outcome === 'COMPLETED' || outcome === 'PARTIALLY_COMPLETED';
+}
+
+const MISSED_MORNING_REASONS = new Set([
+  'MISSED_IN_PLANNING',
+  'MORNING_CUTOFF_MISSED',
+]);
+
+function canShowTodayTimeClaimForAdditionalWork(w: AdditionalWorkOutcomeItem): boolean {
+  if (MISSED_MORNING_REASONS.has(w.reason)) return false;
+  if (w.overtimeWorkDate && workDate.value && String(w.overtimeWorkDate).split('T')[0] < workDate.value) {
+    return false;
+  }
+  return dayCategory.value === 'REGULAR_WORKDAY' || dayCategory.value === 'HOLIDAY_OPTIONAL_WORK';
+}
+
+function canShowTodayTimeClaimForCommitment(): boolean {
+  return dayCategory.value === 'REGULAR_WORKDAY' || dayCategory.value === 'HOLIDAY_OPTIONAL_WORK';
+}
+
+function toggleCommitmentOvertime(c: CommitmentOutcomeItem) {
+  c.isOvertimeClaim = !c.isOvertimeClaim;
+  if (c.isOvertimeClaim) c.isHolidayWorkClaim = false;
+}
+
+function toggleCommitmentHoliday(c: CommitmentOutcomeItem) {
+  c.isHolidayWorkClaim = !c.isHolidayWorkClaim;
+  if (c.isHolidayWorkClaim) c.isOvertimeClaim = false;
+}
+
+function toggleAwOvertime(w: AdditionalWorkOutcomeItem) {
+  w.isOvertimeClaim = !w.isOvertimeClaim;
+  if (w.isOvertimeClaim) w.isHolidayWorkClaim = false;
+}
+
+function toggleAwHoliday(w: AdditionalWorkOutcomeItem) {
+  w.isHolidayWorkClaim = !w.isHolidayWorkClaim;
+  if (w.isHolidayWorkClaim) w.isOvertimeClaim = false;
+}
+
 const requiresRiskExplanation = computed(
   () => finalDailyStatus.value === 'AMBER' || finalDailyStatus.value === 'RED',
 );
@@ -412,6 +490,10 @@ function saveLocalDraft(silent = false) {
       outcomeReason: string;
       continuation: EodContinuationType;
       continuationReason: string;
+      isOvertimeClaim: boolean;
+      overtimeNote: string;
+      isHolidayWorkClaim: boolean;
+      holidayWorkNote: string;
     }
   > = {};
   for (const c of commitments.value) {
@@ -420,6 +502,10 @@ function saveLocalDraft(silent = false) {
       outcomeReason: c.outcomeReason,
       continuation: c.continuation,
       continuationReason: c.continuationReason,
+      isOvertimeClaim: c.isOvertimeClaim,
+      overtimeNote: c.overtimeNote,
+      isHolidayWorkClaim: c.isHolidayWorkClaim,
+      holidayWorkNote: c.holidayWorkNote,
     };
   }
 
@@ -430,6 +516,10 @@ function saveLocalDraft(silent = false) {
       outcomeReason: string;
       continuation: EodContinuationType;
       continuationReason: string;
+      isOvertimeClaim: boolean;
+      overtimeNote: string;
+      isHolidayWorkClaim: boolean;
+      holidayWorkNote: string;
     }
   > = {};
   for (const w of additionalWorks.value) {
@@ -438,6 +528,10 @@ function saveLocalDraft(silent = false) {
       outcomeReason: w.outcomeReason,
       continuation: w.continuation,
       continuationReason: w.continuationReason,
+      isOvertimeClaim: w.isOvertimeClaim,
+      overtimeNote: w.overtimeNote,
+      isHolidayWorkClaim: w.isHolidayWorkClaim,
+      holidayWorkNote: w.holidayWorkNote,
     };
   }
 
@@ -487,6 +581,15 @@ function restoreLocalDraft() {
             typeof saved.continuationReason === 'string'
               ? saved.continuationReason
               : c.continuationReason,
+          isOvertimeClaim:
+            typeof saved.isOvertimeClaim === 'boolean' ? saved.isOvertimeClaim : c.isOvertimeClaim,
+          overtimeNote: typeof saved.overtimeNote === 'string' ? saved.overtimeNote : c.overtimeNote,
+          isHolidayWorkClaim:
+            typeof saved.isHolidayWorkClaim === 'boolean'
+              ? saved.isHolidayWorkClaim
+              : c.isHolidayWorkClaim,
+          holidayWorkNote:
+            typeof saved.holidayWorkNote === 'string' ? saved.holidayWorkNote : c.holidayWorkNote,
         };
       });
     }
@@ -504,6 +607,15 @@ function restoreLocalDraft() {
             typeof saved.continuationReason === 'string'
               ? saved.continuationReason
               : w.continuationReason,
+          isOvertimeClaim:
+            typeof saved.isOvertimeClaim === 'boolean' ? saved.isOvertimeClaim : w.isOvertimeClaim,
+          overtimeNote: typeof saved.overtimeNote === 'string' ? saved.overtimeNote : w.overtimeNote,
+          isHolidayWorkClaim:
+            typeof saved.isHolidayWorkClaim === 'boolean'
+              ? saved.isHolidayWorkClaim
+              : w.isHolidayWorkClaim,
+          holidayWorkNote:
+            typeof saved.holidayWorkNote === 'string' ? saved.holidayWorkNote : w.holidayWorkNote,
         };
       });
     }
@@ -545,6 +657,10 @@ function clearLocalDraft(silent = false) {
       outcomeReason: '',
       continuation: 'DO_NOT_CONTINUE',
       continuationReason: '',
+      isOvertimeClaim: false,
+      overtimeNote: '',
+      isHolidayWorkClaim: false,
+      holidayWorkNote: '',
     }));
     additionalWorks.value = additionalWorks.value.map((w) => ({
       ...w,
@@ -567,6 +683,12 @@ async function loadTodayState() {
     const res = await apiClient<{
       workDate: string;
       currentTime: string;
+      dayContext?: {
+        dayCategory: 'REGULAR_WORKDAY' | 'WEEKEND' | 'HOLIDAY_EXPECTED_WORK' | 'HOLIDAY_OPTIONAL_WORK';
+        holidayName: string | null;
+        isOptionalWorkday: boolean;
+      };
+      pointSystem?: PointSystemSummary;
       cutoffTimings: {
         isMorningLocked?: boolean;
         eodOnTimeCutoff: string;
@@ -584,6 +706,20 @@ async function loadTodayState() {
     activeExemption.value = (data as any).activeExemption || null;
     workDate.value = data.workDate;
     currentTime.value = data.currentTime;
+    dayCategory.value = data.dayContext?.dayCategory || 'REGULAR_WORKDAY';
+    holidayName.value = data.dayContext?.holidayName || null;
+    if (data.pointSystem) {
+      pointSystem.value = {
+        ...DEFAULT_POINT_SYSTEM_SUMMARY,
+        ...data.pointSystem,
+        basePoints: {
+          ...DEFAULT_POINT_SYSTEM_SUMMARY.basePoints,
+          ...(data.pointSystem.basePoints || {}),
+        },
+      };
+    } else {
+      pointSystem.value = { ...DEFAULT_POINT_SYSTEM_SUMMARY };
+    }
     isMorningLocked.value = Boolean(data.cutoffTimings?.isMorningLocked);
     eodOnTimeCutoff.value = data.cutoffTimings.eodOnTimeCutoff;
     eodLockCutoff.value = data.cutoffTimings.eodLockCutoff;
@@ -608,6 +744,16 @@ async function loadTodayState() {
           taskText: c.taskText,
           initialRisk: c.initialRisk,
           carryOverDaysCount: c.carryOverDaysCount || 0,
+          weight: normalizeWorkWeight(c.weight),
+          approvedWeight: c.approvedWeight || null,
+          weightApprovalStatus: c.weightApprovalStatus || undefined,
+          priorityLevel: normalizePriorityLevel(c.priorityLevel),
+          isOvertimeClaim: Boolean(c.isOvertimeClaim),
+          overtimeNote: c.overtimeNote || '',
+          overtimeApprovalStatus: c.overtimeApprovalStatus || null,
+          isHolidayWorkClaim: Boolean(c.isHolidayWorkClaim),
+          holidayWorkNote: c.holidayWorkNote || '',
+          holidayApprovalStatus: c.holidayApprovalStatus || null,
           outcome: c.outcome || 'COMPLETED',
           outcomeReason: c.outcomeReason || '',
           continuation: c.continuation || 'DO_NOT_CONTINUE',
@@ -627,6 +773,17 @@ async function loadTodayState() {
           id: w.id,
           taskText: w.taskText,
           reason: w.reason,
+          weight: normalizeWorkWeight(w.weight),
+          approvedWeight: w.approvedWeight || null,
+          weightApprovalStatus: w.weightApprovalStatus || undefined,
+          priorityLevel: normalizePriorityLevel(w.priorityLevel),
+          isOvertimeClaim: Boolean(w.isOvertimeClaim),
+          overtimeNote: w.overtimeNote || '',
+          overtimeWorkDate: w.overtimeWorkDate || null,
+          overtimeApprovalStatus: w.overtimeApprovalStatus || null,
+          isHolidayWorkClaim: Boolean(w.isHolidayWorkClaim),
+          holidayWorkNote: w.holidayWorkNote || '',
+          holidayApprovalStatus: w.holidayApprovalStatus || null,
           outcome: w.outcome || 'COMPLETED',
           outcomeReason: w.outcomeReason || '',
           continuation: w.continuation || 'DO_NOT_CONTINUE',
@@ -683,6 +840,10 @@ async function submitEod(bypassMismatchConfirm = false) {
       continuation: c.continuation,
       continuationReason: c.continuationReason,
       afterCount: c.afterFiles.length + c.afterLinks.length,
+      isOvertimeClaim: c.isOvertimeClaim,
+      overtimeNote: c.overtimeNote,
+      isHolidayWorkClaim: c.isHolidayWorkClaim,
+      holidayWorkNote: c.holidayWorkNote,
     })),
     ...additionalWorks.value.map((w) => ({
       label: `Pekerjaan Tambahan "${w.taskText.slice(0, 20)}..."`,
@@ -691,6 +852,10 @@ async function submitEod(bypassMismatchConfirm = false) {
       continuation: w.continuation,
       continuationReason: w.continuationReason,
       afterCount: w.afterFiles.length + w.afterLinks.length,
+      isOvertimeClaim: w.isOvertimeClaim,
+      overtimeNote: w.overtimeNote,
+      isHolidayWorkClaim: w.isHolidayWorkClaim,
+      holidayWorkNote: w.holidayWorkNote,
     })),
   ];
 
@@ -714,6 +879,14 @@ async function submitEod(bypassMismatchConfirm = false) {
       errorMessage.value = `${item.label}: Wajib melampirkan minimal 1 bukti penyelesaian (file, gambar, atau tautan) pada tahap Sesudah untuk status Selesai / Sebagian.`;
       return;
     }
+    if (hasPositiveProgressOutcome(item.outcome) && item.isOvertimeClaim && item.overtimeNote.trim().length < 5) {
+      errorMessage.value = `${item.label}: Keterangan lembur wajib diisi minimal 5 karakter.`;
+      return;
+    }
+    if (hasPositiveProgressOutcome(item.outcome) && item.isHolidayWorkClaim && item.holidayWorkNote.trim().length < 5) {
+      errorMessage.value = `${item.label}: Keterangan kerja tanggal merah wajib diisi minimal 5 karakter.`;
+      return;
+    }
   }
 
   if (requiresRiskExplanation.value && dailyRiskExplanation.value.trim().length < 10) {
@@ -732,32 +905,60 @@ async function submitEod(bypassMismatchConfirm = false) {
   try {
     const payload = {
       workDate: workDate.value,
-      commitmentOutcomes: commitments.value.map((c) => ({
-        commitmentId: c.id,
-        outcome: c.outcome,
-        outcomeReason: c.outcome === 'CANCELLED' && c.outcomeReason.trim() ? c.outcomeReason.trim() : undefined,
-        continuation: needsContinuation(c.outcome) ? c.continuation : undefined,
-        continuationReason:
-          needsContinuation(c.outcome) && c.continuationReason.trim()
-            ? c.continuationReason.trim()
-            : undefined,
-        afterEvidenceIds:
-          c.afterFiles.length > 0 ? c.afterFiles.map((f) => f.id) : undefined,
-        afterEvidenceLinks: c.afterLinks.length > 0 ? c.afterLinks : undefined,
-      })),
-      additionalWorkOutcomes: additionalWorks.value.map((w) => ({
-        additionalWorkId: w.id,
-        outcome: w.outcome,
-        outcomeReason: w.outcome === 'CANCELLED' && w.outcomeReason.trim() ? w.outcomeReason.trim() : undefined,
-        continuation: needsContinuation(w.outcome) ? w.continuation : undefined,
-        continuationReason:
-          needsContinuation(w.outcome) && w.continuationReason.trim()
-            ? w.continuationReason.trim()
-            : undefined,
-        afterEvidenceIds:
-          w.afterFiles.length > 0 ? w.afterFiles.map((f) => f.id) : undefined,
-        afterEvidenceLinks: w.afterLinks.length > 0 ? w.afterLinks : undefined,
-      })),
+      commitmentOutcomes: commitments.value.map((c) => {
+        const allowClaim = hasPositiveProgressOutcome(c.outcome) && canShowTodayTimeClaimForCommitment();
+        const isOt = allowClaim && dayCategory.value === 'REGULAR_WORKDAY' && c.isOvertimeClaim;
+        const isHol = allowClaim && dayCategory.value === 'HOLIDAY_OPTIONAL_WORK' && c.isHolidayWorkClaim;
+        return {
+          commitmentId: c.id,
+          outcome: c.outcome,
+          outcomeReason: c.outcome === 'CANCELLED' && c.outcomeReason.trim() ? c.outcomeReason.trim() : undefined,
+          continuation: needsContinuation(c.outcome) ? c.continuation : undefined,
+          continuationReason:
+            needsContinuation(c.outcome) && c.continuationReason.trim()
+              ? c.continuationReason.trim()
+              : undefined,
+          afterEvidenceIds:
+            c.afterFiles.length > 0 ? c.afterFiles.map((f) => f.id) : undefined,
+          afterEvidenceLinks: c.afterLinks.length > 0 ? c.afterLinks : undefined,
+          isOvertimeClaim: isOt ? true : undefined,
+          overtimeNote: isOt && c.overtimeNote.trim() ? c.overtimeNote.trim() : undefined,
+          isHolidayWorkClaim: isHol ? true : undefined,
+          holidayWorkNote: isHol && c.holidayWorkNote.trim() ? c.holidayWorkNote.trim() : undefined,
+        };
+      }),
+      additionalWorkOutcomes: additionalWorks.value.map((w) => {
+        const positive = hasPositiveProgressOutcome(w.outcome);
+        const allowClaim = positive && !MISSED_MORNING_REASONS.has(w.reason);
+        const isRetro = Boolean(
+          w.overtimeWorkDate && workDate.value && String(w.overtimeWorkDate).split('T')[0] < workDate.value,
+        );
+        const isOt =
+          allowClaim &&
+          w.isOvertimeClaim &&
+          (isRetro || dayCategory.value === 'REGULAR_WORKDAY');
+        const isHol =
+          allowClaim &&
+          w.isHolidayWorkClaim &&
+          (isRetro || dayCategory.value === 'HOLIDAY_OPTIONAL_WORK');
+        return {
+          additionalWorkId: w.id,
+          outcome: w.outcome,
+          outcomeReason: w.outcome === 'CANCELLED' && w.outcomeReason.trim() ? w.outcomeReason.trim() : undefined,
+          continuation: needsContinuation(w.outcome) ? w.continuation : undefined,
+          continuationReason:
+            needsContinuation(w.outcome) && w.continuationReason.trim()
+              ? w.continuationReason.trim()
+              : undefined,
+          afterEvidenceIds:
+            w.afterFiles.length > 0 ? w.afterFiles.map((f) => f.id) : undefined,
+          afterEvidenceLinks: w.afterLinks.length > 0 ? w.afterLinks : undefined,
+          isOvertimeClaim: positive ? Boolean(isOt) : false,
+          overtimeNote: isOt && w.overtimeNote.trim() ? w.overtimeNote.trim() : undefined,
+          isHolidayWorkClaim: positive ? Boolean(isHol) : false,
+          holidayWorkNote: isHol && w.holidayWorkNote.trim() ? w.holidayWorkNote.trim() : undefined,
+        };
+      }),
       finalDailyStatus: finalDailyStatus.value, // DEC-003: Hak konfirmasi status GREEN dijamin bebas
       dailyRiskExplanation:
         requiresRiskExplanation.value && dailyRiskExplanation.value.trim()
@@ -1044,6 +1245,12 @@ onMounted(() => {
                   <span class="eval-task">{{ c.taskText }}</span>
                 </div>
                 <div class="badges-row">
+                  <span class="badge" :class="getWorkWeightBadgeClass(c.approvedWeight || c.weight)">
+                    {{ getWorkWeightLabel(c.approvedWeight || c.weight) }} (+{{ getWorkWeightBasePoints(c.approvedWeight || c.weight, pointSystem.basePoints) }})
+                  </span>
+                  <span v-if="c.priorityLevel === 'HIGH'" class="badge badge-priority-high">
+                    Prioritas Tinggi
+                  </span>
                   <span class="badge" :class="c.initialRisk === 'GREEN' ? 'badge-active' : c.initialRisk === 'AMBER' ? 'badge-warning' : 'badge-danger'">
                     Pagi: {{ formatRiskCode(c.initialRisk) }}
                   </span>
@@ -1149,6 +1356,67 @@ onMounted(() => {
                 </div>
               </div>
 
+              <!-- Klaim Lembur / Kerja Tanggal Merah untuk Komitmen Pagi (Fase 3.2) -->
+              <div
+                v-if="hasPositiveProgressOutcome(c.outcome) && canShowTodayTimeClaimForCommitment()"
+                class="eod-time-claim-box"
+                :data-testid="`eod-commitment-time-claim-${c.id}`"
+              >
+                <label
+                  v-if="dayCategory === 'REGULAR_WORKDAY'"
+                  class="eod-time-claim-check"
+                  :data-testid="`eod-commitment-overtime-label-${c.id}`"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="c.isOvertimeClaim"
+                    :disabled="isFormLocked"
+                    :data-testid="`eod-commitment-overtime-checkbox-${c.id}`"
+                    @change="toggleCommitmentOvertime(c)"
+                  />
+                  <span>
+                    <strong>Ajukan Klaim Lembur (+{{ pointSystem.overtimeBonusPoints }} poin)</strong> — Menunggu Persetujuan Atasan
+                  </span>
+                </label>
+                <label
+                  v-else-if="dayCategory === 'HOLIDAY_OPTIONAL_WORK'"
+                  class="eod-time-claim-check"
+                  :data-testid="`eod-commitment-holiday-label-${c.id}`"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="c.isHolidayWorkClaim"
+                    :disabled="isFormLocked"
+                    :data-testid="`eod-commitment-holiday-checkbox-${c.id}`"
+                    @change="toggleCommitmentHoliday(c)"
+                  />
+                  <span>
+                    <strong>Ajukan Klaim Kerja Tanggal Merah (+{{ pointSystem.holidayWorkBonusPoints }} poin)</strong> — Menunggu Persetujuan Atasan
+                  </span>
+                </label>
+
+                <div v-if="c.isOvertimeClaim" class="eod-time-claim-note">
+                  <input
+                    v-model="c.overtimeNote"
+                    type="text"
+                    class="input-control"
+                    placeholder="Keterangan jam & pekerjaan lembur (min. 5 karakter)..."
+                    :disabled="isFormLocked"
+                    :data-testid="`eod-commitment-overtime-note-${c.id}`"
+                  />
+                </div>
+                <div v-else-if="c.isHolidayWorkClaim" class="eod-time-claim-note">
+                  <input
+                    v-model="c.holidayWorkNote"
+                    type="text"
+                    class="input-control"
+                    placeholder="Keterangan kerja di tanggal merah (min. 5 karakter)..."
+                    :disabled="isFormLocked"
+                    :data-testid="`eod-commitment-holiday-note-${c.id}`"
+                  />
+                </div>
+              </div>
+
               <!-- Bukti Sebelum (acuan) & Input Bukti Sesudah (Wajib Cerdas) -->
               <EvidenceBeforeAfterCard
                 :before-evidences="c.beforeEvidences"
@@ -1197,6 +1465,21 @@ onMounted(() => {
                   </span>
                 </div>
                 <div class="badges-row">
+                  <span class="badge" :class="getWorkWeightBadgeClass(c.approvedWeight || c.weight)">
+                    {{ getWorkWeightLabel(c.approvedWeight || c.weight) }} (+{{ getWorkWeightBasePoints(c.approvedWeight || c.weight, pointSystem.basePoints) }})
+                  </span>
+                  <span v-if="c.priorityLevel === 'HIGH'" class="badge badge-priority-high">
+                    Prioritas Tinggi
+                  </span>
+                  <span v-if="c.isOvertimeClaim" class="badge badge-time-claim">
+                    Klaim Lembur (+{{ pointSystem.overtimeBonusPoints }})
+                  </span>
+                  <span v-if="c.isHolidayWorkClaim" class="badge badge-time-claim">
+                    Klaim Tanggal Merah (+{{ pointSystem.holidayWorkBonusPoints }})
+                  </span>
+                  <span v-if="c.weightApprovalStatus === 'PENDING'" class="badge badge-warning">
+                    Menunggu Persetujuan Atasan
+                  </span>
                   <span class="badge badge-neutral">Pagi: {{ formatRiskCode(c.initialRisk) }}</span>
                   <span class="badge" :class="getOutcomeBadgeClass(c.outcome)">
                     {{ formatOutcomeLabel(c.outcome) }}
@@ -1221,6 +1504,20 @@ onMounted(() => {
                 <div v-else-if="c.outcome === 'CANCELLED'" class="summary-meta-row">
                   <span class="summary-meta-label">Alasan Pembatalan:</span>
                   <span class="summary-meta-val">{{ c.outcomeReason || '-' }}</span>
+                </div>
+              </div>
+
+              <div
+                v-if="(c.isOvertimeClaim && c.overtimeNote) || (c.isHolidayWorkClaim && c.holidayWorkNote)"
+                class="summary-meta-grid"
+              >
+                <div v-if="c.isOvertimeClaim && c.overtimeNote" class="summary-meta-row">
+                  <span class="summary-meta-label">Keterangan Lembur:</span>
+                  <span class="summary-meta-val">{{ c.overtimeNote }}</span>
+                </div>
+                <div v-if="c.isHolidayWorkClaim && c.holidayWorkNote" class="summary-meta-row">
+                  <span class="summary-meta-label">Keterangan Tanggal Merah:</span>
+                  <span class="summary-meta-val">{{ c.holidayWorkNote }}</span>
                 </div>
               </div>
 
@@ -1249,7 +1546,15 @@ onMounted(() => {
             <div v-for="w in additionalWorks" :key="w.id" class="eval-card">
               <div class="eval-header">
                 <span class="eval-task">{{ w.taskText }}</span>
-                <span class="badge badge-info">{{ formatReason(w.reason) }}</span>
+                <div class="badges-row">
+                  <span class="badge" :class="getWorkWeightBadgeClass(w.approvedWeight || w.weight)">
+                    {{ getWorkWeightLabel(w.approvedWeight || w.weight) }} (+{{ getWorkWeightBasePoints(w.approvedWeight || w.weight, pointSystem.basePoints) }})
+                  </span>
+                  <span v-if="w.priorityLevel === 'HIGH'" class="badge badge-priority-high">
+                    Prioritas Tinggi
+                  </span>
+                  <span class="badge badge-info">{{ formatReason(w.reason) }}</span>
+                </div>
               </div>
 
               <div class="form-group">
@@ -1320,6 +1625,67 @@ onMounted(() => {
                 </div>
               </div>
 
+              <!-- Klaim Lembur / Kerja Tanggal Merah untuk Pekerjaan Tambahan (Fase 3.2) -->
+              <div
+                v-if="hasPositiveProgressOutcome(w.outcome) && !MISSED_MORNING_REASONS.has(w.reason) && (canShowTodayTimeClaimForAdditionalWork(w) || w.isOvertimeClaim || w.isHolidayWorkClaim)"
+                class="eod-time-claim-box"
+                :data-testid="`eod-aw-time-claim-${w.id}`"
+              >
+                <div v-if="w.overtimeWorkDate && String(w.overtimeWorkDate).split('T')[0] < workDate" class="eod-retro-note">
+                  Klaim susulan untuk tanggal pengerjaan <strong>{{ String(w.overtimeWorkDate).split('T')[0] }}</strong>:
+                </div>
+                <template v-if="canShowTodayTimeClaimForAdditionalWork(w)">
+                  <label
+                    v-if="dayCategory === 'REGULAR_WORKDAY'"
+                    class="eod-time-claim-check"
+                  >
+                    <input
+                      type="checkbox"
+                      :checked="w.isOvertimeClaim"
+                      :disabled="isFormLocked"
+                      :data-testid="`eod-aw-overtime-checkbox-${w.id}`"
+                      @change="toggleAwOvertime(w)"
+                    />
+                    <span>
+                      <strong>Ajukan Klaim Lembur (+{{ pointSystem.overtimeBonusPoints }} poin)</strong> — Menunggu Persetujuan Atasan
+                    </span>
+                  </label>
+                  <label
+                    v-else-if="dayCategory === 'HOLIDAY_OPTIONAL_WORK'"
+                    class="eod-time-claim-check"
+                  >
+                    <input
+                      type="checkbox"
+                      :checked="w.isHolidayWorkClaim"
+                      :disabled="isFormLocked"
+                      :data-testid="`eod-aw-holiday-checkbox-${w.id}`"
+                      @change="toggleAwHoliday(w)"
+                    />
+                    <span>
+                      <strong>Ajukan Klaim Kerja Tanggal Merah (+{{ pointSystem.holidayWorkBonusPoints }} poin)</strong> — Menunggu Persetujuan Atasan
+                    </span>
+                  </label>
+                </template>
+                <div v-if="w.isOvertimeClaim" class="eod-time-claim-note">
+                  <input
+                    v-model="w.overtimeNote"
+                    type="text"
+                    class="input-control"
+                    placeholder="Keterangan jam & pekerjaan lembur (min. 5 karakter)..."
+                    :disabled="isFormLocked"
+                  />
+                </div>
+                <div v-else-if="w.isHolidayWorkClaim" class="eod-time-claim-note">
+                  <input
+                    v-model="w.holidayWorkNote"
+                    type="text"
+                    class="input-control"
+                    placeholder="Keterangan kerja di tanggal merah (min. 5 karakter)..."
+                    :disabled="isFormLocked"
+                  />
+                </div>
+              </div>
+
               <!-- Bukti Sebelum (acuan) & Input Bukti Sesudah Pekerjaan Tambahan (Wajib Cerdas) -->
               <EvidenceBeforeAfterCard
                 :before-evidences="w.beforeEvidences"
@@ -1349,6 +1715,21 @@ onMounted(() => {
               <div class="summary-card-top">
                 <div class="eval-title-group">
                   <span class="eval-idx">Tambahan #{{ idx + 1 }}</span>
+                  <span class="badge" :class="getWorkWeightBadgeClass(w.approvedWeight || w.weight)">
+                    {{ getWorkWeightLabel(w.approvedWeight || w.weight) }} (+{{ getWorkWeightBasePoints(w.approvedWeight || w.weight, pointSystem.basePoints) }})
+                  </span>
+                  <span v-if="w.priorityLevel === 'HIGH'" class="badge badge-priority-high">
+                    Prioritas Tinggi
+                  </span>
+                  <span v-if="w.isOvertimeClaim" class="badge badge-time-claim">
+                    Klaim Lembur (+{{ pointSystem.overtimeBonusPoints }})
+                  </span>
+                  <span v-if="w.isHolidayWorkClaim" class="badge badge-time-claim">
+                    Klaim Tanggal Merah (+{{ pointSystem.holidayWorkBonusPoints }})
+                  </span>
+                  <span v-if="w.weightApprovalStatus === 'PENDING'" class="badge badge-warning">
+                    Menunggu Persetujuan Atasan
+                  </span>
                   <span class="badge badge-info">{{ formatReason(w.reason) }}</span>
                 </div>
                 <span class="badge" :class="getOutcomeBadgeClass(w.outcome)">
@@ -1373,6 +1754,20 @@ onMounted(() => {
                 <div v-else-if="w.outcome === 'CANCELLED'" class="summary-meta-row">
                   <span class="summary-meta-label">Alasan Pembatalan:</span>
                   <span class="summary-meta-val">{{ w.outcomeReason || '-' }}</span>
+                </div>
+              </div>
+
+              <div
+                v-if="(w.isOvertimeClaim && w.overtimeNote) || (w.isHolidayWorkClaim && w.holidayWorkNote)"
+                class="summary-meta-grid"
+              >
+                <div v-if="w.isOvertimeClaim && w.overtimeNote" class="summary-meta-row">
+                  <span class="summary-meta-label">Keterangan Lembur:</span>
+                  <span class="summary-meta-val">{{ w.overtimeNote }}</span>
+                </div>
+                <div v-if="w.isHolidayWorkClaim && w.holidayWorkNote" class="summary-meta-row">
+                  <span class="summary-meta-label">Keterangan Tanggal Merah:</span>
+                  <span class="summary-meta-val">{{ w.holidayWorkNote }}</span>
                 </div>
               </div>
 
@@ -2850,6 +3245,67 @@ textarea.input-control {
   font-size: 0.78rem;
   font-weight: 600;
   margin-bottom: 10px;
+}
+
+.eod-time-claim-box {
+  background: #f8fafc;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.eod-time-claim-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.eod-retro-note {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+.badge-weight-low {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.badge-weight-medium {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.badge-weight-high {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+
+.badge-weight-very-high {
+  background: #fce7f3;
+  color: #be185d;
+  border: 1px solid #f9a8d4;
+}
+
+.badge-priority-high {
+  background: #ffedd5;
+  color: #c2410c;
+  border: 1px solid #fdba74;
+}
+
+.badge-time-claim {
+  background: #ede9fe;
+  color: #5b21b6;
+  border: 1px solid #c4b5fd;
 }
 
 </style>

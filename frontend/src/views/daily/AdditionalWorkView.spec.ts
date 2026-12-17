@@ -244,7 +244,7 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
     expect(inputOther.exists()).toBe(true);
   });
 
-  it('enforces maximum 5 additional work items limit and disables form (TC-DLYA-003 / FR-20)', async () => {
+  it('enforces 5 self-created additional work limit while allowing NEWLY_ASSIGNED/OPERATIONAL_INCIDENT up to 10 total (TC-DLYA-003 / Fase 3.2)', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockImplementation((url: string) => {
@@ -258,11 +258,11 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
                 record: {
                   id: 'rec-123',
                   additionalWorks: [
-                    { id: 'aw-1', taskText: 'Task 1', reason: 'NEWLY_ASSIGNED', createdAt: '2026-11-08T09:00:00Z' },
-                    { id: 'aw-2', taskText: 'Task 2', reason: 'NEWLY_ASSIGNED', createdAt: '2026-11-08T10:00:00Z' },
-                    { id: 'aw-3', taskText: 'Task 3', reason: 'NEWLY_ASSIGNED', createdAt: '2026-11-08T11:00:00Z' },
-                    { id: 'aw-4', taskText: 'Task 4', reason: 'NEWLY_ASSIGNED', createdAt: '2026-11-08T12:00:00Z' },
-                    { id: 'aw-5', taskText: 'Task 5', reason: 'NEWLY_ASSIGNED', createdAt: '2026-11-08T13:00:00Z' },
+                    { id: 'aw-1', taskText: 'Task 1', reason: 'PRIORITY_CHANGE', createdAt: '2026-11-08T09:00:00Z' },
+                    { id: 'aw-2', taskText: 'Task 2', reason: 'OTHER', createdAt: '2026-11-08T10:00:00Z' },
+                    { id: 'aw-3', taskText: 'Task 3', reason: 'PRIORITY_CHANGE', createdAt: '2026-11-08T11:00:00Z' },
+                    { id: 'aw-4', taskText: 'Task 4', reason: 'MISSED_IN_PLANNING', createdAt: '2026-11-08T12:00:00Z' },
+                    { id: 'aw-5', taskText: 'Task 5', reason: 'OTHER', createdAt: '2026-11-08T13:00:00Z' },
                   ],
                 },
               },
@@ -279,21 +279,67 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
     const wrapper = mount(AdditionalWorkView, {
       global: { plugins: [router] },
     });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 25));
 
-    // Verify limit banner is rendered
+    // Banner 5 tugas buatan sendiri muncul, tapi karena default NEWLY_ASSIGNED masih aktif (<10)
     const banner = wrapper.find('[data-testid="max-limit-banner"]');
     expect(banner.exists()).toBe(true);
-    expect(banner.text()).toContain('Batas maksimum 5 tugas tambahan per hari telah tercapai');
-
-    // Verify submit button is disabled
+    expect(banner.text()).toContain('Batas 5 tugas tambahan buatan sendiri telah tercapai (5/5)');
     const submitBtn = wrapper.find('[data-testid="btn-add-additional-work"]');
-    expect(submitBtn.attributes('disabled')).toBeDefined();
-    expect(submitBtn.text()).toContain('Batas 5 Tugas Tercapai');
+    expect(submitBtn.attributes('disabled')).toBeUndefined();
 
-    // Verify textarea is disabled
-    const textarea = wrapper.find('textarea');
-    expect(textarea.attributes('disabled')).toBeDefined();
+    // Ubah alasan ke buatan sendiri (OTHER) -> form & submit dikunci, tapi dropdown alasan tetap bisa diganti
+    const reasonSelect = wrapper.find('[data-testid="select-reason"]');
+    await reasonSelect.setValue('OTHER');
+    expect(reasonSelect.attributes('disabled')).toBeUndefined();
+    expect(submitBtn.attributes('disabled')).toBeDefined();
+    expect(submitBtn.text()).toContain('Batas 5 Tugas Buatan Sendiri Tercapai');
+    expect(wrapper.find('textarea').attributes('disabled')).toBeDefined();
+
+    // Ubah kembali ke OPERATIONAL_INCIDENT -> aktif lagi dan prioritas terkunci HIGH
+    await reasonSelect.setValue('OPERATIONAL_INCIDENT');
+    expect(submitBtn.attributes('disabled')).toBeUndefined();
+    expect((wrapper.find('[data-testid="aw-priority-HIGH"] input').element as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('locks all additional work submissions at 10 total items', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/daily/today')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              success: true,
+              data: {
+                workDate: '2026-11-08',
+                record: {
+                  id: 'rec-10',
+                  additionalWorks: Array.from({ length: 10 }, (_, idx) => ({
+                    id: `aw-${idx + 1}`,
+                    taskText: `Tugas #${idx + 1}`,
+                    reason: idx < 5 ? 'OTHER' : 'NEWLY_ASSIGNED',
+                    createdAt: '2026-11-08T09:00:00Z',
+                  })),
+                },
+              },
+            }),
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: [] }) });
+      }),
+    );
+
+    const wrapper = mount(AdditionalWorkView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(wrapper.find('[data-testid="max-limit-banner"]').text()).toContain(
+      'Batas maksimal total 10 tugas tambahan per hari telah tercapai',
+    );
+    expect(wrapper.find('[data-testid="btn-add-additional-work"]').attributes('disabled')).toBeDefined();
+    expect(wrapper.find('[data-testid="select-reason"]').attributes('disabled')).toBeDefined();
   });
 
   it('shows approved leave banner and hides morning warning and form when activeLeave is present (DEC-008)', async () => {
@@ -649,5 +695,120 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
 
     expect(wrapper.find('[data-testid="btn-edit-aw"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="btn-delete-aw"]').exists()).toBe(false);
+  });
+
+  it('supports weight selection, division examples panel, linkedBlockerId chip, and retroactive holiday/overtime claims (Fase 3.2)', async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (String(url).includes('/daily/today')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: {
+              workDate: '2026-12-26',
+              dayContext: {
+                dayCategory: 'WEEKEND',
+                holidayName: null,
+                isOptionalWorkday: true,
+              },
+              pointSystem: {
+                basePoints: { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 },
+                priorityBonusLowMedium: 5,
+                priorityBonusHighVeryHigh: 10,
+                maxSelfHighPriorityPerDay: 2,
+                overtimeBonusPoints: 5,
+                holidayWorkBonusPoints: 5,
+              },
+              divisionExamples: {
+                function: 'Engineering',
+                divisionLabel: 'Engineering',
+                totalCount: 1,
+                grouped: {
+                  LOW: [],
+                  MEDIUM: [],
+                  HIGH: [
+                    {
+                      id: 'ex-1',
+                      function: 'Engineering',
+                      weight: 'HIGH',
+                      exampleText: 'Hotfix gateway produksi lintas service',
+                      roleTitleScope: 'Backend',
+                      hintNote: null,
+                    },
+                  ],
+                  VERY_HIGH: [],
+                },
+              },
+              activeBlockers: [
+                {
+                  id: 'blk-202',
+                  code: '#BLK-202',
+                  description: 'Timeout payment API',
+                  severity: 'HIGH',
+                  projectCodeReference: 'PRJ-01',
+                  status: 'IN_PROGRESS',
+                },
+              ],
+              record: {
+                id: 'rec-hol-aw',
+                morningSubmittedAt: '2026-12-26T02:00:00.000Z',
+                additionalWorks: [],
+              },
+            },
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ success: true, data: {} }) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(AdditionalWorkView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    // Buka panel contoh divisi & pilih bobot High
+    await wrapper.find('[data-testid="aw-weight-HIGH"] input').setValue(true);
+    await wrapper.find('[data-testid="btn-open-aw-examples"]').trigger('click');
+    expect(wrapper.find('[data-testid="weight-examples-body"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="weight-examples-body"]').text()).toContain(
+      'Hotfix gateway produksi lintas service',
+    );
+
+    // Pada hari WEEKEND, info +0 tampil jika tanggal pengerjaan tetap hari ini
+    expect(wrapper.find('[data-testid="aw-weekend-no-claim-info"]').exists()).toBe(true);
+
+    // Pilih MISSED_IN_PLANNING -> prioritas terkunci NORMAL dan kotak klaim hilang
+    await wrapper.find('[data-testid="select-reason"]').setValue('MISSED_IN_PLANNING');
+    expect(wrapper.find('[data-testid="aw-priority-HIGH"] input').attributes('disabled')).toBeDefined();
+    expect(wrapper.find('[data-testid="aw-time-claim-box"]').exists()).toBe(false);
+
+    // Kembalikan ke OPERATIONAL_INCIDENT -> otomatis HIGH & tautkan Blocker
+    await wrapper.find('[data-testid="select-reason"]').setValue('OPERATIONAL_INCIDENT');
+    await wrapper.find('#input-task-text').setValue('Perbaikan timeout gateway dari malam Natal');
+    await wrapper.find('[data-testid="select-additional-blocker"]').trigger('click');
+    await wrapper.find('.picker-menu-item').trigger('click');
+    expect(wrapper.find('[data-testid="aw-linked-blocker-chip"]').text()).toContain('#BLK-202');
+
+    // Pilih tanggal aktual pengerjaan kemarin (2026-12-25) -> opsi klaim susulan tampil
+    await wrapper.find('[data-testid="input-overtime-work-date"]').setValue('2026-12-25');
+    await wrapper.find('[data-testid="aw-retro-holiday-radio"]').setValue(true);
+    await wrapper.find('[data-testid="input-time-claim-note"]').setValue('Dikerjakan pukul 21:30-23:00 WIB');
+    await wrapper.find('form').trigger('submit.prevent');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    const postCall = fetchMock.mock.calls.find(
+      ([url, opts]: any) => String(url).includes('/additional-work') && opts?.method === 'POST',
+    );
+    expect(postCall).toBeTruthy();
+    const sent = JSON.parse(postCall![1].body);
+    expect(sent).toMatchObject({
+      reason: 'OPERATIONAL_INCIDENT',
+      weight: 'HIGH',
+      priorityLevel: 'HIGH',
+      linkedBlockerId: 'blk-202',
+      isHolidayWorkClaim: true,
+      overtimeWorkDate: '2026-12-25',
+    });
   });
 });

@@ -1811,4 +1811,358 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
       expect(expHolidayState.cutoffTimings.isMorningLocked).toBe(false);
     });
   });
+
+  describe('Fase 3.2 — Bobot Pekerjaan, Prioritas Tinggi, Carry-Over Additional Work, & Klaim Lembur / Tanggal Merah', () => {
+    it('returns pointSystem config, divisionExamples grouped by weight, and AdditionalWork carry-over in getTodayState', async () => {
+      mockPrisma.workWeightExample = {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'ex-low',
+            function: 'Engineering',
+            roleTitleScope: null,
+            weight: 'LOW',
+            exampleText: 'Perbaiki label tombol di halaman login',
+            hintNote: 'Kurang dari 1 jam',
+            sortOrder: 10,
+          },
+          {
+            id: 'ex-high',
+            function: 'Engineering',
+            roleTitleScope: 'Backend',
+            weight: 'HIGH',
+            exampleText: 'Integrasi gateway pembayaran + uji penuh',
+            hintNote: null,
+            sortOrder: 20,
+          },
+        ]),
+      };
+      mockPrisma.dailyAccountabilityRecord.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          workDate: new Date('2026-10-27'),
+          commitments: [],
+          additionalWorks: [
+            {
+              id: 'aw-prev-1',
+              taskText: 'Selesaikan patch migrasi query dashboard',
+              continuation: ContinuationStatus.CONTINUE,
+              continuationReason: 'Menunggu indeks selesai dibuat',
+              linkedBlockerId: 'blk-prev-1',
+              chainRootId: 'root-aw-1',
+              weight: 'HIGH',
+              approvedWeight: null,
+              priorityLevel: 'HIGH',
+            },
+          ],
+          orgContextSnapshot: {
+            additionalWorkMeta: {
+              'aw-prev-1': { projectCode: 'PRJ-01', referenceLink: 'https://repo/pr/55' },
+            },
+          },
+        });
+
+      const state = await service.getTodayState('usr-eng');
+      expect(state.pointSystem.basePoints).toEqual({ LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 });
+      expect(state.divisionExamples.divisionLabel).toBe('Engineering');
+      expect(state.divisionExamples.grouped.LOW).toHaveLength(1);
+      expect(state.divisionExamples.grouped.HIGH).toHaveLength(1);
+      expect(state.availableCarryOvers).toHaveLength(1);
+      expect(state.availableCarryOvers[0]).toMatchObject({
+        draftKey: 'aw:aw-prev-1',
+        originType: 'ADDITIONAL_WORK',
+        originAdditionalWorkId: 'aw-prev-1',
+        chainRootId: 'root-aw-1',
+        weight: 'HIGH',
+        priorityLevel: 'HIGH',
+        projectCode: 'PRJ-01',
+        linkedBlockerId: 'blk-prev-1',
+        suggestedRisk: CommitmentRisk.AMBER,
+      });
+    });
+
+    it('enforces max 2 self-selected High Priority per day in submitMorningCheckin while exempting CRITICAL blockers, and links originAdditionalWorkId carry-over', async () => {
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue(null);
+      mockPrisma.blockerTicket = {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'blk-crit-1',
+          description: 'Database down',
+          status: 'OPEN',
+          severity: 'CRITICAL',
+        }),
+      };
+
+      // Tolak 3 komitmen Prioritas Tinggi tanpa Blocker Critical
+      await expect(
+        service.submitMorningCheckin('usr-1', {
+          workDate: '2026-10-28',
+          commitments: [
+            { taskText: 'Tugas 1 penting', initialRisk: CommitmentRisk.GREEN, weight: 'MEDIUM' as any, priorityLevel: 'HIGH' as any, noBeforeEvidenceDeclared: true },
+            { taskText: 'Tugas 2 penting', initialRisk: CommitmentRisk.GREEN, weight: 'HIGH' as any, priorityLevel: 'HIGH' as any, noBeforeEvidenceDeclared: true },
+            { taskText: 'Tugas 3 penting', initialRisk: CommitmentRisk.GREEN, weight: 'LOW' as any, priorityLevel: 'HIGH' as any, noBeforeEvidenceDeclared: true },
+          ],
+        }),
+      ).rejects.toThrow('Maksimal 2 tugas Prioritas Tinggi pilihan sendiri per hari');
+
+      // Izinkan jika item ke-3 tertaut Blocker CRITICAL + item ke-1 merupakan carry-over dari AdditionalWork kemarin
+      mockPrisma.additionalWork.findUnique = vi.fn().mockResolvedValue({
+        id: 'aw-prev-99',
+        weight: 'HIGH',
+        priorityLevel: 'HIGH',
+        chainRootId: 'root-aw-99',
+        dailyRecord: { userId: 'usr-1', workDate: new Date('2026-10-27') },
+      });
+      mockPrisma.dailyAccountabilityRecord.create.mockResolvedValue({ id: 'rec-new-3' });
+      mockPrisma.commitment.create.mockImplementation(async ({ data }: any) => ({
+        id: `c-${data.sequenceNo}`,
+        ...data,
+      }));
+      mockPrisma.dailyAccountabilityRecord.findUniqueOrThrow.mockResolvedValue({
+        id: 'rec-new-3',
+        commitments: [],
+        additionalWorks: [],
+      });
+
+      await service.submitMorningCheckin('usr-1', {
+        workDate: '2026-10-28',
+        commitments: [
+          {
+            taskText: 'Lanjutkan tugas tambahan kemarin',
+            initialRisk: CommitmentRisk.GREEN,
+            originAdditionalWorkId: 'aw-prev-99',
+            priorityLevel: 'HIGH' as any,
+            noBeforeEvidenceDeclared: true,
+          },
+          {
+            taskText: 'Tugas penting kedua',
+            initialRisk: CommitmentRisk.GREEN,
+            weight: 'MEDIUM' as any,
+            priorityLevel: 'HIGH' as any,
+            noBeforeEvidenceDeclared: true,
+          },
+          {
+            taskText: 'Atasi gangguan produksi kritis',
+            initialRisk: CommitmentRisk.RED,
+            linkedBlockerId: 'blk-crit-1',
+            knownBlockerNote: 'Terkait DB kritis',
+            weight: 'VERY_HIGH' as any,
+            priorityLevel: 'HIGH' as any,
+            noBeforeEvidenceDeclared: true,
+          },
+        ],
+      });
+
+      expect(mockPrisma.commitment.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            originAdditionalWorkId: 'aw-prev-99',
+            chainRootId: 'root-aw-99',
+            isCarryOver: true,
+            weight: 'HIGH',
+            priorityLevel: 'HIGH',
+          }),
+        }),
+      );
+      expect(mockPrisma.commitment.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            weight: 'VERY_HIGH',
+            priorityLevel: 'HIGH',
+          }),
+        }),
+      );
+    });
+
+    it('handles AdditionalWork quotas (5 self vs 10 total), auto-HIGH OPERATIONAL_INCIDENT, linkedBlockerId DB column, and retroactive holiday/overtime claims (K-02, K-09)', async () => {
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+        id: 'rec-aw',
+        userId: 'usr-1',
+        workDate: new Date('2026-12-26'), // Sabtu setelah Natal 2026-12-25
+        morningSubmittedAt: new Date('2026-12-26T01:00:00.000Z'),
+        eodSubmittedAt: null,
+        eodCutoffLockedAt: null,
+      });
+      mockClock.todayString = vi.fn(() => '2026-12-26');
+      mockClock.now = vi.fn(() => new Date('2026-12-26T08:00:00.000Z')); // 15:00 WIB
+
+      // 5 tugas buatan sendiri sudah ada -> tolak PRIORITY_CHANGE ke-6, tapi IZINKAN NEWLY_ASSIGNED / OPERATIONAL_INCIDENT hingga total 10
+      mockPrisma.additionalWork.count.mockResolvedValue(5);
+      mockPrisma.additionalWork.findMany = vi.fn().mockResolvedValue([
+        { id: '1', reason: 'OTHER' },
+        { id: '2', reason: 'PRIORITY_CHANGE' },
+        { id: '3', reason: 'OTHER' },
+        { id: '4', reason: 'MISSED_IN_PLANNING' },
+        { id: '5', reason: 'PRIORITY_CHANGE' },
+      ]);
+
+      await expect(
+        service.submitAdditionalWork('usr-1', 'rec-aw', {
+          taskText: 'Tugas tambahan buatan sendiri ke-6',
+          reason: 'OTHER' as any,
+          noBeforeEvidenceDeclared: true,
+        }),
+      ).rejects.toThrow('Maksimum 5 tugas tambahan buatan sendiri');
+
+      // MISSED_IN_PLANNING tidak boleh Prioritas Tinggi
+      mockPrisma.additionalWork.count.mockResolvedValue(1);
+      mockPrisma.additionalWork.findMany.mockResolvedValue([]);
+      await expect(
+        service.submitAdditionalWork('usr-1', 'rec-aw', {
+          taskText: 'Lupa catat pagi ingin prioritas tinggi',
+          reason: 'MISSED_IN_PLANNING' as any,
+          priorityLevel: 'HIGH' as any,
+          noBeforeEvidenceDeclared: true,
+        }),
+      ).rejects.toThrow('tidak berhak memilih Prioritas Tinggi');
+
+      // Tolak Klaim Lembur pada Sabtu (WEEKEND -> +0 poin tambahan)
+      mockPrisma.companyHoliday = { findFirst: vi.fn().mockResolvedValue(null) };
+      await expect(
+        service.submitAdditionalWork('usr-1', 'rec-aw', {
+          taskText: 'Kerja hari Sabtu ajukan klaim lembur',
+          reason: 'OPERATIONAL_INCIDENT' as any,
+          isOvertimeClaim: true,
+          overtimeNote: 'Kerja hari Sabtu jam 10-14',
+          noBeforeEvidenceDeclared: true,
+        }),
+      ).rejects.toThrow('Sabtu dan Minggu');
+
+      // Izinkan OPERATIONAL_INCIDENT dengan Tanggal Aktual Pengerjaan kemarin (2026-12-25 = HOLIDAY_OPTIONAL_WORK) + Klaim Kerja Tanggal Merah & tautan Blocker!
+      mockPrisma.companyHoliday.findFirst.mockImplementation(async ({ where }: any) => {
+        const dStr = where?.holidayDate?.toISOString().split('T')[0];
+        if (dStr === '2026-12-25') {
+          return { holidayName: 'Hari Raya Natal', expectedWorkOverride: null };
+        }
+        return null;
+      });
+      mockPrisma.blockerTicket = {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'blk-101',
+          description: 'API timeout',
+          status: 'IN_PROGRESS',
+          severity: 'HIGH',
+        }),
+      };
+      mockPrisma.additionalWork.count.mockResolvedValue(5); // 5 buatan sendiri sudah ada, tetap boleh OPERATIONAL_INCIDENT (#6 total)!
+      mockPrisma.additionalWork.create.mockResolvedValue({
+        id: 'aw-hol-1',
+        dailyRecordId: 'rec-aw',
+        taskText: 'Hotfix insiden saat libur Natal malam',
+        reason: 'OPERATIONAL_INCIDENT',
+        linkedBlockerId: 'blk-101',
+        weight: 'HIGH',
+        priorityLevel: 'HIGH',
+        isHolidayWorkClaim: true,
+        holidayWorkNote: 'Tangani error produksi malam Natal pukul 21:30–23:00 WIB',
+        assignedByUser: null,
+        evidences: [],
+      });
+
+      const saved = await service.submitAdditionalWork('usr-1', 'rec-aw', {
+        taskText: 'Hotfix insiden saat libur Natal malam',
+        reason: 'OPERATIONAL_INCIDENT' as any,
+        weight: 'HIGH' as any,
+        priorityLevel: 'NORMAL' as any, // harus dipaksa HIGH oleh OPERATIONAL_INCIDENT
+        linkedBlockerId: 'blk-101',
+        isHolidayWorkClaim: true,
+        holidayWorkNote: 'Tangani error produksi malam Natal pukul 21:30–23:00 WIB',
+        overtimeWorkDate: '2026-12-25',
+        noBeforeEvidenceDeclared: true,
+      });
+
+      expect(saved.id).toBe('aw-hol-1');
+      expect(mockPrisma.additionalWork.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            linkedBlockerId: 'blk-101',
+            weight: 'HIGH',
+            priorityLevel: 'HIGH',
+            isHolidayWorkClaim: true,
+            isOvertimeClaim: false,
+          }),
+        }),
+      );
+    });
+
+    it('sets weightApprovalStatus PENDING on COMPLETED/PARTIALLY_COMPLETED with EOD overtime claim, and NOT_REQUIRED on NOT_COMPLETED/CANCELLED (Decision #6)', async () => {
+      mockClock.todayString = vi.fn(() => '2026-10-28'); // Rabu hari kerja reguler
+      mockClock.now = vi.fn(() => new Date('2026-10-28T11:30:00.000Z')); // 18:30 WIB
+      mockPrisma.companyHoliday = { findFirst: vi.fn().mockResolvedValue(null) };
+      mockPrisma.leaveRequest = { findFirst: vi.fn().mockResolvedValue(null) };
+      mockPrisma.boundedExemption = { findFirst: vi.fn().mockResolvedValue(null) };
+
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+        id: 'rec-eod-32',
+        userId: 'usr-1',
+        workDate: new Date('2026-10-28'),
+        morningSubmittedAt: new Date('2026-10-28T01:20:00.000Z'),
+        eodSubmittedAt: null,
+        orgContextSnapshot: {},
+        commitments: [
+          {
+            id: 'c-done',
+            weight: 'HIGH',
+            weightApprovalStatus: 'NOT_REQUIRED',
+            evidences: [],
+          },
+          {
+            id: 'c-zero',
+            weight: 'MEDIUM',
+            weightApprovalStatus: 'NOT_REQUIRED',
+            evidences: [],
+          },
+        ],
+        additionalWorks: [],
+      });
+      mockPrisma.commitment.update.mockResolvedValue({});
+      mockPrisma.dailyAccountabilityRecord.updateMany.mockResolvedValue({ count: 1 });
+      mockPrisma.dailyAccountabilityRecord.findUniqueOrThrow.mockResolvedValue({
+        id: 'rec-eod-32',
+        commitments: [],
+        additionalWorks: [],
+      });
+
+      await service.submitEodOutcome('usr-1', {
+        workDate: '2026-10-28',
+        finalDailyStatus: DailyRiskStatus.AMBER,
+        dailyRiskExplanation: 'Tugas kedua tertahan karena menunggu data klien',
+        commitmentOutcomes: [
+          {
+            commitmentId: 'c-done',
+            outcome: CommitmentOutcome.COMPLETED,
+            afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/101'],
+            isOvertimeClaim: true,
+            overtimeNote: 'Menuntaskan pengujian integrasi pukul 17:15-18:30 WIB',
+          },
+          {
+            commitmentId: 'c-zero',
+            outcome: CommitmentOutcome.NOT_COMPLETED,
+            continuation: ContinuationStatus.CONTINUE,
+          },
+        ],
+      });
+
+      expect(mockPrisma.commitment.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'c-done' },
+          data: expect.objectContaining({
+            outcome: CommitmentOutcome.COMPLETED,
+            weightApprovalStatus: 'PENDING',
+            isOvertimeClaim: true,
+            overtimeApprovalStatus: 'PENDING',
+          }),
+        }),
+      );
+      expect(mockPrisma.commitment.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'c-zero' },
+          data: expect.objectContaining({
+            outcome: CommitmentOutcome.NOT_COMPLETED,
+            weightApprovalStatus: 'NOT_REQUIRED',
+            isOvertimeClaim: false,
+            overtimeApprovalStatus: null,
+          }),
+        }),
+      );
+    });
+  });
 });

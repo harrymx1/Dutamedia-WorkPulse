@@ -133,5 +133,33 @@ describe('WorkdayService (FR-11 & DEC-013 / Previous Workday Calculation)', () =
     const prevEmptyWeekend = await service.getPreviousWorkday('usr-1', monday);
     expect(prevEmptyWeekend).toBe('2026-10-23');
   });
+
+  it('includes additionalWorks CONTINUE filter when checking intermediate weekend/holiday records (Fase 3.2 / K-03B)', async () => {
+    const monday = new Date('2026-10-26T08:00:00.000Z');
+    mockPrisma.dailyAccountabilityRecord = {
+      findFirst: vi.fn().mockResolvedValueOnce({
+        workDate: new Date('2026-10-25T00:00:00.000Z'), // Minggu AdditionalWork CONTINUE
+      }),
+      findMany: vi.fn().mockResolvedValueOnce([
+        { workDate: new Date('2026-10-25T00:00:00.000Z') },
+      ]),
+    };
+
+    const prev = await service.getPreviousWorkday('usr-1', monday);
+    expect(prev).toBe('2026-10-25');
+    expect(mockPrisma.dailyAccountabilityRecord.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: expect.arrayContaining([
+            { commitments: { some: { continuation: 'CONTINUE' } } },
+            { additionalWorks: { some: { continuation: 'CONTINUE' } } },
+          ]),
+        }),
+      }),
+    );
+
+    const sources = await service.getCarryOverSourceDates('usr-1', monday);
+    expect(sources).toEqual(['2026-10-25', '2026-10-23']);
+  });
 });
 

@@ -4,12 +4,27 @@ import TopBar from '../../components/TopBar.vue';
 import AccessLink from '../../components/AccessLink.vue';
 import EvidenceUploader from '../../components/EvidenceUploader.vue';
 import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
+import DivisionWeightExamplesPanel from '../../components/DivisionWeightExamplesPanel.vue';
 import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { apiClient } from '../../api/client';
 import { getBlockerStatusLabel } from '../../utils/blockerStatus';
 import { formatDateSpanWib, formatDateWib } from '../../utils/dateTime';
 import { isInternStatus } from '../../utils/employmentStatus';
+import {
+  DEFAULT_POINT_SYSTEM_SUMMARY,
+  WORK_WEIGHT_OPTIONS,
+  getPriorityBonusPoints,
+  getWorkWeightBadgeClass,
+  getWorkWeightBasePoints,
+  getWorkWeightLabel,
+  normalizePriorityLevel,
+  normalizeWorkWeight,
+  type DivisionExamplesSummary,
+  type PointSystemSummary,
+  type TaskPriorityKey,
+  type WorkWeightKey,
+} from '../../utils/workWeight';
 import {
   Plus,
   Pencil,
@@ -49,6 +64,14 @@ interface AdditionalWorkItem {
   projectCode?: string | null;
   linkedBlockerId?: string | null;
   referenceLink?: string | null;
+  weight?: WorkWeightKey;
+  approvedWeight?: WorkWeightKey | null;
+  priorityLevel?: TaskPriorityKey;
+  isOvertimeClaim?: boolean;
+  overtimeNote?: string | null;
+  overtimeWorkDate?: string | null;
+  isHolidayWorkClaim?: boolean;
+  holidayWorkNote?: string | null;
   noBeforeEvidenceDeclared?: boolean;
   beforeEvidences?: WorkEvidenceItem[];
   afterEvidences?: WorkEvidenceItem[];
@@ -83,6 +106,10 @@ const submitting = ref(false);
 const deleting = ref(false);
 const recordId = ref<string | null>(null);
 const workDate = ref('');
+const dayCategory = ref<
+  'REGULAR_WORKDAY' | 'WEEKEND' | 'HOLIDAY_EXPECTED_WORK' | 'HOLIDAY_OPTIONAL_WORK'
+>('REGULAR_WORKDAY');
+const holidayName = ref<string | null>(null);
 const activeLeave = ref<ActiveLeave | null>(null);
 const activeExemption = ref<ActiveExemption | null>(null);
 const morningSubmittedAt = ref<string | null>(null);
@@ -92,6 +119,7 @@ const eodSubmittedAt = ref<string | null>(null);
 const isEodLocked = ref(false);
 const eodLockCutoff = ref('21:00');
 const additionalWorks = ref<AdditionalWorkItem[]>([]);
+const morningCommitments = ref<any[]>([]);
 const availableManagers = ref<SimpleUser[]>([]);
 const availableProjects = ref<ProjectOption[]>([]);
 const activeBlockers = ref<ActiveBlockerOption[]>([]);
@@ -100,8 +128,32 @@ const editingWorkId = ref<string | null>(null);
 const deletingWorkId = ref<string | null>(null);
 const deleteReason = ref('');
 const formSectionRef = ref<HTMLElement | null>(null);
+const pointSystem = ref<PointSystemSummary>({ ...DEFAULT_POINT_SYSTEM_SUMMARY });
+const divisionExamples = ref<DivisionExamplesSummary | null>(null);
+const examplesPanelRef = ref<InstanceType<typeof DivisionWeightExamplesPanel> | null>(null);
 
-const isMaxReached = computed(() => additionalWorks.value.length >= 5);
+const SELF_CREATED_REASONS = new Set([
+  'MISSED_IN_PLANNING',
+  'MORNING_CUTOFF_MISSED',
+  'PRIORITY_CHANGE',
+  'OTHER',
+]);
+const MISSED_MORNING_REASONS = new Set([
+  'MISSED_IN_PLANNING',
+  'MORNING_CUTOFF_MISSED',
+]);
+
+const selfCreatedAdditionalCount = computed(
+  () =>
+    additionalWorks.value.filter(
+      (item) => SELF_CREATED_REASONS.has(item.reason) && item.id !== editingWorkId.value,
+    ).length,
+);
+const isTotalMaxReached = computed(() => additionalWorks.value.length >= 10);
+const isSelfMaxReached = computed(() => selfCreatedAdditionalCount.value >= 5);
+const isMaxReached = computed(
+  () => isTotalMaxReached.value || (SELF_CREATED_REASONS.has(formReason.value) && isSelfMaxReached.value),
+);
 const hasSubmittedEod = computed(() => eodSubmittedAt.value !== null && eodSubmittedAt.value !== '');
 const isEodClosedOrLocked = computed(() => hasSubmittedEod.value || isEodLocked.value);
 const isAutoExempted = computed(() => Boolean(activeLeave.value || activeExemption.value));
@@ -114,6 +166,9 @@ const canShowForm = computed(
 const isFormDisabled = computed(
   () => (!editingWorkId.value && isMaxReached.value) || isEodClosedOrLocked.value,
 );
+const isEntireFormLocked = computed(
+  () => (!editingWorkId.value && isTotalMaxReached.value) || isEodClosedOrLocked.value,
+);
 
 const formTaskText = ref('');
 const formReason = ref('NEWLY_ASSIGNED');
@@ -122,9 +177,117 @@ const formOtherReason = ref('');
 const formProjectCode = ref('');
 const formReferenceLink = ref('');
 const formLinkedBlockerId = ref('');
+const formWeight = ref<WorkWeightKey>('MEDIUM');
+const formPriorityLevel = ref<TaskPriorityKey>('NORMAL');
+const formTimeClaimType = ref<'NONE' | 'OVERTIME' | 'HOLIDAY_WORK'>('NONE');
+const formTimeClaimNote = ref('');
+const formOvertimeWorkDate = ref('');
 const formBeforeFiles = ref<WorkEvidenceItem[]>([]);
 const formBeforeLinks = ref<string[]>([]);
 const formNoBeforeEvidenceDeclared = ref(false);
+
+const isMissedMorningReasonSelected = computed(() =>
+  MISSED_MORNING_REASONS.has(formReason.value),
+);
+const isOperationalIncidentSelected = computed(
+  () => formReason.value === 'OPERATIONAL_INCIDENT',
+);
+
+function isCriticalBlockerId(blockerId?: string | null): boolean {
+  if (!blockerId) return false;
+  return activeBlockers.value.some((b) => b.id === blockerId && b.severity === 'CRITICAL');
+}
+
+const maxSelfHighPriority = computed(
+  () => pointSystem.value.maxSelfHighPriorityPerDay || 2,
+);
+
+const existingSelfHighUsed = computed(() => {
+  const fromMorning = morningCommitments.value.filter(
+    (c) => c?.priorityLevel === 'HIGH' && !isCriticalBlockerId(c?.linkedBlockerId),
+  ).length;
+  const fromAw = additionalWorks.value.filter(
+    (aw) =>
+      aw.id !== editingWorkId.value &&
+      aw.priorityLevel === 'HIGH' &&
+      aw.reason !== 'NEWLY_ASSIGNED' &&
+      aw.reason !== 'OPERATIONAL_INCIDENT' &&
+      !isCriticalBlockerId(aw.linkedBlockerId),
+  ).length;
+  return fromMorning + fromAw;
+});
+
+const isSelfHighQuotaBlocked = computed(
+  () =>
+    !isOperationalIncidentSelected.value &&
+    formReason.value !== 'NEWLY_ASSIGNED' &&
+    !isCriticalBlockerId(formLinkedBlockerId.value) &&
+    existingSelfHighUsed.value >= maxSelfHighPriority.value,
+);
+
+const minOvertimeWorkDate = computed(() => {
+  if (!workDate.value) return '';
+  const d = new Date(`${workDate.value}T12:00:00+07:00`);
+  if (Number.isNaN(d.getTime())) return '';
+  d.setUTCDate(d.getUTCDate() - 14);
+  return d.toISOString().split('T')[0];
+});
+
+const isRetroactiveWorkDate = computed(
+  () => Boolean(formOvertimeWorkDate.value && workDate.value && formOvertimeWorkDate.value < workDate.value),
+);
+
+const isSelectedOvertimeDateWeekend = computed(() => {
+  const target = formOvertimeWorkDate.value || workDate.value;
+  if (!target) return false;
+  const d = new Date(`${target}T12:00:00+07:00`);
+  if (Number.isNaN(d.getTime())) return false;
+  const day = d.getUTCDay();
+  return day === 0 || day === 6;
+});
+
+watch(formReason, (nextReason) => {
+  if (nextReason === 'OPERATIONAL_INCIDENT') {
+    formPriorityLevel.value = 'HIGH';
+  } else if (MISSED_MORNING_REASONS.has(nextReason)) {
+    formPriorityLevel.value = 'NORMAL';
+    formTimeClaimType.value = 'NONE';
+    formTimeClaimNote.value = '';
+    formOvertimeWorkDate.value = workDate.value || '';
+  }
+});
+
+watch(formOvertimeWorkDate, () => {
+  if (isSelectedOvertimeDateWeekend.value) {
+    formTimeClaimType.value = 'NONE';
+  } else if (!isRetroactiveWorkDate.value) {
+    if (dayCategory.value === 'HOLIDAY_EXPECTED_WORK' || dayCategory.value === 'WEEKEND') {
+      formTimeClaimType.value = 'NONE';
+    } else if (dayCategory.value === 'REGULAR_WORKDAY' && formTimeClaimType.value === 'HOLIDAY_WORK') {
+      formTimeClaimType.value = 'NONE';
+    } else if (dayCategory.value === 'HOLIDAY_OPTIONAL_WORK' && formTimeClaimType.value === 'OVERTIME') {
+      formTimeClaimType.value = 'NONE';
+    }
+  }
+});
+
+function focusWeightExamples(weight: WorkWeightKey) {
+  examplesPanelRef.value?.focusWeight(weight);
+}
+
+function toggleSingleTimeClaim(kind: 'OVERTIME' | 'HOLIDAY_WORK') {
+  formTimeClaimType.value = formTimeClaimType.value === kind ? 'NONE' : kind;
+}
+
+function getLinkedBlockerLabel(id?: string | null): string {
+  if (!id) return '';
+  const blk = activeBlockers.value.find((b) => b.id === id);
+  return blk ? `${blk.code} (${blk.severity}) — ${blk.description}` : `#BLK-${id.slice(0, 6).toUpperCase()}`;
+}
+
+function unlinkBlocker() {
+  formLinkedBlockerId.value = '';
+}
 
 function formatReason(reason: string): string {
   const map: Record<string, string> = {
@@ -173,6 +336,13 @@ async function loadTodayState() {
   try {
     const res = await apiClient<{
       workDate: string;
+      dayContext?: {
+        dayCategory: 'REGULAR_WORKDAY' | 'WEEKEND' | 'HOLIDAY_EXPECTED_WORK' | 'HOLIDAY_OPTIONAL_WORK';
+        holidayName: string | null;
+        isOptionalWorkday: boolean;
+      };
+      pointSystem?: PointSystemSummary;
+      divisionExamples?: DivisionExamplesSummary;
       cutoffTimings?: {
         morningLockCutoff?: string;
         isMorningLocked?: boolean;
@@ -187,6 +357,24 @@ async function loadTodayState() {
     }>('/daily/today');
 
     workDate.value = res.data.workDate;
+    dayCategory.value = res.data.dayContext?.dayCategory || 'REGULAR_WORKDAY';
+    holidayName.value = res.data.dayContext?.holidayName || null;
+    if (res.data.pointSystem) {
+      pointSystem.value = {
+        ...DEFAULT_POINT_SYSTEM_SUMMARY,
+        ...res.data.pointSystem,
+        basePoints: {
+          ...DEFAULT_POINT_SYSTEM_SUMMARY.basePoints,
+          ...(res.data.pointSystem.basePoints || {}),
+        },
+      };
+    } else {
+      pointSystem.value = { ...DEFAULT_POINT_SYSTEM_SUMMARY };
+    }
+    divisionExamples.value = res.data.divisionExamples || null;
+    if (!editingWorkId.value && !formOvertimeWorkDate.value) {
+      formOvertimeWorkDate.value = res.data.workDate || '';
+    }
     activeLeave.value = (res.data as any).activeLeave || null;
     activeExemption.value = (res.data as any).activeExemption || null;
     isMorningLocked.value = Boolean(res.data.cutoffTimings?.isMorningLocked);
@@ -202,6 +390,7 @@ async function loadTodayState() {
     if (res.data.record) {
       recordId.value = res.data.record.id;
       additionalWorks.value = res.data.record.additionalWorks || [];
+      morningCommitments.value = res.data.record.commitments || [];
       morningSubmittedAt.value = res.data.record.morningSubmittedAt
         ? new Date(res.data.record.morningSubmittedAt).toISOString()
         : null;
@@ -214,6 +403,7 @@ async function loadTodayState() {
     } else {
       recordId.value = null;
       additionalWorks.value = [];
+      morningCommitments.value = [];
       morningSubmittedAt.value = null;
       eodSubmittedAt.value = null;
     }
@@ -259,6 +449,11 @@ function resetForm() {
   formProjectCode.value = '';
   formReferenceLink.value = '';
   formLinkedBlockerId.value = '';
+  formWeight.value = 'MEDIUM';
+  formPriorityLevel.value = 'NORMAL';
+  formTimeClaimType.value = 'NONE';
+  formTimeClaimNote.value = '';
+  formOvertimeWorkDate.value = workDate.value || '';
   formBeforeFiles.value = [];
   formBeforeLinks.value = [];
   formNoBeforeEvidenceDeclared.value = false;
@@ -290,6 +485,24 @@ function startEdit(item: AdditionalWorkItem) {
   formProjectCode.value = item.projectCode || '';
   formReferenceLink.value = item.referenceLink || '';
   formLinkedBlockerId.value = item.linkedBlockerId || '';
+  formWeight.value = normalizeWorkWeight(item.approvedWeight || item.weight);
+  formPriorityLevel.value =
+    item.reason === 'OPERATIONAL_INCIDENT'
+      ? 'HIGH'
+      : normalizePriorityLevel(item.priorityLevel);
+  if (item.isHolidayWorkClaim) {
+    formTimeClaimType.value = 'HOLIDAY_WORK';
+    formTimeClaimNote.value = item.holidayWorkNote || '';
+  } else if (item.isOvertimeClaim) {
+    formTimeClaimType.value = 'OVERTIME';
+    formTimeClaimNote.value = item.overtimeNote || '';
+  } else {
+    formTimeClaimType.value = 'NONE';
+    formTimeClaimNote.value = '';
+  }
+  formOvertimeWorkDate.value = item.overtimeWorkDate
+    ? String(item.overtimeWorkDate).split('T')[0]
+    : workDate.value || '';
   formBeforeFiles.value = (item.beforeEvidences || []).filter((e) => e.evidenceType === 'FILE');
   formBeforeLinks.value = (item.beforeEvidences || [])
     .filter((e) => e.evidenceType === 'LINK' && e.externalUrl && e.externalUrl !== item.referenceLink)
@@ -361,8 +574,13 @@ async function addAdditionalWork() {
     return;
   }
 
-  if (!editingWorkId.value && isMaxReached.value) {
-    showToast('Maksimum 5 tugas tambahan per hari kerja telah terpenuhi.', true);
+  if (!editingWorkId.value && isTotalMaxReached.value) {
+    showToast('Batas maksimal total 10 pekerjaan tambahan per hari kerja telah terpenuhi.', true);
+    return;
+  }
+
+  if (!editingWorkId.value && SELF_CREATED_REASONS.has(formReason.value) && isSelfMaxReached.value) {
+    showToast('Maksimum 5 tugas tambahan buatan sendiri per hari kerja telah terpenuhi. Untuk penugasan dari atasan atau perbaikan error kritis, pilih alasan yang sesuai.', true);
     return;
   }
 
@@ -381,6 +599,18 @@ async function addAdditionalWork() {
     return;
   }
 
+  if (!isMissedMorningReasonSelected.value && formTimeClaimType.value !== 'NONE') {
+    if (formTimeClaimNote.value.trim().length < 5) {
+      showToast(
+        formTimeClaimType.value === 'HOLIDAY_WORK'
+          ? 'Keterangan kerja tanggal merah wajib diisi minimal 5 karakter.'
+          : 'Keterangan lembur wajib diisi minimal 5 karakter.',
+        true,
+      );
+      return;
+    }
+  }
+
   const hasBefore =
     formBeforeFiles.value.length > 0 ||
     formBeforeLinks.value.length > 0 ||
@@ -397,6 +627,22 @@ async function addAdditionalWork() {
     ? `${formTaskText.value.trim()} (Alasan: ${formOtherReason.value.trim()})`
     : formTaskText.value.trim();
 
+  const effectivePriority: TaskPriorityKey = isOperationalIncidentSelected.value
+    ? 'HIGH'
+    : isMissedMorningReasonSelected.value
+      ? 'NORMAL'
+      : formPriorityLevel.value;
+
+  const isOvertimeClaim = !isMissedMorningReasonSelected.value && formTimeClaimType.value === 'OVERTIME';
+  const isHolidayWorkClaim =
+    !isMissedMorningReasonSelected.value && formTimeClaimType.value === 'HOLIDAY_WORK';
+  const cleanTimeNote = formTimeClaimNote.value.trim();
+  const hasRetroDate =
+    (isOvertimeClaim || isHolidayWorkClaim) &&
+    formOvertimeWorkDate.value &&
+    workDate.value &&
+    formOvertimeWorkDate.value !== workDate.value;
+
   const payload = {
     taskText: finalTaskText,
     reason: formReason.value,
@@ -408,6 +654,13 @@ async function addAdditionalWork() {
     beforeEvidenceLinks: formBeforeLinks.value.length > 0 ? formBeforeLinks.value : [],
     noBeforeEvidenceDeclared: formNoBeforeEvidenceDeclared.value || undefined,
     linkedBlockerId: formLinkedBlockerId.value.trim() ? formLinkedBlockerId.value.trim() : undefined,
+    weight: formWeight.value,
+    priorityLevel: effectivePriority,
+    isOvertimeClaim,
+    overtimeNote: isOvertimeClaim && cleanTimeNote ? cleanTimeNote : undefined,
+    overtimeWorkDate: hasRetroDate ? formOvertimeWorkDate.value : undefined,
+    isHolidayWorkClaim,
+    holidayWorkNote: isHolidayWorkClaim && cleanTimeNote ? cleanTimeNote : undefined,
   };
 
   submitting.value = true;
@@ -566,6 +819,15 @@ onMounted(() => {
         </div>
       </div>
 
+      <!-- Panel Contoh Pekerjaan Divisi (Acuan Ukuran Bobot) -->
+      <DivisionWeightExamplesPanel
+        v-if="canShowForm && !isEodClosedOrLocked"
+        ref="examplesPanelRef"
+        :division-examples="divisionExamples"
+        :base-points="pointSystem.basePoints"
+        :active-weight="formWeight"
+      />
+
       <!-- Form Tambah / Edit Additional Work -->
       <section v-if="canShowForm" ref="formSectionRef" class="panel">
         <div class="panel-head">
@@ -593,9 +855,14 @@ onMounted(() => {
             </div>
           </div>
 
-          <div v-else-if="!editingWorkId && isMaxReached" class="alert-banner warning" data-testid="max-limit-banner">
+          <div v-else-if="!editingWorkId && (isTotalMaxReached || isSelfMaxReached)" class="alert-banner warning" data-testid="max-limit-banner">
             <AlertTriangle :size="18" class="alert-icon" />
-            <span>Batas maksimum 5 tugas tambahan per hari telah tercapai. Anda tidak dapat menambahkan tugas baru lagi hari ini.</span>
+            <span v-if="isTotalMaxReached">
+              Batas maksimal total 10 tugas tambahan per hari telah tercapai. Anda tidak dapat menambahkan tugas baru lagi hari ini.
+            </span>
+            <span v-else>
+              Batas 5 tugas tambahan buatan sendiri telah tercapai ({{ selfCreatedAdditionalCount }}/5). Untuk Penugasan Baru dari Atasan atau Perbaikan Error / Bug Kritis tetap dapat ditambahkan hingga total 10 tugas ({{ additionalWorks.length }}/10).
+            </span>
           </div>
 
           <div v-if="!isEodClosedOrLocked && isMorningMissedPostCutoff" class="alert-banner info" role="status" data-testid="morning-missed-info-banner">
@@ -625,7 +892,7 @@ onMounted(() => {
             <div class="form-row" :class="{ 'single-col': formReason !== 'NEWLY_ASSIGNED' && formReason !== 'OTHER' }" data-testid="form-row-reason">
               <div class="form-group">
                 <label for="select-reason" class="form-label">Alasan Pekerjaan Tambahan *</label>
-                <select id="select-reason" v-model="formReason" class="input-control" :disabled="isFormDisabled" required data-testid="select-reason">
+                <select id="select-reason" v-model="formReason" class="input-control" :disabled="isEntireFormLocked" required data-testid="select-reason">
                   <option
                     v-if="isMorningMissedPostCutoff || formReason === 'MORNING_CUTOFF_MISSED'"
                     value="MORNING_CUTOFF_MISSED"
@@ -741,6 +1008,227 @@ onMounted(() => {
                     </div>
                   </div>
                 </div>
+                <div v-if="formLinkedBlockerId" class="linked-blocker-chip" data-testid="aw-linked-blocker-chip">
+                  <span>Blocker Tertaut: <strong>{{ getLinkedBlockerLabel(formLinkedBlockerId) }}</strong></span>
+                  <button
+                    type="button"
+                    class="btn-unlink-blocker"
+                    :disabled="isFormDisabled"
+                    data-testid="btn-unlink-aw-blocker"
+                    @click="unlinkBlocker"
+                  >
+                    Lepas Tautan
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Ukuran Bobot & Tingkat Prioritas Pekerjaan (Fase 3.2) -->
+            <div class="weight-priority-grid" data-testid="aw-weight-priority-grid">
+              <div class="form-group">
+                <div class="label-with-link">
+                  <label class="form-label">Ukuran Bobot Pekerjaan *</label>
+                  <button
+                    type="button"
+                    class="btn-inline-examples"
+                    data-testid="btn-open-aw-examples"
+                    @click="focusWeightExamples(formWeight)"
+                  >
+                    Lihat Contoh Divisi
+                  </button>
+                </div>
+                <div class="weight-options">
+                  <label
+                    v-for="opt in WORK_WEIGHT_OPTIONS"
+                    :key="opt.value"
+                    class="weight-option-card"
+                    :class="{ selected: formWeight === opt.value }"
+                    :data-testid="`aw-weight-${opt.value}`"
+                  >
+                    <input
+                      type="radio"
+                      name="aw-weight"
+                      :value="opt.value"
+                      v-model="formWeight"
+                      :disabled="isFormDisabled"
+                    />
+                    <span class="weight-opt-label">{{ opt.label }}</span>
+                    <span class="weight-opt-pts">+{{ getWorkWeightBasePoints(opt.value, pointSystem.basePoints) }}</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <div class="label-with-link">
+                  <label class="form-label">Tingkat Prioritas *</label>
+                  <span v-if="isOperationalIncidentSelected" class="priority-hint-inline">
+                    Otomatis Prioritas Tinggi
+                  </span>
+                  <span v-else-if="isMissedMorningReasonSelected" class="priority-hint-inline">
+                    Terkunci Normal
+                  </span>
+                  <span v-else class="priority-hint-inline">
+                    Kuota Mandiri: {{ existingSelfHighUsed }}/{{ maxSelfHighPriority }}
+                  </span>
+                </div>
+                <div class="priority-options">
+                  <label
+                    class="priority-option-card"
+                    :class="{
+                      selected: formPriorityLevel === 'NORMAL',
+                      disabled: isOperationalIncidentSelected,
+                    }"
+                    data-testid="aw-priority-NORMAL"
+                  >
+                    <input
+                      type="radio"
+                      name="aw-priority"
+                      value="NORMAL"
+                      v-model="formPriorityLevel"
+                      :disabled="isFormDisabled || isOperationalIncidentSelected"
+                    />
+                    <span class="priority-opt-title">Normal</span>
+                    <span class="priority-opt-sub">Poin dasar</span>
+                  </label>
+                  <label
+                    class="priority-option-card high"
+                    :class="{
+                      selected: formPriorityLevel === 'HIGH',
+                      disabled:
+                        isMissedMorningReasonSelected ||
+                        (formPriorityLevel !== 'HIGH' && isSelfHighQuotaBlocked),
+                    }"
+                    data-testid="aw-priority-HIGH"
+                  >
+                    <input
+                      type="radio"
+                      name="aw-priority"
+                      value="HIGH"
+                      v-model="formPriorityLevel"
+                      :disabled="
+                        isFormDisabled ||
+                        isMissedMorningReasonSelected ||
+                        (formPriorityLevel !== 'HIGH' && isSelfHighQuotaBlocked)
+                      "
+                    />
+                    <span class="priority-opt-title">Prioritas Tinggi</span>
+                    <span class="priority-opt-sub">+{{ getPriorityBonusPoints(formWeight, 'HIGH', pointSystem) }} jika tuntas</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Klaim Lembur / Kerja Tanggal Merah (Saling Eksklusif, K-02 & K-09) -->
+            <div v-if="!isMissedMorningReasonSelected" class="time-claim-box" data-testid="aw-time-claim-box">
+              <div class="time-claim-head">
+                <div>
+                  <label class="form-label">Klaim Tambahan Waktu (Opsional — Menunggu Persetujuan Atasan)</label>
+                  <p class="time-claim-desc">
+                    Hanya diisi jika pekerjaan ini dikerjakan di luar jam kerja reguler (Lembur) atau pada Tanggal Merah resmi.
+                  </p>
+                </div>
+                <div class="work-date-field">
+                  <label for="input-overtime-work-date" class="work-date-label">Tanggal Aktual Pengerjaan</label>
+                  <input
+                    id="input-overtime-work-date"
+                    v-model="formOvertimeWorkDate"
+                    type="date"
+                    class="input-control work-date-input"
+                    :min="minOvertimeWorkDate || undefined"
+                    :max="workDate || undefined"
+                    :disabled="isFormDisabled"
+                    data-testid="input-overtime-work-date"
+                  />
+                </div>
+              </div>
+
+              <div v-if="isSelectedOvertimeDateWeekend" class="time-claim-info" data-testid="aw-weekend-no-claim-info">
+                Hari Sabtu dan Minggu bukan hari tambahan poin lembur maupun tanggal merah; pekerjaan tetap mendapat poin dasar penuh.
+              </div>
+
+              <div
+                v-else-if="!isRetroactiveWorkDate && dayCategory === 'HOLIDAY_EXPECTED_WORK'"
+                class="time-claim-info"
+                data-testid="aw-expected-holiday-no-claim-info"
+              >
+                Kelompok Anda terdaftar sebagai kelompok yang diwajarkan masuk pada Tanggal Merah ini ({{ holidayName || 'Hari Libur' }}), sehingga mendapat poin dasar penuh tanpa tambahan Klaim Kerja Tanggal Merah.
+              </div>
+
+              <div v-else-if="!isRetroactiveWorkDate && dayCategory === 'REGULAR_WORKDAY'" class="time-claim-controls">
+                <label class="time-claim-checkbox-row" data-testid="aw-claim-overtime-label">
+                  <input
+                    type="checkbox"
+                    :checked="formTimeClaimType === 'OVERTIME'"
+                    :disabled="isFormDisabled"
+                    data-testid="aw-claim-overtime-checkbox"
+                    @change="toggleSingleTimeClaim('OVERTIME')"
+                  />
+                  <span>
+                    <strong>Ajukan Klaim Lembur (+{{ pointSystem.overtimeBonusPoints }} poin)</strong> — dikerjakan di luar jam kantor (09:00–17:00 WIB)
+                  </span>
+                </label>
+              </div>
+
+              <div v-else-if="!isRetroactiveWorkDate && dayCategory === 'HOLIDAY_OPTIONAL_WORK'" class="time-claim-controls">
+                <label class="time-claim-checkbox-row" data-testid="aw-claim-holiday-label">
+                  <input
+                    type="checkbox"
+                    :checked="formTimeClaimType === 'HOLIDAY_WORK'"
+                    :disabled="isFormDisabled"
+                    data-testid="aw-claim-holiday-checkbox"
+                    @change="toggleSingleTimeClaim('HOLIDAY_WORK')"
+                  />
+                  <span>
+                    <strong>Ajukan Klaim Kerja Tanggal Merah (+{{ pointSystem.holidayWorkBonusPoints }} poin)</strong> — {{ holidayName || 'Hari Libur Resmi' }}
+                  </span>
+                </label>
+              </div>
+
+              <div v-else class="time-claim-controls" data-testid="aw-retroactive-claim-options">
+                <p class="time-claim-retro-hint">
+                  Pencatatan susulan untuk pengerjaan pada <strong>{{ formOvertimeWorkDate }}</strong> (misalnya lembur atau tugas setelah formulir ditutup pukul {{ eodLockCutoff }} WIB):
+                </p>
+                <div class="time-claim-radio-row">
+                  <label class="time-claim-radio">
+                    <input type="radio" value="NONE" v-model="formTimeClaimType" :disabled="isFormDisabled" />
+                    <span>Tanpa Klaim Tambahan Waktu</span>
+                  </label>
+                  <label class="time-claim-radio">
+                    <input
+                      type="radio"
+                      value="OVERTIME"
+                      v-model="formTimeClaimType"
+                      :disabled="isFormDisabled"
+                      data-testid="aw-retro-overtime-radio"
+                    />
+                    <span>Klaim Lembur (+{{ pointSystem.overtimeBonusPoints }})</span>
+                  </label>
+                  <label class="time-claim-radio">
+                    <input
+                      type="radio"
+                      value="HOLIDAY_WORK"
+                      v-model="formTimeClaimType"
+                      :disabled="isFormDisabled"
+                      data-testid="aw-retro-holiday-radio"
+                    />
+                    <span>Klaim Kerja Tanggal Merah (+{{ pointSystem.holidayWorkBonusPoints }})</span>
+                  </label>
+                </div>
+              </div>
+
+              <div v-if="formTimeClaimType !== 'NONE'" class="form-group time-claim-note-group">
+                <label for="input-time-claim-note" class="form-label">
+                  {{ formTimeClaimType === 'HOLIDAY_WORK' ? 'Keterangan Kerja Tanggal Merah *' : 'Keterangan Jam & Ringkasan Lembur *' }}
+                </label>
+                <input
+                  id="input-time-claim-note"
+                  v-model="formTimeClaimNote"
+                  type="text"
+                  class="input-control"
+                  placeholder="Contoh: Mengerjakan perbaikan pukul 19:30–21:15 WIB..."
+                  :disabled="isFormDisabled"
+                  data-testid="input-time-claim-note"
+                />
               </div>
             </div>
 
@@ -780,9 +1268,11 @@ onMounted(() => {
                       ? 'Simpan Perubahan'
                       : isEodClosedOrLocked
                         ? 'Terkunci Pasca-EOD'
-                        : isMaxReached
-                          ? 'Batas 5 Tugas Tercapai'
-                          : 'Tambahkan Pekerjaan'
+                        : isTotalMaxReached
+                          ? 'Batas 10 Tugas Tercapai'
+                          : isMaxReached
+                            ? 'Batas 5 Tugas Buatan Sendiri Tercapai'
+                            : 'Tambahkan Pekerjaan'
                 }}</span>
               </button>
             </div>
@@ -810,6 +1300,21 @@ onMounted(() => {
                   <div class="work-header">
                     <span class="work-idx">#{{ idx + 1 }}</span>
                     <span class="badge badge-info">{{ formatReason(item.reason) }}</span>
+                    <span class="badge" :class="getWorkWeightBadgeClass(item.approvedWeight || item.weight)">
+                      {{ getWorkWeightLabel(item.approvedWeight || item.weight) }} (+{{ getWorkWeightBasePoints(item.approvedWeight || item.weight, pointSystem.basePoints) }})
+                    </span>
+                    <span v-if="item.priorityLevel === 'HIGH'" class="badge badge-priority-high">
+                      Prioritas Tinggi
+                    </span>
+                    <span v-if="item.isOvertimeClaim" class="badge badge-time-claim">
+                      Klaim Lembur (+{{ pointSystem.overtimeBonusPoints }})
+                    </span>
+                    <span v-if="item.isHolidayWorkClaim" class="badge badge-time-claim">
+                      Klaim Kerja Tanggal Merah (+{{ pointSystem.holidayWorkBonusPoints }})
+                    </span>
+                    <span v-if="item.linkedBlockerId" class="badge badge-blocker-link">
+                      Blocker: #BLK-{{ item.linkedBlockerId.slice(0, 6).toUpperCase() }}
+                    </span>
                     <span v-if="item.projectCode" class="badge badge-info" style="background: #E6F4EE; color: #00674D;">
                       Proyek: {{ item.projectCode }}
                     </span>
@@ -1851,6 +2356,273 @@ select.input-control {
     width: 100%;
     max-width: 100%;
     box-sizing: border-box;
+  }
+}
+
+.linked-blocker-chip {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  font-size: 12px;
+  color: #92400e;
+}
+
+.btn-unlink-blocker {
+  background: none;
+  border: none;
+  color: #b45309;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.weight-priority-grid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 14px;
+}
+
+.label-with-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.label-with-link .form-label {
+  margin-bottom: 0;
+}
+
+.btn-inline-examples {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--color-brand-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.priority-hint-inline {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.weight-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.weight-option-card,
+.priority-option-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 9px 6px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  cursor: pointer;
+  text-align: center;
+}
+
+.weight-option-card input,
+.priority-option-card input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.weight-option-card.selected {
+  background: #e6f4ee;
+  border-color: var(--color-brand-primary);
+}
+
+.priority-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.priority-option-card.selected {
+  background: #eef2ff;
+  border-color: #4f46e5;
+}
+
+.priority-option-card.high.selected {
+  background: #fff7ed;
+  border-color: #ea580c;
+}
+
+.priority-option-card.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.weight-opt-label,
+.priority-opt-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.weight-opt-pts {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-brand-primary);
+}
+
+.priority-opt-sub {
+  font-size: 11px;
+  color: var(--color-text-secondary);
+}
+
+.time-claim-box {
+  background: #f8fafc;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.time-claim-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.time-claim-desc {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin: 2px 0 0;
+}
+
+.work-date-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.work-date-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.work-date-input {
+  padding: 5px 8px;
+  font-size: 12.5px;
+}
+
+.time-claim-info {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  background: var(--color-surface);
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-subtle);
+}
+
+.time-claim-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.time-claim-retro-hint {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  margin: 0 0 6px;
+}
+
+.time-claim-radio-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.time-claim-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.badge-weight-low {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.badge-weight-medium {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.badge-weight-high {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+
+.badge-weight-very-high {
+  background: #fce7f3;
+  color: #be185d;
+  border: 1px solid #f9a8d4;
+}
+
+.badge-priority-high {
+  background: #ffedd5;
+  color: #c2410c;
+  border: 1px solid #fdba74;
+}
+
+.badge-time-claim {
+  background: #ede9fe;
+  color: #5b21b6;
+  border: 1px solid #c4b5fd;
+}
+
+.badge-blocker-link {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
+
+@media (max-width: 820px) {
+  .weight-priority-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .weight-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

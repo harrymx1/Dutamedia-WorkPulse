@@ -1396,4 +1396,128 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
       }),
     );
   });
+
+  it('allows overtime claim on REGULAR_WORKDAY and holiday claim on HOLIDAY_OPTIONAL_WORK when completed, hiding claims on NOT_COMPLETED and WEEKEND (Fase 3.2)', async () => {
+    // 1. Hari Kerja Reguler -> Klaim Lembur muncul saat Selesai, hilang saat Belum Selesai
+    const fetchRegular = vi.fn().mockImplementation((url: string) => {
+      if (String(url).includes('/daily/today')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: {
+              workDate: '2026-10-28',
+              currentTime: '18:30',
+              dayContext: {
+                dayCategory: 'REGULAR_WORKDAY',
+                holidayName: null,
+                isOptionalWorkday: false,
+              },
+              pointSystem: {
+                basePoints: { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 },
+                overtimeBonusPoints: 5,
+                holidayWorkBonusPoints: 5,
+              },
+              cutoffTimings: { eodOnTimeCutoff: '17:00', eodLockCutoff: '21:00', isEodLocked: false },
+              record: {
+                id: 'rec-reg-eod',
+                commitments: [
+                  {
+                    id: 'c-ot-1',
+                    sequenceNo: 1,
+                    taskText: 'Selesaikan rilis staging',
+                    initialRisk: 'GREEN',
+                    weight: 'HIGH',
+                    priorityLevel: 'HIGH',
+                    carryOverDaysCount: 0,
+                    outcome: 'COMPLETED',
+                    noBeforeEvidenceDeclared: true,
+                  },
+                ],
+                additionalWorks: [],
+                eodSubmittedAt: null,
+              },
+            },
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ success: true, data: {} }) });
+    });
+    vi.stubGlobal('fetch', fetchRegular);
+
+    const wrapperReg = mount(EodOutcomeView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(wrapperReg.text()).toContain('High (+20)');
+    expect(wrapperReg.text()).toContain('Prioritas Tinggi');
+    expect(wrapperReg.find('[data-testid="eod-commitment-overtime-checkbox-c-ot-1"]').exists()).toBe(true);
+    expect(wrapperReg.find('[data-testid="eod-commitment-holiday-checkbox-c-ot-1"]').exists()).toBe(false);
+
+    // Centang Klaim Lembur & validasi keterangan minimal 5 karakter
+    await wrapperReg.find('[data-testid="eod-commitment-overtime-checkbox-c-ot-1"]').trigger('change');
+    await wrapperReg.find('[data-testid="eod-commitment-overtime-note-c-ot-1"]').setValue('Lembur rilis pukul 17:15-18:30 WIB');
+    await wrapperReg.find('.eu-link-input').setValue('https://github.com/dutamedia/workpulse/pull/88');
+    await wrapperReg.find('.eu-add-link-btn').trigger('click');
+    await wrapperReg.find('[data-testid="btn-submit-eod"]').trigger('click');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    const postCall = fetchRegular.mock.calls.find(
+      ([url, opts]: any) => String(url).includes('/daily/eod') && opts?.method === 'POST',
+    );
+    expect(postCall).toBeTruthy();
+    const sent = JSON.parse(postCall![1].body);
+    expect(sent.commitmentOutcomes[0]).toMatchObject({
+      commitmentId: 'c-ot-1',
+      isOvertimeClaim: true,
+      overtimeNote: 'Lembur rilis pukul 17:15-18:30 WIB',
+    });
+
+    // 2. Hari Tanggal Merah Opsional -> hanya Klaim Kerja Tanggal Merah yang muncul, dan hilang jika outcome NOT_COMPLETED
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          workDate: '2026-12-25',
+          currentTime: '15:00',
+          dayContext: {
+            dayCategory: 'HOLIDAY_OPTIONAL_WORK',
+            holidayName: 'Hari Raya Natal',
+            isOptionalWorkday: true,
+          },
+          cutoffTimings: { eodOnTimeCutoff: '17:00', eodLockCutoff: '21:00', isEodLocked: false },
+          record: {
+            id: 'rec-hol-eod',
+            commitments: [
+              {
+                id: 'c-hol-1',
+                sequenceNo: 1,
+                taskText: 'Pantau stabilitas server Natal',
+                initialRisk: 'GREEN',
+                weight: 'MEDIUM',
+                carryOverDaysCount: 0,
+                outcome: 'COMPLETED',
+                noBeforeEvidenceDeclared: true,
+              },
+            ],
+            additionalWorks: [],
+            eodSubmittedAt: null,
+          },
+        },
+      }),
+    }));
+
+    const wrapperHol = mount(EodOutcomeView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(wrapperHol.find('[data-testid="eod-commitment-holiday-checkbox-c-hol-1"]').exists()).toBe(true);
+    expect(wrapperHol.find('[data-testid="eod-commitment-overtime-checkbox-c-hol-1"]').exists()).toBe(false);
+
+    await wrapperHol.find('input[name="outcome-c-hol-1"][value="NOT_COMPLETED"]').setValue();
+    expect(wrapperHol.find('[data-testid="eod-commitment-time-claim-c-hol-1"]').exists()).toBe(false);
+  });
 });

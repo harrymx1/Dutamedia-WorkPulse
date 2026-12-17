@@ -4,7 +4,22 @@ import TopBar from '../../components/TopBar.vue';
 import AccessLink from '../../components/AccessLink.vue';
 import EvidenceUploader from '../../components/EvidenceUploader.vue';
 import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
+import DivisionWeightExamplesPanel from '../../components/DivisionWeightExamplesPanel.vue';
 import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
+import {
+  DEFAULT_POINT_SYSTEM_SUMMARY,
+  WORK_WEIGHT_OPTIONS,
+  getPriorityBonusPoints,
+  getWorkWeightBadgeClass,
+  getWorkWeightBasePoints,
+  getWorkWeightLabel,
+  normalizePriorityLevel,
+  normalizeWorkWeight,
+  type DivisionExamplesSummary,
+  type PointSystemSummary,
+  type TaskPriorityKey,
+  type WorkWeightKey,
+} from '../../utils/workWeight';
 import { useAuthStore } from '../../stores/auth';
 import { getPromptHintForFunction, resolveUserFunction } from '../../config/prompts';
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
@@ -43,7 +58,10 @@ interface CommitmentSlot {
   initialRisk: 'GREEN' | 'AMBER' | 'RED';
   knownBlockerNote: string;
   supportNeeded: string;
+  weight: WorkWeightKey;
+  priorityLevel: TaskPriorityKey;
   originCommitmentId?: string;
+  originAdditionalWorkId?: string;
   carryOverDaysCount: number;
   beforeFiles: WorkEvidenceItem[];
   beforeLinks: string[];
@@ -67,11 +85,16 @@ interface ActiveBlockerOption {
 }
 
 interface CarryOverDraft {
-  originCommitmentId: string;
+  draftKey?: string;
+  originType?: 'COMMITMENT' | 'ADDITIONAL_WORK';
+  originCommitmentId?: string | null;
+  originAdditionalWorkId?: string | null;
   taskText: string;
   referenceLink: string | null;
   projectCode?: string | null;
   linkedBlockerId?: string | null;
+  weight?: WorkWeightKey;
+  priorityLevel?: TaskPriorityKey;
   carryOverDaysCount: number;
   suggestedRisk: 'GREEN' | 'AMBER' | 'RED';
   isAmberWarningAdvised: boolean;
@@ -136,6 +159,11 @@ const draftSavedAt = ref<string | null>(null);
 const availableProjects = ref<ProjectOption[]>([]);
 const activeBlockers = ref<ActiveBlockerOption[]>([]);
 const openBlockerPickerIndex = ref<number | null>(null);
+const pointSystem = ref<PointSystemSummary>({ ...DEFAULT_POINT_SYSTEM_SUMMARY });
+const divisionExamples = ref<DivisionExamplesSummary | null>(null);
+const activeExampleWeight = ref<WorkWeightKey>('MEDIUM');
+const examplesPanelRef = ref<InstanceType<typeof DivisionWeightExamplesPanel> | null>(null);
+const existingSelfHighAdditionalWorksCount = ref(0);
 
 function createEmptySlot(): CommitmentSlot {
   return {
@@ -146,6 +174,8 @@ function createEmptySlot(): CommitmentSlot {
     initialRisk: 'GREEN',
     knownBlockerNote: '',
     supportNeeded: '',
+    weight: 'MEDIUM',
+    priorityLevel: 'NORMAL',
     carryOverDaysCount: 0,
     beforeFiles: [],
     beforeLinks: [],
@@ -171,6 +201,27 @@ const commitmentRangeLabel = computed(() =>
     ? `${minCommitments.value}`
     : `${minCommitments.value} hingga ${maxCommitments.value}`,
 );
+
+const maxSelfHighPriority = computed(
+  () => pointSystem.value.maxSelfHighPriorityPerDay || 2,
+);
+
+function isCriticalBlockerId(blockerId?: string | null): boolean {
+  if (!blockerId) return false;
+  return activeBlockers.value.some((b) => b.id === blockerId && b.severity === 'CRITICAL');
+}
+
+const selfHighPriorityUsed = computed(() => {
+  const fromSlots = commitmentSlots.value.filter(
+    (s) => s.priorityLevel === 'HIGH' && !isCriticalBlockerId(s.linkedBlockerId),
+  ).length;
+  return existingSelfHighAdditionalWorksCount.value + fromSlots;
+});
+
+function focusWeightExamples(weight: WorkWeightKey) {
+  activeExampleWeight.value = weight;
+  examplesPanelRef.value?.focusWeight(weight);
+}
 
 const toastMessage = ref<string | null>(null);
 const errorMessage = ref<string | null>(null);
@@ -334,6 +385,8 @@ async function loadTodayState() {
         division?: string | null;
         divisionLabel?: string | null;
       };
+      pointSystem?: PointSystemSummary;
+      divisionExamples?: DivisionExamplesSummary;
       record: any;
       availableCarryOvers: CarryOverDraft[];
       availableProjects?: ProjectOption[];
@@ -366,6 +419,20 @@ async function loadTodayState() {
       activeBlockers.value = data.activeBlockers;
     }
 
+    if (data.pointSystem) {
+      pointSystem.value = {
+        ...DEFAULT_POINT_SYSTEM_SUMMARY,
+        ...data.pointSystem,
+        basePoints: {
+          ...DEFAULT_POINT_SYSTEM_SUMMARY.basePoints,
+          ...(data.pointSystem.basePoints || {}),
+        },
+      };
+    } else {
+      pointSystem.value = { ...DEFAULT_POINT_SYSTEM_SUMMARY };
+    }
+    divisionExamples.value = data.divisionExamples || null;
+
     if (data.commitmentLimits) {
       const parsedMin = Number(data.commitmentLimits.min);
       const parsedMax = Number(data.commitmentLimits.max);
@@ -389,6 +456,18 @@ async function loadTodayState() {
       zeroCommitmentReviewNote.value = data.record.zeroCommitmentReviewNote || null;
       zeroCommitmentReviewedByName.value = data.record.zeroCommitmentReviewedBy?.fullName || null;
 
+      if (Array.isArray(data.record.additionalWorks)) {
+        existingSelfHighAdditionalWorksCount.value = data.record.additionalWorks.filter(
+          (aw: any) =>
+            aw?.priorityLevel === 'HIGH' &&
+            aw?.reason !== 'NEWLY_ASSIGNED' &&
+            aw?.reason !== 'OPERATIONAL_INCIDENT' &&
+            !isCriticalBlockerId(aw?.linkedBlockerId),
+        ).length;
+      } else {
+        existingSelfHighAdditionalWorksCount.value = 0;
+      }
+
       if (isMorningReopenedActive.value) {
         isZeroCommitment.value = false;
         zeroCommitmentReason.value = '';
@@ -405,7 +484,10 @@ async function loadTodayState() {
           initialRisk: c.initialRisk,
           knownBlockerNote: c.knownBlockerNote || '',
           supportNeeded: c.supportNeeded || '',
+          weight: normalizeWorkWeight(c.approvedWeight || c.weight),
+          priorityLevel: normalizePriorityLevel(c.priorityLevel),
           originCommitmentId: c.originCommitmentId || undefined,
+          originAdditionalWorkId: c.originAdditionalWorkId || undefined,
           carryOverDaysCount: c.carryOverDaysCount || 0,
           beforeFiles: (c.beforeEvidences || []).filter((e: any) => e.evidenceType === 'FILE'),
           beforeLinks: (c.beforeEvidences || [])
@@ -472,6 +554,12 @@ function removeSlot(index: number) {
   commitmentSlots.value.splice(index, 1);
 }
 
+function getCarryOverDraftKey(draft: CarryOverDraft): string {
+  if (draft.draftKey) return draft.draftKey;
+  if (draft.originAdditionalWorkId) return `aw:${draft.originAdditionalWorkId}`;
+  return `cmt:${draft.originCommitmentId || ''}`;
+}
+
 function isSlotUntouched(slot: CommitmentSlot): boolean {
   return (
     !slot.taskText.trim() &&
@@ -484,14 +572,23 @@ function isSlotUntouched(slot: CommitmentSlot): boolean {
   );
 }
 
-function isDraftApplied(originCommitmentId: string): boolean {
+function isDraftApplied(draftOrKey: CarryOverDraft | string): boolean {
+  const key = typeof draftOrKey === 'string' ? draftOrKey : getCarryOverDraftKey(draftOrKey);
+  if (key.startsWith('aw:')) {
+    const awId = key.slice(3);
+    return commitmentSlots.value.some(
+      (s) => s.originAdditionalWorkId === awId && s.taskText.trim().length > 0,
+    );
+  }
+  const cmtId = key.startsWith('cmt:') ? key.slice(4) : key;
   return commitmentSlots.value.some(
-    (s) => s.originCommitmentId === originCommitmentId && s.taskText.trim().length > 0
+    (s) => s.originCommitmentId === cmtId && s.taskText.trim().length > 0,
   );
 }
 
 function applyCarryOver(draft: CarryOverDraft, silent = false): boolean {
-  if (isDraftApplied(draft.originCommitmentId)) {
+  const key = getCarryOverDraftKey(draft);
+  if (isDraftApplied(key)) {
     if (!silent) {
       showToast('Draf tugas ini sudah disalin ke komitmen hari ini.', true);
     }
@@ -519,7 +616,10 @@ function applyCarryOver(draft: CarryOverDraft, silent = false): boolean {
       initialRisk: draft.suggestedRisk,
       knownBlockerNote: prefillBlockerNote,
       supportNeeded: '',
-      originCommitmentId: draft.originCommitmentId,
+      weight: normalizeWorkWeight(draft.weight),
+      priorityLevel: normalizePriorityLevel(draft.priorityLevel),
+      originCommitmentId: draft.originCommitmentId || undefined,
+      originAdditionalWorkId: draft.originAdditionalWorkId || undefined,
       carryOverDaysCount: draft.carryOverDaysCount,
       beforeFiles: [],
       beforeLinks: [],
@@ -528,7 +628,7 @@ function applyCarryOver(draft: CarryOverDraft, silent = false): boolean {
       noBeforeEvidenceDeclared: false,
     };
     selectedCarryOverIds.value = selectedCarryOverIds.value.filter(
-      (id) => id !== draft.originCommitmentId,
+      (id) => id !== key && id !== draft.originCommitmentId,
     );
     if (!silent) {
       showToast(`Draf tugas carry-over #${draft.carryOverDaysCount} diterapkan ke slot #${targetIndex + 1}.`);
@@ -548,8 +648,10 @@ function applySelectedCarryOvers() {
   let hitLimit = false;
 
   for (const id of [...selectedCarryOverIds.value]) {
-    const draft = availableCarryOvers.value.find((item) => item.originCommitmentId === id);
-    if (!draft || isDraftApplied(id)) continue;
+    const draft = availableCarryOvers.value.find(
+      (item) => getCarryOverDraftKey(item) === id || item.originCommitmentId === id,
+    );
+    if (!draft || isDraftApplied(draft)) continue;
     const ok = applyCarryOver(draft, true);
     if (ok) {
       appliedCount++;
@@ -734,6 +836,12 @@ function restoreLocalDraft() {
           typeof s.originCommitmentId === 'string' && s.originCommitmentId
             ? s.originCommitmentId
             : undefined,
+        originAdditionalWorkId:
+          typeof s.originAdditionalWorkId === 'string' && s.originAdditionalWorkId
+            ? s.originAdditionalWorkId
+            : undefined,
+        weight: normalizeWorkWeight(s.weight),
+        priorityLevel: normalizePriorityLevel(s.priorityLevel),
         carryOverDaysCount:
           typeof s.carryOverDaysCount === 'number' ? s.carryOverDaysCount : 0,
         beforeFiles: Array.isArray(s.beforeFiles) ? s.beforeFiles : [],
@@ -860,6 +968,11 @@ async function submitMorningCheckin() {
         return;
       }
     }
+
+    if (selfHighPriorityUsed.value > maxSelfHighPriority.value) {
+      errorMessage.value = `Maksimal ${maxSelfHighPriority.value} tugas Prioritas Tinggi pilihan sendiri per hari telah terlewati (tugas terkait Blocker Critical dikecualikan).`;
+      return;
+    }
   }
 
   submitting.value = true;
@@ -880,7 +993,10 @@ async function submitMorningCheckin() {
             initialRisk: s.initialRisk,
             knownBlockerNote: s.knownBlockerNote.trim() ? s.knownBlockerNote.trim() : undefined,
             supportNeeded: s.supportNeeded.trim() ? s.supportNeeded.trim() : undefined,
-            originCommitmentId: s.originCommitmentId,
+            weight: s.weight,
+            priorityLevel: s.priorityLevel,
+            originCommitmentId: s.originCommitmentId || undefined,
+            originAdditionalWorkId: s.originAdditionalWorkId || undefined,
           })),
       zeroCommitmentReason: isZeroCommitment.value ? zeroCommitmentReason.value.trim() : undefined,
     };
@@ -1302,6 +1418,20 @@ onUnmounted(() => {
                   </span>
                 </div>
                 <div class="summary-risk-pill">
+                  <span
+                    class="badge"
+                    :class="getWorkWeightBadgeClass(slot.weight)"
+                    :data-testid="`summary-slot-weight-${idx}`"
+                  >
+                    {{ getWorkWeightLabel(slot.weight) }} (+{{ getWorkWeightBasePoints(slot.weight, pointSystem.basePoints) }})
+                  </span>
+                  <span
+                    v-if="slot.priorityLevel === 'HIGH'"
+                    class="badge badge-priority-high"
+                    :data-testid="`summary-slot-priority-${idx}`"
+                  >
+                    Prioritas Tinggi
+                  </span>
                   <span v-if="slot.initialRisk === 'GREEN'" class="badge badge-active">GREEN — Terkendali</span>
                   <span v-else-if="slot.initialRisk === 'AMBER'" class="badge badge-warning">YELLOW — Berisiko</span>
                   <span v-else-if="slot.initialRisk === 'RED'" class="badge badge-danger">RED — Kritis</span>
@@ -1432,22 +1562,31 @@ onUnmounted(() => {
             Pilih tugas dari hari kerja sebelumnya untuk disalin ke slot komitmen hari ini:
           </p>
           <div class="carry-list">
-            <div v-for="item in availableCarryOvers" :key="item.originCommitmentId" class="carry-card">
-              <label class="carry-check-wrap" :title="isDraftApplied(item.originCommitmentId) ? 'Sudah disalin ke slot hari ini' : 'Pilih item untuk disalin'">
+            <div v-for="item in availableCarryOvers" :key="getCarryOverDraftKey(item)" class="carry-card">
+              <label class="carry-check-wrap" :title="isDraftApplied(item) ? 'Sudah disalin ke slot hari ini' : 'Pilih item untuk disalin'">
                 <input
                   v-model="selectedCarryOverIds"
                   type="checkbox"
                   class="carry-checkbox"
-                  :value="item.originCommitmentId"
-                  :disabled="isFormLocked || isDraftApplied(item.originCommitmentId)"
+                  :value="getCarryOverDraftKey(item)"
+                  :disabled="isFormLocked || isDraftApplied(item)"
                   data-testid="carry-over-checkbox"
                 />
               </label>
               <div class="carry-main">
                 <div class="carry-title">{{ item.taskText }}</div>
                 <div class="carry-meta">
-                  <span class="carry-meta-text"><strong>Sumber:</strong> Komitmen Pagi Kemarin</span>
+                  <span class="carry-meta-text">
+                    <strong>Sumber:</strong>
+                    {{ item.originType === 'ADDITIONAL_WORK' ? 'Pekerjaan Tambahan Kemarin' : 'Komitmen Pagi Kemarin' }}
+                  </span>
                   <span class="carry-meta-text"><strong>Keputusan EOD:</strong> Dilanjutkan</span>
+                  <span v-if="item.weight" class="badge" :class="getWorkWeightBadgeClass(item.weight)">
+                    {{ getWorkWeightLabel(item.weight) }} (+{{ getWorkWeightBasePoints(item.weight, pointSystem.basePoints) }})
+                  </span>
+                  <span v-if="item.priorityLevel === 'HIGH'" class="badge badge-priority-high">
+                    Prioritas Tinggi
+                  </span>
                   <span v-if="item.projectCode" class="carry-meta-text"><strong>Proyek:</strong> {{ item.projectCode }}</span>
                   <span
                     class="badge"
@@ -1469,12 +1608,12 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="btn btn-secondary icon-text-btn"
-                :disabled="isFormLocked || isDraftApplied(item.originCommitmentId)"
+                :disabled="isFormLocked || isDraftApplied(item)"
                 @click="applyCarryOver(item)"
               >
-                <Check v-if="isDraftApplied(item.originCommitmentId)" :size="14" />
+                <Check v-if="isDraftApplied(item)" :size="14" />
                 <Copy v-else :size="14" />
-                <span>{{ isDraftApplied(item.originCommitmentId) ? 'Sudah Tersalin' : 'Salin ke Slot' }}</span>
+                <span>{{ isDraftApplied(item) ? 'Sudah Tersalin' : 'Salin ke Slot' }}</span>
               </button>
             </div>
           </div>
@@ -1492,6 +1631,15 @@ onUnmounted(() => {
           </div>
         </div>
       </section>
+
+      <!-- Panel Contoh Pekerjaan Divisi (Acuan Ukuran Bobot) -->
+      <DivisionWeightExamplesPanel
+        v-if="!isZeroCommitment && !isFormLocked"
+        ref="examplesPanelRef"
+        :division-examples="divisionExamples"
+        :base-points="pointSystem.basePoints"
+        :active-weight="activeExampleWeight"
+      />
 
       <!-- Commitment Slots Form (Dinamis per Divisi) -->
       <section v-if="!isZeroCommitment" class="panel slots-panel">
@@ -1667,6 +1815,94 @@ onUnmounted(() => {
                 :required="true"
                 :disabled="isFormLocked"
               />
+            </div>
+
+            <!-- Ukuran Bobot & Tingkat Prioritas Pekerjaan (Fase 3.2) -->
+            <div class="weight-priority-grid" :data-testid="`weight-priority-grid-${idx}`">
+              <div class="form-group">
+                <div class="label-with-link">
+                  <label class="form-label">Ukuran Bobot Pekerjaan *</label>
+                  <button
+                    type="button"
+                    class="btn-inline-examples"
+                    :data-testid="`btn-open-examples-${idx}`"
+                    @click="focusWeightExamples(slot.weight)"
+                  >
+                    Lihat Contoh Divisi
+                  </button>
+                </div>
+                <div class="weight-options">
+                  <label
+                    v-for="opt in WORK_WEIGHT_OPTIONS"
+                    :key="opt.value"
+                    class="weight-option-card"
+                    :class="{ selected: slot.weight === opt.value }"
+                    :data-testid="`slot-${idx}-weight-${opt.value}`"
+                  >
+                    <input
+                      type="radio"
+                      :name="`weight-${idx}`"
+                      :value="opt.value"
+                      v-model="slot.weight"
+                      :disabled="isFormLocked"
+                    />
+                    <span class="weight-opt-label">{{ opt.label }}</span>
+                    <span class="weight-opt-pts">+{{ getWorkWeightBasePoints(opt.value, pointSystem.basePoints) }}</span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <div class="label-with-link">
+                  <label class="form-label">Tingkat Prioritas *</label>
+                  <span class="priority-quota-hint" :data-testid="`priority-quota-hint-${idx}`">
+                    Kuota Prioritas Tinggi Mandiri: {{ selfHighPriorityUsed }}/{{ maxSelfHighPriority }} hari ini
+                  </span>
+                </div>
+                <div class="priority-options">
+                  <label
+                    class="priority-option-card"
+                    :class="{ selected: slot.priorityLevel === 'NORMAL' }"
+                    :data-testid="`slot-${idx}-priority-NORMAL`"
+                  >
+                    <input
+                      type="radio"
+                      :name="`priority-${idx}`"
+                      value="NORMAL"
+                      v-model="slot.priorityLevel"
+                      :disabled="isFormLocked"
+                    />
+                    <span class="priority-opt-title">Normal</span>
+                    <span class="priority-opt-sub">Poin dasar</span>
+                  </label>
+                  <label
+                    class="priority-option-card high"
+                    :class="{
+                      selected: slot.priorityLevel === 'HIGH',
+                      disabled:
+                        slot.priorityLevel !== 'HIGH' &&
+                        !isCriticalBlockerId(slot.linkedBlockerId) &&
+                        selfHighPriorityUsed >= maxSelfHighPriority,
+                    }"
+                    :data-testid="`slot-${idx}-priority-HIGH`"
+                  >
+                    <input
+                      type="radio"
+                      :name="`priority-${idx}`"
+                      value="HIGH"
+                      v-model="slot.priorityLevel"
+                      :disabled="
+                        isFormLocked ||
+                        (slot.priorityLevel !== 'HIGH' &&
+                          !isCriticalBlockerId(slot.linkedBlockerId) &&
+                          selfHighPriorityUsed >= maxSelfHighPriority)
+                      "
+                    />
+                    <span class="priority-opt-title">Prioritas Tinggi</span>
+                    <span class="priority-opt-sub">+{{ getPriorityBonusPoints(slot.weight, 'HIGH', pointSystem) }} jika tuntas</span>
+                  </label>
+                </div>
+              </div>
             </div>
 
             <!-- Initial Risk Selection -->
@@ -3590,6 +3826,181 @@ select.input-control {
   font-size: 13.5px;
   line-height: 1.6;
   color: var(--color-text-secondary);
+}
+
+.weight-priority-grid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 14px;
+}
+
+.label-with-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.label-with-link .form-label {
+  margin-bottom: 0;
+}
+
+.btn-inline-examples {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--color-brand-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.priority-quota-hint {
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+.weight-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.weight-option-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 9px 6px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.weight-option-card input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.weight-option-card.selected {
+  background: #e6f4ee;
+  border-color: var(--color-brand-primary);
+}
+
+.weight-opt-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.weight-opt-pts {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-brand-primary);
+}
+
+.priority-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.priority-option-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 9px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  cursor: pointer;
+  text-align: center;
+}
+
+.priority-option-card input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.priority-option-card.selected {
+  background: #eef2ff;
+  border-color: #4f46e5;
+}
+
+.priority-option-card.high.selected {
+  background: #fff7ed;
+  border-color: #ea580c;
+}
+
+.priority-option-card.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.priority-opt-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.priority-opt-sub {
+  font-size: 11px;
+  color: var(--color-text-secondary);
+}
+
+.badge-weight-low {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+}
+
+.badge-weight-medium {
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+.badge-weight-high {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+
+.badge-weight-very-high {
+  background: #fce7f3;
+  color: #be185d;
+  border: 1px solid #f9a8d4;
+}
+
+.badge-priority-high {
+  background: #ffedd5;
+  color: #c2410c;
+  border: 1px solid #fdba74;
+}
+
+@media (max-width: 820px) {
+  .weight-priority-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .weight-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 </style>

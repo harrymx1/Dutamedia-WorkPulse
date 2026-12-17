@@ -104,11 +104,22 @@ export class WorkdayService {
             gt: new Date(regularPrevDateStr),
             lt: new Date(curDateStr),
           },
-          commitments: {
-            some: {
-              continuation: 'CONTINUE',
+          OR: [
+            {
+              commitments: {
+                some: {
+                  continuation: 'CONTINUE',
+                },
+              },
             },
-          },
+            {
+              additionalWorks: {
+                some: {
+                  continuation: 'CONTINUE',
+                },
+              },
+            },
+          ],
         },
         orderBy: { workDate: 'desc' },
         select: { workDate: true },
@@ -142,11 +153,22 @@ export class WorkdayService {
             gt: new Date(regularPrevDateStr),
             lt: new Date(curDateStr),
           },
-          commitments: {
-            some: {
-              continuation: 'CONTINUE',
+          OR: [
+            {
+              commitments: {
+                some: {
+                  continuation: 'CONTINUE',
+                },
+              },
             },
-          },
+            {
+              additionalWorks: {
+                some: {
+                  continuation: 'CONTINUE',
+                },
+              },
+            },
+          ],
         },
         orderBy: { workDate: 'desc' },
         select: { workDate: true },

@@ -4,6 +4,9 @@ import { ClockService } from '../../common/time/clock.service';
 import { PolicyService } from '../../policy/services/policy.service';
 import {
   CalendarDayContext,
+  CANONICAL_POLICY_FALLBACKS,
+  formatCanonicalDivisionLabel,
+  normalizeCanonicalDivisionKey,
   resolveCalendarDayContext,
   resolveDivisionCommitmentLimit,
 } from '../../policy/policy.constants';
@@ -21,6 +24,8 @@ import { ErrorCode } from '../../common/constants/error-codes';
 import { assertUserIsNotIntern } from '../../organization/utils/employment-status.util';
 import {
   AdditionalWorkReason,
+  BlockerSeverity,
+  CanonicalFunction,
   CanonicalRole,
   CommitmentOutcome,
   CommitmentRisk,
@@ -31,9 +36,12 @@ import {
   LeaveStatus,
   NotificationChannel,
   NotificationStatus,
+  PointApprovalStatus,
   PolicyCategory,
+  TaskPriorityLevel,
   TimingStatus,
   UserStatus,
+  WorkWeight,
   ZeroCommitmentReviewStatus,
 } from '@prisma/client';
 import { SubmitMorningCheckinDto } from '../dto/submit-morning-checkin.dto';
@@ -41,6 +49,18 @@ import { SubmitAdditionalWorkDto } from '../dto/submit-additional-work.dto';
 import { SubmitEodOutcomeDto } from '../dto/submit-eod-outcome.dto';
 import { ReviewZeroCommitmentDto } from '../dto/review-zero-commitment.dto';
 import { ScopeResolverService } from '../../organization/services/scope-resolver.service';
+
+const SELF_CREATED_ADDITIONAL_REASONS = new Set<AdditionalWorkReason>([
+  AdditionalWorkReason.MISSED_IN_PLANNING,
+  AdditionalWorkReason.MORNING_CUTOFF_MISSED,
+  AdditionalWorkReason.PRIORITY_CHANGE,
+  AdditionalWorkReason.OTHER,
+]);
+
+const MISSED_MORNING_REASONS = new Set<AdditionalWorkReason>([
+  AdditionalWorkReason.MISSED_IN_PLANNING,
+  AdditionalWorkReason.MORNING_CUTOFF_MISSED,
+]);
 
 @Injectable()
 export class DailyService {
@@ -52,6 +72,333 @@ export class DailyService {
     @Optional() private readonly workEvidenceService?: WorkEvidenceService,
     @Optional() private readonly scopeResolver?: ScopeResolverService,
   ) {}
+
+  private async resolveActivePointPolicy(targetDate?: Date) {
+    const fallback = CANONICAL_POLICY_FALLBACKS[PolicyCategory.POINT_SYSTEM];
+    try {
+      const policy = await this.policyService.getActivePolicy(
+        PolicyCategory.POINT_SYSTEM,
+        targetDate,
+      );
+      return {
+        ...fallback,
+        ...(policy?.configurationValues && typeof policy.configurationValues === 'object'
+          ? policy.configurationValues
+          : {}),
+      };
+    } catch {
+      return fallback;
+    }
+  }
+
+  private async resolveDivisionExamplesForForm(divisionKey?: string | null) {
+    const normalized = normalizeCanonicalDivisionKey(divisionKey);
+    const targetFn = (normalized || CanonicalFunction.Engineering) as CanonicalFunction;
+    const grouped: Record<WorkWeight, any[]> = {
+      LOW: [],
+      MEDIUM: [],
+      HIGH: [],
+      VERY_HIGH: [],
+    };
+    let items: any[] = [];
+    if ((this.prisma as any).workWeightExample?.findMany) {
+      try {
+        items = await (this.prisma as any).workWeightExample.findMany({
+          where: {
+            function: targetFn,
+            isActive: true,
+          },
+          orderBy: [{ weight: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
+          select: {
+            id: true,
+            function: true,
+            roleTitleScope: true,
+            weight: true,
+            exampleText: true,
+            hintNote: true,
+            sortOrder: true,
+          },
+        });
+      } catch {
+        items = [];
+      }
+    }
+    for (const item of items || []) {
+      const w = item?.weight as WorkWeight;
+      if (grouped[w]) grouped[w].push(item);
+    }
+    return {
+      function: targetFn,
+      divisionLabel: formatCanonicalDivisionLabel(targetFn),
+      totalCount: (items || []).length,
+      grouped,
+    };
+  }
+
+  private async validateBlockerIfProvided(
+    linkedBlockerId: string | null,
+    itemLabel: string,
+  ): Promise<{ id: string; description: string; status: string; severity: string } | null> {
+    if (!linkedBlockerId) return null;
+    if (!(this.prisma as any).blockerTicket?.findUnique) return null;
+    const blocker = await (this.prisma as any).blockerTicket.findUnique({
+      where: { id: linkedBlockerId },
+      select: { id: true, description: true, status: true, severity: true },
+    });
+    if (!blocker) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `Tiket Blocker yang dikaitkan pada ${itemLabel} tidak ditemukan di sistem.`,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+    return blocker;
+  }
+
+  private async isCriticalBlockerId(blockerId?: string | null): Promise<boolean> {
+    if (!blockerId || !(this.prisma as any).blockerTicket?.findUnique) return false;
+    try {
+      const blk = await (this.prisma as any).blockerTicket.findUnique({
+        where: { id: blockerId },
+        select: { severity: true },
+      });
+      return blk?.severity === BlockerSeverity.CRITICAL;
+    } catch {
+      return false;
+    }
+  }
+
+  private async countSelfHighAdditionalWorks(
+    dailyRecordId: string | undefined,
+    excludeWorkId?: string,
+  ): Promise<number> {
+    if (!dailyRecordId || !(this.prisma as any).additionalWork?.findMany) return 0;
+    try {
+      const rows = await (this.prisma as any).additionalWork.findMany({
+        where: {
+          dailyRecordId,
+          priorityLevel: TaskPriorityLevel.HIGH,
+        },
+        select: {
+          id: true,
+          reason: true,
+          linkedBlockerId: true,
+          linkedBlocker: { select: { severity: true } },
+        },
+      });
+      let count = 0;
+      for (const row of rows || []) {
+        if (excludeWorkId && row.id === excludeWorkId) continue;
+        if (
+          row.reason === AdditionalWorkReason.NEWLY_ASSIGNED ||
+          row.reason === AdditionalWorkReason.OPERATIONAL_INCIDENT
+        ) {
+          continue;
+        }
+        if (row.linkedBlocker?.severity === BlockerSeverity.CRITICAL) continue;
+        count += 1;
+      }
+      return count;
+    } catch {
+      return 0;
+    }
+  }
+
+  private async countSelfHighCommitments(
+    dailyRecordId: string | undefined,
+    orgContextSnapshot?: any,
+  ): Promise<number> {
+    if (!dailyRecordId || !(this.prisma as any).commitment?.findMany) return 0;
+    try {
+      const rows = await (this.prisma as any).commitment.findMany({
+        where: {
+          dailyRecordId,
+          priorityLevel: TaskPriorityLevel.HIGH,
+        },
+        select: {
+          id: true,
+          sequenceNo: true,
+          blockers: { select: { severity: true } },
+        },
+      });
+      const meta = (orgContextSnapshot as any)?.commitmentMeta || {};
+      let count = 0;
+      for (const row of rows || []) {
+        const directCrit = Array.isArray(row.blockers)
+          ? row.blockers.some((b: any) => b?.severity === BlockerSeverity.CRITICAL)
+          : false;
+        if (directCrit) continue;
+        const linkedId = meta[String(row.sequenceNo)]?.linkedBlockerId || null;
+        if (linkedId && (await this.isCriticalBlockerId(linkedId))) continue;
+        count += 1;
+      }
+      return count;
+    } catch {
+      return 0;
+    }
+  }
+
+  private async validateAndNormalizeTimeBonusClaim(params: {
+    userId: string;
+    recordDateStr: string;
+    timingConfig: Record<string, any>;
+    activeOrg?: { role?: string | null; function?: string | null } | null;
+    reason?: AdditionalWorkReason | null;
+    isOvertimeClaim?: boolean;
+    overtimeNote?: string | null;
+    overtimeWorkDate?: string | Date | null;
+    isHolidayWorkClaim?: boolean;
+    holidayWorkNote?: string | null;
+    itemLabel: string;
+  }): Promise<{
+    isOvertimeClaim: boolean;
+    overtimeNote: string | null;
+    overtimeWorkDate: Date | null;
+    isHolidayWorkClaim: boolean;
+    holidayWorkNote: string | null;
+  }> {
+    const wantsOvertime = Boolean(params.isOvertimeClaim);
+    const wantsHoliday = Boolean(params.isHolidayWorkClaim);
+
+    if (wantsOvertime && wantsHoliday) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `${params.itemLabel}: Klaim Lembur dan Klaim Kerja Tanggal Merah tidak boleh dipilih bersamaan pada 1 tugas yang sama.`,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if ((wantsOvertime || wantsHoliday) && params.reason && MISSED_MORNING_REASONS.has(params.reason)) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `${params.itemLabel}: Tugas dengan alasan terlewat catat pagi tidak berhak mengajukan Klaim Lembur maupun Klaim Kerja Tanggal Merah.`,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if (!wantsOvertime && !wantsHoliday) {
+      return {
+        isOvertimeClaim: false,
+        overtimeNote: null,
+        overtimeWorkDate: null,
+        isHolidayWorkClaim: false,
+        holidayWorkNote: null,
+      };
+    }
+
+    let rawActualDateStr: string | null = null;
+    if (params.overtimeWorkDate) {
+      rawActualDateStr =
+        params.overtimeWorkDate instanceof Date
+          ? params.overtimeWorkDate.toISOString().split('T')[0]
+          : String(params.overtimeWorkDate).split('T')[0].trim();
+
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(rawActualDateStr)) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `${params.itemLabel}: Format Tanggal Aktual Pengerjaan tidak valid (harus YYYY-MM-DD).`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      if (rawActualDateStr > params.recordDateStr) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `${params.itemLabel}: Tanggal aktual pengerjaan (${rawActualDateStr}) tidak boleh melebihi tanggal pencatatan (${params.recordDateStr}).`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      const diffDays = Math.floor(
+        (new Date(params.recordDateStr).getTime() - new Date(rawActualDateStr).getTime()) /
+          (24 * 60 * 60 * 1000),
+      );
+      if (diffDays > 14) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `${params.itemLabel}: Tanggal aktual pengerjaan tidak boleh lebih dari 14 hari kalender sebelum tanggal pencatatan.`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+    }
+
+    const effectiveDateStr = rawActualDateStr || params.recordDateStr;
+    const actualDayCtx = await this.resolveDayContextForUser(
+      params.userId,
+      effectiveDateStr,
+      params.timingConfig,
+      params.activeOrg,
+    );
+
+    if (wantsHoliday) {
+      if (actualDayCtx.dayCategory !== 'HOLIDAY_OPTIONAL_WORK') {
+        const msg =
+          actualDayCtx.dayCategory === 'WEEKEND'
+            ? `${params.itemLabel}: Tanggal ${effectiveDateStr} adalah hari Sabtu/Minggu (bukan Tanggal Merah), sehingga tidak ada tambahan Klaim Kerja Tanggal Merah.`
+            : actualDayCtx.dayCategory === 'HOLIDAY_EXPECTED_WORK'
+              ? `${params.itemLabel}: Anda termasuk kelompok yang diwajarkan masuk pada Tanggal Merah (${effectiveDateStr}), sehingga tetap mendapat poin dasar penuh tanpa tambahan Klaim Kerja Tanggal Merah.`
+              : `${params.itemLabel}: Klaim Kerja Tanggal Merah hanya berlaku pada Tanggal Merah resmi perusahaan (${effectiveDateStr} tercatat sebagai hari kerja biasa).`;
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: msg,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      const cleanNote = (params.holidayWorkNote || '').trim();
+      if (cleanNote.length < 5) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `${params.itemLabel}: Keterangan kerja tanggal merah wajib diisi minimal 5 karakter.`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      return {
+        isOvertimeClaim: false,
+        overtimeNote: null,
+        overtimeWorkDate: rawActualDateStr ? new Date(rawActualDateStr) : null,
+        isHolidayWorkClaim: true,
+        holidayWorkNote: cleanNote,
+      };
+    }
+
+    // wantsOvertime
+    if (actualDayCtx.dayCategory === 'HOLIDAY_OPTIONAL_WORK') {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `${params.itemLabel}: Tanggal ${effectiveDateStr} adalah Tanggal Merah resmi — gunakan pilihan "Klaim Kerja Tanggal Merah", bukan Klaim Lembur.`,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+    if (actualDayCtx.dayCategory === 'WEEKEND') {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `${params.itemLabel}: Hari Sabtu dan Minggu bukan hari tambahan poin lembur; tugas tetap mendapat poin dasar penuh tanpa Klaim Lembur.`,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+    if (actualDayCtx.dayCategory === 'HOLIDAY_EXPECTED_WORK') {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `${params.itemLabel}: Kelompok yang diwajarkan masuk pada tanggal merah tetap mendapat poin dasar penuh tanpa tambahan Klaim Lembur.`,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const cleanOvertimeNote = (params.overtimeNote || '').trim();
+    if (cleanOvertimeNote.length < 5) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `${params.itemLabel}: Keterangan lembur wajib diisi minimal 5 karakter (misal jam pengerjaan dan ringkasan tugas).`,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    return {
+      isOvertimeClaim: true,
+      overtimeNote: cleanOvertimeNote,
+      overtimeWorkDate: rawActualDateStr ? new Date(rawActualDateStr) : null,
+      isHolidayWorkClaim: false,
+      holidayWorkNote: null,
+    };
+  }
 
   /**
    * Resolusi batas minimal dan maksimal Komitmen Pagi sesuai divisi aktif pengguna
@@ -268,7 +615,8 @@ export class DailyService {
         : [await this.workdayService.getPreviousWorkday(userId, todayDate)];
 
     const continuedOriginIds = new Set<string>();
-    const seenCarryOverIds = new Set<string>();
+    const continuedAdditionalWorkIds = new Set<string>();
+    const seenCarryOverKeys = new Set<string>();
 
     for (const srcDateStr of carryOverSourceDates) {
       const prevRecord = await this.prisma.dailyAccountabilityRecord.findUnique({
@@ -280,6 +628,7 @@ export class DailyService {
         },
         include: {
           commitments: true,
+          additionalWorks: true,
         },
       });
 
@@ -288,39 +637,81 @@ export class DailyService {
         tomorrowPriority = (prevRecord.orgContextSnapshot as any)?.tomorrowPriority || null;
       }
 
-      // Catat originCommitmentId yang sudah diambil/dilanjutkan pada hari yang lebih baru (mis. Sabtu melanjutkan tugas Jumat)
+      // Catat originCommitmentId & originAdditionalWorkId yang sudah dilanjutkan pada hari yang lebih baru
       for (const c of prevRecord.commitments || []) {
         if (c.originCommitmentId) {
           continuedOriginIds.add(c.originCommitmentId);
+        }
+        if ((c as any).originAdditionalWorkId) {
+          continuedAdditionalWorkIds.add((c as any).originAdditionalWorkId);
         }
       }
 
       if (!record || record.commitments.length === 0) {
         const prevMeta = (prevRecord.orgContextSnapshot as any)?.commitmentMeta || {};
-        const items = (prevRecord.commitments || [])
+        const prevAwMeta = (prevRecord.orgContextSnapshot as any)?.additionalWorkMeta || {};
+
+        const commitmentCarryOvers = (prevRecord.commitments || [])
           .filter(
             (c) =>
               c.continuation === ContinuationStatus.CONTINUE &&
               !continuedOriginIds.has(c.id) &&
-              !seenCarryOverIds.has(c.id),
+              !seenCarryOverKeys.has(`cmt:${c.id}`),
           )
-          .map((c) => {
-            seenCarryOverIds.add(c.id);
+          .map((c: any) => {
+            seenCarryOverKeys.add(`cmt:${c.id}`);
             const nextCount = c.carryOverDaysCount + 1;
             const cMeta = prevMeta[String(c.sequenceNo)] || {};
             return {
+              draftKey: `cmt:${c.id}`,
+              originType: 'COMMITMENT' as const,
               originCommitmentId: c.id,
+              originAdditionalWorkId: null,
+              chainRootId: c.chainRootId || c.id,
               taskText: c.taskText,
               referenceLink: c.referenceLink,
               projectCode: cMeta.projectCode || null,
               linkedBlockerId: cMeta.linkedBlockerId || null,
+              weight: c.approvedWeight || c.weight || WorkWeight.MEDIUM,
+              priorityLevel: c.priorityLevel || TaskPriorityLevel.NORMAL,
               carryOverDaysCount: nextCount,
               suggestedRisk: nextCount >= 2 ? CommitmentRisk.AMBER : c.initialRisk,
               isAmberWarningAdvised: nextCount >= 2, // DEC-003: Saran AMBER jika carry-over berlanjut
               continuationReason: c.continuationReason || null,
             };
           });
-        availableCarryOvers.push(...items);
+
+        const awCarryOvers = ((prevRecord as any).additionalWorks || [])
+          .filter(
+            (aw: any) =>
+              aw.continuation === ContinuationStatus.CONTINUE &&
+              !continuedAdditionalWorkIds.has(aw.id) &&
+              !seenCarryOverKeys.has(`aw:${aw.id}`),
+          )
+          .map((aw: any) => {
+            seenCarryOverKeys.add(`aw:${aw.id}`);
+            const awMeta = prevAwMeta[String(aw.id)] || {};
+            const linkedBlockerId = aw.linkedBlockerId || awMeta.linkedBlockerId || null;
+            return {
+              draftKey: `aw:${aw.id}`,
+              originType: 'ADDITIONAL_WORK' as const,
+              originCommitmentId: null,
+              originAdditionalWorkId: aw.id,
+              chainRootId: aw.chainRootId || aw.id,
+              taskText: aw.taskText,
+              referenceLink: awMeta.referenceLink || null,
+              projectCode: awMeta.projectCode || null,
+              linkedBlockerId,
+              weight: aw.approvedWeight || aw.weight || WorkWeight.MEDIUM,
+              priorityLevel: aw.priorityLevel || TaskPriorityLevel.NORMAL,
+              carryOverDaysCount: 1,
+              suggestedRisk: linkedBlockerId ? CommitmentRisk.AMBER : CommitmentRisk.GREEN,
+              isAmberWarningAdvised: false,
+              continuationReason: aw.continuationReason || null,
+            };
+          });
+
+        availableCarryOvers.push(...commitmentCarryOvers, ...awCarryOvers);
       }
     }
 
@@ -433,7 +824,7 @@ export class DailyService {
             {
               ...aw,
               projectCode: meta.projectCode || null,
-              linkedBlockerId: meta.linkedBlockerId || null,
+              linkedBlockerId: aw.linkedBlockerId || meta.linkedBlockerId || null,
               referenceLink: legacyRef,
             },
             legacyRef,
@@ -468,10 +859,26 @@ export class DailyService {
     );
     const effectiveMorningLocked = isMorningReopenedActive ? false : isMorningLocked;
 
+    const [pointCfg, divisionExamples] = await Promise.all([
+      this.resolveActivePointPolicy(todayDate),
+      this.resolveDivisionExamplesForForm(activeOrgForToday?.function || null),
+    ]);
+
     return {
       workDate: todayStr,
       currentTime: currentTimeStr,
       dayContext,
+      pointSystem: {
+        validationMode: pointCfg.validationMode,
+        isTrialPeriod: pointCfg.isTrialPeriod,
+        basePoints: pointCfg.basePoints,
+        priorityBonusLowMedium: pointCfg.priorityBonusLowMedium,
+        priorityBonusHighVeryHigh: pointCfg.priorityBonusHighVeryHigh,
+        maxSelfHighPriorityPerDay: pointCfg.maxSelfHighPriorityPerDay,
+        overtimeBonusPoints: pointCfg.overtimeBonusPoints,
+        holidayWorkBonusPoints: pointCfg.holidayWorkBonusPoints,
+      },
+      divisionExamples,
       cutoffTimings: {
         morningOnTimeCutoff,
         morningLockCutoff,
@@ -678,6 +1085,8 @@ export class DailyService {
       }
     }
 
+    const pointCfg = await this.resolveActivePointPolicy(workDate);
+
     const orgContextSnapshot = {
       role: activeOrg?.role || 'EMPLOYEE',
       function: activeOrg?.function || 'Engineering',
@@ -689,6 +1098,7 @@ export class DailyService {
       ...timingConfig,
       commitmentLimits,
       dayContext,
+      pointSystem: pointCfg,
     };
 
     // Validasi & resolusi copy-forward komitmen (DEC-013 & K-03B)
@@ -700,9 +1110,20 @@ export class DailyService {
     const prevWorkdayStr = carryOverSourceDates[0] || (await this.workdayService.getPreviousWorkday(userId, workDate));
     const resolvedCommitments: any[] = [];
     const commitmentMeta: Record<string, { projectCode?: string | null; linkedBlockerId?: string | null }> = {};
+    let selfHighPriorityCount = existing?.id
+      ? await this.countSelfHighAdditionalWorks(existing.id)
+      : 0;
 
     for (let i = 0; i < dto.commitments.length; i++) {
       const item = dto.commitments[i];
+      if (item.originCommitmentId && item.originAdditionalWorkId) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Komitmen #${i + 1} tidak boleh merujuk ke komitmen dan pekerjaan tambahan asal sekaligus.`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
       let resolvedKnownBlockerNote = item.knownBlockerNote
         ? item.knownBlockerNote.trim()
         : null;
@@ -710,6 +1131,7 @@ export class DailyService {
         item.linkedBlockerId && item.linkedBlockerId.trim()
           ? item.linkedBlockerId.trim()
           : null;
+      let isCriticalBlocker = false;
 
       // Penegakan DEC-020: Risiko RED wajib menautkan tiket Blocker aktif yang masih berjalan
       if (item.initialRisk === CommitmentRisk.RED) {
@@ -724,7 +1146,7 @@ export class DailyService {
         if ((this.prisma as any).blockerTicket?.findUnique) {
           const blocker = await (this.prisma as any).blockerTicket.findUnique({
             where: { id: linkedBlockerId },
-            select: { id: true, description: true, status: true },
+            select: { id: true, description: true, status: true, severity: true },
           });
           const activeStatuses = ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'];
           if (!blocker || !activeStatuses.includes(String(blocker.status))) {
@@ -734,11 +1156,14 @@ export class DailyService {
               statusCode: HttpStatus.BAD_REQUEST,
             });
           }
+          isCriticalBlocker = blocker.severity === BlockerSeverity.CRITICAL;
           if (!resolvedKnownBlockerNote) {
             const blkCode = `#BLK-${String(blocker.id).slice(0, 6).toUpperCase()}`;
             resolvedKnownBlockerNote = `Terkait kendala aktif ${blkCode}: ${blocker.description}`;
           }
         }
+      } else if (linkedBlockerId) {
+        isCriticalBlocker = await this.isCriticalBlockerId(linkedBlockerId);
       }
 
       // Penegakan DEC-021: Risiko AMBER/RED wajib menyertakan uraian potensi kendala
@@ -757,9 +1182,13 @@ export class DailyService {
       let isCarryOver = false;
       let carryOverDaysCount = 0;
       let originCommitmentId: string | null = null;
+      let originAdditionalWorkId: string | null = null;
+      let chainRootId: string | null = null;
+      let inheritedWeight: WorkWeight | null = null;
+      let inheritedPriority: TaskPriorityLevel | null = null;
 
       if (item.originCommitmentId) {
-        const parentCommitment = await this.prisma.commitment.findUnique({
+        const parentCommitment: any = await this.prisma.commitment.findUnique({
           where: { id: item.originCommitmentId },
           include: { dailyRecord: true },
         });
@@ -779,6 +1208,56 @@ export class DailyService {
         isCarryOver = true;
         originCommitmentId = parentCommitment.id;
         carryOverDaysCount = parentCommitment.carryOverDaysCount + 1;
+        chainRootId = parentCommitment.chainRootId || parentCommitment.id;
+        inheritedWeight =
+          parentCommitment.approvedWeight || parentCommitment.weight || WorkWeight.MEDIUM;
+        inheritedPriority = parentCommitment.priorityLevel || TaskPriorityLevel.NORMAL;
+      } else if (item.originAdditionalWorkId) {
+        if (!(this.prisma as any).additionalWork?.findUnique) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: `Komitmen #${i + 1} merujuk ke pekerjaan tambahan asal yang tidak ditemukan.`,
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        const parentAw: any = await (this.prisma as any).additionalWork.findUnique({
+          where: { id: item.originAdditionalWorkId },
+          include: { dailyRecord: true },
+        });
+
+        if (
+          !parentAw ||
+          parentAw.dailyRecord?.userId !== userId ||
+          !carryOverSourceSet.has(parentAw.dailyRecord.workDate.toISOString().split('T')[0])
+        ) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: `Komitmen #${i + 1} merujuk ke pekerjaan tambahan lanjutan yang tidak valid atau bukan berasal dari hari kerja sebelumnya (${prevWorkdayStr}).`,
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+
+        isCarryOver = true;
+        originAdditionalWorkId = parentAw.id;
+        carryOverDaysCount = 1;
+        chainRootId = parentAw.chainRootId || parentAw.id;
+        inheritedWeight = parentAw.approvedWeight || parentAw.weight || WorkWeight.MEDIUM;
+        inheritedPriority = parentAw.priorityLevel || TaskPriorityLevel.NORMAL;
+      }
+
+      const weight = item.weight || inheritedWeight || WorkWeight.MEDIUM;
+      const priorityLevel = item.priorityLevel || inheritedPriority || TaskPriorityLevel.NORMAL;
+
+      if (priorityLevel === TaskPriorityLevel.HIGH && !isCriticalBlocker) {
+        selfHighPriorityCount += 1;
+        const maxSelfHigh = Number(pointCfg.maxSelfHighPriorityPerDay ?? 2);
+        if (selfHighPriorityCount > maxSelfHigh) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: `Maksimal ${maxSelfHigh} tugas Prioritas Tinggi pilihan sendiri per hari telah terlewati pada Komitmen #${i + 1} (tugas terkait Blocker Critical atau penugasan atasan dikecualikan).`,
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
       }
 
       const seqNo = i + 1;
@@ -813,6 +1292,10 @@ export class DailyService {
         isCarryOver,
         carryOverDaysCount,
         originCommitmentId,
+        originAdditionalWorkId,
+        chainRootId,
+        weight,
+        priorityLevel,
         projectCode,
         linkedBlockerId,
       });
@@ -879,8 +1362,19 @@ export class DailyService {
                 isCarryOver: c.isCarryOver,
                 carryOverDaysCount: c.carryOverDaysCount,
                 originCommitmentId: c.originCommitmentId,
+                originAdditionalWorkId: c.originAdditionalWorkId || null,
+                chainRootId: c.chainRootId || null,
+                weight: c.weight || WorkWeight.MEDIUM,
+                priorityLevel: c.priorityLevel || TaskPriorityLevel.NORMAL,
               },
             });
+
+            if (createdCommitment?.id && !c.chainRootId && (tx as any).commitment?.update) {
+              await (tx as any).commitment.update({
+                where: { id: createdCommitment.id },
+                data: { chainRootId: createdCommitment.id },
+              });
+            }
 
             if (createdCommitment?.id && this.workEvidenceService) {
               await this.workEvidenceService.attachEvidencesInTx(tx, {
@@ -1015,6 +1509,10 @@ export class DailyService {
       isCarryOver: boolean;
       carryOverDaysCount: number;
       originCommitmentId?: string;
+      originAdditionalWorkId?: string | null;
+      chainRootId?: string | null;
+      weight?: WorkWeight;
+      priorityLevel?: TaskPriorityLevel;
     }>,
     reopenOptions?: {
       isReopenedWindow?: boolean;
@@ -1073,8 +1571,19 @@ export class DailyService {
             isCarryOver: c.isCarryOver,
             carryOverDaysCount: c.carryOverDaysCount,
             originCommitmentId: c.originCommitmentId,
+            originAdditionalWorkId: c.originAdditionalWorkId || null,
+            chainRootId: c.chainRootId || null,
+            weight: c.weight || WorkWeight.MEDIUM,
+            priorityLevel: c.priorityLevel || TaskPriorityLevel.NORMAL,
           },
         });
+
+        if (createdCommitment?.id && !c.chainRootId && (tx as any).commitment?.update) {
+          await (tx as any).commitment.update({
+            where: { id: createdCommitment.id },
+            data: { chainRootId: createdCommitment.id },
+          });
+        }
 
         if (createdCommitment?.id && this.workEvidenceService) {
           await this.workEvidenceService.attachEvidencesInTx(tx, {
@@ -2035,6 +2544,10 @@ export class DailyService {
 
     await this.assertAdditionalWorkWindowOpen(record);
 
+    const recordDateStr = record.workDate
+      ? new Date(record.workDate).toISOString().split('T')[0]
+      : this.clockService.todayString('Asia/Jakarta');
+
     if (
       dto.reason === AdditionalWorkReason.MORNING_CUTOFF_MISSED &&
       record.morningSubmittedAt != null
@@ -2051,12 +2564,39 @@ export class DailyService {
       where: { dailyRecordId: record.id },
     });
 
-    if (existingCount >= 5) {
+    if (existingCount >= 10) {
       throw new AppException({
         code: ErrorCode.VALIDATION_FAILED,
-        message: 'Maksimum 5 tugas tambahan per hari kerja telah terpenuhi.',
+        message: 'Batas maksimal total 10 pekerjaan tambahan per hari kerja telah terpenuhi.',
         statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
       });
+    }
+
+    if (SELF_CREATED_ADDITIONAL_REASONS.has(dto.reason)) {
+      let selfCreatedCount = existingCount;
+      if ((this.prisma.additionalWork as any).findMany) {
+        try {
+          const rows = await (this.prisma.additionalWork as any).findMany({
+            where: { dailyRecordId: record.id },
+            select: { reason: true },
+          });
+          if (Array.isArray(rows) && rows.length > 0) {
+            selfCreatedCount = rows.filter((r: any) =>
+              SELF_CREATED_ADDITIONAL_REASONS.has(r?.reason),
+            ).length;
+          }
+        } catch {
+          selfCreatedCount = existingCount;
+        }
+      }
+      if (selfCreatedCount >= 5) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Maksimum 5 tugas tambahan buatan sendiri per hari kerja telah terpenuhi (Penugasan Baru Atasan & Perbaikan Error / Bug Kritis tetap dapat dicatat hingga total 10 tugas).',
+          statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+        });
+      }
     }
 
     if (dto.reason === AdditionalWorkReason.NEWLY_ASSIGNED && !dto.assignedByUserId) {
@@ -2070,6 +2610,83 @@ export class DailyService {
     if (dto.assignedByUserId) {
       await assertUserIsNotIntern(this.prisma, dto.assignedByUserId, 'atasan penugas');
     }
+
+    if (MISSED_MORNING_REASONS.has(dto.reason) && dto.priorityLevel === TaskPriorityLevel.HIGH) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message:
+          'Tugas dengan alasan terlewat catat pagi tidak berhak memilih Prioritas Tinggi. Gunakan pilihan Normal.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const linkedBlockerId =
+      dto.linkedBlockerId && dto.linkedBlockerId.trim() ? dto.linkedBlockerId.trim() : null;
+    const linkedBlocker = await this.validateBlockerIfProvided(
+      linkedBlockerId,
+      'pekerjaan tambahan',
+    );
+    const isCriticalBlocker = linkedBlocker?.severity === BlockerSeverity.CRITICAL;
+
+    const resolvedWeight = dto.weight || WorkWeight.MEDIUM;
+    const resolvedPriorityLevel =
+      dto.reason === AdditionalWorkReason.OPERATIONAL_INCIDENT
+        ? TaskPriorityLevel.HIGH
+        : MISSED_MORNING_REASONS.has(dto.reason)
+          ? TaskPriorityLevel.NORMAL
+          : dto.priorityLevel || TaskPriorityLevel.NORMAL;
+
+    const timingPolicy = await this.policyService.getActivePolicy(
+      PolicyCategory.CHECKIN_TIMING,
+      new Date(recordDateStr),
+    );
+    const timingConfig = timingPolicy.configurationValues;
+    const activeOrg = (this.prisma as any).organizationalAssignment?.findFirst
+      ? await (this.prisma as any).organizationalAssignment.findFirst({
+          where: {
+            userId,
+            effectiveDate: { lte: new Date(recordDateStr) },
+            OR: [{ endDate: null }, { endDate: { gte: new Date(recordDateStr) } }],
+          },
+          orderBy: { effectiveDate: 'desc' },
+          select: { role: true, function: true },
+        })
+      : null;
+    const pointCfg = await this.resolveActivePointPolicy(new Date(recordDateStr));
+
+    const isSelfCreatedPriority =
+      resolvedPriorityLevel === TaskPriorityLevel.HIGH &&
+      dto.reason !== AdditionalWorkReason.NEWLY_ASSIGNED &&
+      dto.reason !== AdditionalWorkReason.OPERATIONAL_INCIDENT &&
+      !isCriticalBlocker;
+    if (isSelfCreatedPriority) {
+      const [cmtHigh, awHigh] = await Promise.all([
+        this.countSelfHighCommitments(record.id, record.orgContextSnapshot),
+        this.countSelfHighAdditionalWorks(record.id),
+      ]);
+      const maxSelfHigh = Number(pointCfg.maxSelfHighPriorityPerDay ?? 2);
+      if (cmtHigh + awHigh + 1 > maxSelfHigh) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Maksimal ${maxSelfHigh} tugas Prioritas Tinggi pilihan sendiri per hari telah tercapai (tugas Penugasan Atasan, Error / Bug Kritis, atau Blocker Critical dikecualikan).`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+    }
+
+    const timeClaim = await this.validateAndNormalizeTimeBonusClaim({
+      userId,
+      recordDateStr,
+      timingConfig,
+      activeOrg,
+      reason: dto.reason,
+      isOvertimeClaim: dto.isOvertimeClaim,
+      overtimeNote: dto.overtimeNote,
+      overtimeWorkDate: dto.overtimeWorkDate,
+      isHolidayWorkClaim: dto.isHolidayWorkClaim,
+      holidayWorkNote: dto.holidayWorkNote,
+      itemLabel: 'Pekerjaan tambahan',
+    });
 
     // Validasi Wajib Cerdas (Smart Mandatory) Bukti Sebelum (Gelombang 2)
     const normalizedBeforeLinks = normalizeEvidenceLinks(dto.beforeEvidenceLinks);
@@ -2092,6 +2709,14 @@ export class DailyService {
         noBeforeEvidenceDeclared: Boolean(dto.noBeforeEvidenceDeclared),
         assignedByUserId:
           dto.reason === AdditionalWorkReason.NEWLY_ASSIGNED ? dto.assignedByUserId || null : null,
+        linkedBlockerId,
+        weight: resolvedWeight,
+        priorityLevel: resolvedPriorityLevel,
+        isOvertimeClaim: timeClaim.isOvertimeClaim,
+        overtimeNote: timeClaim.overtimeNote,
+        overtimeWorkDate: timeClaim.overtimeWorkDate,
+        isHolidayWorkClaim: timeClaim.isHolidayWorkClaim,
+        holidayWorkNote: timeClaim.holidayWorkNote,
       },
       include: {
         assignedByUser: { select: { id: true, fullName: true, email: true } },
@@ -2101,6 +2726,13 @@ export class DailyService {
         },
       },
     });
+
+    if (createdAw?.id && (this.prisma.additionalWork as any).update && !(createdAw as any).chainRootId) {
+      await (this.prisma.additionalWork as any).update({
+        where: { id: createdAw.id },
+        data: { chainRootId: createdAw.id },
+      });
+    }
 
     if (createdAw?.id && this.workEvidenceService) {
       await this.workEvidenceService.attachEvidencesInTx(this.prisma, {
@@ -2122,7 +2754,6 @@ export class DailyService {
         : createdAw?.evidences || [];
 
     const projectCode = dto.projectCode && dto.projectCode.trim() ? dto.projectCode.trim() : null;
-    const linkedBlockerId = dto.linkedBlockerId && dto.linkedBlockerId.trim() ? dto.linkedBlockerId.trim() : null;
     const referenceLink = dto.referenceLink && dto.referenceLink.trim() ? dto.referenceLink.trim() : null;
 
     if ((projectCode || linkedBlockerId || referenceLink) && createdAw?.id && this.prisma.dailyAccountabilityRecord.update) {
@@ -2156,6 +2787,13 @@ export class DailyService {
           projectCode,
           linkedBlockerId,
           referenceLink,
+          weight: resolvedWeight,
+          priorityLevel: resolvedPriorityLevel,
+          isOvertimeClaim: timeClaim.isOvertimeClaim,
+          isHolidayWorkClaim: timeClaim.isHolidayWorkClaim,
+          overtimeWorkDate: timeClaim.overtimeWorkDate
+            ? timeClaim.overtimeWorkDate.toISOString().split('T')[0]
+            : null,
           noBeforeEvidenceDeclared: Boolean(dto.noBeforeEvidenceDeclared),
         },
       );
@@ -2225,6 +2863,119 @@ export class DailyService {
       await assertUserIsNotIntern(this.prisma, dto.assignedByUserId, 'atasan penugas');
     }
 
+    if (
+      SELF_CREATED_ADDITIONAL_REASONS.has(dto.reason) &&
+      !SELF_CREATED_ADDITIONAL_REASONS.has(existing.reason) &&
+      (this.prisma.additionalWork as any).findMany
+    ) {
+      try {
+        const rows = await (this.prisma.additionalWork as any).findMany({
+          where: { dailyRecordId: existing.dailyRecordId },
+          select: { id: true, reason: true },
+        });
+        const selfCountExcludingCurrent = (rows || []).filter(
+          (r: any) => r.id !== workId && SELF_CREATED_ADDITIONAL_REASONS.has(r?.reason),
+        ).length;
+        if (selfCountExcludingCurrent >= 5) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message:
+              'Maksimum 5 tugas tambahan buatan sendiri per hari kerja telah terpenuhi sehingga alasan tugas ini tidak dapat diubah ke kategori buatan sendiri.',
+            statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+          });
+        }
+      } catch (err: any) {
+        if (err instanceof AppException) throw err;
+      }
+    }
+
+    if (MISSED_MORNING_REASONS.has(dto.reason) && dto.priorityLevel === TaskPriorityLevel.HIGH) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message:
+          'Tugas dengan alasan terlewat catat pagi tidak berhak memilih Prioritas Tinggi. Gunakan pilihan Normal.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const recordDateStr = existing.dailyRecord?.workDate
+      ? new Date(existing.dailyRecord.workDate).toISOString().split('T')[0]
+      : this.clockService.todayString('Asia/Jakarta');
+    const linkedBlockerId =
+      dto.linkedBlockerId && dto.linkedBlockerId.trim() ? dto.linkedBlockerId.trim() : null;
+    const linkedBlocker = await this.validateBlockerIfProvided(
+      linkedBlockerId,
+      'pekerjaan tambahan',
+    );
+    const isCriticalBlocker = linkedBlocker?.severity === BlockerSeverity.CRITICAL;
+
+    const resolvedWeight = dto.weight || existing.weight || WorkWeight.MEDIUM;
+    const resolvedPriorityLevel =
+      dto.reason === AdditionalWorkReason.OPERATIONAL_INCIDENT
+        ? TaskPriorityLevel.HIGH
+        : MISSED_MORNING_REASONS.has(dto.reason)
+          ? TaskPriorityLevel.NORMAL
+          : dto.priorityLevel || existing.priorityLevel || TaskPriorityLevel.NORMAL;
+
+    const timingPolicy = await this.policyService.getActivePolicy(
+      PolicyCategory.CHECKIN_TIMING,
+      new Date(recordDateStr),
+    );
+    const timingConfig = timingPolicy.configurationValues;
+    const activeOrg = (this.prisma as any).organizationalAssignment?.findFirst
+      ? await (this.prisma as any).organizationalAssignment.findFirst({
+          where: {
+            userId,
+            effectiveDate: { lte: new Date(recordDateStr) },
+            OR: [{ endDate: null }, { endDate: { gte: new Date(recordDateStr) } }],
+          },
+          orderBy: { effectiveDate: 'desc' },
+          select: { role: true, function: true },
+        })
+      : null;
+    const pointCfg = await this.resolveActivePointPolicy(new Date(recordDateStr));
+
+    const isSelfCreatedPriority =
+      resolvedPriorityLevel === TaskPriorityLevel.HIGH &&
+      dto.reason !== AdditionalWorkReason.NEWLY_ASSIGNED &&
+      dto.reason !== AdditionalWorkReason.OPERATIONAL_INCIDENT &&
+      !isCriticalBlocker;
+    if (isSelfCreatedPriority) {
+      const [cmtHigh, awHigh] = await Promise.all([
+        this.countSelfHighCommitments(existing.dailyRecordId, existing.dailyRecord?.orgContextSnapshot),
+        this.countSelfHighAdditionalWorks(existing.dailyRecordId, workId),
+      ]);
+      const maxSelfHigh = Number(pointCfg.maxSelfHighPriorityPerDay ?? 2);
+      if (cmtHigh + awHigh + 1 > maxSelfHigh) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Maksimal ${maxSelfHigh} tugas Prioritas Tinggi pilihan sendiri per hari telah tercapai (tugas Penugasan Atasan, Error / Bug Kritis, atau Blocker Critical dikecualikan).`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+    }
+
+    const timeClaim = await this.validateAndNormalizeTimeBonusClaim({
+      userId,
+      recordDateStr,
+      timingConfig,
+      activeOrg,
+      reason: dto.reason,
+      isOvertimeClaim:
+        dto.isOvertimeClaim !== undefined ? dto.isOvertimeClaim : existing.isOvertimeClaim,
+      overtimeNote:
+        dto.overtimeNote !== undefined ? dto.overtimeNote : existing.overtimeNote,
+      overtimeWorkDate:
+        dto.overtimeWorkDate !== undefined ? dto.overtimeWorkDate : existing.overtimeWorkDate,
+      isHolidayWorkClaim:
+        dto.isHolidayWorkClaim !== undefined
+          ? dto.isHolidayWorkClaim
+          : existing.isHolidayWorkClaim,
+      holidayWorkNote:
+        dto.holidayWorkNote !== undefined ? dto.holidayWorkNote : existing.holidayWorkNote,
+      itemLabel: 'Pekerjaan tambahan',
+    });
+
     const normalizedBeforeLinks = normalizeEvidenceLinks(dto.beforeEvidenceLinks);
     const existingBeforeFileIds = (existing.evidences || [])
       .filter((e: any) => e.stage === EvidenceStage.BEFORE && e.evidenceType === 'FILE')
@@ -2249,8 +3000,12 @@ export class DailyService {
       reason: existing.reason,
       assignedByUserId: existing.assignedByUserId || null,
       projectCode: prevMeta.projectCode || null,
-      linkedBlockerId: prevMeta.linkedBlockerId || null,
+      linkedBlockerId: existing.linkedBlockerId || prevMeta.linkedBlockerId || null,
       referenceLink: prevMeta.referenceLink || null,
+      weight: existing.weight || WorkWeight.MEDIUM,
+      priorityLevel: existing.priorityLevel || TaskPriorityLevel.NORMAL,
+      isOvertimeClaim: Boolean(existing.isOvertimeClaim),
+      isHolidayWorkClaim: Boolean(existing.isHolidayWorkClaim),
     };
 
     const nextAssignedByUserId =
@@ -2263,6 +3018,14 @@ export class DailyService {
         reason: dto.reason,
         noBeforeEvidenceDeclared: Boolean(dto.noBeforeEvidenceDeclared),
         assignedByUserId: nextAssignedByUserId,
+        linkedBlockerId,
+        weight: resolvedWeight,
+        priorityLevel: resolvedPriorityLevel,
+        isOvertimeClaim: timeClaim.isOvertimeClaim,
+        overtimeNote: timeClaim.overtimeNote,
+        overtimeWorkDate: timeClaim.overtimeWorkDate,
+        isHolidayWorkClaim: timeClaim.isHolidayWorkClaim,
+        holidayWorkNote: timeClaim.holidayWorkNote,
       },
       include: {
         assignedByUser: { select: { id: true, fullName: true, email: true } },
@@ -2293,7 +3056,6 @@ export class DailyService {
       : updatedAw?.evidences || [];
 
     const projectCode = dto.projectCode && dto.projectCode.trim() ? dto.projectCode.trim() : null;
-    const linkedBlockerId = dto.linkedBlockerId && dto.linkedBlockerId.trim() ? dto.linkedBlockerId.trim() : null;
     const referenceLink = dto.referenceLink && dto.referenceLink.trim() ? dto.referenceLink.trim() : null;
 
     if (this.prisma.dailyAccountabilityRecord.update) {
@@ -2321,6 +3083,10 @@ export class DailyService {
       projectCode,
       linkedBlockerId,
       referenceLink,
+      weight: resolvedWeight,
+      priorityLevel: resolvedPriorityLevel,
+      isOvertimeClaim: timeClaim.isOvertimeClaim,
+      isHolidayWorkClaim: timeClaim.isHolidayWorkClaim,
     };
 
     await this.writeAdditionalWorkAuditLog(
@@ -2618,15 +3384,36 @@ export class DailyService {
       ((record as any).additionalWorks || []).map((aw: any) => [aw.id, aw]),
     );
 
-    const preparedCommitments = dto.commitmentOutcomes.map((item, idx) => {
-      const data = this.prepareEodOutcomeData(item, 'Komitmen');
+    const activeOrgForEod = (this.prisma as any).organizationalAssignment?.findFirst
+      ? await (this.prisma as any).organizationalAssignment.findFirst({
+          where: {
+            userId,
+            effectiveDate: { lte: workDate },
+            OR: [{ endDate: null }, { endDate: { gte: workDate } }],
+          },
+          orderBy: { effectiveDate: 'desc' },
+          select: { role: true, function: true },
+        })
+      : null;
+
+    const preparedCommitments: Array<{
+      commitmentId: string;
+      data: any;
+      afterEvidenceIds: string[];
+      afterEvidenceLinks: string[];
+    }> = [];
+
+    for (let idx = 0; idx < dto.commitmentOutcomes.length; idx++) {
+      const item = dto.commitmentOutcomes[idx];
+      const existingC = existingCommitmentsMap.get(item.commitmentId) || {};
+      const baseData = this.prepareEodOutcomeData(item, 'Komitmen');
       const afterEvidenceLinks = normalizeEvidenceLinks(item.afterEvidenceLinks);
       const afterEvidenceIds = Array.isArray(item.afterEvidenceIds)
         ? item.afterEvidenceIds.filter(Boolean)
         : [];
-      const existingAfterCount = (
-        existingCommitmentsMap.get(item.commitmentId)?.evidences || []
-      ).filter((e: any) => e.stage === EvidenceStage.AFTER).length;
+      const existingAfterCount = (existingC.evidences || []).filter(
+        (e: any) => e.stage === EvidenceStage.AFTER,
+      ).length;
 
       assertSmartMandatoryAfterEvidence({
         itemLabel: `Komitmen #${idx + 1}`,
@@ -2636,23 +3423,90 @@ export class DailyService {
         existingAfterCount,
       });
 
-      return {
+      const hasPositiveOutcome =
+        item.outcome === CommitmentOutcome.COMPLETED ||
+        item.outcome === CommitmentOutcome.PARTIALLY_COMPLETED;
+
+      const preservedWeightStatus =
+        existingC.weightApprovalStatus === PointApprovalStatus.APPROVED ||
+        existingC.weightApprovalStatus === PointApprovalStatus.REVISED
+          ? existingC.weightApprovalStatus
+          : hasPositiveOutcome
+            ? PointApprovalStatus.PENDING
+            : PointApprovalStatus.NOT_REQUIRED;
+
+      let timeClaimFields: Record<string, any> = {
+        isOvertimeClaim: false,
+        overtimeNote: null,
+        overtimeApprovalStatus: null,
+        isHolidayWorkClaim: false,
+        holidayWorkNote: null,
+        holidayApprovalStatus: null,
+      };
+
+      if (hasPositiveOutcome) {
+        const claimed = await this.validateAndNormalizeTimeBonusClaim({
+          userId,
+          recordDateStr: inputWorkDate,
+          timingConfig,
+          activeOrg: activeOrgForEod,
+          reason: null,
+          isOvertimeClaim:
+            item.isOvertimeClaim !== undefined
+              ? item.isOvertimeClaim
+              : Boolean(existingC.isOvertimeClaim),
+          overtimeNote:
+            item.overtimeNote !== undefined ? item.overtimeNote : existingC.overtimeNote,
+          overtimeWorkDate: null,
+          isHolidayWorkClaim:
+            item.isHolidayWorkClaim !== undefined
+              ? item.isHolidayWorkClaim
+              : Boolean(existingC.isHolidayWorkClaim),
+          holidayWorkNote:
+            item.holidayWorkNote !== undefined ? item.holidayWorkNote : existingC.holidayWorkNote,
+          itemLabel: `Komitmen #${idx + 1}`,
+        });
+        timeClaimFields = {
+          isOvertimeClaim: claimed.isOvertimeClaim,
+          overtimeNote: claimed.overtimeNote,
+          overtimeApprovalStatus: claimed.isOvertimeClaim ? PointApprovalStatus.PENDING : null,
+          isHolidayWorkClaim: claimed.isHolidayWorkClaim,
+          holidayWorkNote: claimed.holidayWorkNote,
+          holidayApprovalStatus: claimed.isHolidayWorkClaim ? PointApprovalStatus.PENDING : null,
+        };
+      }
+
+      preparedCommitments.push({
         commitmentId: item.commitmentId,
-        data,
+        data: {
+          ...baseData,
+          weightApprovalStatus: preservedWeightStatus,
+          ...timeClaimFields,
+        },
         afterEvidenceIds,
         afterEvidenceLinks,
-      };
-    });
+      });
+    }
 
-    const preparedAdditionalWorks = (dto.additionalWorkOutcomes || []).map((item, idx) => {
-      const data = this.prepareEodOutcomeData(item, 'Pekerjaan tambahan');
+    const preparedAdditionalWorks: Array<{
+      additionalWorkId: string;
+      data: any;
+      afterEvidenceIds: string[];
+      afterEvidenceLinks: string[];
+    }> = [];
+
+    const awOutcomeItems = dto.additionalWorkOutcomes || [];
+    for (let idx = 0; idx < awOutcomeItems.length; idx++) {
+      const item = awOutcomeItems[idx];
+      const existingAw = existingAwMap.get(item.additionalWorkId) || {};
+      const baseData = this.prepareEodOutcomeData(item, 'Pekerjaan tambahan');
       const afterEvidenceLinks = normalizeEvidenceLinks(item.afterEvidenceLinks);
       const afterEvidenceIds = Array.isArray(item.afterEvidenceIds)
         ? item.afterEvidenceIds.filter(Boolean)
         : [];
-      const existingAfterCount = (
-        existingAwMap.get(item.additionalWorkId)?.evidences || []
-      ).filter((e: any) => e.stage === EvidenceStage.AFTER).length;
+      const existingAfterCount = (existingAw.evidences || []).filter(
+        (e: any) => e.stage === EvidenceStage.AFTER,
+      ).length;
 
       assertSmartMandatoryAfterEvidence({
         itemLabel: `Pekerjaan tambahan #${idx + 1}`,
@@ -2662,13 +3516,72 @@ export class DailyService {
         existingAfterCount,
       });
 
-      return {
+      const hasPositiveOutcome =
+        item.outcome === CommitmentOutcome.COMPLETED ||
+        item.outcome === CommitmentOutcome.PARTIALLY_COMPLETED;
+
+      const preservedWeightStatus =
+        existingAw.weightApprovalStatus === PointApprovalStatus.APPROVED ||
+        existingAw.weightApprovalStatus === PointApprovalStatus.REVISED
+          ? existingAw.weightApprovalStatus
+          : hasPositiveOutcome
+            ? PointApprovalStatus.PENDING
+            : PointApprovalStatus.NOT_REQUIRED;
+
+      let timeClaimFields: Record<string, any> = {
+        isOvertimeClaim: false,
+        overtimeNote: null,
+        overtimeApprovalStatus: null,
+        isHolidayWorkClaim: false,
+        holidayWorkNote: null,
+        holidayApprovalStatus: null,
+      };
+
+      if (hasPositiveOutcome) {
+        const claimed = await this.validateAndNormalizeTimeBonusClaim({
+          userId,
+          recordDateStr: inputWorkDate,
+          timingConfig,
+          activeOrg: activeOrgForEod,
+          reason: existingAw.reason || null,
+          isOvertimeClaim:
+            item.isOvertimeClaim !== undefined
+              ? item.isOvertimeClaim
+              : Boolean(existingAw.isOvertimeClaim),
+          overtimeNote:
+            item.overtimeNote !== undefined ? item.overtimeNote : existingAw.overtimeNote,
+          overtimeWorkDate: existingAw.overtimeWorkDate || null,
+          isHolidayWorkClaim:
+            item.isHolidayWorkClaim !== undefined
+              ? item.isHolidayWorkClaim
+              : Boolean(existingAw.isHolidayWorkClaim),
+          holidayWorkNote:
+            item.holidayWorkNote !== undefined
+              ? item.holidayWorkNote
+              : existingAw.holidayWorkNote,
+          itemLabel: `Pekerjaan tambahan #${idx + 1}`,
+        });
+        timeClaimFields = {
+          isOvertimeClaim: claimed.isOvertimeClaim,
+          overtimeNote: claimed.overtimeNote,
+          overtimeApprovalStatus: claimed.isOvertimeClaim ? PointApprovalStatus.PENDING : null,
+          isHolidayWorkClaim: claimed.isHolidayWorkClaim,
+          holidayWorkNote: claimed.holidayWorkNote,
+          holidayApprovalStatus: claimed.isHolidayWorkClaim ? PointApprovalStatus.PENDING : null,
+        };
+      }
+
+      preparedAdditionalWorks.push({
         additionalWorkId: item.additionalWorkId,
-        data,
+        data: {
+          ...baseData,
+          weightApprovalStatus: preservedWeightStatus,
+          ...timeClaimFields,
+        },
         afterEvidenceIds,
         afterEvidenceLinks,
-      };
-    });
+      });
+    }
 
     const eodTiming =
       currentTimeStr <= (timingConfig.eodOnTimeCutoff || '17:00')
@@ -2852,7 +3765,7 @@ export class DailyService {
             {
               ...aw,
               projectCode: meta.projectCode || null,
-              linkedBlockerId: meta.linkedBlockerId || null,
+              linkedBlockerId: aw.linkedBlockerId || meta.linkedBlockerId || null,
               referenceLink: legacyRef,
             },
             legacyRef,

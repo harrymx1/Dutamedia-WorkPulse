@@ -1584,4 +1584,117 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     expect(wrapperViol.find('[data-testid="zero-approved-note"]').exists()).toBe(false);
     expect(wrapperViol.find('[data-testid="zero-pending-note"]').exists()).toBe(false);
   });
+
+  it('supports weight/priority selection, self-selected High Priority cap (2/day), division examples panel, and AdditionalWork carry-over (Fase 3.2)', async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (String(url).includes('/daily/today')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: {
+              workDate: '2026-10-28',
+              currentTime: '08:30',
+              cutoffTimings: {
+                morningOnTimeCutoff: '09:00',
+                morningLockCutoff: '09:30',
+                isMorningLocked: false,
+              },
+              commitmentLimits: { min: 1, max: 4, division: 'Engineering', divisionLabel: 'Engineering' },
+              pointSystem: {
+                basePoints: { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 },
+                priorityBonusLowMedium: 5,
+                priorityBonusHighVeryHigh: 10,
+                maxSelfHighPriorityPerDay: 2,
+                overtimeBonusPoints: 5,
+                holidayWorkBonusPoints: 5,
+              },
+              divisionExamples: {
+                function: 'Engineering',
+                divisionLabel: 'Engineering',
+                totalCount: 1,
+                grouped: {
+                  LOW: [
+                    { id: 'ex-low', function: 'Engineering', weight: 'LOW', exampleText: 'Perbaiki teks tombol UI' },
+                  ],
+                  MEDIUM: [],
+                  HIGH: [],
+                  VERY_HIGH: [],
+                },
+              },
+              record: null,
+              availableCarryOvers: [
+                {
+                  draftKey: 'aw:aw-yest-1',
+                  originType: 'ADDITIONAL_WORK',
+                  originCommitmentId: null,
+                  originAdditionalWorkId: 'aw-yest-1',
+                  taskText: 'Lanjutkan perbaikan query dashboard',
+                  referenceLink: null,
+                  projectCode: 'PRJ-01',
+                  weight: 'HIGH',
+                  priorityLevel: 'HIGH',
+                  carryOverDaysCount: 1,
+                  suggestedRisk: 'GREEN',
+                  isAmberWarningAdvised: false,
+                },
+              ],
+              activeBlockers: [],
+            },
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ success: true, data: {} }) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(MorningCommitmentView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    // Panel contoh divisi bisa dibuka pada bobot Low
+    await wrapper.find('[data-testid="slot-0-weight-LOW"] input').setValue(true);
+    await wrapper.find('[data-testid="btn-open-examples-0"]').trigger('click');
+    expect(wrapper.find('[data-testid="weight-examples-body"]').text()).toContain('Perbaiki teks tombol UI');
+
+    // Terapkan draf carry-over dari Pekerjaan Tambahan Kemarin -> membawa weight HIGH & priority HIGH
+    await wrapper.find('.copy-forward-panel .panel-head').trigger('click');
+    expect(wrapper.find('.copy-forward-panel').text()).toContain('Pekerjaan Tambahan Kemarin');
+    await wrapper.find('.carry-card button').trigger('click');
+    expect((wrapper.find('[data-testid="slot-0-weight-HIGH"] input').element as HTMLInputElement).checked).toBe(true);
+    expect((wrapper.find('[data-testid="slot-0-priority-HIGH"] input').element as HTMLInputElement).checked).toBe(true);
+
+    // Tambah slot 2 (HIGH) & slot 3 -> slot 3 tidak boleh pilih HIGH karena kuota 2/2 sudah penuh
+    await wrapper.find('[data-testid="add-slot-btn"]').trigger('click');
+    await wrapper.find('[data-testid="slot-1-priority-HIGH"] input').setValue(true);
+    await wrapper.find('[data-testid="add-slot-btn"]').trigger('click');
+    expect(wrapper.find('[data-testid="slot-2-priority-HIGH"] input').attributes('disabled')).toBeDefined();
+    expect(wrapper.find('[data-testid="priority-quota-hint-2"]').text()).toContain('2/2');
+
+    // Isi slot 2 & slot 3, deklarasi tanpa berkas awal, dan kirim
+    const cards = wrapper.findAll('[data-testid^="commitment-slot-card-"]');
+    await cards[1].find('textarea').setValue('Selesaikan pengujian API modul laporan');
+    await cards[2].find('textarea').setValue('Update dokumentasi deployment staging');
+    for (const card of cards) {
+      await card.find('.eu-declare-row input[type="checkbox"]').setValue(true);
+    }
+    await wrapper.find('[data-testid="btn-submit-morning"]').trigger('click');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    const postCall = fetchMock.mock.calls.find(
+      ([url, opts]: any) => String(url).includes('/daily/morning') && opts?.method === 'POST',
+    );
+    expect(postCall).toBeTruthy();
+    const sent = JSON.parse(postCall![1].body);
+    expect(sent.commitments[0]).toMatchObject({
+      originAdditionalWorkId: 'aw-yest-1',
+      weight: 'HIGH',
+      priorityLevel: 'HIGH',
+    });
+    expect(sent.commitments[2]).toMatchObject({
+      weight: 'MEDIUM',
+      priorityLevel: 'NORMAL',
+    });
+  });
 });

@@ -12,7 +12,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
-import { CommitmentRisk } from '@prisma/client';
+import { CommitmentRisk, TaskPriorityLevel, WorkWeight } from '@prisma/client';
 
 export class CommitmentItemDto {
   @IsString()
@@ -54,6 +54,18 @@ export class CommitmentItemDto {
   @IsOptional()
   @IsUUID('4', { message: 'ID komitmen asal tidak valid' })
   originCommitmentId?: string;
+
+  @IsOptional()
+  @IsUUID('4', { message: 'ID pekerjaan tambahan asal tidak valid' })
+  originAdditionalWorkId?: string;
+
+  @IsOptional()
+  @IsEnum(WorkWeight, { message: 'Ukuran bobot pekerjaan harus Low, Medium, High, atau Very High' })
+  weight?: WorkWeight;
+
+  @IsOptional()
+  @IsEnum(TaskPriorityLevel, { message: 'Tingkat prioritas harus Normal atau Prioritas Tinggi' })
+  priorityLevel?: TaskPriorityLevel;
 
   @IsOptional()
   @IsString()

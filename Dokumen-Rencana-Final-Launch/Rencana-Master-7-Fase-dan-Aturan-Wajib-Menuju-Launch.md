@@ -266,7 +266,7 @@ Seluruh ketentuan di Bagian 3 ini **wajib dipatuhi tanpa pengecualian** pada set
   2. Pengaturan Kebijakan ke-8 (`POINT_SYSTEM`) beserta validasi angka/cicilan, sinkronisasi 8 pemilik kebijakan, & kartu ke-8 + form di `/admin/policies`.
   3. Penambahan pilihan & tampilan `Kelompok Target Poin` di `OrganizationalAssignment` & `/admin/organization`.
   4. Backend `PointsModule` (`WorkWeightExamplesService` + `WorkWeightExamplesController`) dan halaman `/point-examples` (`WorkWeightExamplesView.vue`) dengan isolasi divisi untuk `HEAD` dan akses penuh untuk `ADMIN_LEVEL`.
-- **Fase 3.2 — Pembaruan Formulir Harian (`Komitmen Pagi`, `Pekerjaan Tambahan` + Tautan Blocker, `Evaluasi Sore` + Klaim Lembur/Tanggal Merah, & Panel Contoh Divisi):**
+- **Fase 3.2 — Pembaruan Formulir Harian (`Komitmen Pagi`, `Pekerjaan Tambahan` + Tautan Blocker, `Evaluasi Sore` + Klaim Lembur/Tanggal Merah, & Panel Contoh Divisi) *(STATUS: SELESAI & TERUJI)*:**
   - Formulir harian karyawan dilengkapi pemilih bobot, prioritas, panel langsung **Contoh Pekerjaan Divisi Anda**, klaim Lembur/Tanggal Merah saling eksklusif (`K-02`, `K-09`), dan penautan tiket Blocker di `Pekerjaan Tambahan` (`K-07`).
 - **Fase 3.3 — Mesin Hitung Poin Otomatis & Penjadwal Harian (`00:15 WIB`):**
   - Seluruh kalkulasi 4 Sumber `+` dan 5 Pengurangan `-`, rekonsiliasi cicilan `Sebagian` saat revisi bobot `Carry-Over` (`K-03A`), anti-dobel `Blocker` (`K-07`), koneksi `0 Komitmen` (`REJECTED_VIOLATION`), penyesuaian poin di `Review Koreksi` (`K-05`), kalkulator Target Bulanan Dinamis `Hari Kerja Aktif × (Target Standar ÷ 20)` (`R-10`, `R-11`), serta penjadwal `00:15 WIB` untuk pencairan Blocker 2 hari kerja, pengingat/eskalasi `K-06`, deteksi `Tidak Lapor` & `Indikasi Risiko Disembunyikan`.

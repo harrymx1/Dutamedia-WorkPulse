@@ -3,11 +3,13 @@ import {
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsISO8601,
   IsOptional,
   IsString,
   IsUUID,
+  MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -53,6 +55,24 @@ export class CommitmentOutcomeItemDto {
   @ArrayMaxSize(3, { message: 'Maksimal 3 tautan bukti pada tahap Sesudah' })
   @IsString({ each: true, message: 'Setiap tautan bukti harus berupa teks' })
   afterEvidenceLinks?: string[];
+
+  @IsOptional()
+  @IsBoolean({ message: 'Penanda klaim lembur harus berupa boolean' })
+  isOvertimeClaim?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500, { message: 'Catatan lembur maksimal 500 karakter' })
+  overtimeNote?: string;
+
+  @IsOptional()
+  @IsBoolean({ message: 'Penanda klaim kerja tanggal merah harus berupa boolean' })
+  isHolidayWorkClaim?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500, { message: 'Catatan kerja tanggal merah maksimal 500 karakter' })
+  holidayWorkNote?: string;
 }
 
 export class AdditionalWorkOutcomeItemDto {
@@ -86,6 +106,24 @@ export class AdditionalWorkOutcomeItemDto {
   @ArrayMaxSize(3, { message: 'Maksimal 3 tautan bukti pada tahap Sesudah' })
   @IsString({ each: true, message: 'Setiap tautan bukti harus berupa teks' })
   afterEvidenceLinks?: string[];
+
+  @IsOptional()
+  @IsBoolean({ message: 'Penanda klaim lembur harus berupa boolean' })
+  isOvertimeClaim?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500, { message: 'Catatan lembur maksimal 500 karakter' })
+  overtimeNote?: string;
+
+  @IsOptional()
+  @IsBoolean({ message: 'Penanda klaim kerja tanggal merah harus berupa boolean' })
+  isHolidayWorkClaim?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500, { message: 'Catatan kerja tanggal merah maksimal 500 karakter' })
+  holidayWorkNote?: string;
 }
 
 export class InstantBlockerDto {

@@ -3,13 +3,19 @@ import {
   ArrayUnique,
   IsArray,
   IsBoolean,
+  IsDateString,
   IsEnum,
   IsOptional,
   IsString,
   IsUUID,
+  MaxLength,
   MinLength,
 } from 'class-validator';
-import { AdditionalWorkReason } from '@prisma/client';
+import {
+  AdditionalWorkReason,
+  TaskPriorityLevel,
+  WorkWeight,
+} from '@prisma/client';
 
 export class SubmitAdditionalWorkDto {
   @IsString({ message: 'Deskripsi pekerjaan tambahan wajib diisi' })
@@ -49,8 +55,38 @@ export class SubmitAdditionalWorkDto {
   projectCode?: string;
 
   @IsOptional()
-  @IsString()
+  @IsUUID('4', { message: 'ID tiket Blocker tertaut tidak valid' })
   linkedBlockerId?: string;
+
+  @IsOptional()
+  @IsEnum(WorkWeight, { message: 'Ukuran bobot pekerjaan harus Low, Medium, High, atau Very High' })
+  weight?: WorkWeight;
+
+  @IsOptional()
+  @IsEnum(TaskPriorityLevel, { message: 'Tingkat prioritas harus Normal atau Prioritas Tinggi' })
+  priorityLevel?: TaskPriorityLevel;
+
+  @IsOptional()
+  @IsBoolean({ message: 'Penanda klaim lembur harus berupa boolean' })
+  isOvertimeClaim?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500, { message: 'Catatan lembur maksimal 500 karakter' })
+  overtimeNote?: string;
+
+  @IsOptional()
+  @IsDateString({}, { message: 'Tanggal aktual pengerjaan harus berformat YYYY-MM-DD' })
+  overtimeWorkDate?: string;
+
+  @IsOptional()
+  @IsBoolean({ message: 'Penanda klaim kerja tanggal merah harus berupa boolean' })
+  isHolidayWorkClaim?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500, { message: 'Catatan kerja tanggal merah maksimal 500 karakter' })
+  holidayWorkNote?: string;
 }
 
 export class DeleteAdditionalWorkDto {
