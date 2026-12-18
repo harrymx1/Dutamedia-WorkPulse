@@ -11,10 +11,16 @@ import { PointLedgerEngineService } from './services/point-ledger-engine.service
 import { PointDailySchedulerService } from './services/point-daily-scheduler.service';
 import { PointReviewsService } from './services/point-reviews.service';
 import { PointReviewsController } from './controllers/point-reviews.controller';
+import { MyPointsService } from './services/my-points.service';
+import { MyPointsController } from './controllers/my-points.controller';
 
 @Module({
   imports: [PrismaModule, AuthModule, PolicyModule],
-  controllers: [WorkWeightExamplesController, PointReviewsController],
+  controllers: [
+    WorkWeightExamplesController,
+    PointReviewsController,
+    MyPointsController,
+  ],
   providers: [
     ClockService,
     OperatingHoursCalculator,
@@ -23,6 +29,7 @@ import { PointReviewsController } from './controllers/point-reviews.controller';
     PointLedgerEngineService,
     PointDailySchedulerService,
     PointReviewsService,
+    MyPointsService,
   ],
   exports: [
     WorkWeightExamplesService,
@@ -30,6 +37,7 @@ import { PointReviewsController } from './controllers/point-reviews.controller';
     PointLedgerEngineService,
     PointDailySchedulerService,
     PointReviewsService,
+    MyPointsService,
   ],
 })
 export class PointsModule {}

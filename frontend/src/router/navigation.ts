@@ -114,6 +114,7 @@ export const navGroups: NavGroup[] = [
       { label: 'My Today', to: '/daily/morning', roles: OPERATIONAL_ROLES, iconName: 'Clock' },
       { label: 'Lapor Blocker', to: '/raise-blockers', roles: OPERATIONAL_ROLES, iconName: 'AlertTriangle' },
       { label: 'Riwayat Saya', to: '/daily/history', roles: OPERATIONAL_ROLES, iconName: 'CalendarDays' },
+      { label: 'Rapor Poin Saya', to: '/points/me', roles: OPERATIONAL_ROLES, iconName: 'Award' },
       { label: 'Koreksi Komitmen Pagi', to: '/corrections/morning', roles: OPERATIONAL_ROLES, iconName: 'FileEdit' },
       { label: 'Koreksi Evaluasi Sore', to: '/corrections/eod', roles: OPERATIONAL_ROLES, iconName: 'FilePenLine' },
       { label: 'Notifikasi', to: '/notifications', iconName: 'Bell' },

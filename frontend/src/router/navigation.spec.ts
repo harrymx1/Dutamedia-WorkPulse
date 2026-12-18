@@ -320,4 +320,15 @@ describe('Navigasi & RBAC frontend (Aturan Poin 1, 2, dan 3)', () => {
     expect(flatten({ role: 'EMPLOYEE', isTemporaryReviewer: true })).toContain('/points/reviews');
     expect(canAccessRoute('/points/reviews', { role: 'EMPLOYEE', isTemporaryReviewer: true })).toBe(true);
   });
+
+  it('menu Rapor Poin Saya (/points/me) tampil di grup Workspace untuk seluruh peran operasional dan tersembunyi untuk SYSTEM_ADMIN / CEO_MANAGEMENT', () => {
+    for (const opRole of OPERATIONAL_ROLES) {
+      expect(flatten(opRole), `${opRole} wajib melihat /points/me`).toContain('/points/me');
+      expect(canAccessRoute('/points/me', opRole)).toBe(true);
+    }
+    expect(flatten('SYSTEM_ADMIN')).not.toContain('/points/me');
+    expect(flatten('CEO_MANAGEMENT')).not.toContain('/points/me');
+    expect(canAccessRoute('/points/me', 'SYSTEM_ADMIN')).toBe(false);
+    expect(canAccessRoute('/points/me', 'CEO_MANAGEMENT')).toBe(false);
+  });
 });

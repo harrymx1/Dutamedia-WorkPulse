@@ -38,6 +38,7 @@ import ProjectRiskView from '../views/projects/ProjectRiskView.vue';
 import ExecutiveReportsView from '../views/reports/ExecutiveReportsView.vue';
 import WorkWeightExamplesView from '../views/points/WorkWeightExamplesView.vue';
 import PointReviewsView from '../views/points/PointReviewsView.vue';
+import MyPointsView from '../views/points/MyPointsView.vue';
 import AdminUserInvitationView from '../views/admin/AdminUserInvitationView.vue';
 import ErrorPageView from '../views/system/ErrorPageView.vue';
 
@@ -128,6 +129,12 @@ const routes: RouteRecordRaw[] = [
     path: '/daily/history',
     name: 'daily-history',
     component: MyHistoryView,
+    meta: { requiresAuth: true, roles: OPERATIONAL_ROLES },
+  },
+  {
+    path: '/points/me',
+    name: 'my-points',
+    component: MyPointsView,
     meta: { requiresAuth: true, roles: OPERATIONAL_ROLES },
   },
   {
