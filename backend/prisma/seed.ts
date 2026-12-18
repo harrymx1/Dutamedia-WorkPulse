@@ -667,13 +667,18 @@ async function main() {
     });
 
     if (allRows.length === 0) {
-      await prisma.organizationalAssignment.create({
+      const createdOrg = await prisma.organizationalAssignment.create({
         data: {
           ...assignment,
+          effectiveDate: todayDate,
           employmentStatus: targetEmploymentStatus,
           pointTargetTier: targetPointTargetTier,
           endDate: targetEndDate,
         },
+      });
+      await prisma.organizationalAssignment.update({
+        where: { id: createdOrg.id },
+        data: { effectiveDate: assignment.effectiveDate },
       });
     } else {
       const [primaryRow, ...extraRows] = allRows;
@@ -817,7 +822,16 @@ async function main() {
       where: { category: pol.category, endDate: null },
     });
     if (!existing) {
-      await prisma.policy.create({ data: pol });
+      const createdPol = await prisma.policy.create({
+        data: {
+          ...pol,
+          effectiveDate: todayDate,
+        },
+      });
+      await prisma.policy.update({
+        where: { id: createdPol.id },
+        data: { effectiveDate: pol.effectiveDate },
+      });
     }
   }
 
@@ -963,12 +977,16 @@ async function main() {
       where: { projectCode: prj.projectCode, endDate: null },
     });
     if (!existingPa) {
-      await prisma.projectAuthorityMapping.create({
+      const createdPa = await prisma.projectAuthorityMapping.create({
         data: {
           ...prj,
-          effectiveDate: monthStartDate,
+          effectiveDate: todayDate,
           createdByUserId: adminUser.id,
         },
+      });
+      await prisma.projectAuthorityMapping.update({
+        where: { id: createdPa.id },
+        data: { effectiveDate: monthStartDate },
       });
     } else {
       await prisma.projectAuthorityMapping.update({
@@ -979,6 +997,7 @@ async function main() {
           escalationReviewerId: prj.escalationReviewerId,
           involvedFunction: prj.involvedFunction,
           involvedFunctions: prj.involvedFunctions,
+          effectiveDate: monthStartDate,
           assignmentReason: prj.assignmentReason,
         },
       });
