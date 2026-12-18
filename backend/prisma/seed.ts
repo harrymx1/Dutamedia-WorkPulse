@@ -35,6 +35,12 @@ import {
   ManagerNoteType,
   NoteVisibility,
   ComplianceEventStage,
+  WorkWeight,
+  TaskPriorityLevel,
+  PointSourceType,
+  PointLedgerStatus,
+  IntegrityAlertType,
+  IntegrityAlertStatus,
 } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
@@ -86,6 +92,9 @@ async function main() {
     day: '2-digit',
   }).format(new Date());
   const todayDate = new Date(todayStr);
+  const currentMonthStr = todayStr.slice(0, 7);
+  const monthStartStr = `${currentMonthStr}-01`;
+  const monthStartDate = new Date(monthStartStr);
 
   // Kata sandi standar untuk seluruh akun pengujian
   const defaultPasswordHash = await hashPassword('Password123!');
@@ -387,7 +396,7 @@ async function main() {
       role: CanonicalRole.CEO_MANAGEMENT,
       function: CanonicalFunction.Management,
       directManagerId: null,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Executive Leadership governance PT Dutamedia Mandiri Pratama',
       createdByUserId: adminUser.id,
     },
@@ -397,7 +406,7 @@ async function main() {
       role: CanonicalRole.SYSTEM_ADMIN,
       function: CanonicalFunction.OperationsInfrastructure,
       directManagerId: null,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'System Administration & SecOps governance',
       createdByUserId: adminUser.id,
     },
@@ -408,7 +417,7 @@ async function main() {
       role: CanonicalRole.HEAD,
       function: CanonicalFunction.Engineering,
       directManagerId: direkturUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penetapan Kepala Divisi Engineering PT Dutamedia Mandiri Pratama',
       createdByUserId: adminUser.id,
     },
@@ -418,7 +427,7 @@ async function main() {
       role: CanonicalRole.SUPERVISOR,
       function: CanonicalFunction.Engineering,
       directManagerId: headEngUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penugasan Technical Lead 1 (sejajar di bawah Head of Engineering)',
       createdByUserId: adminUser.id,
     },
@@ -428,7 +437,7 @@ async function main() {
       role: CanonicalRole.EMPLOYEE,
       function: CanonicalFunction.Engineering,
       directManagerId: headEngUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penugasan Frontend Developer (sejajar di bawah Head of Engineering)',
       createdByUserId: hrgaUser.id,
     },
@@ -438,7 +447,7 @@ async function main() {
       role: CanonicalRole.EMPLOYEE,
       function: CanonicalFunction.Engineering,
       directManagerId: headEngUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penugasan Backend Developer (sejajar di bawah Head of Engineering)',
       createdByUserId: hrgaUser.id,
     },
@@ -449,7 +458,7 @@ async function main() {
       function: CanonicalFunction.Engineering,
       pointTargetTier: PointTargetTier.JUNIOR_INTERN,
       directManagerId: headEngUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Onboarding Junior Developer di bawah Head of Engineering',
       createdByUserId: hrgaUser.id,
     },
@@ -460,7 +469,7 @@ async function main() {
       role: CanonicalRole.HEAD,
       function: CanonicalFunction.Delivery,
       directManagerId: direkturUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penetapan Kepala Divisi Delivery PT Dutamedia Mandiri Pratama',
       createdByUserId: adminUser.id,
     },
@@ -470,7 +479,7 @@ async function main() {
       role: CanonicalRole.PROJECT_MANAGER,
       function: CanonicalFunction.Delivery,
       directManagerId: headDeliveryUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penugasan Project Manager 1 di bawah Head of Delivery',
       createdByUserId: adminUser.id,
     },
@@ -480,7 +489,7 @@ async function main() {
       role: CanonicalRole.EMPLOYEE,
       function: CanonicalFunction.Delivery,
       directManagerId: headDeliveryUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penugasan Software QA Specialist di bawah Head of Delivery',
       createdByUserId: hrgaUser.id,
     },
@@ -490,7 +499,7 @@ async function main() {
       role: CanonicalRole.PROJECT_MANAGER,
       function: CanonicalFunction.Delivery,
       directManagerId: headDeliveryUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penugasan Product Manager di bawah Head of Delivery',
       createdByUserId: adminUser.id,
     },
@@ -501,7 +510,7 @@ async function main() {
       role: CanonicalRole.HEAD,
       function: CanonicalFunction.OperationsInfrastructure,
       directManagerId: direkturUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penetapan Kepala Divisi Operations & Infrastructure',
       createdByUserId: adminUser.id,
     },
@@ -511,7 +520,7 @@ async function main() {
       role: CanonicalRole.SUPERVISOR,
       function: CanonicalFunction.OperationsInfrastructure,
       directManagerId: headOpsUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penugasan Operations Supervisor di bawah Head of Operations & Infrastructure',
       createdByUserId: adminUser.id,
     },
@@ -521,7 +530,7 @@ async function main() {
       role: CanonicalRole.EMPLOYEE,
       function: CanonicalFunction.OperationsInfrastructure,
       directManagerId: headOpsUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penugasan Network & Infrastructure Engineer di bawah Head of Operations & Infrastructure',
       createdByUserId: hrgaUser.id,
     },
@@ -531,7 +540,7 @@ async function main() {
       role: CanonicalRole.EMPLOYEE,
       function: CanonicalFunction.OperationsInfrastructure,
       directManagerId: headOpsUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penugasan IT Systems & Cloud Specialist di bawah Head of Operations & Infrastructure',
       createdByUserId: hrgaUser.id,
     },
@@ -541,7 +550,7 @@ async function main() {
       role: CanonicalRole.EMPLOYEE,
       function: CanonicalFunction.OperationsInfrastructure,
       directManagerId: headOpsUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penugasan IT Technical Support di bawah Head of Operations & Infrastructure',
       createdByUserId: hrgaUser.id,
     },
@@ -552,7 +561,7 @@ async function main() {
       role: CanonicalRole.EMPLOYEE,
       function: CanonicalFunction.RnD,
       directManagerId: direkturUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penugasan Principal Engineer — R&D & Technical Advisory',
       createdByUserId: hrgaUser.id,
     },
@@ -563,7 +572,7 @@ async function main() {
       role: CanonicalRole.HEAD,
       function: CanonicalFunction.SalesEnablementPresales,
       directManagerId: direkturUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penetapan Head of Sales Enablement & Presales (Commercial)',
       createdByUserId: adminUser.id,
     },
@@ -573,7 +582,7 @@ async function main() {
       role: CanonicalRole.EMPLOYEE,
       function: CanonicalFunction.SalesEnablementPresales,
       directManagerId: headSalesUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penugasan Business Development Executive di bawah Head of Sales Enablement & Presales',
       createdByUserId: hrgaUser.id,
     },
@@ -584,7 +593,7 @@ async function main() {
       role: CanonicalRole.EMPLOYEE,
       function: CanonicalFunction.Finance,
       directManagerId: direkturUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penugasan Senior Finance Staff',
       createdByUserId: hrgaUser.id,
     },
@@ -594,7 +603,7 @@ async function main() {
       role: CanonicalRole.EMPLOYEE,
       function: CanonicalFunction.Finance,
       directManagerId: financeUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penugasan Finance & Invoicing Staff di bawah Senior Finance Staff',
       createdByUserId: hrgaUser.id,
     },
@@ -605,7 +614,7 @@ async function main() {
       role: CanonicalRole.HRGA,
       function: CanonicalFunction.HRGA,
       directManagerId: direkturUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penetapan HRGA & Corporate Legal Administration',
       createdByUserId: adminUser.id,
     },
@@ -615,7 +624,7 @@ async function main() {
       role: CanonicalRole.EMPLOYEE,
       function: CanonicalFunction.HRGA,
       directManagerId: hrgaUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       assignmentReason: 'Penugasan General Affairs (GA) Officer di bawah HRGA & Corporate Legal',
       createdByUserId: hrgaUser.id,
     },
@@ -627,7 +636,7 @@ async function main() {
       function: CanonicalFunction.Engineering,
       employmentStatus: EmploymentStatus.INTERN,
       directManagerId: headEngUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       endDate: internEndDate,
       assignmentReason: 'Penempatan program magang Divisi Engineering (berakhir otomatis sesuai jadwal magang)',
       createdByUserId: hrgaUser.id,
@@ -639,7 +648,7 @@ async function main() {
       function: CanonicalFunction.Finance,
       employmentStatus: EmploymentStatus.INTERN,
       directManagerId: financeUser.id,
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       endDate: internEndDate,
       assignmentReason: 'Penempatan program magang Divisi Finance (berakhir otomatis sesuai jadwal magang)',
       createdByUserId: hrgaUser.id,
@@ -677,6 +686,7 @@ async function main() {
           employmentStatus: targetEmploymentStatus,
           pointTargetTier: targetPointTargetTier,
           directManagerId: assignment.directManagerId,
+          effectiveDate: assignment.effectiveDate,
           endDate: targetEndDate,
           assignmentReason: assignment.assignmentReason,
         },
@@ -716,7 +726,7 @@ async function main() {
         maxCommitments: 3,
         timeZone: 'Asia/Jakarta',
       },
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       createdByUserId: adminUser.id,
     },
     {
@@ -727,7 +737,7 @@ async function main() {
         optionalWorkdayMorningLockCutoff: '21:00',
         holidayWorkExpectations: { divisions: [], roles: [], userIds: [] },
       },
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       createdByUserId: adminUser.id,
     },
     {
@@ -737,7 +747,7 @@ async function main() {
         l2AutoEscalateMinutes: 240,
         emergencyChannels: ['EMAIL', 'IN_APP_CENTER'],
       },
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       createdByUserId: adminUser.id,
     },
     {
@@ -746,7 +756,7 @@ async function main() {
         consecutiveMissedThresholdDays: 3,
         escalationRecipientRole: 'HRGA',
       },
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       createdByUserId: adminUser.id,
     },
     {
@@ -768,7 +778,7 @@ async function main() {
           Management: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
         },
       },
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       createdByUserId: adminUser.id,
     },
     {
@@ -778,7 +788,7 @@ async function main() {
         eodCorrectionWindowHours: 48,
         requireManagerApproval: true,
       },
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       createdByUserId: adminUser.id,
     },
     {
@@ -788,16 +798,16 @@ async function main() {
         eodReminderMinutesBefore: 60,
         slaWarningPercent: 75,
       },
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       createdByUserId: adminUser.id,
     },
     {
       category: PolicyCategory.POINT_SYSTEM,
       configurationValues: {
         ...CANONICAL_POLICY_FALLBACKS[PolicyCategory.POINT_SYSTEM],
-        pointsEffectiveStartDate: todayStr,
+        pointsEffectiveStartDate: monthStartStr,
       },
-      effectiveDate: todayDate,
+      effectiveDate: monthStartDate,
       createdByUserId: adminUser.id,
     },
   ];
@@ -916,6 +926,7 @@ async function main() {
       projectManagerId: techLeadUser.id,
       escalationReviewerId: headEngUser.id,
       involvedFunction: CanonicalFunction.Engineering,
+      involvedFunctions: [CanonicalFunction.Engineering],
       assignmentReason: 'Kepemimpinan teknis proyek WorkPulse Core oleh Technical Lead 1 (Bambang Pratama)',
     },
     {
@@ -924,6 +935,7 @@ async function main() {
       projectManagerId: techLeadUser.id,
       escalationReviewerId: headEngUser.id,
       involvedFunction: CanonicalFunction.Engineering,
+      involvedFunctions: [CanonicalFunction.Engineering],
       assignmentReason: 'Kepemimpinan teknis proyek Core Banking oleh Technical Lead 1 (Bambang Pratama)',
     },
     {
@@ -932,6 +944,7 @@ async function main() {
       projectManagerId: pmUser.id,
       escalationReviewerId: headDeliveryUser.id,
       involvedFunction: CanonicalFunction.Delivery,
+      involvedFunctions: [CanonicalFunction.Delivery, CanonicalFunction.Engineering],
       assignmentReason: 'Kepemimpinan manajemen proyek Client Portal oleh Project Manager 1 (Dimas Prakoso)',
     },
     {
@@ -940,6 +953,7 @@ async function main() {
       projectManagerId: pmUser.id,
       escalationReviewerId: headDeliveryUser.id,
       involvedFunction: CanonicalFunction.Delivery,
+      involvedFunctions: [CanonicalFunction.Delivery, CanonicalFunction.Engineering],
       assignmentReason: 'Kepemimpinan manajemen proyek SuperApp Mobile oleh Project Manager 1 (Dimas Prakoso)',
     },
   ];
@@ -952,7 +966,7 @@ async function main() {
       await prisma.projectAuthorityMapping.create({
         data: {
           ...prj,
-          effectiveDate: todayDate,
+          effectiveDate: monthStartDate,
           createdByUserId: adminUser.id,
         },
       });
@@ -964,6 +978,7 @@ async function main() {
           projectManagerId: prj.projectManagerId,
           escalationReviewerId: prj.escalationReviewerId,
           involvedFunction: prj.involvedFunction,
+          involvedFunctions: prj.involvedFunctions,
           assignmentReason: prj.assignmentReason,
         },
       });
@@ -1139,6 +1154,8 @@ async function main() {
               sequenceNo: 1,
               taskText: 'Menyelesaikan implementasi UI navigasi mobile responsive',
               initialRisk: CommitmentRisk.GREEN,
+              weight: WorkWeight.MEDIUM,
+              priorityLevel: TaskPriorityLevel.NORMAL,
               isMorningLocked: true,
             },
             {
@@ -1147,6 +1164,8 @@ async function main() {
               initialRisk: CommitmentRisk.AMBER,
               knownBlockerNote: 'Runner pipeline sering OOM saat minify chunk besar',
               supportNeeded: 'Bantuan akses root SSH ke server runner CI',
+              weight: WorkWeight.HIGH,
+              priorityLevel: TaskPriorityLevel.HIGH,
               isMorningLocked: true,
             },
           ],
@@ -1235,6 +1254,9 @@ async function main() {
     outcomeReason?: string | null;
     continuation: ContinuationStatus;
     continuationReason?: string | null;
+    weight?: WorkWeight;
+    approvedWeight?: WorkWeight | null;
+    priorityLevel?: TaskPriorityLevel;
   }
 
   async function upsertPastDailyRecordBypassTrigger(params: {
@@ -1292,6 +1314,9 @@ async function main() {
               outcomeReason: c.outcomeReason ?? null,
               continuation: c.continuation,
               continuationReason: c.continuationReason ?? null,
+              weight: c.weight ?? WorkWeight.MEDIUM,
+              approvedWeight: c.approvedWeight ?? null,
+              priorityLevel: c.priorityLevel ?? TaskPriorityLevel.NORMAL,
               isMorningLocked: true,
               isEodLocked: true,
             })),
@@ -1340,6 +1365,9 @@ async function main() {
               outcomeReason: spec.outcomeReason ?? null,
               continuation: spec.continuation,
               continuationReason: spec.continuationReason ?? null,
+              weight: spec.weight ?? WorkWeight.MEDIUM,
+              approvedWeight: spec.approvedWeight ?? null,
+              priorityLevel: spec.priorityLevel ?? TaskPriorityLevel.NORMAL,
               isMorningLocked: true,
               isEodLocked: true,
             },
@@ -1361,6 +1389,9 @@ async function main() {
               outcomeReason: spec.outcomeReason ?? null,
               continuation: spec.continuation,
               continuationReason: spec.continuationReason ?? null,
+              weight: spec.weight ?? WorkWeight.MEDIUM,
+              approvedWeight: spec.approvedWeight ?? null,
+              priorityLevel: spec.priorityLevel ?? TaskPriorityLevel.NORMAL,
               isMorningLocked: true,
               isEodLocked: true,
             },
@@ -1452,12 +1483,15 @@ async function main() {
         outcome: CommitmentOutcome.PARTIALLY_COMPLETED,
         continuation: ContinuationStatus.CONTINUE,
         continuationReason: 'Menunggu konfirmasi skema diskon bertingkat dari tim Finance',
+        weight: WorkWeight.HIGH,
+        approvedWeight: WorkWeight.HIGH,
+        priorityLevel: TaskPriorityLevel.NORMAL,
       },
     ],
   });
 
   const bagasH2Commitment1 = bagasH2Record.commitments.find((c) => c.sequenceNo === 1);
-  await upsertPastDailyRecordBypassTrigger({
+  const bagasH1Record = await upsertPastDailyRecordBypassTrigger({
     userId: productManagerUser.id,
     workDate: prevWorkdayDate,
     orgContextSnapshot: {
@@ -1488,6 +1522,9 @@ async function main() {
         outcome: CommitmentOutcome.PARTIALLY_COMPLETED,
         continuation: ContinuationStatus.CONTINUE,
         continuationReason: 'Masih menunggu tabel tarif pajak final dari Finance, dilanjutkan pagi ini',
+        weight: WorkWeight.HIGH,
+        approvedWeight: WorkWeight.HIGH,
+        priorityLevel: TaskPriorityLevel.NORMAL,
       },
       {
         sequenceNo: 2,
@@ -1500,12 +1537,15 @@ async function main() {
         outcome: CommitmentOutcome.PARTIALLY_COMPLETED,
         continuation: ContinuationStatus.CONTINUE,
         continuationReason: 'Selesai 75%, tinggal melengkapi skenario batas sesi login paralel',
+        weight: WorkWeight.MEDIUM,
+        approvedWeight: WorkWeight.MEDIUM,
+        priorityLevel: TaskPriorityLevel.NORMAL,
       },
     ],
   });
 
   // 2) Raka Pratama (intern.frontend@dutamedia.com): H-1 dengan Carry-Over #1 & Tomorrow Priority
-  await upsertPastDailyRecordBypassTrigger({
+  const rakaH1Record = await upsertPastDailyRecordBypassTrigger({
     userId: internFrontendUser.id,
     workDate: prevWorkdayDate,
     orgContextSnapshot: {
@@ -1534,12 +1574,15 @@ async function main() {
         outcome: CommitmentOutcome.PARTIALLY_COMPLETED,
         continuation: ContinuationStatus.CONTINUE,
         continuationReason: 'Masih perlu menyesuaikan jarak tepi pada layar ponsel 375px',
+        weight: WorkWeight.MEDIUM,
+        approvedWeight: WorkWeight.MEDIUM,
+        priorityLevel: TaskPriorityLevel.NORMAL,
       },
     ],
   });
 
   // 3) Aditya Nugroho (dev.frontend@dutamedia.com): H-1 selesai agar Prioritas Kemarin Sore tetap tampil di mode terkunci Hari H
-  await upsertPastDailyRecordBypassTrigger({
+  const adityaH1Record = await upsertPastDailyRecordBypassTrigger({
     userId: frontendUser.id,
     workDate: prevWorkdayDate,
     orgContextSnapshot: {
@@ -1566,6 +1609,9 @@ async function main() {
         originCommitmentId: null,
         outcome: CommitmentOutcome.COMPLETED,
         continuation: ContinuationStatus.DO_NOT_CONTINUE,
+        weight: WorkWeight.HIGH,
+        approvedWeight: WorkWeight.HIGH,
+        priorityLevel: TaskPriorityLevel.NORMAL,
       },
     ],
   });
@@ -1942,6 +1988,224 @@ async function main() {
       },
     });
   }
+
+  // =========================================================================
+  // 6h. SEED DATA SIMULASI SISTEM POIN (FASE 3)
+  // =========================================================================
+  console.log('🏅 [6h/6] Seeding Simulasi Riwayat Poin & Peringatan Integritas (Fase 3)...');
+
+  const seedPointDate =
+    prevWorkdayDate.toISOString().slice(0, 7) === currentMonthStr
+      ? prevWorkdayDate
+      : todayDate;
+
+  const adityaH1Commitment1 = adityaH1Record.commitments.find((c) => c.sequenceNo === 1);
+  const bagasH1Commitment1 = bagasH1Record.commitments.find((c) => c.sequenceNo === 1);
+  const rakaH1Commitment1 = rakaH1Record.commitments.find((c) => c.sequenceNo === 1);
+
+  const nowTs = new Date();
+
+  const seedLedgerRows = [
+    // Aditya Nugroho (dev.frontend@dutamedia.com): +20 +2 +15 -5 = 32 bersih + siap uji Ajukan Klarifikasi 2 hari kerja
+    {
+      userId: frontendUser.id,
+      workDate: seedPointDate,
+      periodMonth: currentMonthStr,
+      sourceType: PointSourceType.OUTPUT_BASE,
+      sourceEntityType: 'commitments',
+      sourceEntityId: adityaH1Commitment1?.id || adityaH1Record.id,
+      chainRootId: adityaH1Commitment1?.id || null,
+      idempotencyKey: `seed-aditya-output-${currentMonthStr}`,
+      pointsDelta: 20,
+      status: PointLedgerStatus.APPROVED,
+      projectCode: 'WP-CORE',
+      reasonCategory: 'TASK_OUTPUT_APPROVED',
+      reasonNote: 'Menyelesaikan komponen kerangka header dan sidebar navigasi responsif (Bobot High)',
+      actorUserId: frontendUser.id,
+      approvedByUserId: headEngUser.id,
+      approvedAt: nowTs,
+    },
+    {
+      userId: frontendUser.id,
+      workDate: seedPointDate,
+      periodMonth: currentMonthStr,
+      sourceType: PointSourceType.DISCIPLINE_ONTIME,
+      sourceEntityType: 'daily_accountability_records',
+      sourceEntityId: adityaH1Record.id,
+      idempotencyKey: `seed-aditya-discipline-${currentMonthStr}`,
+      pointsDelta: 2,
+      status: PointLedgerStatus.APPROVED,
+      reasonCategory: 'DISCIPLINE_ONTIME',
+      reasonNote: 'Disiplin check-in pagi dan evaluasi sore tepat waktu',
+      actorUserId: frontendUser.id,
+      approvedByUserId: frontendUser.id,
+      approvedAt: nowTs,
+    },
+    {
+      userId: frontendUser.id,
+      workDate: seedPointDate,
+      periodMonth: currentMonthStr,
+      sourceType: PointSourceType.BLOCKER_SUPPORT,
+      sourceEntityType: 'blocker_tickets',
+      sourceEntityId: adityaH1Commitment1?.id || adityaH1Record.id,
+      idempotencyKey: `seed-aditya-support-${currentMonthStr}`,
+      pointsDelta: 15,
+      status: PointLedgerStatus.APPROVED,
+      projectCode: 'WP-CORE',
+      reasonCategory: 'BLOCKER_CROSS_DIVISION_SUPPORT',
+      reasonNote: 'Membantu penyelesaian kendala teknis lintas divisi (tepat waktu + bonus lintas divisi)',
+      actorUserId: techLeadUser.id,
+      approvedByUserId: techLeadUser.id,
+      approvedAt: nowTs,
+    },
+    {
+      userId: frontendUser.id,
+      workDate: seedPointDate,
+      periodMonth: currentMonthStr,
+      sourceType: PointSourceType.PENALTY_CARRYOVER,
+      sourceEntityType: 'commitments',
+      sourceEntityId: adityaH1Commitment1?.id || adityaH1Record.id,
+      chainRootId: adityaH1Commitment1?.id || null,
+      idempotencyKey: `seed-aditya-penalty-carry-${currentMonthStr}`,
+      pointsDelta: -5,
+      status: PointLedgerStatus.APPROVED,
+      projectCode: 'WP-CORE',
+      reasonCategory: 'CARRYOVER_WITHOUT_BLOCKER',
+      reasonNote: 'Tugas berlanjut melampaui batas wajar tanpa tiket Blocker aktif (data simulasi untuk uji klarifikasi 2 hari kerja)',
+      approvedAt: nowTs,
+    },
+    // Bagas Saputra (product@dutamedia.com): +6 +2 = 8 poin
+    {
+      userId: productManagerUser.id,
+      workDate: seedPointDate,
+      periodMonth: currentMonthStr,
+      sourceType: PointSourceType.OUTPUT_PARTIAL,
+      sourceEntityType: 'commitments',
+      sourceEntityId: bagasH1Commitment1?.id || bagasH1Record.id,
+      chainRootId: bagasH1Commitment1?.id || null,
+      idempotencyKey: `seed-bagas-partial-${currentMonthStr}`,
+      pointsDelta: 6,
+      status: PointLedgerStatus.APPROVED,
+      projectCode: 'PRJ-PORTAL',
+      reasonCategory: 'TASK_PARTIAL_APPROVED',
+      reasonNote: 'Progres sebagian spesifikasi alur penagihan otomatis modul PRJ-PORTAL (Bobot High)',
+      actorUserId: productManagerUser.id,
+      approvedByUserId: headDeliveryUser.id,
+      approvedAt: nowTs,
+    },
+    {
+      userId: productManagerUser.id,
+      workDate: seedPointDate,
+      periodMonth: currentMonthStr,
+      sourceType: PointSourceType.DISCIPLINE_ONTIME,
+      sourceEntityType: 'daily_accountability_records',
+      sourceEntityId: bagasH1Record.id,
+      idempotencyKey: `seed-bagas-discipline-${currentMonthStr}`,
+      pointsDelta: 2,
+      status: PointLedgerStatus.APPROVED,
+      reasonCategory: 'DISCIPLINE_ONTIME',
+      reasonNote: 'Disiplin check-in pagi dan evaluasi sore tepat waktu',
+      actorUserId: productManagerUser.id,
+      approvedByUserId: productManagerUser.id,
+      approvedAt: nowTs,
+    },
+    // Raka Pratama (intern.frontend@dutamedia.com): +3 +2 = 5 poin
+    {
+      userId: internFrontendUser.id,
+      workDate: seedPointDate,
+      periodMonth: currentMonthStr,
+      sourceType: PointSourceType.OUTPUT_PARTIAL,
+      sourceEntityType: 'commitments',
+      sourceEntityId: rakaH1Commitment1?.id || rakaH1Record.id,
+      chainRootId: rakaH1Commitment1?.id || null,
+      idempotencyKey: `seed-raka-partial-${currentMonthStr}`,
+      pointsDelta: 3,
+      status: PointLedgerStatus.APPROVED,
+      projectCode: 'WP-CORE',
+      reasonCategory: 'TASK_PARTIAL_APPROVED',
+      reasonNote: 'Progres sebagian tata letak kartu responsif halaman riwayat cuti (Bobot Medium)',
+      actorUserId: internFrontendUser.id,
+      approvedByUserId: headEngUser.id,
+      approvedAt: nowTs,
+    },
+    {
+      userId: internFrontendUser.id,
+      workDate: seedPointDate,
+      periodMonth: currentMonthStr,
+      sourceType: PointSourceType.DISCIPLINE_ONTIME,
+      sourceEntityType: 'daily_accountability_records',
+      sourceEntityId: rakaH1Record.id,
+      idempotencyKey: `seed-raka-discipline-${currentMonthStr}`,
+      pointsDelta: 2,
+      status: PointLedgerStatus.APPROVED,
+      reasonCategory: 'DISCIPLINE_ONTIME',
+      reasonNote: 'Disiplin check-in pagi dan evaluasi sore tepat waktu',
+      actorUserId: internFrontendUser.id,
+      approvedByUserId: internFrontendUser.id,
+      approvedAt: nowTs,
+    },
+  ];
+
+  for (const row of seedLedgerRows) {
+    await prisma.pointLedgerEntry.create({ data: row });
+  }
+
+  // Peringatan Integritas #1: Status OPEN (Bagas Saputra — untuk uji tab Peringatan & Sorotan oleh Head Delivery & HRGA)
+  await prisma.pointIntegrityAlert.create({
+    data: {
+      subjectUserId: productManagerUser.id,
+      workDate: seedPointDate,
+      periodMonth: currentMonthStr,
+      alertType: IntegrityAlertType.HIDDEN_RISK,
+      status: IntegrityAlertStatus.OPEN,
+      relatedEntityType: 'commitments',
+      relatedEntityId: bagasH1Commitment1?.id || bagasH1Record.id,
+      idempotencyKey: `seed-alert-bagas-open-${currentMonthStr}`,
+      summaryTitle: 'Indikasi Risiko Disembunyikan pada spesifikasi penagihan PRJ-PORTAL',
+      detailPayload: {
+        note: 'Tugas berlanjut berulang dalam kondisi Aman lalu mendadak terkendala tanpa Blocker sejak awal.',
+      },
+    },
+  });
+
+  // Peringatan Integritas #2: Status PENDING_DIRECTOR_50 (Aditya Nugroho — untuk uji Tab Keputusan Direktur & pemblokiran Tutup Buku K-06)
+  const directorAlert = await prisma.pointIntegrityAlert.create({
+    data: {
+      subjectUserId: frontendUser.id,
+      workDate: seedPointDate,
+      periodMonth: currentMonthStr,
+      alertType: IntegrityAlertType.HIDDEN_RISK,
+      status: IntegrityAlertStatus.PENDING_DIRECTOR_50,
+      relatedEntityType: 'commitments',
+      relatedEntityId: adityaH1Commitment1?.id || adityaH1Record.id,
+      idempotencyKey: `seed-alert-aditya-dir50-${currentMonthStr}`,
+      summaryTitle: 'Usulan Pengurangan -50: Risiko Keterlambatan Rilis Modul Kritis Tidak Dilaporkan',
+      detailPayload: {
+        note: 'Risiko keterlambatan baru dilaporkan menjelang tenggat rilis klien tanpa tiket Blocker sebelumnya.',
+      },
+      reviewedByUserId: headEngUser.id,
+      reviewNote: 'Risiko keterlambatan baru dilaporkan menjelang tenggat rilis klien tanpa tiket Blocker sebelumnya.',
+      reviewedAt: nowTs,
+    },
+  });
+
+  await prisma.pointLedgerEntry.create({
+    data: {
+      userId: frontendUser.id,
+      workDate: seedPointDate,
+      periodMonth: currentMonthStr,
+      sourceType: PointSourceType.PENALTY_INTEGRITY,
+      sourceEntityType: 'point_integrity_alerts',
+      sourceEntityId: directorAlert.id,
+      idempotencyKey: `penalty-alert-50:${directorAlert.id}`,
+      pointsDelta: -50,
+      status: PointLedgerStatus.PENDING_DIRECTOR_APPROVAL,
+      projectCode: 'WP-CORE',
+      reasonCategory: 'HIDDEN_RISK_PROPOSED_50',
+      reasonNote: 'Usulan pengurangan -50 poin menunggu keputusan Direktur (data simulasi uji Fase 3)',
+      actorUserId: headEngUser.id,
+    },
+  });
 
   console.log('✅ [WorkPulse Seed] Sukses! Seluruh data struktur organisasi PT Dutamedia Mandiri Pratama telah sinkron.');
   console.log(`

@@ -733,4 +733,106 @@ describe('PointLedgerEngineService (Fase 3.3)', () => {
       expect(reversalEntry?.periodMonth).toBe('2026-12');
     });
   });
+
+  describe('Pembatasan Poin Disiplin Harian (+2) pada Akhir Pekan, Tanggal Merah, & 0 Komitmen', () => {
+    it('tidak memberikan Disiplin +2 pada hari Sabtu/Minggu (WEEKEND) meski tepat waktu', async () => {
+      prismaMock.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+        id: 'rec-weekend',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-19'), // Sabtu
+        morningTiming: TimingStatus.ON_TIME,
+        eodTiming: TimingStatus.ON_TIME,
+        eodSubmittedAt: new Date('2026-12-19T10:00:00.000Z'),
+        finalDailyStatus: DailyRiskStatus.GREEN,
+        orgContextSnapshot: {},
+        user: { id: 'emp-1', fullName: 'Budi Santoso' },
+        commitments: [
+          {
+            id: 'c-wk',
+            sequenceNo: 1,
+            taskText: 'Rilis perbaikan minor Sabtu',
+            weight: WorkWeight.LOW,
+            priorityLevel: TaskPriorityLevel.NORMAL,
+            carryOverDaysCount: 0,
+            chainRootId: 'c-wk',
+            outcome: CommitmentOutcome.COMPLETED,
+            continuation: null,
+            isOvertimeClaim: false,
+            isHolidayWorkClaim: false,
+            blockers: [],
+          },
+        ],
+        additionalWorks: [],
+      });
+
+      const res = await service.processEodSubmissionPoints('rec-weekend');
+      expect(res?.disciplineAwarded).toBe(false);
+      expect(
+        prismaMock._ledgerStore.some((e: any) => e.sourceType === PointSourceType.DISCIPLINE_ONTIME),
+      ).toBe(false);
+    });
+
+    it('tidak memberikan Disiplin +2 pada hari Libur Kantor / Tanggal Merah', async () => {
+      prismaMock.companyHoliday.findFirst.mockResolvedValueOnce({
+        holidayName: 'Hari Raya Natal',
+        expectedWorkOverride: null,
+      });
+      prismaMock.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+        id: 'rec-holiday',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-25'), // Jumat, Tanggal Merah
+        morningTiming: TimingStatus.ON_TIME,
+        eodTiming: TimingStatus.ON_TIME,
+        eodSubmittedAt: new Date('2026-12-25T10:00:00.000Z'),
+        finalDailyStatus: DailyRiskStatus.GREEN,
+        orgContextSnapshot: {},
+        user: { id: 'emp-1', fullName: 'Budi Santoso' },
+        commitments: [
+          {
+            id: 'c-hol',
+            sequenceNo: 1,
+            taskText: 'Pemantauan server tanggal merah',
+            weight: WorkWeight.MEDIUM,
+            priorityLevel: TaskPriorityLevel.NORMAL,
+            carryOverDaysCount: 0,
+            chainRootId: 'c-hol',
+            outcome: CommitmentOutcome.COMPLETED,
+            continuation: null,
+            isOvertimeClaim: false,
+            isHolidayWorkClaim: true,
+            blockers: [],
+          },
+        ],
+        additionalWorks: [],
+      });
+
+      const res = await service.processEodSubmissionPoints('rec-holiday');
+      expect(res?.disciplineAwarded).toBe(false);
+      expect(
+        prismaMock._ledgerStore.some((e: any) => e.sourceType === PointSourceType.DISCIPLINE_ONTIME),
+      ).toBe(false);
+    });
+
+    it('tidak memberikan Disiplin +2 pada hari kerja biasa dengan 0 komitmen & 0 pekerjaan tambahan', async () => {
+      prismaMock.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+        id: 'rec-zero',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-17'), // Kamis kerja biasa
+        morningTiming: TimingStatus.ON_TIME,
+        eodTiming: TimingStatus.ON_TIME,
+        eodSubmittedAt: new Date('2026-12-17T10:00:00.000Z'),
+        finalDailyStatus: DailyRiskStatus.GREEN,
+        orgContextSnapshot: {},
+        user: { id: 'emp-1', fullName: 'Budi Santoso' },
+        commitments: [],
+        additionalWorks: [],
+      });
+
+      const res = await service.processEodSubmissionPoints('rec-zero');
+      expect(res?.disciplineAwarded).toBe(false);
+      expect(
+        prismaMock._ledgerStore.some((e: any) => e.sourceType === PointSourceType.DISCIPLINE_ONTIME),
+      ).toBe(false);
+    });
+  });
 });

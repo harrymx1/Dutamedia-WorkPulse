@@ -237,4 +237,49 @@ describe('PointReviewsView.vue (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
     expect(dirCall).toBeDefined();
     expect(JSON.parse(dirCall![1].body).decision).toBe('APPROVE_50');
   });
+
+  it('menyembunyikan tab Pemeriksaan Harian bagi pengguna tanpa akses harian (seperti HRGA) dan langsung membuka tab Peringatan & Sorotan', async () => {
+    apiClientMock.mockImplementation(async (url: string) => {
+      if (url === '/points/reviews/summary') {
+        return {
+          data: {
+            pendingCardsCount: 0,
+            pendingTasksCount: 0,
+            openAlertsCount: 2,
+            directorPendingCount: 0,
+            openDisputesCount: 1,
+            totalActionableCount: 3,
+            capabilities: {
+              canReviewDaily: false,
+              canViewAlerts: true,
+              canActionAlerts: true,
+              canDecideDirectorQueue: false,
+              canReviewDisputes: true,
+            },
+          },
+        };
+      }
+      if (url.startsWith('/points/reviews/alerts')) {
+        return { data: { items: [] } };
+      }
+      return { data: {} };
+    });
+
+    const wrapper = mount(PointReviewsView, {
+      global: {
+        stubs: {
+          TopBar: true,
+          ToastPopup: true,
+          EvidenceBeforeAfterCard: true,
+        },
+      },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="tab-daily"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="tab-alerts"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="tab-disputes"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="tab-alerts"]').classes()).toContain('active');
+    expect(apiClientMock.mock.calls.some((c) => String(c[0]).startsWith('/points/reviews/alerts'))).toBe(true);
+  });
 });

@@ -708,7 +708,20 @@ export class PointLedgerEngineService {
     const commitments: any[] = record.commitments || [];
     const additionalWorks: any[] = record.additionalWorks || [];
 
-    // 1. Sumber C — Disiplin Harian (+2) dengan pengecualian lembur / Perbaikan Error Kritis
+    // 1. Sumber C — Disiplin Harian (+2) khusus hari kerja biasa dengan minimal 1 tugas aktif (dengan pengecualian lembur / Perbaikan Error Kritis)
+    const holidayRow = (this.prisma as any).companyHoliday?.findFirst
+      ? await (this.prisma as any).companyHoliday.findFirst({
+          where: { holidayDate: new Date(workDateStr) },
+          select: { holidayName: true, expectedWorkOverride: true },
+        })
+      : null;
+    const dayCtx = resolveCalendarDayContext({
+      dateStr: workDateStr,
+      holiday: holidayRow,
+    });
+    const isRegularWorkday = dayCtx.dayCategory === 'REGULAR_WORKDAY';
+    const hasRecordedTaskToday = commitments.length > 0 || additionalWorks.length > 0;
+
     let disciplineAwarded = false;
     const hasOvertimeOrIncidentToday =
       commitments.some((c) => Boolean(c.isOvertimeClaim)) ||
@@ -721,6 +734,8 @@ export class PointLedgerEngineService {
       record.eodTiming === TimingStatus.ON_TIME || hasOvertimeOrIncidentToday;
 
     if (
+      isRegularWorkday &&
+      hasRecordedTaskToday &&
       record.morningTiming === TimingStatus.ON_TIME &&
       eodQualifiedOnTime &&
       Number(pointCfg.disciplineOnTimePoints ?? 2) > 0

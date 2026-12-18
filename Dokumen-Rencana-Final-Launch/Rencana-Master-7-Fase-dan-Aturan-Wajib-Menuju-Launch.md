@@ -232,7 +232,7 @@ Seluruh ketentuan di Bagian 3 ini **wajib dipatuhi tanpa pengecualian** pada set
 
 ---
 
-### FASE 3 — Pembangunan Kode Sistem Poin Performa + Tabel 10 Contoh Divisi + Mode 1 (Persetujuan & Revisi Atasan Siap *Launch*)
+### FASE 3 — Pembangunan Kode Sistem Poin Performa + Tabel 10 Contoh Divisi + Mode 1 (Persetujuan & Revisi Atasan Siap *Launch*) *(STATUS: SELESAI & TERUJI)*
 
 #### Delapan Keputusan Arsitektur & Alur Layar Fase 3 yang Dikunci (16 Desember 2026)
 1. **Pemisahan Kartu ke-8 Kebijakan (`POINT_SYSTEM`) dari Halaman `Contoh Bobot Pekerjaan Divisi` (`/point-examples`):**
@@ -274,7 +274,7 @@ Seluruh ketentuan di Bagian 3 ini **wajib dipatuhi tanpa pengecualian** pada set
   - 1 notifikasi gabungan per karyawan saat `Evaluasi Sore` (`K-01`), 1 kartu per karyawan lengkap dengan bukti *Before–After*, tombol terpisah Bobot vs Lembur/Tanggal Merah (`K-02`), tombol **`Setujui Sekaligus Pengajuan Hari Ini`**, revisi bobot + simpan ke contoh divisi, peringatan lembur berulang `Carry-Over` (`K-03C`), penanganan `PointIntegrityAlert` (`-25` / `-20`), tab **`Menunggu Keputusan Direktur`** (`-50`), & tab **`Klarifikasi & Banding Poin`**.
 - **Fase 3.5 — Halaman `Rapor Poin Saya` Karyawan (`/points/me`) & Alur `Klarifikasi / Banding (2 Hari Kerja)` *(STATUS: SELESAI & TERUJI)*:**
   - Tampilan 3 angka rapor bulanan, poin `Menunggu Persetujuan Atasan`, rincian riwayat transaksi `+` / `-`, formulir pengajuan Klarifikasi/Banding 2 hari kerja berbukti, & eskalasi ke N+2/HRGA.
-- **Fase 3.6 — Halaman `Rekap Poin & Beban Kerja Tim` (`/points/team-recap`), Penyesuaian Manual (`±30 / ±20`), `Tutup Buku Akhir Bulan`, & Ekspor CSV/PDF:**
+- **Fase 3.6 — Halaman `Rekap Poin & Beban Kerja Tim` (`/points/team-recap`), Penyesuaian Manual (`±30 / ±20`), `Tutup Buku Akhir Bulan`, & Ekspor CSV/PDF *(STATUS: SELESAI & TERUJI)*:**
   - Tabel rekap alfabetis per nama/divisi tanpa peringkat adu skor (`#1, #2, #3`), kolom komposisi bobot `Low/Medium/High/Very High`, modal `+ Penyesuaian Poin Manual` (termasuk `±20` kontribusi proyek oleh PM), penguncian tutup buku bulanan (`K-06`), dan ekspor CSV/PDF.
 
 ---

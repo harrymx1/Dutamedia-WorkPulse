@@ -13,6 +13,8 @@ import { PointReviewsService } from './services/point-reviews.service';
 import { PointReviewsController } from './controllers/point-reviews.controller';
 import { MyPointsService } from './services/my-points.service';
 import { MyPointsController } from './controllers/my-points.controller';
+import { TeamPointsRecapService } from './services/team-points-recap.service';
+import { TeamPointsRecapController } from './controllers/team-points-recap.controller';
 
 @Module({
   imports: [PrismaModule, AuthModule, PolicyModule],
@@ -20,6 +22,7 @@ import { MyPointsController } from './controllers/my-points.controller';
     WorkWeightExamplesController,
     PointReviewsController,
     MyPointsController,
+    TeamPointsRecapController,
   ],
   providers: [
     ClockService,
@@ -30,6 +33,7 @@ import { MyPointsController } from './controllers/my-points.controller';
     PointDailySchedulerService,
     PointReviewsService,
     MyPointsService,
+    TeamPointsRecapService,
   ],
   exports: [
     WorkWeightExamplesService,
@@ -38,6 +42,7 @@ import { MyPointsController } from './controllers/my-points.controller';
     PointDailySchedulerService,
     PointReviewsService,
     MyPointsService,
+    TeamPointsRecapService,
   ],
 })
 export class PointsModule {}

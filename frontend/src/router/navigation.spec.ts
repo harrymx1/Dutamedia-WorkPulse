@@ -310,15 +310,21 @@ describe('Navigasi & RBAC frontend (Aturan Poin 1, 2, dan 3)', () => {
     }
   });
 
-  it('menu Pemeriksaan Poin Tim (/points/reviews) tampil di grup Management untuk SUPERVISOR, HEAD, HRGA, CEO_MANAGEMENT, dan Reviewer Sementara aktif', () => {
+  it('menu Pemeriksaan Poin Tim (/points/reviews) tampil di grup Management untuk SUPERVISOR, HEAD, HRGA, CEO_MANAGEMENT, Reviewer Sementara aktif, dan atasan dengan bawahan langsung', () => {
     for (const allowedRole of ['SUPERVISOR', 'HEAD', 'HRGA', 'CEO_MANAGEMENT']) {
       expect(flatten(allowedRole), `${allowedRole} wajib melihat /points/reviews`).toContain('/points/reviews');
       expect(canAccessRoute('/points/reviews', allowedRole)).toBe(true);
     }
-    expect(flatten({ role: 'EMPLOYEE', isTemporaryReviewer: false })).not.toContain('/points/reviews');
-    expect(canAccessRoute('/points/reviews', { role: 'EMPLOYEE', isTemporaryReviewer: false })).toBe(false);
+    expect(flatten({ role: 'EMPLOYEE', isTemporaryReviewer: false, hasSubordinates: false })).not.toContain('/points/reviews');
+    expect(canAccessRoute('/points/reviews', { role: 'EMPLOYEE', isTemporaryReviewer: false, hasSubordinates: false })).toBe(false);
+    expect(flatten({ role: 'PROJECT_MANAGER', isTemporaryReviewer: false, hasSubordinates: false })).not.toContain('/points/reviews');
+    expect(canAccessRoute('/points/reviews', { role: 'PROJECT_MANAGER', isTemporaryReviewer: false, hasSubordinates: false })).toBe(false);
     expect(flatten({ role: 'EMPLOYEE', isTemporaryReviewer: true })).toContain('/points/reviews');
     expect(canAccessRoute('/points/reviews', { role: 'EMPLOYEE', isTemporaryReviewer: true })).toBe(true);
+    expect(flatten({ role: 'PROJECT_MANAGER', hasSubordinates: true })).toContain('/points/reviews');
+    expect(canAccessRoute('/points/reviews', { role: 'PROJECT_MANAGER', hasSubordinates: true })).toBe(true);
+    expect(flatten({ role: 'EMPLOYEE', hasSubordinates: true })).toContain('/points/reviews');
+    expect(canAccessRoute('/points/reviews', { role: 'EMPLOYEE', hasSubordinates: true })).toBe(true);
   });
 
   it('menu Rapor Poin Saya (/points/me) tampil di grup Workspace untuk seluruh peran operasional dan tersembunyi untuk SYSTEM_ADMIN / CEO_MANAGEMENT', () => {
@@ -330,5 +336,16 @@ describe('Navigasi & RBAC frontend (Aturan Poin 1, 2, dan 3)', () => {
     expect(flatten('CEO_MANAGEMENT')).not.toContain('/points/me');
     expect(canAccessRoute('/points/me', 'SYSTEM_ADMIN')).toBe(false);
     expect(canAccessRoute('/points/me', 'CEO_MANAGEMENT')).toBe(false);
+  });
+
+  it('menu Rekap Poin Tim (/points/team-recap) tampil di grup Management bagi seluruh peran manajerial & Project Lead, dan tersembunyi untuk EMPLOYEE biasa', () => {
+    for (const mgrRole of ['SUPERVISOR', 'HEAD', 'PROJECT_MANAGER', 'HRGA', 'CEO_MANAGEMENT', 'SYSTEM_ADMIN']) {
+      expect(flatten(mgrRole), `${mgrRole} wajib melihat /points/team-recap`).toContain('/points/team-recap');
+      expect(canAccessRoute('/points/team-recap', mgrRole)).toBe(true);
+    }
+    expect(flatten({ role: 'EMPLOYEE', isProjectLead: false })).not.toContain('/points/team-recap');
+    expect(canAccessRoute('/points/team-recap', { role: 'EMPLOYEE', isProjectLead: false })).toBe(false);
+    expect(flatten({ role: 'EMPLOYEE', isProjectLead: true })).toContain('/points/team-recap');
+    expect(canAccessRoute('/points/team-recap', { role: 'EMPLOYEE', isProjectLead: true })).toBe(true);
   });
 });

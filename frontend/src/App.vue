@@ -134,4 +134,19 @@ const showAppShell = computed(() => {
     color: var(--color-brand-primary, #00674D);
   }
 }
+
+@media print {
+  .app {
+    display: block !important;
+    background: #FFFFFF !important;
+  }
+  .sidebar-wrapper,
+  .mobile-top-header {
+    display: none !important;
+  }
+  .main-viewport {
+    background: #FFFFFF !important;
+    min-height: auto !important;
+  }
+}
 </style>

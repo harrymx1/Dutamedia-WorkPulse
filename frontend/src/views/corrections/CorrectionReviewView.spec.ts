@@ -167,5 +167,61 @@ describe('CorrectionReviewView.vue (WP-EP09 / Prototipe 22 - Review Koreksi & Je
     expect(wrapper.find('tbody').text()).toContain('Aditya Nugroho');
     expect(wrapper.find('tbody').text()).toContain('Dimas Prakoso');
   });
+
+  it('menampilkan pilihan opsional Revisi Bobot Tugas pada koreksi MATERIAL saat disetujui dan hanya mengirim revisedWeight bila dipilih', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => ({
+        success: true,
+        data: [
+          {
+            id: 'cr-mat-w',
+            scopeType: 'EOD_OUTCOME',
+            classification: 'MATERIAL',
+            reason: 'Scope kerja bertambah jadi integrasi lintas layanan',
+            valueBefore: { outcome: 'NOT_COMPLETED', outcomeReason: 'Belum selesai' },
+            valueRequested: { outcome: 'COMPLETED', outcomeReason: 'Sudah tuntas semua modul' },
+            status: 'PENDING',
+            objectionWindowEndsAt: '2026-11-20T10:00:00.000Z',
+            createdAt: '2026-11-19T10:00:00.000Z',
+            requestedByUser: { id: 'u-1', fullName: 'Alice Dev', email: 'alice@dutamedia.com' },
+            targetCommitment: { sequenceNo: 1, taskText: 'Integrasi modul pembayaran', weight: 'MEDIUM' },
+          },
+        ],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(CorrectionReviewView, {
+      global: { plugins: [router] },
+    });
+    await flushPromises();
+
+    // Saat Reject, dropdown Revisi Bobot tidak muncul
+    await wrapper.find('.btn-decision.reject').trigger('click');
+    expect(wrapper.find('[data-testid="revised-weight-select"]').exists()).toBe(false);
+    await wrapper.find('.modal-foot .btn-secondary').trigger('click');
+
+    // Saat Approve pada MATERIAL, dropdown muncul dan mengirim revisedWeight saat dipilih
+    await wrapper.find('.btn-decision.approve').trigger('click');
+    const select = wrapper.find('[data-testid="revised-weight-select"]');
+    expect(select.exists()).toBe(true);
+    expect(select.text()).toContain('Tetap (Medium (10 poin))');
+
+    await select.setValue('HIGH');
+    await wrapper.find('#reviewNoteInput').setValue('Disetujui, ruang lingkup memang naik menjadi High.');
+    await wrapper.find('.modal-foot .btn-primary').trigger('click');
+    await flushPromises();
+
+    const postCall = fetchMock.mock.calls.find((c) => String(c[0]).includes('/review'));
+    expect(postCall).toBeDefined();
+    const payload = JSON.parse(postCall![1].body);
+    expect(payload).toEqual({
+      decision: 'APPROVE',
+      reviewNote: 'Disetujui, ruang lingkup memang naik menjadi High.',
+      revisedWeight: 'HIGH',
+    });
+  });
 });
 

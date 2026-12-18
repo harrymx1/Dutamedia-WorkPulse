@@ -322,6 +322,7 @@ export class MyPointsService {
       periodMonth,
       isClosed,
       lockedAt: closedSnapshot?.lockedAt || null,
+      isTrialPeriod: Boolean(pointCfg.isTrialPeriod),
       disputeWindowWorkdays,
       summary: {
         grossPositivePoints: effectiveGross,

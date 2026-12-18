@@ -23,6 +23,7 @@ describe('MyPointsView.vue (Fase 3.5 — Rapor Poin Saya)', () => {
             periodMonth: '2026-12',
             isClosed: false,
             lockedAt: null,
+            isTrialPeriod: true,
             disputeWindowWorkdays: 2,
             summary: {
               grossPositivePoints: 538,
@@ -146,7 +147,9 @@ describe('MyPointsView.vue (Fase 3.5 — Rapor Poin Saya)', () => {
     });
     await flushPromises();
 
-    // Verifikasi 3 kartu angka utama & kotak Menunggu Persetujuan Atasan
+    // Verifikasi 3 kartu angka utama, banner Masa Uji Coba, & kotak Menunggu Persetujuan Atasan
+    expect(wrapper.find('[data-testid="trial-period-banner"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="trial-period-banner"]').text()).toContain('Masa Uji Coba 1 Bulan Sedang Aktif');
     expect(wrapper.find('[data-testid="gross-positive-points"]').text()).toBe('+538');
     expect(wrapper.find('[data-testid="total-penalty-points"]').text()).toBe('-10');
     expect(wrapper.find('[data-testid="net-points"]').text()).toBe('528');

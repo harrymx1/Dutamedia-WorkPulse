@@ -166,6 +166,7 @@ describe('MyPointsService (Fase 3.5 — Rapor Poin Saya & Klarifikasi/Banding 2 
     ]);
 
     const res = await service.getMyPointReport('emp-1', '2026-12');
+    expect(res.isTrialPeriod).toBe(true);
     expect(res.summary.grossPositivePoints).toBe(20);
     expect(res.summary.totalPenaltyPoints).toBe(15);
     expect(res.summary.netPoints).toBe(5);

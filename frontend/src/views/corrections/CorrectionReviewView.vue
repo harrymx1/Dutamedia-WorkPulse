@@ -38,7 +38,12 @@ interface CorrectionRequestItem {
     employmentStatus?: string | null;
   };
   reviewedByUser?: { id: string; fullName: string };
-  targetCommitment: { sequenceNo: number; taskText: string };
+  targetCommitment: {
+    sequenceNo: number;
+    taskText: string;
+    weight?: string | null;
+    approvedWeight?: string | null;
+  };
 }
 
 interface DiffPair {
@@ -60,6 +65,7 @@ const isReviewModalOpen = ref(false);
 const selectedRequest = ref<CorrectionRequestItem | null>(null);
 const decision = ref<'APPROVE' | 'REJECT'>('APPROVE');
 const reviewNote = ref('');
+const revisedWeight = ref<string>('');
 const modalError = ref('');
 const submittingReview = ref(false);
 
@@ -393,10 +399,26 @@ const filteredRequests = computed(() => {
   });
 });
 
+function formatWeightLabel(w?: string | null): string {
+  switch (w) {
+    case 'LOW':
+      return 'Low (5 poin)';
+    case 'MEDIUM':
+      return 'Medium (10 poin)';
+    case 'HIGH':
+      return 'High (20 poin)';
+    case 'VERY_HIGH':
+      return 'Very High (30 poin)';
+    default:
+      return 'Medium (10 poin)';
+  }
+}
+
 function openReviewModal(item: CorrectionRequestItem, choice: 'APPROVE' | 'REJECT') {
   selectedRequest.value = item;
   decision.value = choice;
   reviewNote.value = choice === 'APPROVE' ? 'Disetujui sesuai kondisi faktual lapangan' : '';
+  revisedWeight.value = '';
   modalError.value = '';
   isReviewModalOpen.value = true;
 }
@@ -405,6 +427,7 @@ function closeReviewModal() {
   if (submittingReview.value) return;
   isReviewModalOpen.value = false;
   selectedRequest.value = null;
+  revisedWeight.value = '';
   modalError.value = '';
 }
 
@@ -427,6 +450,11 @@ async function submitReview() {
       body: JSON.stringify({
         decision: decision.value,
         reviewNote: trimmed,
+        ...(decision.value === 'APPROVE' &&
+        selectedRequest.value.classification === 'MATERIAL' &&
+        revisedWeight.value
+          ? { revisedWeight: revisedWeight.value }
+          : {}),
       }),
     });
 
@@ -779,6 +807,30 @@ onMounted(() => {
               <span class="sum-label">Alasan Pemohon</span>
               <p>{{ selectedRequest.reason }}</p>
             </div>
+          </div>
+
+          <div
+            v-if="decision === 'APPROVE' && selectedRequest.classification === 'MATERIAL'"
+            class="form-group"
+          >
+            <label for="revisedWeightSelect">Revisi Bobot Tugas (Opsional)</label>
+            <select
+              id="revisedWeightSelect"
+              v-model="revisedWeight"
+              data-testid="revised-weight-select"
+              class="form-select"
+            >
+              <option value="">
+                Tetap ({{ formatWeightLabel(selectedRequest.targetCommitment.approvedWeight || selectedRequest.targetCommitment.weight) }}) — Tidak Mengubah Bobot
+              </option>
+              <option value="LOW">Low — 5 poin</option>
+              <option value="MEDIUM">Medium — 10 poin</option>
+              <option value="HIGH">High — 20 poin</option>
+              <option value="VERY_HIGH">Very High — 30 poin</option>
+            </select>
+            <p class="field-hint">
+              Isi hanya jika perubahan isi tugas juga mengubah tingkat kesulitannya. Selisih poin akan dihitung ulang otomatis.
+            </p>
           </div>
 
           <div class="form-group">
@@ -1392,7 +1444,8 @@ h1 {
 label { font-size: 12.5px; font-weight: 700; display: block; margin-bottom: 6px; }
 .req { color: #991B1B; }
 
-textarea {
+textarea,
+.form-select {
   width: 100%;
   padding: 8px 12px;
   border: 1px solid #DCE7E2;
@@ -1400,7 +1453,19 @@ textarea {
   font-size: 13px;
   box-sizing: border-box;
   font-family: inherit;
+  background: #FFFFFF;
+  color: #0E211B;
+}
+
+textarea {
   resize: vertical;
+}
+
+.field-hint {
+  margin: 5px 0 0;
+  font-size: 11.5px;
+  color: #5C6E68;
+  line-height: 1.4;
 }
 
 .modal-char-counter {

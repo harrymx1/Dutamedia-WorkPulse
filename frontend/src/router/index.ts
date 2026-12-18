@@ -39,6 +39,7 @@ import ExecutiveReportsView from '../views/reports/ExecutiveReportsView.vue';
 import WorkWeightExamplesView from '../views/points/WorkWeightExamplesView.vue';
 import PointReviewsView from '../views/points/PointReviewsView.vue';
 import MyPointsView from '../views/points/MyPointsView.vue';
+import TeamPointsRecapView from '../views/points/TeamPointsRecapView.vue';
 import AdminUserInvitationView from '../views/admin/AdminUserInvitationView.vue';
 import ErrorPageView from '../views/system/ErrorPageView.vue';
 
@@ -245,6 +246,17 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: true,
       roles: ['SUPERVISOR', 'HEAD', 'HRGA', 'CEO_MANAGEMENT'],
       allowTemporaryReviewer: true,
+      allowSubordinates: true,
+    },
+  },
+  {
+    path: '/points/team-recap',
+    name: 'team-points-recap',
+    component: TeamPointsRecapView,
+    meta: {
+      requiresAuth: true,
+      roles: ALL_MANAGERIAL,
+      allowProjectLead: true,
     },
   },
   {
