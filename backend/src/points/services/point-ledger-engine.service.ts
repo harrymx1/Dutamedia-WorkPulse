@@ -76,6 +76,21 @@ function getWorkWeightLabel(w: WorkWeight | string): string {
   }
 }
 
+function formatOutcomeLabelId(outcome?: CommitmentOutcome | string | null): string {
+  switch (outcome) {
+    case CommitmentOutcome.COMPLETED:
+      return 'Selesai';
+    case CommitmentOutcome.PARTIALLY_COMPLETED:
+      return 'Sebagian';
+    case CommitmentOutcome.NOT_COMPLETED:
+      return 'Belum Selesai';
+    case CommitmentOutcome.CANCELLED:
+      return 'Dibatalkan';
+    default:
+      return '-';
+  }
+}
+
 export interface TaskOutputPointComputation {
   baseSourceType: PointSourceType;
   basePointsDelta: number;
@@ -1475,6 +1490,7 @@ export class PointLedgerEngineService {
           reasonNote:
             params.weightReviewNote?.trim() ||
             `Bobot tugas ditetapkan ${getWorkWeightLabel(finalWeight)} (${calc.basePointsDelta >= 0 ? '+' : ''}${calc.basePointsDelta} poin).`,
+          changeSummaryLabel: `${formatOutcomeLabelId(task.outcome)} · Bobot ${getWorkWeightLabel(finalWeight)}`,
           reviewerUserId: params.reviewerUserId,
           now,
         });
@@ -1492,6 +1508,7 @@ export class PointLedgerEngineService {
           projectCode,
           reasonCategory: 'PRIORITY_HIGH_COMPLETED',
           reasonNote: `Bonus Prioritas Tinggi mengikuti bobot final ${getWorkWeightLabel(finalWeight)}.`,
+          changeSummaryLabel: `Bonus Prioritas Tinggi · Bobot ${getWorkWeightLabel(finalWeight)}`,
           reviewerUserId: params.reviewerUserId,
           now,
         });
@@ -1567,6 +1584,7 @@ export class PointLedgerEngineService {
       projectCode: string | null;
       reasonCategory: string;
       reasonNote: string;
+      changeSummaryLabel?: string;
       reviewerUserId: string;
       now: Date;
       rejectWhenZero?: boolean;
@@ -1620,8 +1638,29 @@ export class PointLedgerEngineService {
 
     // Jika sebelumnya sudah APPROVED lalu direvisi (mis. Koreksi Material K-05 atau revisi susulan):
     if (existing.status === PointLedgerStatus.APPROVED) {
-      const diff = params.targetDelta - Number(existing.pointsDelta || 0);
+      const priorReversals = tx?.pointLedgerEntry?.findMany
+        ? await tx.pointLedgerEntry.findMany({
+            where: {
+              reversedEntryId: existing.id,
+              status: PointLedgerStatus.APPROVED,
+            },
+            select: { pointsDelta: true },
+          })
+        : [];
+      const currentNetPoints =
+        Number(existing.pointsDelta || 0) +
+        (priorReversals || []).reduce(
+          (acc: number, r: any) => acc + Number(r.pointsDelta || 0),
+          0,
+        );
+      const diff = params.targetDelta - currentNetPoints;
       if (diff === 0) return;
+
+      const prevStr = `${currentNetPoints >= 0 ? '+' : ''}${currentNetPoints}`;
+      const nextStr = `${params.targetDelta >= 0 ? '+' : ''}${params.targetDelta}`;
+      const diffStr = `${diff >= 0 ? '+' : ''}${diff}`;
+      const summaryPart = params.changeSummaryLabel ? ` (${params.changeSummaryLabel})` : '';
+
       await this.recordLedgerEntryIdempotent(tx, {
         userId: params.userId,
         workDateStr: params.workDateStr,
@@ -1634,7 +1673,7 @@ export class PointLedgerEngineService {
         status: PointLedgerStatus.APPROVED,
         projectCode: params.projectCode,
         reasonCategory: params.reasonCategory,
-        reasonNote: `Penyesuaian selisih poin (${diff >= 0 ? '+' : ''}${diff}): ${params.reasonNote}`,
+        reasonNote: `Penyesuaian selisih poin (${diffStr}): sebelumnya ${prevStr} poin → baru ${nextStr} poin${summaryPart}. ${params.reasonNote}`,
         actorUserId: params.reviewerUserId,
         approvedByUserId: params.reviewerUserId,
         approvedAt: params.now,

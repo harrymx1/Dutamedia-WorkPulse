@@ -2205,10 +2205,40 @@ onUnmounted(() => {
                 Disiplin Check-In tepat waktu: +{{ activePointSystem.disciplineOnTimePoints }}/hari · Blocker PIC: +{{ activePointSystem.blockerBasePoints.LOW }}/+{{ activePointSystem.blockerBasePoints.MEDIUM }}/+{{ activePointSystem.blockerBasePoints.HIGH }}/+{{ activePointSystem.blockerBasePoints.CRITICAL }}.
               </div>
             </div>
+
+            <div class="param-item" data-testid="point-system-penalties-card">
+              <div class="param-item-header">
+                <span class="param-title">Aturan Pengurangan Poin (-)</span>
+                <span class="badge badge-danger">Keterlambatan &amp; Pelanggaran</span>
+              </div>
+              <div class="param-value-box">
+                <span class="param-value text-sm-val">
+                  Tidak Lapor -{{ activePointSystem.penaltyNoSubmissionOneSession }}/-{{ activePointSystem.penaltyNoSubmissionFullDay }} · Berlanjut -{{ activePointSystem.penaltyCarryOverPerDay }}/hr · Risiko -{{ activePointSystem.penaltyHiddenRiskTeam }}/-{{ activePointSystem.penaltyHiddenRiskCritical }} · Integritas -{{ activePointSystem.penaltyFakeOrSplitManipulation }}
+                </span>
+              </div>
+              <div class="param-desc">
+                Tidak Lapor ke-1 = 0 (pengingat). Blocker lewat batas waktu (1x/tiket): Low -{{ activePointSystem.penaltyBlockerSlaBreach.LOW }} · Med -{{ activePointSystem.penaltyBlockerSlaBreach.MEDIUM }} · High -{{ activePointSystem.penaltyBlockerSlaBreach.HIGH }} · Crit -{{ activePointSystem.penaltyBlockerSlaBreach.CRITICAL }} · Jeda internal &gt;24 jam kerja: -{{ activePointSystem.penaltyBlockerInternalPauseOverdue }}.
+              </div>
+            </div>
+
+            <div class="param-item" data-testid="point-system-guardrails-card">
+              <div class="param-item-header">
+                <span class="param-title">Batas Pemeriksaan &amp; Wewenang Poin</span>
+                <span class="badge badge-info">Aturan Pengaman</span>
+              </div>
+              <div class="param-value-box">
+                <span class="param-value text-sm-val">
+                  Maks. {{ activePointSystem.maxSelfLowTasksBeforeReview }} Tugas Low/Hari · Atasan ±{{ activePointSystem.managerManualAdjustmentLimit }} · PM ±{{ activePointSystem.pmProjectAdjustmentLimit }}
+                </span>
+              </div>
+              <div class="param-desc">
+                Tugas Low buatan sendiri ke-{{ activePointSystem.maxSelfLowTasksBeforeReview + 1 }}+ atau ≥{{ activePointSystem.sameTopicLowTasksThreshold }} topik sama wajib diperiksa atasan · Hak klarifikasi &amp; banding poin: {{ activePointSystem.disputeWindowWorkdays }} hari kerja.
+              </div>
+            </div>
           </div>
 
           <div class="policy-guidance">
-            <strong>Aturan Pengurangan Aktif:</strong> Tidak Lapor ke-2 dst. (1 sesi -{{ activePointSystem.penaltyNoSubmissionOneSession }} / seharian -{{ activePointSystem.penaltyNoSubmissionFullDay }}) · Tugas Berlanjut tanpa Blocker aktif (-{{ activePointSystem.penaltyCarryOverPerDay }}/hari) · Menyembunyikan Risiko (-{{ activePointSystem.penaltyHiddenRiskTeam }} Head / -{{ activePointSystem.penaltyHiddenRiskCritical }} + Direktur) · Bukti palsu / pecah bobot (-{{ activePointSystem.penaltyFakeOrSplitManipulation }}).
+            <strong>Keterbukaan Parameter:</strong> Seluruh angka poin, bonus, target, dan pengurangan di atas dapat diperbarui melalui tombol <strong>Ubah Pengaturan</strong> tanpa mengubah kode dan tidak mengubah catatan poin hari yang sudah lewat.
           </div>
         </div>
       </section>

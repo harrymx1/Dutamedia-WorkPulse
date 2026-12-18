@@ -835,4 +835,109 @@ describe('PointLedgerEngineService (Fase 3.3)', () => {
       ).toBe(false);
     });
   });
+
+  describe('Rincian Selisih Poin Koreksi Material & Koreksi Berulang (K-05)', () => {
+    it('mencantumkan rincian sebelumnya -> baru pada catatan selisih (-4 saat Medium Selesai menjadi High Sebagian) dan menghitung akurat pada koreksi ke-2 (+14 saat kembali High Selesai)', async () => {
+      // Seed entri awal sudah APPROVED (+10: Medium Selesai)
+      const originalEntry = {
+        id: 'le-orig-1',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-18'),
+        periodMonth: '2026-12',
+        sourceType: PointSourceType.OUTPUT_BASE,
+        sourceEntityType: 'commitments',
+        sourceEntityId: 'c-mat-1',
+        chainRootId: 'c-mat-1',
+        idempotencyKey: 'task-base:commitments:c-mat-1',
+        pointsDelta: 10,
+        status: PointLedgerStatus.APPROVED,
+      };
+      prismaMock._ledgerStore.push(originalEntry);
+
+      prismaMock.pointLedgerEntry.findMany.mockImplementation(async ({ where }: any) => {
+        if (where?.reversedEntryId) {
+          return prismaMock._ledgerStore.filter(
+            (e: any) =>
+              e.reversedEntryId === where.reversedEntryId &&
+              e.status === PointLedgerStatus.APPROVED,
+          );
+        }
+        return [];
+      });
+
+      // Koreksi 1: berubah jadi PARTIALLY_COMPLETED (Sebagian) + revisi bobot HIGH (+6) -> selisih -4
+      prismaMock.commitment.findUnique.mockResolvedValue({
+        id: 'c-mat-1',
+        sequenceNo: 1,
+        taskText: 'Validasi endpoint laporan',
+        weight: WorkWeight.MEDIUM,
+        approvedWeight: WorkWeight.MEDIUM,
+        weightApprovalStatus: PointApprovalStatus.APPROVED,
+        priorityLevel: TaskPriorityLevel.NORMAL,
+        carryOverDaysCount: 0,
+        chainRootId: 'c-mat-1',
+        outcome: CommitmentOutcome.PARTIALLY_COMPLETED,
+        isOvertimeClaim: false,
+        isHolidayWorkClaim: false,
+        blockers: [],
+        dailyRecord: {
+          id: 'rec-mat-1',
+          userId: 'emp-1',
+          workDate: new Date('2026-12-18'),
+          orgContextSnapshot: { commitmentMeta: { 1: { projectCode: 'WP-CORE' } } },
+        },
+      });
+
+      await service.reconcileMaterialCorrectionPoints({
+        commitmentId: 'c-mat-1',
+        reviewerUserId: 'mgr-1',
+        revisedWeight: WorkWeight.HIGH,
+        reviewNote: 'Disetujui naik ke High sesuai lingkup baru',
+      });
+
+      const firstAdj = prismaMock._ledgerStore.find(
+        (e: any) => e.sourceType === PointSourceType.CORRECTION_REVERSAL,
+      );
+      expect(firstAdj?.pointsDelta).toBe(-4);
+      expect(firstAdj?.reasonNote).toContain('sebelumnya +10 poin → baru +6 poin (Sebagian · Bobot High)');
+
+      // Koreksi 2: status dikembalikan ke COMPLETED (Selesai) dengan bobot HIGH (+20) -> selisih dari +6 ke +20 = +14
+      clockMock.now.mockReturnValue(new Date('2026-12-18T11:00:00.000Z'));
+      prismaMock.commitment.findUnique.mockResolvedValue({
+        id: 'c-mat-1',
+        sequenceNo: 1,
+        taskText: 'Validasi endpoint laporan',
+        weight: WorkWeight.MEDIUM,
+        approvedWeight: WorkWeight.HIGH,
+        weightApprovalStatus: PointApprovalStatus.REVISED,
+        priorityLevel: TaskPriorityLevel.NORMAL,
+        carryOverDaysCount: 0,
+        chainRootId: 'c-mat-1',
+        outcome: CommitmentOutcome.COMPLETED,
+        isOvertimeClaim: false,
+        isHolidayWorkClaim: false,
+        blockers: [],
+        dailyRecord: {
+          id: 'rec-mat-1',
+          userId: 'emp-1',
+          workDate: new Date('2026-12-18'),
+          orgContextSnapshot: { commitmentMeta: { 1: { projectCode: 'WP-CORE' } } },
+        },
+      });
+
+      await service.reconcileMaterialCorrectionPoints({
+        commitmentId: 'c-mat-1',
+        reviewerUserId: 'mgr-1',
+        revisedWeight: WorkWeight.HIGH,
+        reviewNote: 'Sudah tuntas penuh setelah verifikasi akhir',
+      });
+
+      const reversals = prismaMock._ledgerStore.filter(
+        (e: any) => e.sourceType === PointSourceType.CORRECTION_REVERSAL,
+      );
+      expect(reversals).toHaveLength(2);
+      expect(reversals[1].pointsDelta).toBe(14);
+      expect(reversals[1].reasonNote).toContain('sebelumnya +6 poin → baru +20 poin (Selesai · Bobot High)');
+    });
+  });
 });
