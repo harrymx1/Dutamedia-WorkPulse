@@ -566,7 +566,7 @@ async function handleSeedStarter() {
                   <span v-if="!item.isActive" class="inactive-badge">Nonaktif</span>
                 </div>
                 <p v-if="item.hintNote" class="example-hint">
-                  Patokan bukti/hasil: {{ item.hintNote }}
+                  Contoh bukti: {{ item.hintNote }}
                 </p>
               </div>
               <div class="example-actions">
@@ -715,7 +715,7 @@ async function handleSeedStarter() {
           </div>
 
           <div class="form-group">
-            <label for="ex-hint">Patokan Hasil / Bukti (Opsional)</label>
+            <label for="ex-hint">Contoh Bukti Penyelesaian (Opsional)</label>
             <input
               id="ex-hint"
               v-model="form.hintNote"
