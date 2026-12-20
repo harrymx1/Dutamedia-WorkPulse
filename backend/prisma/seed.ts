@@ -94,7 +94,9 @@ async function main() {
   const todayDate = new Date(todayStr);
   const currentMonthStr = todayStr.slice(0, 7);
   const monthStartStr = `${currentMonthStr}-01`;
-  const monthStartDate = new Date(monthStartStr);
+  const [curYearNum, curMonthNum] = currentMonthStr.split('-').map(Number);
+  // Awal bulan sebelumnya agar filter bulan lalu di Rekap Poin Tim juga memiliki karyawan aktif
+  const monthStartDate = new Date(Date.UTC(curYearNum, curMonthNum - 2, 1));
 
   // Kata sandi standar untuk seluruh akun pengujian
   const defaultPasswordHash = await hashPassword('Password123!');

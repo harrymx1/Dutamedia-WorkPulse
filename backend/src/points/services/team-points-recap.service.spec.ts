@@ -169,6 +169,21 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
     expect(recap.rows[0].weightDistribution).toEqual({ LOW: 0, MEDIUM: 1, HIGH: 1, VERY_HIGH: 0 });
     expect(recap.summary.totalWeightDistribution).toEqual({ LOW: 0, MEDIUM: 1, HIGH: 1, VERY_HIGH: 1 });
 
+    // Filter kategori/pencarian yang menghasilkan 0 baris tetap mempertahankan adjustableEmployees bagi Head
+    prismaMock.organizationalAssignment.findFirst.mockResolvedValueOnce({
+      role: CanonicalRole.HEAD,
+      function: CanonicalFunction.Engineering,
+    });
+    const filteredEmpty = await service.getTeamPointsRecap('head-eng', {
+      periodMonth: '2026-12',
+      search: 'tidak-cocok-siapapun',
+    });
+    expect(filteredEmpty.rows).toHaveLength(0);
+    expect(filteredEmpty.adjustableEmployees.map((e: any) => e.fullName)).toEqual([
+      'Adi Pratama',
+      'Zara Putri',
+    ]);
+
     // Ekspor CSV tidak memiliki kolom Peringkat/#1
     const csvRes = await service.exportTeamPointsCsv('hrga-1', { periodMonth: '2026-12' });
     expect(csvRes.filename).toBe('rekap-poin-tim-2026-12.csv');

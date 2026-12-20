@@ -46,6 +46,14 @@ interface TeamRecapRow {
   canAdjustThisUser: boolean;
 }
 
+interface AdjustableEmployeeOption {
+  userId: string;
+  fullName: string;
+  jobTitle: string;
+  division: string;
+  divisionLabel: string;
+}
+
 interface TeamRecapResponse {
   periodMonth: string;
   isPeriodClosed: boolean;
@@ -63,6 +71,7 @@ interface TeamRecapResponse {
   };
   availableDivisions: Array<{ value: string; label: string }>;
   ledProjects: Array<{ projectCode: string; projectName: string }>;
+  adjustableEmployees?: AdjustableEmployeeOption[];
   capabilities: {
     canViewAllDivisions: boolean;
     canManualAdjust: boolean;
@@ -198,9 +207,20 @@ const adjustModal = ref<{
 // Modal Konfirmasi Tutup Buku Akhir Bulan
 const closeModalOpen = ref(false);
 
-const adjustableEmployees = computed(() =>
-  recap.value.rows.filter((r) => r.canAdjustThisUser),
-);
+const adjustableEmployees = computed<AdjustableEmployeeOption[]>(() => {
+  if (Array.isArray(recap.value.adjustableEmployees)) {
+    return recap.value.adjustableEmployees;
+  }
+  return recap.value.rows
+    .filter((r) => r.canAdjustThisUser)
+    .map((r) => ({
+      userId: r.userId,
+      fullName: r.fullName,
+      jobTitle: r.jobTitle,
+      division: r.division,
+      divisionLabel: r.divisionLabel,
+    }));
+});
 
 const canOpenAnyAdjustment = computed(
   () =>

@@ -425,12 +425,38 @@ export class TeamPointsRecapService {
     const categoryFilter = (params?.category || '').trim();
 
     const rows: any[] = [];
+    const adjustableEmployees: Array<{
+      userId: string;
+      fullName: string;
+      jobTitle: string;
+      division: string;
+      divisionLabel: string;
+    }> = [];
+
     for (const uid of userIds) {
       const org = userOrgMap.get(uid);
       const fullName = org?.user?.fullName || 'Karyawan';
       const jobTitle = org?.jobTitle || 'Karyawan';
       const division = org?.function || 'Engineering';
       const divisionLabel = formatCanonicalDivisionLabel(division);
+
+      const canAdjustThisUser =
+        uid !== actorUserId &&
+        ((scope.canManualAdjust &&
+          (scope.isDirector ||
+            (scope.isHead && scope.functionName === division) ||
+            scope.directSubordinateIds.has(uid))) ||
+          scope.canProjectAdjust);
+
+      if (canAdjustThisUser) {
+        adjustableEmployees.push({
+          userId: uid,
+          fullName,
+          jobTitle,
+          division,
+          divisionLabel,
+        });
+      }
 
       if (
         searchNorm &&
@@ -501,14 +527,6 @@ export class TeamPointsRecapService {
         continue;
       }
 
-      const canAdjustThisUser =
-        uid !== actorUserId &&
-        ((scope.canManualAdjust &&
-          (scope.isDirector ||
-            (scope.isHead && scope.functionName === division) ||
-            scope.directSubordinateIds.has(uid))) ||
-          scope.canProjectAdjust);
-
       rows.push({
         userId: uid,
         fullName,
@@ -533,6 +551,11 @@ export class TeamPointsRecapService {
 
     // WAJIB: Urut alfabetis Divisi -> Nama Karyawan (BUKAN peringkat skor #1, #2, #3!)
     rows.sort((a, b) => {
+      const divCmp = a.divisionLabel.localeCompare(b.divisionLabel, 'id');
+      if (divCmp !== 0) return divCmp;
+      return a.fullName.localeCompare(b.fullName, 'id');
+    });
+    adjustableEmployees.sort((a, b) => {
       const divCmp = a.divisionLabel.localeCompare(b.divisionLabel, 'id');
       if (divCmp !== 0) return divCmp;
       return a.fullName.localeCompare(b.fullName, 'id');
@@ -590,6 +613,7 @@ export class TeamPointsRecapService {
       },
       availableDivisions,
       ledProjects: scope.ledProjects,
+      adjustableEmployees,
       capabilities: {
         canViewAllDivisions: scope.canViewAllDivisions,
         canManualAdjust: scope.canManualAdjust,

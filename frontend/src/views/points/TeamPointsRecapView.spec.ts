@@ -171,4 +171,57 @@ describe('TeamPointsRecapView.vue (Fase 3.6 — Rekap Poin & Beban Kerja Tim)', 
     expect(closeCall).toBeDefined();
     expect(JSON.parse(closeCall![1].body).periodMonth).toBe('2026-12');
   });
+
+  it('tetap menampilkan tombol + Penyesuaian Poin Manual saat filter pencarian/kategori menghasilkan 0 baris selama adjustableEmployees masih tersedia', async () => {
+    apiClientMock.mockResolvedValue({
+      data: {
+        periodMonth: '2026-12',
+        isPeriodClosed: false,
+        lockedAt: null,
+        isTrialPeriod: true,
+        pendingClosingBlocker: { pendingManagerCount: 0, pendingDirectorCount: 0, totalPending: 0 },
+        summary: {
+          totalEmployees: 0,
+          categoryCounts: {
+            'Sangat Baik': 0,
+            Baik: 0,
+            'Perlu Pembinaan': 0,
+            'Di Bawah Standar': 0,
+            Dikecualikan: 0,
+          },
+          totalWeightDistribution: { LOW: 0, MEDIUM: 0, HIGH: 0, VERY_HIGH: 0 },
+        },
+        availableDivisions: [{ value: 'Engineering', label: 'Engineering' }],
+        ledProjects: [],
+        adjustableEmployees: [
+          {
+            userId: 'emp-1',
+            fullName: 'Adi Pratama',
+            jobTitle: 'Backend Developer',
+            division: 'Engineering',
+            divisionLabel: 'Engineering',
+          },
+        ],
+        capabilities: {
+          canViewAllDivisions: false,
+          canManualAdjust: true,
+          maxManualLimit: 30,
+          canProjectAdjust: false,
+          maxProjectLimit: 20,
+          canClosePeriod: false,
+        },
+        rows: [],
+      },
+    });
+
+    const wrapper = mount(TeamPointsRecapView, {
+      global: { stubs: { TopBar: true, ToastPopup: true, AccessLink: true } },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="open-manual-adjust-btn"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="open-manual-adjust-btn"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('#adj-user-select').text()).toContain('Adi Pratama');
+  });
 });
