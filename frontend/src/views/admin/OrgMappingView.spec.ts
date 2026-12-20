@@ -340,4 +340,96 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
     const sent = JSON.parse(String(postCall?.[1]?.body));
     expect(sent).not.toHaveProperty('pointTargetTier');
   });
+
+  it('places Intern/Kontrak badges below email in column 1, omits Karyawan Tetap label, and keeps column 2 free of employment status text', async () => {
+    const baseImpl = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, opts?: any) => {
+      if (url.includes('/v1/admin/organization/assignments')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: {
+              data: [
+                {
+                  id: 'asg-perm',
+                  userId: 'u-perm',
+                  jobTitle: 'Business Development Executive',
+                  role: 'EMPLOYEE',
+                  function: 'SalesEnablementPresales',
+                  employmentStatus: 'PERMANENT',
+                  directManagerId: null,
+                  effectiveDate: '2026-11-01',
+                  endDate: null,
+                  assignmentReason: 'Staf tetap',
+                  user: { id: 'u-perm', fullName: 'Bayu Santoso', email: 'sales.bd@dutamedia.com' },
+                  directManager: null,
+                },
+                {
+                  id: 'asg-contract',
+                  userId: 'u-contract',
+                  jobTitle: 'Frontend Developer',
+                  role: 'EMPLOYEE',
+                  function: 'Engineering',
+                  employmentStatus: 'CONTRACT',
+                  directManagerId: null,
+                  effectiveDate: '2026-11-01',
+                  endDate: '2027-06-30',
+                  assignmentReason: 'Staf kontrak',
+                  user: { id: 'u-contract', fullName: 'Nama Karyawan Kontrak yang Cukup Panjang', email: 'kontrak@dutamedia.com' },
+                  directManager: null,
+                },
+                {
+                  id: 'asg-intern',
+                  userId: 'u-intern',
+                  jobTitle: 'Finance Staff',
+                  role: 'EMPLOYEE',
+                  function: 'Finance',
+                  employmentStatus: 'INTERN',
+                  directManagerId: null,
+                  effectiveDate: '2026-11-01',
+                  endDate: '2027-03-20',
+                  assignmentReason: 'Peserta magang',
+                  user: { id: 'u-intern', fullName: 'Nisa Amelia', email: 'intern.finance@dutamedia.com' },
+                  directManager: null,
+                },
+              ],
+            },
+          }),
+        });
+      }
+      return baseImpl(url, opts);
+    });
+
+    const wrapper = mount(OrgMappingView, {
+      global: { plugins: [router] },
+    });
+    await flushPromises();
+
+    const rows = wrapper.findAll('tbody tr');
+    expect(rows).toHaveLength(3);
+
+    // Kolom 2 tidak boleh memuat teks status kepegawaian
+    expect(wrapper.text()).not.toContain('Karyawan Tetap');
+    for (const row of rows) {
+      const col2 = row.findAll('td')[1];
+      expect(col2.text()).not.toContain('Intern');
+      expect(col2.text()).not.toContain('Kontrak');
+      expect(col2.text()).not.toContain('Karyawan Tetap');
+    }
+
+    // PERMANENT: tidak ada badge status di bawah email
+    expect(rows[0].findAll('td')[0].find('.user-status-badges').exists()).toBe(false);
+
+    // CONTRACT: badge Kontrak berada di dalam .user-status-badges setelah email
+    const contractCol1 = rows[1].findAll('td')[0];
+    expect(contractCol1.find('.user-status-badges .badge-contract').text()).toBe('Kontrak');
+    expect(contractCol1.find('.user-email-text + .user-status-badges').exists()).toBe(true);
+
+    // INTERN: badge Intern berada di dalam .user-status-badges setelah email
+    const internCol1 = rows[2].findAll('td')[0];
+    expect(internCol1.find('.user-status-badges .badge-intern').text()).toBe('Intern');
+    expect(internCol1.find('.user-email-text + .user-status-badges').exists()).toBe(true);
+  });
 });

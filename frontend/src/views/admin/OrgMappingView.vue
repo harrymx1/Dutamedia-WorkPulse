@@ -7,7 +7,6 @@ import { apiClient } from '../../api/client';
 import { formatDateWib, getTodayIsoWib } from '../../utils/dateTime';
 import {
   EMPLOYMENT_STATUS_OPTIONS,
-  formatEmploymentStatusLabel,
   isInternStatus,
   type EmploymentStatusCode,
 } from '../../utils/employmentStatus';
@@ -661,19 +660,19 @@ function showToast(msg: string, isError = false) {
             <tbody>
               <tr v-for="asg in filteredOrgAssignments" :key="asg.id">
                 <td>
-                  <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                    <strong class="user-name">{{ asg.user?.fullName || '-' }}</strong>
+                  <strong class="user-name">{{ asg.user?.fullName || '-' }}</strong>
+                  <span class="user-email-text mono-num">{{ asg.user?.email || '-' }}</span>
+                  <div
+                    v-if="isInternStatus(asg.employmentStatus) || asg.employmentStatus === 'CONTRACT'"
+                    class="user-status-badges"
+                  >
                     <span v-if="isInternStatus(asg.employmentStatus)" class="badge-intern">Intern</span>
                     <span v-else-if="asg.employmentStatus === 'CONTRACT'" class="badge-contract">Kontrak</span>
                   </div>
-                  <span class="user-email-text mono-num">{{ asg.user?.email || '-' }}</span>
                 </td>
                 <td>
                   <span class="role-badge">{{ formatRoleLabel(asg.role) }}</span>
                   <span class="job-title-text">{{ asg.jobTitle }}</span>
-                  <span style="display: block; font-size: 11px; color: var(--color-text-secondary);">
-                    {{ formatEmploymentStatusLabel(asg.employmentStatus) }}
-                  </span>
                 </td>
                 <td>
                   <span class="func-pill">{{ formatDivisionLabel(asg.function) }}</span>
@@ -1246,6 +1245,13 @@ function showToast(msg: string, isError = false) {
   font-size: 11.5px;
   color: var(--color-text-secondary);
   display: block;
+}
+
+.user-status-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
 }
 
 .role-badge {
