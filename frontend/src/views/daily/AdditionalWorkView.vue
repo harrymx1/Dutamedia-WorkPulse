@@ -1052,8 +1052,11 @@ onMounted(() => {
                       v-model="formWeight"
                       :disabled="isFormDisabled"
                     />
-                    <span class="weight-opt-label">{{ opt.label }}</span>
-                    <span class="weight-opt-pts">+{{ getWorkWeightBasePoints(opt.value, pointSystem.basePoints) }}</span>
+                    <span class="weight-opt-top">
+                      <span class="weight-opt-label">{{ opt.label }}</span>
+                      <span class="weight-opt-pts">+{{ getWorkWeightBasePoints(opt.value, pointSystem.basePoints) }}</span>
+                    </span>
+                    <span class="weight-opt-desc">{{ opt.shortDesc }}</span>
                   </label>
                 </div>
               </div>
@@ -1088,7 +1091,7 @@ onMounted(() => {
                       :disabled="isFormDisabled || isOperationalIncidentSelected"
                     />
                     <span class="priority-opt-title">Normal</span>
-                    <span class="priority-opt-sub">Poin dasar</span>
+                    <span class="priority-opt-sub">Pekerjaan harian reguler · Poin dasar</span>
                   </label>
                   <label
                     class="priority-option-card high"
@@ -1112,7 +1115,7 @@ onMounted(() => {
                       "
                     />
                     <span class="priority-opt-title">Prioritas Tinggi</span>
-                    <span class="priority-opt-sub">+{{ getPriorityBonusPoints(formWeight, 'HIGH', pointSystem) }} jika tuntas</span>
+                    <span class="priority-opt-sub">Pekerjaan mendesak · +{{ getPriorityBonusPoints(formWeight, 'HIGH', pointSystem) }} poin jika tuntas</span>
                   </label>
                 </div>
               </div>
@@ -2385,17 +2388,19 @@ select.input-control {
 }
 
 .weight-priority-grid {
-  display: grid;
-  grid-template-columns: 1.35fr 1fr;
-  gap: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 4px;
 }
 
 .label-with-link {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 6px;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
 }
 
 .label-with-link .form-label {
@@ -2403,17 +2408,33 @@ select.input-control {
 }
 
 .btn-inline-examples {
-  background: none;
-  border: none;
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid #b7dfd0;
+  background: #f2faf6;
   color: var(--color-brand-primary);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  text-decoration: underline;
+  text-decoration: none;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.btn-inline-examples:hover {
+  background: #e6f4ee;
+  border-color: var(--color-brand-primary);
 }
 
 .priority-hint-inline {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border-subtle);
   font-size: 11.5px;
   font-weight: 600;
   color: var(--color-text-secondary);
@@ -2422,23 +2443,49 @@ select.input-control {
 .weight-options {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
 }
 
-.weight-option-card,
+.weight-option-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 5px;
+  padding: 11px 14px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.weight-option-card:hover:not(.selected) {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-subtle);
+}
+
 .priority-option-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  padding: 9px 6px;
-  border: 1px solid var(--color-border-strong);
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
   cursor: pointer;
-  text-align: center;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.priority-option-card:hover:not(.selected):not(.disabled) {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-subtle);
 }
 
 .weight-option-card input,
@@ -2453,20 +2500,35 @@ select.input-control {
   border-color: var(--color-brand-primary);
 }
 
+.weight-opt-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
 .priority-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
 }
 
 .priority-option-card.selected {
-  background: #eef2ff;
-  border-color: #4f46e5;
+  background: #e6f4ee;
+  border-color: var(--color-brand-primary);
+}
+
+.priority-option-card.selected .priority-opt-title {
+  color: var(--color-brand-primary);
 }
 
 .priority-option-card.high.selected {
   background: #fff7ed;
   border-color: #ea580c;
+}
+
+.priority-option-card.high.selected .priority-opt-title {
+  color: #c2410c;
 }
 
 .priority-option-card.disabled {
@@ -2476,7 +2538,7 @@ select.input-control {
 
 .weight-opt-label,
 .priority-opt-title {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--color-text-primary);
 }
@@ -2484,12 +2546,28 @@ select.input-control {
 .weight-opt-pts {
   font-size: 11px;
   font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--color-surface-subtle);
   color: var(--color-brand-primary);
+  white-space: nowrap;
+}
+
+.weight-option-card.selected .weight-opt-pts {
+  background: var(--color-brand-primary);
+  color: #fff;
+}
+
+.weight-opt-desc {
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  line-height: 1.35;
 }
 
 .priority-opt-sub {
   font-size: 11px;
   color: var(--color-text-secondary);
+  line-height: 1.35;
 }
 
 .time-claim-box {
@@ -2614,15 +2692,15 @@ select.input-control {
   border: 1px solid #fca5a5;
 }
 
-@media (max-width: 820px) {
-  .weight-priority-grid {
-    grid-template-columns: 1fr;
+@media (max-width: 768px) {
+  .weight-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 520px) {
-  .weight-options {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .priority-options {
+    grid-template-columns: 1fr;
   }
 }
 </style>
