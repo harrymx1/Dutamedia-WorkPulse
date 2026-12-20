@@ -2138,102 +2138,200 @@ onUnmounted(() => {
           </div>
         </div>
         <div class="policy-body">
-          <div class="params-grid">
-            <div class="param-item">
-              <div class="param-item-header">
-                <span class="param-title">Mode Validasi Bobot Aktif</span>
+          <div class="point-system-grid">
+            <!-- Kartu 1: Mode Validasi Bobot Aktif -->
+            <div class="ps-card">
+              <div class="ps-card-head">
+                <span class="ps-card-title">Mode Validasi Bobot Aktif</span>
                 <span class="badge badge-ontime">
                   {{ activePointSystem.isTrialPeriod ? 'Masa Uji Coba 1 Bulan' : 'Berlaku Resmi' }}
                 </span>
               </div>
-              <div class="param-value-box">
-                <span class="param-value text-sm-val">
+              <div class="ps-highlight">
+                <span class="ps-highlight-text">
                   {{
                     activePointSystem.validationMode === 'MODE_2_AI'
-                      ? 'Mode 2 · Rekomendasi AI'
-                      : 'Mode 1 · Persetujuan Atasan'
+                      ? 'Mode 2 — Rekomendasi AI'
+                      : 'Mode 1 — Persetujuan Atasan'
                   }}
                 </span>
               </div>
-              <div class="param-desc">
-                Mulai dihitung sejak {{ formatDateDisplay(activePointSystem.pointsEffectiveStartDate) }} · Tutup buku Hari Kerja ke-{{ activePointSystem.monthlyClosingWorkday }} bulan berikutnya.
-              </div>
+              <dl class="ps-kv-list">
+                <div class="ps-kv-row">
+                  <dt>Mulai Dihitung</dt>
+                  <dd>{{ formatDateDisplay(activePointSystem.pointsEffectiveStartDate) }}</dd>
+                </div>
+                <div class="ps-kv-row">
+                  <dt>Jadwal Tutup Buku</dt>
+                  <dd>Hari Kerja ke-{{ activePointSystem.monthlyClosingWorkday }} bulan berikut</dd>
+                </div>
+              </dl>
             </div>
 
-            <div class="param-item">
-              <div class="param-item-header">
-                <span class="param-title">Target Poin Bulanan (Acuan 20 Hari)</span>
+            <!-- Kartu 2: Target Poin Bulanan -->
+            <div class="ps-card">
+              <div class="ps-card-head">
+                <span class="ps-card-title">Target Poin Bulanan</span>
                 <span class="badge badge-info">Otomatis Sesuai Libur</span>
               </div>
-              <div class="param-value-box">
-                <span class="param-value">
+              <div class="ps-highlight ps-highlight-num">
+                <span class="ps-big-num">
                   {{ activePointSystem.targetPointsJuniorIntern }} / {{ activePointSystem.targetPointsStaffSenior }}
                 </span>
-                <span class="param-unit">Poin / Bulan</span>
+                <span class="ps-unit">Poin / 20 Hari Kerja</span>
               </div>
-              <div class="param-desc">
-                Magang / Junior: {{ activePointSystem.targetPointsJuniorIntern }} · Staf / Senior: {{ activePointSystem.targetPointsStaffSenior }} · Lead / Head / PM: {{ activePointSystem.targetPointsLeadManagement }}.
-              </div>
+              <dl class="ps-kv-list">
+                <div class="ps-kv-row">
+                  <dt>Magang / Junior</dt>
+                  <dd class="mono">{{ activePointSystem.targetPointsJuniorIntern }} poin</dd>
+                </div>
+                <div class="ps-kv-row">
+                  <dt>Staf / Senior / Spesialis</dt>
+                  <dd class="mono">{{ activePointSystem.targetPointsStaffSenior }} poin</dd>
+                </div>
+                <div class="ps-kv-row">
+                  <dt>Lead / Manager / Head / PM</dt>
+                  <dd class="mono">{{ activePointSystem.targetPointsLeadManagement }} poin</dd>
+                </div>
+              </dl>
             </div>
 
-            <div class="param-item">
-              <div class="param-item-header">
-                <span class="param-title">Poin Dasar Hasil Kerja</span>
+            <!-- Kartu 3: Poin Dasar & Cicilan Sebagian -->
+            <div class="ps-card">
+              <div class="ps-card-head">
+                <span class="ps-card-title">Poin Dasar Hasil Kerja</span>
                 <span class="badge badge-info">4 Bobot Resmi</span>
               </div>
-              <div class="param-value-box">
-                <span class="param-value text-sm-val">
-                  Low +{{ activePointSystem.basePoints.LOW }} · Med +{{ activePointSystem.basePoints.MEDIUM }} · High +{{ activePointSystem.basePoints.HIGH }} · Very High +{{ activePointSystem.basePoints.VERY_HIGH }}
-                </span>
-              </div>
-              <div class="param-desc">
-                Cicilan Sebagian H1/H2: Low {{ activePointSystem.partialInstallments.LOW.join('+') }} · Med {{ activePointSystem.partialInstallments.MEDIUM.join('+') }} · High {{ activePointSystem.partialInstallments.HIGH.join('+') }} · Very High {{ activePointSystem.partialInstallments.VERY_HIGH.join('+') }}.
-              </div>
-            </div>
-
-            <div class="param-item">
-              <div class="param-item-header">
-                <span class="param-title">Bonus Prioritas, Disiplin, &amp; Tambahan Waktu</span>
-                <span class="badge badge-ontime">Wajib Persetujuan Atasan</span>
-              </div>
-              <div class="param-value-box">
-                <span class="param-value text-sm-val">
-                  Prioritas +{{ activePointSystem.priorityBonusLowMedium }}/+{{ activePointSystem.priorityBonusHighVeryHigh }} · Lembur +{{ activePointSystem.overtimeBonusPoints }} · Tgl Merah +{{ activePointSystem.holidayWorkBonusPoints }}
-                </span>
-              </div>
-              <div class="param-desc">
-                Disiplin Check-In tepat waktu: +{{ activePointSystem.disciplineOnTimePoints }}/hari · Blocker PIC: +{{ activePointSystem.blockerBasePoints.LOW }}/+{{ activePointSystem.blockerBasePoints.MEDIUM }}/+{{ activePointSystem.blockerBasePoints.HIGH }}/+{{ activePointSystem.blockerBasePoints.CRITICAL }}.
-              </div>
-            </div>
-
-            <div class="param-item" data-testid="point-system-penalties-card">
-              <div class="param-item-header">
-                <span class="param-title">Aturan Pengurangan Poin (-)</span>
-                <span class="badge badge-danger">Keterlambatan &amp; Pelanggaran</span>
-              </div>
-              <div class="param-value-box">
-                <span class="param-value text-sm-val">
-                  Tidak Lapor -{{ activePointSystem.penaltyNoSubmissionOneSession }}/-{{ activePointSystem.penaltyNoSubmissionFullDay }} · Berlanjut -{{ activePointSystem.penaltyCarryOverPerDay }}/hr · Risiko -{{ activePointSystem.penaltyHiddenRiskTeam }}/-{{ activePointSystem.penaltyHiddenRiskCritical }} · Integritas -{{ activePointSystem.penaltyFakeOrSplitManipulation }}
-                </span>
-              </div>
-              <div class="param-desc">
-                Tidak Lapor ke-1 = 0 (pengingat). Blocker lewat batas waktu (1x/tiket): Low -{{ activePointSystem.penaltyBlockerSlaBreach.LOW }} · Med -{{ activePointSystem.penaltyBlockerSlaBreach.MEDIUM }} · High -{{ activePointSystem.penaltyBlockerSlaBreach.HIGH }} · Crit -{{ activePointSystem.penaltyBlockerSlaBreach.CRITICAL }} · Jeda internal &gt;24 jam kerja: -{{ activePointSystem.penaltyBlockerInternalPauseOverdue }}.
+              <div class="ps-weight-table" aria-label="Tabel poin dasar dan cicilan sebagian">
+                <div class="ps-wt-head">
+                  <span>Bobot</span>
+                  <span class="align-right">Selesai</span>
+                  <span class="align-right">Cicilan H1 / H2</span>
+                </div>
+                <div class="ps-wt-row">
+                  <span class="ps-wt-name">Low</span>
+                  <span class="ps-wt-val mono positive">+{{ activePointSystem.basePoints.LOW }}</span>
+                  <span class="ps-wt-part mono">{{ activePointSystem.partialInstallments.LOW.join(' + ') }}</span>
+                </div>
+                <div class="ps-wt-row">
+                  <span class="ps-wt-name">Medium</span>
+                  <span class="ps-wt-val mono positive">+{{ activePointSystem.basePoints.MEDIUM }}</span>
+                  <span class="ps-wt-part mono">{{ activePointSystem.partialInstallments.MEDIUM.join(' + ') }}</span>
+                </div>
+                <div class="ps-wt-row">
+                  <span class="ps-wt-name">High</span>
+                  <span class="ps-wt-val mono positive">+{{ activePointSystem.basePoints.HIGH }}</span>
+                  <span class="ps-wt-part mono">{{ activePointSystem.partialInstallments.HIGH.join(' + ') }}</span>
+                </div>
+                <div class="ps-wt-row">
+                  <span class="ps-wt-name">Very High</span>
+                  <span class="ps-wt-val mono positive">+{{ activePointSystem.basePoints.VERY_HIGH }}</span>
+                  <span class="ps-wt-part mono">{{ activePointSystem.partialInstallments.VERY_HIGH.join(' + ') }}</span>
+                </div>
               </div>
             </div>
 
-            <div class="param-item" data-testid="point-system-guardrails-card">
-              <div class="param-item-header">
-                <span class="param-title">Batas Pemeriksaan &amp; Wewenang Poin</span>
+            <!-- Kartu 4: Bonus Prioritas, Disiplin, & Tambahan Waktu -->
+            <div class="ps-card">
+              <div class="ps-card-head">
+                <span class="ps-card-title">Bonus, Disiplin, &amp; Blocker</span>
+                <span class="badge badge-ontime">Persetujuan Atasan</span>
+              </div>
+              <dl class="ps-kv-list">
+                <div class="ps-kv-row">
+                  <dt>Prioritas Tinggi (Low / Med)</dt>
+                  <dd class="mono positive">+{{ activePointSystem.priorityBonusLowMedium }}</dd>
+                </div>
+                <div class="ps-kv-row">
+                  <dt>Prioritas Tinggi (High / Very High)</dt>
+                  <dd class="mono positive">+{{ activePointSystem.priorityBonusHighVeryHigh }}</dd>
+                </div>
+                <div class="ps-kv-row">
+                  <dt>Lembur / Kerja Tanggal Merah</dt>
+                  <dd class="mono positive">+{{ activePointSystem.overtimeBonusPoints }} / +{{ activePointSystem.holidayWorkBonusPoints }}</dd>
+                </div>
+                <div class="ps-kv-row">
+                  <dt>Disiplin Laporan Tepat Waktu</dt>
+                  <dd class="mono positive">+{{ activePointSystem.disciplineOnTimePoints }} / hari</dd>
+                </div>
+                <div class="ps-kv-row">
+                  <dt>Blocker PIC (L / M / H / Crit)</dt>
+                  <dd class="mono positive">
+                    +{{ activePointSystem.blockerBasePoints.LOW }} / +{{ activePointSystem.blockerBasePoints.MEDIUM }} / +{{ activePointSystem.blockerBasePoints.HIGH }} / +{{ activePointSystem.blockerBasePoints.CRITICAL }}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <!-- Kartu 5: Aturan Pengurangan Poin (-) -->
+            <div class="ps-card" data-testid="point-system-penalties-card">
+              <div class="ps-card-head">
+                <span class="ps-card-title">Aturan Pengurangan Poin (-)</span>
+                <span class="badge badge-danger">Pelanggaran &amp; Telat</span>
+              </div>
+              <dl class="ps-kv-list">
+                <div class="ps-kv-row">
+                  <dt>Tidak Lapor ke-2 dst. (1 sesi / penuh)</dt>
+                  <dd class="mono negative">
+                    -{{ activePointSystem.penaltyNoSubmissionOneSession }} / -{{ activePointSystem.penaltyNoSubmissionFullDay }}
+                  </dd>
+                </div>
+                <div class="ps-kv-row">
+                  <dt>Tugas Berlanjut tanpa Blocker</dt>
+                  <dd class="mono negative">-{{ activePointSystem.penaltyCarryOverPerDay }} / hari</dd>
+                </div>
+                <div class="ps-kv-row">
+                  <dt>Sembunyikan Risiko (Head / Direktur)</dt>
+                  <dd class="mono negative">
+                    -{{ activePointSystem.penaltyHiddenRiskTeam }} / -{{ activePointSystem.penaltyHiddenRiskCritical }}
+                  </dd>
+                </div>
+                <div class="ps-kv-row">
+                  <dt>Bukti Palsu / Pecah Bobot</dt>
+                  <dd class="mono negative">-{{ activePointSystem.penaltyFakeOrSplitManipulation }}</dd>
+                </div>
+                <div class="ps-kv-row">
+                  <dt>Blocker Lewat Batas (L / M / H / C)</dt>
+                  <dd class="mono negative">
+                    -{{ activePointSystem.penaltyBlockerSlaBreach.LOW }} / -{{ activePointSystem.penaltyBlockerSlaBreach.MEDIUM }} / -{{ activePointSystem.penaltyBlockerSlaBreach.HIGH }} / -{{ activePointSystem.penaltyBlockerSlaBreach.CRITICAL }}
+                  </dd>
+                </div>
+                <div class="ps-kv-row">
+                  <dt>Jeda Internal &gt;24 Jam Kerja</dt>
+                  <dd class="mono negative">-{{ activePointSystem.penaltyBlockerInternalPauseOverdue }}</dd>
+                </div>
+              </dl>
+              <div class="ps-card-footnote">Catatan: Tidak Lapor ke-1 dalam sebulan = 0 poin (pengingat).</div>
+            </div>
+
+            <!-- Kartu 6: Batas Pemeriksaan & Wewenang Poin -->
+            <div class="ps-card" data-testid="point-system-guardrails-card">
+              <div class="ps-card-head">
+                <span class="ps-card-title">Batas Pemeriksaan &amp; Wewenang</span>
                 <span class="badge badge-info">Aturan Pengaman</span>
               </div>
-              <div class="param-value-box">
-                <span class="param-value text-sm-val">
-                  Maks. {{ activePointSystem.maxSelfLowTasksBeforeReview }} Tugas Low/Hari · Atasan ±{{ activePointSystem.managerManualAdjustmentLimit }} · PM ±{{ activePointSystem.pmProjectAdjustmentLimit }}
-                </span>
-              </div>
-              <div class="param-desc">
-                Tugas Low buatan sendiri ke-{{ activePointSystem.maxSelfLowTasksBeforeReview + 1 }}+ atau ≥{{ activePointSystem.sameTopicLowTasksThreshold }} topik sama wajib diperiksa atasan · Hak klarifikasi &amp; banding poin: {{ activePointSystem.disputeWindowWorkdays }} hari kerja.
-              </div>
+              <dl class="ps-kv-list">
+                <div class="ps-kv-row">
+                  <dt>Batas Tugas Low Mandiri</dt>
+                  <dd class="mono">Maks. {{ activePointSystem.maxSelfLowTasksBeforeReview }} / hari</dd>
+                </div>
+                <div class="ps-kv-row">
+                  <dt>Wajib Cek Atasan</dt>
+                  <dd>Ke-{{ activePointSystem.maxSelfLowTasksBeforeReview + 1 }}+ atau ≥{{ activePointSystem.sameTopicLowTasksThreshold }} topik sama</dd>
+                </div>
+                <div class="ps-kv-row">
+                  <dt>Penyesuaian Manual Atasan</dt>
+                  <dd class="mono">Maks. ±{{ activePointSystem.managerManualAdjustmentLimit }} poin</dd>
+                </div>
+                <div class="ps-kv-row">
+                  <dt>Kontribusi Proyek (PM)</dt>
+                  <dd class="mono">Maks. ±{{ activePointSystem.pmProjectAdjustmentLimit }} poin</dd>
+                </div>
+                <div class="ps-kv-row">
+                  <dt>Batas Klarifikasi &amp; Banding</dt>
+                  <dd class="mono">{{ activePointSystem.disputeWindowWorkdays }} hari kerja</dd>
+                </div>
+              </dl>
             </div>
           </div>
 
@@ -3432,6 +3530,11 @@ h1 {
 }
 
 .btn-section-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
   padding: 5px 12px;
   border-radius: 6px;
   border: 1px solid var(--color-brand-primary);
@@ -3439,9 +3542,16 @@ h1 {
   color: var(--color-brand-primary);
   font-size: 12px;
   font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
   transition: all 0.15s;
+}
+
+.btn-section-edit svg {
+  flex-shrink: 0;
+  display: block;
 }
 
 .btn-section-edit:hover {
@@ -3533,6 +3643,188 @@ h1 {
   font-size: 12px;
   color: var(--color-text-secondary);
   line-height: 1.5;
+}
+
+/* Seksi 8: Grid 3x2 Kartu Terstruktur Sistem Poin */
+.point-system-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.ps-card {
+  background: var(--color-canvas);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ps-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ps-card-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.ps-highlight {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 4px;
+}
+
+.ps-highlight-text {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--color-brand-primary);
+  line-height: 1.3;
+}
+
+.ps-big-num {
+  font-size: 24px;
+  font-weight: 800;
+  font-family: var(--font-mono);
+  color: var(--color-text-primary);
+  line-height: 1.15;
+}
+
+.ps-unit {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.ps-kv-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ps-kv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--color-border-subtle);
+  font-size: 12px;
+}
+
+.ps-kv-row dt {
+  margin: 0;
+  color: var(--color-text-secondary);
+  line-height: 1.35;
+}
+
+.ps-kv-row dd {
+  margin: 0;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ps-kv-row dd.mono,
+.ps-wt-row .mono {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.ps-kv-row dd.positive,
+.ps-wt-val.positive {
+  color: var(--color-brand-primary);
+}
+
+.ps-kv-row dd.negative {
+  color: var(--color-status-red-fg);
+}
+
+.ps-weight-table {
+  display: flex;
+  flex-direction: column;
+}
+
+.ps-wt-head,
+.ps-wt-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 0;
+}
+
+.ps-wt-head {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-bottom: 1px solid var(--color-border-subtle);
+  padding-top: 0;
+}
+
+.ps-wt-row {
+  border-bottom: 1px solid var(--color-border-subtle);
+  font-size: 12.5px;
+}
+
+.ps-wt-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.ps-wt-name {
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.ps-wt-val {
+  font-weight: 800;
+  text-align: right;
+  min-width: 34px;
+}
+
+.ps-wt-part {
+  color: var(--color-text-secondary);
+  font-weight: 600;
+  text-align: right;
+  min-width: 78px;
+}
+
+.align-right {
+  text-align: right;
+}
+
+.ps-card-footnote {
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+  padding-top: 6px;
+  border-top: 1px dashed var(--color-border-subtle);
+  line-height: 1.4;
+}
+
+@media (max-width: 1120px) {
+  .point-system-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .point-system-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Audit Section */

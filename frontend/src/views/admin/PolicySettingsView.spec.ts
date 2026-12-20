@@ -1262,11 +1262,11 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
 
     expect(wrapper.find('[data-testid="point-system-section"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="point-system-penalties-card"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="point-system-penalties-card"]').text()).toContain('Tidak Lapor -5/-10');
-    expect(wrapper.find('[data-testid="point-system-penalties-card"]').text()).toContain('Risiko -25/-50');
-    expect(wrapper.find('[data-testid="point-system-penalties-card"]').text()).toContain('Integritas -20');
+    expect(wrapper.find('[data-testid="point-system-penalties-card"]').text()).toContain('-5 / -10');
+    expect(wrapper.find('[data-testid="point-system-penalties-card"]').text()).toContain('-25 / -50');
+    expect(wrapper.find('[data-testid="point-system-penalties-card"]').text()).toContain('-20');
     expect(wrapper.find('[data-testid="point-system-guardrails-card"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="point-system-guardrails-card"]').text()).toContain('Maks. 5 Tugas Low/Hari');
+    expect(wrapper.find('[data-testid="point-system-guardrails-card"]').text()).toContain('Maks. 5 / hari');
     expect(wrapper.find('[data-testid="link-point-examples"]').attributes('href')).toBe('/point-examples');
     expect(wrapper.text()).toContain('8. Aturan Angka & Mode Sistem Poin Performa');
     expect(wrapper.text()).toContain('Mode: Mode 1 (Persetujuan Atasan)');
