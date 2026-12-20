@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { BookOpen, ChevronDown, ChevronUp } from 'lucide-vue-next';
 import {
   DEFAULT_POINT_SYSTEM_SUMMARY,
@@ -26,6 +26,13 @@ const props = withDefaults(
 
 const isExpanded = ref(props.defaultExpanded);
 const selectedTab = ref<WorkWeightKey>(props.activeWeight || 'MEDIUM');
+const panelRef = ref<HTMLElement | null>(null);
+const isHighlighted = ref(false);
+let highlightTimer: ReturnType<typeof setTimeout> | null = null;
+
+onUnmounted(() => {
+  if (highlightTimer) clearTimeout(highlightTimer);
+});
 
 watch(
   () => props.activeWeight,
@@ -57,13 +64,26 @@ function getPointsFor(w: WorkWeightKey): number {
 function focusWeight(w: WorkWeightKey) {
   selectedTab.value = w;
   isExpanded.value = true;
+  isHighlighted.value = true;
+  if (highlightTimer) clearTimeout(highlightTimer);
+  highlightTimer = setTimeout(() => {
+    isHighlighted.value = false;
+  }, 1600);
+  void nextTick(() => {
+    panelRef.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  });
 }
 
 defineExpose({ focusWeight, isExpanded, selectedTab });
 </script>
 
 <template>
-  <section class="panel weight-examples-panel" data-testid="division-weight-examples-panel">
+  <section
+    ref="panelRef"
+    class="panel weight-examples-panel"
+    :class="{ 'is-highlighted': isHighlighted }"
+    data-testid="division-weight-examples-panel"
+  >
     <div
       class="panel-head clickable"
       role="button"
@@ -145,6 +165,13 @@ defineExpose({ focusWeight, isExpanded, selectedTab });
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
   overflow: hidden;
+  scroll-margin-top: 84px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.panel.weight-examples-panel.is-highlighted {
+  border-color: var(--color-brand-primary);
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.16);
 }
 
 .panel-head {
