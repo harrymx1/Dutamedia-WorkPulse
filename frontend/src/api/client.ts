@@ -90,26 +90,34 @@ export async function apiClient<T = any>(
 
   if (!response.ok) {
     if (response.status === 429) {
-      const renderRouting = response.headers?.get?.('x-render-routing') || '';
-      const isRenderHibernating =
-        renderRouting.includes('hibernate') ||
-        (typeof responseBody === 'object' && responseBody?.message === 'Too Many Requests' && !responseBody?.statusCode) ||
-        responseBody === 'Too Many Requests';
+      const errCode =
+        responseBody && typeof responseBody === 'object'
+          ? responseBody?.error?.code
+          : undefined;
+      const rawMessage =
+        responseBody && typeof responseBody === 'object'
+          ? responseBody?.error?.message || responseBody?.message || ''
+          : '';
+      const isBackendRateLimit =
+        errCode === 'AUTH_RATE_LIMIT_EXCEEDED' ||
+        (typeof rawMessage === 'string' && rawMessage.includes('ThrottlerException'));
 
-      if (isRenderHibernating) {
+      if (isBackendRateLimit) {
         throw new ApiError({
-          code: 'SERVER_HIBERNATING',
+          code: 'AUTH_RATE_LIMIT_EXCEEDED',
           message:
-            'Server backend sedang bangun dari mode hening (Render hibernasi). Silakan beri jeda sekitar 20-30 detik sebelum mencoba kembali.',
+            (typeof rawMessage === 'string' && !rawMessage.includes('ThrottlerException') && rawMessage) ||
+            'Terlalu banyak percobaan masuk atau permintaan dalam waktu singkat. Demi keamanan sistem, silakan tunggu 1 menit sebelum mencoba kembali.',
           details: [],
           statusCode: 429,
         });
       }
 
+      // Status 429 tanpa format JSON resmi backend (mis. HTML/kosong dari Render saat baru deploy atau bangun tidur)
       throw new ApiError({
-        code: 'AUTH_RATE_LIMIT_EXCEEDED',
+        code: 'SERVER_HIBERNATING',
         message:
-          'Terlalu banyak percobaan masuk atau permintaan dalam waktu singkat. Demi keamanan sistem, silakan tunggu 1 menit sebelum mencoba kembali.',
+          'Server backend sedang bangun dari mode hening atau baru selesai memuat ulang. Silakan tunggu sekitar 15-20 detik lalu coba kembali.',
         details: [],
         statusCode: 429,
       });

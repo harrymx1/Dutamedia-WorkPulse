@@ -34,7 +34,7 @@ export class AuthController {
     default: {
       limit: process.env.AUTH_RATE_LIMIT
         ? Number(process.env.AUTH_RATE_LIMIT)
-        : 20,
+        : 60,
       ttl: 60000,
     },
   })

@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 import pinoHttp from 'pino-http';
@@ -9,7 +10,10 @@ import { createPinoHttpConfig } from './common/logging/pino-logger.config';
 const cookieParser = require('cookie-parser');
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // 0. Percayai 1 lapis proxy terdekat (Render / Nginx kantor) agar IP pembacaan rate-limit akurat tanpa celah spoofing
+  app.set('trust proxy', 1);
 
   // 1. HTTP Security Headers via Helmet (CSP, anti-clickjacking, no-sniff, HSTS)
   app.use(

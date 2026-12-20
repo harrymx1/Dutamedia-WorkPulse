@@ -29,7 +29,9 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
     ThrottlerModule.forRoot([
       {
         ttl: 60000,
-        limit: 100, // 100 requests per minute baseline across all API routes
+        limit: process.env.GLOBAL_RATE_LIMIT
+          ? Number(process.env.GLOBAL_RATE_LIMIT)
+          : 400, // 400 requests/min agar aman untuk 1 jaringan WiFi kantor saat jam sibuk pagi
       },
     ]),
     PrismaModule,
