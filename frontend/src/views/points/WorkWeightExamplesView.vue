@@ -158,7 +158,7 @@ async function loadData(divisionCode?: string) {
       : [];
     items.value = Array.isArray(payload.items) ? payload.items : [];
   } catch (err: any) {
-    showToast(err?.message || 'Gagal memuat daftar contoh bobot pekerjaan.', true);
+    showToast(err?.message || 'Gagal memuat daftar contoh bobot tugas.', true);
   } finally {
     loading.value = false;
   }
@@ -346,7 +346,7 @@ async function handleSeedStarter() {
 
 <template>
   <div class="admin-layout">
-    <TopBar breadcrumb="Management / Contoh Bobot Pekerjaan" />
+    <TopBar breadcrumb="Management / Contoh Bobot Tugas" />
 
     <ToastPopup
       :toast-message="toastMessage"
@@ -358,7 +358,7 @@ async function handleSeedStarter() {
     <main class="content-container">
       <div class="page-header">
         <div>
-          <h2>Daftar Contoh Bobot Pekerjaan per Divisi</h2>
+          <h2>Daftar Contoh Bobot Tugas per Divisi</h2>
           <p class="subtitle">
             Susun ±10 contoh pekerjaan nyata untuk setiap ukuran bobot (Low, Medium, High, Very High) agar karyawan mempunyai patokan jelas saat mengisi Komitmen Pagi &amp; Pekerjaan Tambahan.
           </p>

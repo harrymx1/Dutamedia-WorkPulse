@@ -12,6 +12,7 @@ import {
   UserStatus,
 } from '@prisma/client';
 import { toJakartaDateOnly } from '../common/time/date-only.util';
+import { resolveDefaultPointTargetTier } from '../organization/utils/point-target-tier.util';
 
 export interface UserDirectorySummary {
   total: number;
@@ -316,13 +317,21 @@ export class AdminUsersService {
 
       // Jika role/function disertakan, buat penugasan organisasi awal
       if (dto.role && dto.function) {
+        const finalJobTitle = dto.jobTitle || `${dto.function} Specialist`;
+        const finalRole =
+          targetEmploymentStatus === EmploymentStatus.INTERN ? CanonicalRole.EMPLOYEE : dto.role;
         await tx.organizationalAssignment.create({
           data: {
             userId: newUser.id,
-            jobTitle: dto.jobTitle || `${dto.function} Specialist`,
-            role: targetEmploymentStatus === EmploymentStatus.INTERN ? CanonicalRole.EMPLOYEE : dto.role,
+            jobTitle: finalJobTitle,
+            role: finalRole,
             function: dto.function,
             employmentStatus: targetEmploymentStatus,
+            pointTargetTier: resolveDefaultPointTargetTier(
+              finalRole,
+              targetEmploymentStatus,
+              finalJobTitle,
+            ),
             effectiveDate: today,
             endDate: dto.endDate ? new Date(dto.endDate) : null,
             assignmentReason: 'Initial Organizational Onboarding via Invitation',

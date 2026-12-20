@@ -295,22 +295,27 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
     ).rejects.toMatchObject({ status: 403 });
   });
 
-  it('menahan Tutup Buku Akhir Bulan (409) bila masih ada item pending (K-06) dan mengunci permanen bila 0 pending', async () => {
+  it('menolak Tutup Buku untuk bulan berjalan (400), menahan bulan lalu (409) bila masih ada item pending (K-06), dan mengunci permanen bila 0 pending setelah tanggal kunci', async () => {
     prismaMock.organizationalAssignment.findFirst.mockResolvedValue({
       role: CanonicalRole.HRGA,
       function: CanonicalFunction.HRGA,
     });
 
-    // Masih ada 2 item pending -> ditolak 409
-    prismaMock.pointLedgerEntry.count.mockResolvedValueOnce(2);
+    // Bulan berjalan (2026-12) belum berakhir -> ditolak 400
     await expect(
       service.closeMonthlyPeriod('hrga-1', { periodMonth: '2026-12' }),
+    ).rejects.toMatchObject({ status: 400 });
+
+    // Bulan lalu (2026-11) sudah melewati Hari Kerja ke-3 (2026-12-03), tapi masih ada 2 item pending -> ditolak 409
+    prismaMock.pointLedgerEntry.count.mockResolvedValueOnce(2);
+    await expect(
+      service.closeMonthlyPeriod('hrga-1', { periodMonth: '2026-11' }),
     ).rejects.toMatchObject({ status: 409 });
 
-    // 0 item pending -> berhasil dikunci
+    // Bulan lalu 0 item pending -> berhasil dikunci
     prismaMock.pointLedgerEntry.count.mockResolvedValueOnce(0);
-    const closed = await service.closeMonthlyPeriod('hrga-1', { periodMonth: '2026-12' });
+    const closed = await service.closeMonthlyPeriod('hrga-1', { periodMonth: '2026-11' });
     expect(closed.usersLocked).toBe(12);
-    expect(schedulerMock.lockMonthlyPointPeriod).toHaveBeenCalledWith('2026-12', 'hrga-1');
+    expect(schedulerMock.lockMonthlyPointPeriod).toHaveBeenCalledWith('2026-11', 'hrga-1');
   });
 });

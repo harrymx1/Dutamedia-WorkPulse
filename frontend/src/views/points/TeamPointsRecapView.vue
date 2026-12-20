@@ -58,6 +58,7 @@ interface TeamRecapResponse {
   periodMonth: string;
   isPeriodClosed: boolean;
   lockedAt: string | null;
+  autoClosingDate?: string | null;
   isTrialPeriod?: boolean;
   pendingClosingBlocker: {
     pendingManagerCount: number;
@@ -79,6 +80,7 @@ interface TeamRecapResponse {
     canProjectAdjust: boolean;
     maxProjectLimit: number;
     canClosePeriod: boolean;
+    canClosePeriodNow?: boolean;
   };
   rows: TeamRecapRow[];
 }
@@ -133,6 +135,7 @@ const recap = ref<TeamRecapResponse>({
   periodMonth: selectedMonth.value,
   isPeriodClosed: false,
   lockedAt: null,
+  autoClosingDate: null,
   isTrialPeriod: false,
   pendingClosingBlocker: {
     pendingManagerCount: 0,
@@ -159,6 +162,7 @@ const recap = ref<TeamRecapResponse>({
     canProjectAdjust: false,
     maxProjectLimit: 20,
     canClosePeriod: false,
+    canClosePeriodNow: false,
   },
   rows: [],
 });
@@ -443,7 +447,7 @@ onMounted(() => {
             <span>+ Penyesuaian Poin Manual</span>
           </button>
           <button
-            v-if="recap.capabilities.canClosePeriod && !recap.isPeriodClosed"
+            v-if="recap.capabilities.canClosePeriodNow && !recap.isPeriodClosed"
             type="button"
             class="btn btn-secondary btn-sm"
             data-testid="open-close-period-btn"
@@ -560,7 +564,13 @@ onMounted(() => {
         >
           <Lock v-if="recap.isPeriodClosed" :size="13" />
           <Clock v-else :size="13" />
-          <span>{{ recap.isPeriodClosed ? 'Sudah Tutup Buku' : 'Periode Berjalan' }}</span>
+          <span>{{
+            recap.isPeriodClosed
+              ? 'Sudah Tutup Buku'
+              : recap.autoClosingDate
+                ? `Periode Berjalan · Dikunci otomatis ${recap.autoClosingDate}`
+                : 'Periode Berjalan'
+          }}</span>
         </span>
       </section>
 
@@ -617,9 +627,9 @@ onMounted(() => {
           <span class="sum-label">Komposisi Beban Tugas Tim</span>
           <div class="weight-chips">
             <span class="wchip w-low">Low {{ recap.summary.totalWeightDistribution.LOW }}</span>
-            <span class="wchip w-med">Med {{ recap.summary.totalWeightDistribution.MEDIUM }}</span>
+            <span class="wchip w-med">Medium {{ recap.summary.totalWeightDistribution.MEDIUM }}</span>
             <span class="wchip w-high">High {{ recap.summary.totalWeightDistribution.HIGH }}</span>
-            <span class="wchip w-vh">VH {{ recap.summary.totalWeightDistribution.VERY_HIGH }}</span>
+            <span class="wchip w-vh">Very High {{ recap.summary.totalWeightDistribution.VERY_HIGH }}</span>
           </div>
           <span class="sum-sub">Seluruh tugas selesai &amp; sebagian</span>
         </div>
@@ -648,7 +658,7 @@ onMounted(() => {
                 <th class="num">Pengurangan (-)</th>
                 <th class="num">Skor Bersih &amp; %</th>
                 <th>Kategori Rapor</th>
-                <th>Komposisi Bobot (L / M / H / VH)</th>
+                <th>Komposisi Bobot (Low / Medium / High / Very High)</th>
                 <th v-if="canOpenAnyAdjustment" class="no-print">Aksi</th>
               </tr>
             </thead>
@@ -673,7 +683,7 @@ onMounted(() => {
                     {{ row.isExempt ? 'Dikecualikan' : `${row.monthlyTargetPoints} poin` }}
                   </div>
                   <div class="target-sub">
-                    {{ row.activeWorkdays }} hr aktif · {{ row.targetTierSummary }}
+                    {{ row.activeWorkdays }} hari aktif · {{ row.targetTierSummary }}
                   </div>
                 </td>
                 <td class="num text-green fw-bold">+{{ row.grossPositivePoints }}</td>
@@ -693,10 +703,10 @@ onMounted(() => {
                 </td>
                 <td>
                   <div class="weight-chips">
-                    <span class="wchip w-low">{{ row.weightDistribution.LOW }}</span>
-                    <span class="wchip w-med">{{ row.weightDistribution.MEDIUM }}</span>
-                    <span class="wchip w-high">{{ row.weightDistribution.HIGH }}</span>
-                    <span class="wchip w-vh">{{ row.weightDistribution.VERY_HIGH }}</span>
+                    <span class="wchip w-low" title="Low">{{ row.weightDistribution.LOW }}</span>
+                    <span class="wchip w-med" title="Medium">{{ row.weightDistribution.MEDIUM }}</span>
+                    <span class="wchip w-high" title="High">{{ row.weightDistribution.HIGH }}</span>
+                    <span class="wchip w-vh" title="Very High">{{ row.weightDistribution.VERY_HIGH }}</span>
                   </div>
                 </td>
                 <td v-if="canOpenAnyAdjustment" class="no-print">

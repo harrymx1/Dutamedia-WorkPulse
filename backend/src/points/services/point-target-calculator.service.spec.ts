@@ -118,8 +118,29 @@ describe('PointTargetCalculatorService (Fase 3.3)', () => {
     expect(res.tierDayBreakdown[PointTargetTier.JUNIOR_INTERN]).toBe(8);
     expect(res.tierDayBreakdown[PointTargetTier.STAFF_SENIOR]).toBe(12);
     expect(res.monthlyTargetPoints).toBe(440);
-    expect(res.targetTierSummary).toContain('8 hr');
-    expect(res.targetTierSummary).toContain('12 hr');
+    expect(res.targetTierSummary).toContain('8 hari');
+    expect(res.targetTierSummary).toContain('12 hari');
+    expect(res.targetTierSummary).not.toContain('350 poin');
+    expect(res.targetTierSummary).not.toContain('500 poin');
+  });
+
+  it('menghitung otomatis Junior Developer (meski kolom lama STAFF_SENIOR) sebagai target Magang / Junior', async () => {
+    prismaMock.organizationalAssignment.findMany.mockResolvedValue([
+      {
+        role: CanonicalRole.EMPLOYEE,
+        employmentStatus: EmploymentStatus.PERMANENT,
+        jobTitle: 'Junior Developer',
+        pointTargetTier: PointTargetTier.STAFF_SENIOR,
+        effectiveDate: new Date('2026-02-01'),
+        endDate: null,
+      },
+    ]);
+
+    const res = await service.calculateMonthlyTarget('user-jr-auto', '2026-02');
+    expect(res.activeWorkdays).toBe(20);
+    expect(res.tierDayBreakdown[PointTargetTier.JUNIOR_INTERN]).toBe(20);
+    expect(res.monthlyTargetPoints).toBe(350);
+    expect(res.targetTierSummary).toBe('Magang / Junior');
   });
 
   it('menghitung karyawan baru masuk tengah bulan (10 hari kerja aktif -> 250 poin)', async () => {

@@ -1342,5 +1342,23 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
       expect(sentPt[0].message).toContain('Mode 1 (Pemeriksaan & Persetujuan Atasan)');
       expect(sentPt[0].actionUrl).toBe('/daily/morning');
     });
+
+    it('menolak pengaktifan MODE_2_AI pada POINT_SYSTEM hingga modul AI Fase 4 selesai', async () => {
+      await expect(
+        service.createPolicyVersion('usr-adm', {
+          category: PolicyCategory.POINT_SYSTEM,
+          configurationValues: {
+            validationMode: 'MODE_2_AI',
+            pointsEffectiveStartDate: '2026-12-16',
+          },
+          effectiveDate: '2026-12-16',
+          changeJustification: 'Percobaan mengaktifkan Mode 2 sebelum Fase 4 selesai',
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        code: ErrorCode.VALIDATION_FAILED,
+        message: expect.stringContaining('Fase 4'),
+      });
+    });
   });
 });

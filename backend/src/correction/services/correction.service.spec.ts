@@ -767,5 +767,90 @@ describe('CorrectionService (WP-EP09 / Correction Request State Machine - SAD 2.
         }),
       ).rejects.toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
     });
+
+    it('menolak revisedWeight pada koreksi yang komitmennya belum memiliki hasil Evaluasi Sore', async () => {
+      mockPrisma.correctionRequest.findUnique.mockResolvedValue({
+        id: 'cr-morning-1',
+        requestedByUserId: 'usr-1',
+        targetCommitmentId: 'com-1',
+        scopeType: CorrectionScopeType.MORNING_COMMITMENT,
+        classification: CorrectionClassification.MATERIAL,
+        status: CorrectionStatus.PENDING,
+        valueRequested: { taskText: 'Perubahan teks tugas pagi' },
+        targetCommitment: { id: 'com-1', sequenceNo: 1, outcome: null },
+      });
+
+      await expect(
+        service.reviewCorrectionRequest('mgr-1', 'cr-morning-1', {
+          decision: 'APPROVE',
+          reviewNote: 'Disetujui untuk perubahan teks pagi',
+          revisedWeight: 'HIGH' as any,
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        message: expect.stringContaining('Evaluasi Sore'),
+      });
+    });
+
+    it('mencatat POINT_CORRECTION_RECONCILE_FAILED ke auditLog bila hitung ulang poin pasca-koreksi gagal', async () => {
+      const mockPointEngine: any = {
+        reconcileMaterialCorrectionPoints: vi
+          .fn()
+          .mockRejectedValue(new Error('DB timeout saat rekonsiliasi')),
+      };
+      const svcWithEngine = new CorrectionService(
+        mockPrisma,
+        mockClock,
+        mockPolicy,
+        mockScopeResolver,
+        mockPointEngine,
+      );
+
+      mockPrisma.correctionRequest.findUnique.mockResolvedValue({
+        id: 'cr-mat-fail-1',
+        requestedByUserId: 'usr-1',
+        targetCommitmentId: 'com-2',
+        scopeType: CorrectionScopeType.EOD_OUTCOME,
+        classification: CorrectionClassification.MATERIAL,
+        status: CorrectionStatus.PENDING,
+        reason: 'Revisi hasil kerja sore',
+        valueBefore: { outcome: 'NOT_COMPLETED' },
+        valueRequested: { outcome: 'COMPLETED' },
+        targetCommitment: { id: 'com-2', sequenceNo: 1, dailyRecordId: 'rec-1', outcome: 'NOT_COMPLETED' },
+      });
+      mockPrisma.correctionRequest.update.mockResolvedValue({ id: 'cr-mat-fail-1', status: CorrectionStatus.APPROVED });
+      mockPrisma.commitment.findUnique.mockResolvedValue({
+        id: 'com-2',
+        sequenceNo: 1,
+        dailyRecordId: 'rec-1',
+        outcome: 'NOT_COMPLETED',
+        dailyRecord: { id: 'rec-1', userId: 'usr-1' },
+      });
+      mockPrisma.commitment.update.mockResolvedValue({ id: 'com-2', outcome: 'COMPLETED' });
+      mockPrisma.commitment.findMany = vi
+        .fn()
+        .mockResolvedValue([{ id: 'com-2', outcome: 'COMPLETED', initialRisk: 'GREEN' }]);
+      mockPrisma.dailyAccountabilityRecord = {
+        findUnique: vi.fn().mockResolvedValue(null),
+        update: vi.fn().mockResolvedValue({}),
+      };
+      mockPrisma.auditLog.create.mockClear();
+
+      const res = await svcWithEngine.reviewCorrectionRequest('mgr-1', 'cr-mat-fail-1', {
+        decision: 'APPROVE',
+        reviewNote: 'Disetujui sesuai bukti kerja',
+      });
+      expect(res.status).toBe(CorrectionStatus.APPROVED);
+      expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            actionCode: 'POINT_CORRECTION_RECONCILE_FAILED',
+            relatedEntityType: 'correction_requests',
+            relatedEntityId: 'cr-mat-fail-1',
+          }),
+        }),
+      );
+    });
   });
 });

@@ -282,7 +282,7 @@ export class PointDailySchedulerService {
           select: {
             role: true,
             employmentStatus: true,
-            pointTargetTier: true,
+            jobTitle: true,
           },
         },
       },
@@ -326,9 +326,11 @@ export class PointDailySchedulerService {
     for (const u of activeUsers) {
       const activeOrg = u.orgAssignments?.[0];
       if (!activeOrg) continue; // belum aktif bergabung pada tanggal tersebut
-      const tier =
-        activeOrg.pointTargetTier ||
-        resolveDefaultPointTargetTier(activeOrg.role, activeOrg.employmentStatus);
+      const tier = resolveDefaultPointTargetTier(
+        activeOrg.role,
+        activeOrg.employmentStatus,
+        activeOrg.jobTitle,
+      );
       if (tier === PointTargetTier.EXEMPT) continue;
       if (alreadyPenalizedUsers.has(u.id)) continue;
 

@@ -356,50 +356,8 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
       expect(resUpward.id).toBe('asg-head-1');
     });
 
-    it('resolves PointTargetTier defaults and validates INTERN / EXEMPT constraints cleanly', async () => {
-      // 1. Tolak EXEMPT untuk peran operasional (EMPLOYEE)
-      mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'usr-emp' });
-      await expect(
-        service.assignUser(
-          {
-            userId: 'usr-emp',
-            jobTitle: 'Backend Developer',
-            role: CanonicalRole.EMPLOYEE,
-            function: CanonicalFunction.Engineering,
-            pointTargetTier: PointTargetTier.EXEMPT,
-            effectiveDate: '2026-12-16',
-            assignmentReason: 'Tes tolak EXEMPT untuk staf operasional',
-          },
-          'admin-id',
-        ),
-      ).rejects.toMatchObject({
-        code: ErrorCode.VALIDATION_FAILED,
-        message: expect.stringContaining('Manajemen Dispensasi'),
-      });
-
-      // 2. Tolak jika INTERN diberi tier selain JUNIOR_INTERN
-      mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'usr-intern' });
-      await expect(
-        service.assignUser(
-          {
-            userId: 'usr-intern',
-            jobTitle: 'Frontend Developer',
-            role: CanonicalRole.EMPLOYEE,
-            function: CanonicalFunction.Engineering,
-            employmentStatus: EmploymentStatus.INTERN,
-            pointTargetTier: PointTargetTier.STAFF_SENIOR,
-            effectiveDate: '2026-12-16',
-            endDate: '2027-03-16',
-            assignmentReason: 'Tes tolak STAFF_SENIOR untuk Intern',
-          },
-          'admin-id',
-        ),
-      ).rejects.toMatchObject({
-        code: ErrorCode.VALIDATION_FAILED,
-        message: expect.stringContaining('Magang / Junior'),
-      });
-
-      // 3. Simpan EMPLOYEE Junior dengan pilihan eksplisit JUNIOR_INTERN
+    it('menentukan kelompok target poin secara otomatis dari peran, status karyawan, dan nama jabatan', async () => {
+      // 1. EMPLOYEE dengan jabatan "Junior Developer" otomatis menjadi JUNIOR_INTERN
       mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'usr-jr' });
       mockPrisma.organizationalAssignment.findMany.mockResolvedValueOnce([]);
       mockPrisma.organizationalAssignment.create.mockResolvedValueOnce({
@@ -407,23 +365,101 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
         pointTargetTier: PointTargetTier.JUNIOR_INTERN,
       });
 
-      const savedJr = await service.assignUser(
+      await service.assignUser(
         {
           userId: 'usr-jr',
-          jobTitle: 'Junior QA Engineer',
+          jobTitle: 'Junior Developer',
           role: CanonicalRole.EMPLOYEE,
-          function: CanonicalFunction.Quality,
-          pointTargetTier: PointTargetTier.JUNIOR_INTERN,
+          function: CanonicalFunction.Engineering,
           effectiveDate: '2026-12-16',
-          assignmentReason: 'Penetapan staf level Junior (target 350 poin)',
+          assignmentReason: 'Penetapan staf level Junior',
         },
         'admin-id',
       );
-      expect(savedJr.pointTargetTier).toBe(PointTargetTier.JUNIOR_INTERN);
-      expect(mockPrisma.organizationalAssignment.create).toHaveBeenCalledWith(
+      expect(mockPrisma.organizationalAssignment.create).toHaveBeenLastCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             pointTargetTier: PointTargetTier.JUNIOR_INTERN,
+          }),
+        }),
+      );
+
+      // 2. Karyawan status INTERN otomatis menjadi JUNIOR_INTERN
+      mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'usr-intern' });
+      mockPrisma.organizationalAssignment.findMany.mockResolvedValueOnce([]);
+      mockPrisma.organizationalAssignment.create.mockResolvedValueOnce({
+        id: 'asg-intern',
+        pointTargetTier: PointTargetTier.JUNIOR_INTERN,
+      });
+      await service.assignUser(
+        {
+          userId: 'usr-intern',
+          jobTitle: 'Frontend Developer',
+          role: CanonicalRole.EMPLOYEE,
+          function: CanonicalFunction.Engineering,
+          employmentStatus: EmploymentStatus.INTERN,
+          effectiveDate: '2026-12-16',
+          endDate: '2027-03-16',
+          assignmentReason: 'Penempatan peserta magang',
+        },
+        'admin-id',
+      );
+      expect(mockPrisma.organizationalAssignment.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            pointTargetTier: PointTargetTier.JUNIOR_INTERN,
+          }),
+        }),
+      );
+
+      // 3. Peran HEAD otomatis menjadi LEAD_MANAGEMENT
+      mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'usr-head' });
+      mockPrisma.organizationalAssignment.findMany.mockResolvedValueOnce([]);
+      mockPrisma.organizationalAssignment.create.mockResolvedValueOnce({
+        id: 'asg-head',
+        pointTargetTier: PointTargetTier.LEAD_MANAGEMENT,
+      });
+      await service.assignUser(
+        {
+          userId: 'usr-head',
+          jobTitle: 'Head of Engineering',
+          role: CanonicalRole.HEAD,
+          function: CanonicalFunction.Engineering,
+          effectiveDate: '2026-12-16',
+          assignmentReason: 'Pengangkatan Kepala Divisi',
+        },
+        'admin-id',
+      );
+      expect(mockPrisma.organizationalAssignment.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            pointTargetTier: PointTargetTier.LEAD_MANAGEMENT,
+          }),
+        }),
+      );
+
+      // 4. Peran CEO_MANAGEMENT otomatis menjadi EXEMPT
+      mockPrisma.user.findUnique.mockResolvedValueOnce({ id: 'usr-ceo' });
+      mockPrisma.organizationalAssignment.findMany.mockResolvedValueOnce([]);
+      mockPrisma.organizationalAssignment.create.mockResolvedValueOnce({
+        id: 'asg-ceo',
+        pointTargetTier: PointTargetTier.EXEMPT,
+      });
+      await service.assignUser(
+        {
+          userId: 'usr-ceo',
+          jobTitle: 'Chief Executive Officer',
+          role: CanonicalRole.CEO_MANAGEMENT,
+          function: CanonicalFunction.Management,
+          effectiveDate: '2026-12-16',
+          assignmentReason: 'Penetapan pucuk pimpinan',
+        },
+        'admin-id',
+      );
+      expect(mockPrisma.organizationalAssignment.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            pointTargetTier: PointTargetTier.EXEMPT,
           }),
         }),
       );

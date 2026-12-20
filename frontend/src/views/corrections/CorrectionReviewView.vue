@@ -43,6 +43,7 @@ interface CorrectionRequestItem {
     taskText: string;
     weight?: string | null;
     approvedWeight?: string | null;
+    outcome?: string | null;
   };
 }
 
@@ -66,6 +67,7 @@ const selectedRequest = ref<CorrectionRequestItem | null>(null);
 const decision = ref<'APPROVE' | 'REJECT'>('APPROVE');
 const reviewNote = ref('');
 const revisedWeight = ref<string>('');
+const pointBaseWeights = ref({ LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 });
 const modalError = ref('');
 const submittingReview = ref(false);
 
@@ -399,16 +401,53 @@ const filteredRequests = computed(() => {
   });
 });
 
+async function loadPointBaseWeights() {
+  try {
+    const res = await apiClient<any[]>('/policies');
+    const policies = Array.isArray(res?.data) ? res.data : [];
+    const activePointPolicy = policies.find(
+      (p: any) => p?.category === 'POINT_SYSTEM' && p?.configurationValues?.basePoints,
+    );
+    if (activePointPolicy?.configurationValues?.basePoints) {
+      const bp = activePointPolicy.configurationValues.basePoints;
+      pointBaseWeights.value = {
+        LOW: Number(bp.LOW ?? 5),
+        MEDIUM: Number(bp.MEDIUM ?? 10),
+        HIGH: Number(bp.HIGH ?? 20),
+        VERY_HIGH: Number(bp.VERY_HIGH ?? 30),
+      };
+    }
+  } catch {
+    // Gunakan nilai bawaan jika kebijakan poin belum termuat
+  }
+}
+
+const canReviseWeightOnSelectedRequest = computed(() => {
+  const req = selectedRequest.value;
+  if (!req || req.classification !== 'MATERIAL') return false;
+  const reqOutcome = req.valueRequested?.outcome;
+  const effectiveOutcome =
+    reqOutcome !== undefined && reqOutcome !== null
+      ? reqOutcome
+      : req.targetCommitment?.outcome;
+  return (
+    effectiveOutcome === 'COMPLETED' ||
+    effectiveOutcome === 'PARTIALLY_COMPLETED' ||
+    effectiveOutcome === 'DONE' ||
+    effectiveOutcome === 'IN_PROGRESS'
+  );
+});
+
 function formatWeightLabel(w?: string | null): string {
   switch (w) {
     case 'LOW':
-      return 'Low (5 poin)';
+      return `Low (${pointBaseWeights.value.LOW} poin)`;
     case 'MEDIUM':
-      return 'Medium (10 poin)';
+      return `Medium (${pointBaseWeights.value.MEDIUM} poin)`;
     case 'HIGH':
-      return 'High (20 poin)';
+      return `High (${pointBaseWeights.value.HIGH} poin)`;
     case 'VERY_HIGH':
-      return 'Very High (30 poin)';
+      return `Very High (${pointBaseWeights.value.VERY_HIGH} poin)`;
     default:
       return 'Medium (10 poin)';
   }
@@ -451,7 +490,7 @@ async function submitReview() {
         decision: decision.value,
         reviewNote: trimmed,
         ...(decision.value === 'APPROVE' &&
-        selectedRequest.value.classification === 'MATERIAL' &&
+        canReviseWeightOnSelectedRequest.value &&
         revisedWeight.value
           ? { revisedWeight: revisedWeight.value }
           : {}),
@@ -476,6 +515,7 @@ function isWindowExpired(endsAt?: string) {
 
 onMounted(() => {
   loadRequests();
+  void loadPointBaseWeights();
 });
 </script>
 
@@ -810,7 +850,7 @@ onMounted(() => {
           </div>
 
           <div
-            v-if="decision === 'APPROVE' && selectedRequest.classification === 'MATERIAL'"
+            v-if="decision === 'APPROVE' && canReviseWeightOnSelectedRequest"
             class="form-group"
           >
             <label for="revisedWeightSelect">Revisi Bobot Tugas (Opsional)</label>
@@ -823,10 +863,10 @@ onMounted(() => {
               <option value="">
                 Tetap ({{ formatWeightLabel(selectedRequest.targetCommitment.approvedWeight || selectedRequest.targetCommitment.weight) }}) — Tidak Mengubah Bobot
               </option>
-              <option value="LOW">Low — 5 poin</option>
-              <option value="MEDIUM">Medium — 10 poin</option>
-              <option value="HIGH">High — 20 poin</option>
-              <option value="VERY_HIGH">Very High — 30 poin</option>
+              <option value="LOW">Low — {{ pointBaseWeights.LOW }} poin</option>
+              <option value="MEDIUM">Medium — {{ pointBaseWeights.MEDIUM }} poin</option>
+              <option value="HIGH">High — {{ pointBaseWeights.HIGH }} poin</option>
+              <option value="VERY_HIGH">Very High — {{ pointBaseWeights.VERY_HIGH }} poin</option>
             </select>
             <p class="field-hint">
               Isi hanya jika perubahan isi tugas juga mengubah tingkat kesulitannya. Selisih poin akan dihitung ulang otomatis.

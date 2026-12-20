@@ -132,7 +132,7 @@ export const navGroups: NavGroup[] = [
       { label: 'Review Koreksi', to: '/corrections/review', roles: HR_APPROVAL_ROLES, allowTemporaryReviewer: true, iconName: 'FileCheck' },
       { label: 'Pemeriksaan Poin Tim', to: '/points/reviews', roles: ['SUPERVISOR', 'HEAD', 'HRGA', 'CEO_MANAGEMENT'], allowTemporaryReviewer: true, allowSubordinates: true, iconName: 'CheckSquare' },
       { label: 'Rekap Poin Tim', to: '/points/team-recap', roles: ALL_MANAGERIAL, allowProjectLead: true, iconName: 'Award' },
-      { label: 'Contoh Bobot Pekerjaan', to: '/point-examples', roles: ['SYSTEM_ADMIN', 'CEO_MANAGEMENT', 'HEAD', 'HRGA'], iconName: 'ListChecks' },
+      { label: 'Contoh Bobot Tugas', to: '/point-examples', roles: ['SYSTEM_ADMIN', 'CEO_MANAGEMENT', 'HEAD', 'HRGA'], iconName: 'ListChecks' },
       { label: 'Laporan Eksekutif', to: '/reports', roles: ['SYSTEM_ADMIN', 'CEO_MANAGEMENT', 'HEAD', 'HRGA'], iconName: 'BarChart3' },
     ],
   },

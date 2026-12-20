@@ -605,15 +605,23 @@ export class PolicyService {
     }
 
     if (category === PolicyCategory.POINT_SYSTEM) {
+      if (cfg.validationMode === 'MODE_2_AI') {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Mode 2 (Rekomendasi Layanan AI) belum dapat diaktifkan karena modul AI baru dibangun pada Fase 4. Gunakan Mode 1 (Pemeriksaan & Persetujuan Atasan).',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
       if (
         cfg.validationMode !== undefined &&
-        cfg.validationMode !== 'MODE_1_MANUAL' &&
-        cfg.validationMode !== 'MODE_2_AI'
+        cfg.validationMode !== 'MODE_1_MANUAL'
       ) {
         throw new AppException({
           code: ErrorCode.VALIDATION_FAILED,
           message:
-            'Mode validasi bobot hanya boleh Mode 1 (Persetujuan Atasan) atau Mode 2 (Rekomendasi AI).',
+            'Mode validasi bobot saat ini hanya mendukung Mode 1 (Pemeriksaan & Persetujuan Atasan).',
           statusCode: HttpStatus.BAD_REQUEST,
         });
       }

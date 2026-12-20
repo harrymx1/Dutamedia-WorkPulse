@@ -2921,7 +2921,7 @@ onUnmounted(() => {
                 <label for="input-pt-mode">Mode Validasi Bobot Pekerjaan *</label>
                 <select id="input-pt-mode" v-model="formPointSystem.validationMode" class="input-control" data-testid="select-pt-mode">
                   <option value="MODE_1_MANUAL">Mode 1 — Wajib Pemeriksaan &amp; Persetujuan Atasan</option>
-                  <option value="MODE_2_AI">Mode 2 — Rekomendasi Layanan AI + Pengaman Atasan</option>
+                  <option value="MODE_2_AI" disabled>Mode 2 — Rekomendasi Layanan AI (tersedia setelah modul AI Fase 4 selesai)</option>
                 </select>
               </div>
               <div class="form-group">

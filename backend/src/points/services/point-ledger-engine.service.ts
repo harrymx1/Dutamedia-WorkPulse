@@ -2257,11 +2257,13 @@ export class PointLedgerEngineService {
           OR: [{ endDate: null }, { endDate: { gte: workDate } }],
         },
         orderBy: { effectiveDate: 'desc' },
-        select: { role: true, employmentStatus: true, pointTargetTier: true },
+        select: { role: true, employmentStatus: true, jobTitle: true },
       });
-      const tier =
-        activeOrg?.pointTargetTier ||
-        resolveDefaultPointTargetTier(activeOrg?.role, activeOrg?.employmentStatus);
+      const tier = resolveDefaultPointTargetTier(
+        activeOrg?.role,
+        activeOrg?.employmentStatus,
+        activeOrg?.jobTitle,
+      );
       if (tier === PointTargetTier.EXEMPT) {
         return { skippedExemptTier: true };
       }

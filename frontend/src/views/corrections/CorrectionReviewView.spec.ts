@@ -223,5 +223,39 @@ describe('CorrectionReviewView.vue (WP-EP09 / Prototipe 22 - Review Koreksi & Je
       revisedWeight: 'HIGH',
     });
   });
+
+  it('menyembunyikan pilihan Revisi Bobot Tugas untuk koreksi Komitmen Pagi yang belum memiliki hasil Evaluasi Sore', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => ({
+        success: true,
+        data: [
+          {
+            id: 'cr-morning-no-outcome',
+            scopeType: 'MORNING_COMMITMENT',
+            classification: 'MATERIAL',
+            reason: 'Mengubah ruang lingkup target pagi',
+            valueBefore: { taskText: 'Cek laporan awal' },
+            valueRequested: { taskText: 'Cek dan rapikan laporan awal divisi' },
+            status: 'PENDING',
+            objectionWindowEndsAt: '2026-11-20T10:00:00.000Z',
+            createdAt: '2026-11-19T10:00:00.000Z',
+            requestedByUser: { id: 'u-1', fullName: 'Alice Dev', email: 'alice@dutamedia.com' },
+            targetCommitment: { sequenceNo: 1, taskText: 'Cek laporan awal', weight: 'MEDIUM', outcome: null },
+          },
+        ],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(CorrectionReviewView, {
+      global: { plugins: [router] },
+    });
+    await flushPromises();
+
+    await wrapper.find('.btn-decision.approve').trigger('click');
+    expect(wrapper.find('[data-testid="revised-weight-select"]').exists()).toBe(false);
+  });
 });
 

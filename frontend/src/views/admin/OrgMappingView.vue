@@ -12,13 +12,6 @@ import {
   type EmploymentStatusCode,
 } from '../../utils/employmentStatus';
 import {
-  POINT_TARGET_TIER_OPTIONS,
-  OPERATIONAL_POINT_TARGET_TIER_OPTIONS,
-  resolveDefaultPointTargetTier,
-  formatPointTargetTierLabel,
-  type PointTargetTierCode,
-} from '../../utils/pointTargetTier';
-import {
   Building2,
   FolderGit2,
   Plus,
@@ -35,7 +28,6 @@ interface OrgAssignmentRow {
   role: string;
   function: string;
   employmentStatus?: EmploymentStatusCode;
-  pointTargetTier?: PointTargetTierCode;
   directManagerId: string | null;
   effectiveDate: string;
   endDate: string | null;
@@ -251,7 +243,6 @@ const orgForm = ref({
   role: 'EMPLOYEE',
   function: 'Engineering',
   employmentStatus: 'PERMANENT' as EmploymentStatusCode,
-  pointTargetTier: 'STAFF_SENIOR' as PointTargetTierCode,
   directManagerId: '',
   effectiveDate: getTodayIsoWib(),
   endDate: '',
@@ -262,31 +253,7 @@ function handleOrgEmploymentStatusChange() {
   if (orgForm.value.employmentStatus === 'INTERN') {
     orgForm.value.role = 'EMPLOYEE';
   }
-  orgForm.value.pointTargetTier = resolveDefaultPointTargetTier(
-    orgForm.value.role,
-    orgForm.value.employmentStatus,
-  );
 }
-
-function handleOrgRoleChange() {
-  orgForm.value.pointTargetTier = resolveDefaultPointTargetTier(
-    orgForm.value.role,
-    orgForm.value.employmentStatus,
-  );
-}
-
-const isOrgTargetTierLocked = computed(
-  () =>
-    orgForm.value.employmentStatus === 'INTERN' ||
-    orgForm.value.role === 'CEO_MANAGEMENT' ||
-    orgForm.value.role === 'SYSTEM_ADMIN',
-);
-
-const selectableOrgTargetTierOptions = computed(() =>
-  isOrgTargetTierLocked.value
-    ? POINT_TARGET_TIER_OPTIONS
-    : OPERATIONAL_POINT_TARGET_TIER_OPTIONS,
-);
 
 // Modal Project Authority State
 const isPaModalOpen = ref(false);
@@ -396,7 +363,6 @@ function openOrgModal() {
     role: 'EMPLOYEE',
     function: 'Engineering',
     employmentStatus: 'PERMANENT',
-    pointTargetTier: 'STAFF_SENIOR',
     directManagerId: '',
     effectiveDate: getTodayIsoWib(),
     endDate: '',
@@ -706,7 +672,7 @@ function showToast(msg: string, isError = false) {
                   <span class="role-badge">{{ formatRoleLabel(asg.role) }}</span>
                   <span class="job-title-text">{{ asg.jobTitle }}</span>
                   <span style="display: block; font-size: 11px; color: var(--color-text-secondary);">
-                    {{ formatEmploymentStatusLabel(asg.employmentStatus) }} · {{ formatPointTargetTierLabel(asg.pointTargetTier || resolveDefaultPointTargetTier(asg.role, asg.employmentStatus)) }}
+                    {{ formatEmploymentStatusLabel(asg.employmentStatus) }}
                   </span>
                 </td>
                 <td>
@@ -889,7 +855,6 @@ function showToast(msg: string, isError = false) {
                 id="asg-role"
                 v-model="orgForm.role"
                 :disabled="orgForm.employmentStatus === 'INTERN'"
-                @change="handleOrgRoleChange"
                 required
               >
                 <option value="EMPLOYEE">Karyawan</option>
@@ -905,38 +870,13 @@ function showToast(msg: string, isError = false) {
             </div>
           </div>
 
-          <div class="form-row">
-            <div class="form-group">
-              <label for="asg-func">Fungsi / Divisi</label>
-              <select id="asg-func" v-model="orgForm.function" required>
-                <option v-for="div in PROJECT_DIVISION_OPTIONS" :key="div.value" :value="div.value">
-                  {{ div.label }}
-                </option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label for="asg-point-tier">Kelompok Target Poin Bulanan</label>
-              <select
-                id="asg-point-tier"
-                v-model="orgForm.pointTargetTier"
-                :disabled="isOrgTargetTierLocked"
-                data-testid="select-org-point-tier"
-                required
-              >
-                <option v-for="opt in selectableOrgTargetTierOptions" :key="opt.value" :value="opt.value">
-                  {{ opt.label }}
-                </option>
-              </select>
-              <span class="field-hint">
-                {{
-                  orgForm.employmentStatus === 'INTERN'
-                    ? 'Karyawan Magang otomatis memakai target Magang / Junior (350 poin).'
-                    : orgForm.role === 'CEO_MANAGEMENT' || orgForm.role === 'SYSTEM_ADMIN'
-                      ? 'Peran Pucuk Pimpinan / Admin Sistem dikecualikan dari target poin bulanan.'
-                      : 'Pilih Magang / Junior (350) jika staf berlevel Junior.'
-                }}
-              </span>
-            </div>
+          <div class="form-group">
+            <label for="asg-func">Fungsi / Divisi</label>
+            <select id="asg-func" v-model="orgForm.function" required>
+              <option v-for="div in PROJECT_DIVISION_OPTIONS" :key="div.value" :value="div.value">
+                {{ div.label }}
+              </option>
+            </select>
           </div>
 
           <div class="form-group">

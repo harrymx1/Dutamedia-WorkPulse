@@ -397,12 +397,18 @@ export class PointReviewsService {
     const ctx = await this.resolveReviewerContext(actorUserId);
     const scope = await this.resolveEligibleDailySubjectUserIds(ctx);
     const rawList = await this.findPendingDailyRecordsRaw(ctx, scope);
+    const activePointCfg = await this.pointLedgerEngine.resolvePointPolicy(this.clockService.now());
+    const policyTimeBonus = {
+      overtimeBonusPoints: Number(activePointCfg?.overtimeBonusPoints ?? 5),
+      holidayWorkBonusPoints: Number(activePointCfg?.holidayWorkBonusPoints ?? 5),
+    };
 
     if (rawList.length === 0) {
       return {
         cards: [],
         totalCards: 0,
         totalPendingItems: 0,
+        policyTimeBonus,
       };
     }
 
@@ -640,6 +646,7 @@ export class PointReviewsService {
       cards,
       totalCards: cards.length,
       totalPendingItems: cards.reduce((acc, c) => acc + c.totalPendingItems, 0),
+      policyTimeBonus,
     };
   }
 

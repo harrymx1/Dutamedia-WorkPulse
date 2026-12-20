@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable, Optional } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClockService } from '../../common/time/clock.service';
 import { PolicyService } from '../../policy/services/policy.service';
@@ -48,6 +48,8 @@ function getCorrectionScopeLabel(scopeType?: CorrectionScopeType | string): stri
 
 @Injectable()
 export class CorrectionService {
+  private readonly logger = new Logger(CorrectionService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly clockService: ClockService,
@@ -836,6 +838,25 @@ export class CorrectionService {
       });
     }
 
+    if (dto.decision === 'APPROVE' && dto.revisedWeight) {
+      const valReq = (req.valueRequested as Record<string, any>) || {};
+      const effectiveOutcome =
+        valReq.outcome !== undefined
+          ? mapRequestedOutcome(valReq.outcome)
+          : req.targetCommitment?.outcome;
+      if (
+        effectiveOutcome !== CommitmentOutcome.COMPLETED &&
+        effectiveOutcome !== CommitmentOutcome.PARTIALLY_COMPLETED
+      ) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Revisi bobot hanya dapat dilakukan pada tugas yang sudah memiliki hasil Evaluasi Sore (Selesai atau Selesai Sebagian).',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+    }
+
     const now = this.clockService.now();
     const targetActionUrl =
       req.scopeType === CorrectionScopeType.EOD_OUTCOME
@@ -937,8 +958,33 @@ export class CorrectionService {
           revisedWeight: dto.revisedWeight,
           reviewNote: trimmedNote,
         });
-      } catch {
-        // Jangan gagalkan persetujuan koreksi bila rekonsiliasi poin mengalami gangguan
+      } catch (err: any) {
+        const errorMessage = err?.message || 'Unknown error';
+        this.logger.error(
+          `Gagal menghitung ulang poin pasca-persetujuan koreksi ${req.id} (komitmen ${req.targetCommitmentId}): ${errorMessage}`,
+          err?.stack,
+        );
+        if (this.prisma.auditLog?.create) {
+          try {
+            await this.prisma.auditLog.create({
+              data: {
+                actionCode: 'POINT_CORRECTION_RECONCILE_FAILED',
+                actorUserId: reviewerUserId,
+                relatedEntityType: 'correction_requests',
+                relatedEntityId: req.id,
+                valueAfter: {
+                  commitmentId: req.targetCommitmentId,
+                  revisedWeight: dto.revisedWeight || null,
+                  error: errorMessage,
+                },
+              },
+            });
+          } catch (auditErr: any) {
+            this.logger.error(
+              `Gagal mencatat audit log POINT_CORRECTION_RECONCILE_FAILED untuk koreksi ${req.id}: ${auditErr?.message || auditErr}`,
+            );
+          }
+        }
       }
     }
 

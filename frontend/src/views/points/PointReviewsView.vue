@@ -255,7 +255,20 @@ const disputes = ref<DisputeItem[]>([]);
 // Toast state
 const toastMessage = ref('');
 const errorMessage = ref('');
+const policyTimeBonus = ref({
+  overtimeBonusPoints: 5,
+  holidayWorkBonusPoints: 5,
+});
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+function getItemTimeBonusPoints(item: PendingTaskItem): number {
+  if (item.estimatedPoints?.timeBonus > 0) {
+    return item.estimatedPoints.timeBonus;
+  }
+  return item.isHolidayWorkClaim
+    ? policyTimeBonus.value.holidayWorkBonusPoints
+    : policyTimeBonus.value.overtimeBonusPoints;
+}
 
 function showToast(msg: string, isError = false) {
   if (isError) {
@@ -394,10 +407,17 @@ async function loadActiveTabData() {
     if (activeTab.value === 'daily') {
       const qs = new URLSearchParams();
       if (searchQuery.value.trim()) qs.set('search', searchQuery.value.trim());
-      const res = await apiClient<{ cards: DailyReviewCard[] }>(
-        `/points/reviews/pending${qs.toString() ? `?${qs.toString()}` : ''}`,
-      );
+      const res = await apiClient<{
+        cards: DailyReviewCard[];
+        policyTimeBonus?: { overtimeBonusPoints: number; holidayWorkBonusPoints: number };
+      }>(`/points/reviews/pending${qs.toString() ? `?${qs.toString()}` : ''}`);
       dailyCards.value = Array.isArray(res?.data?.cards) ? res.data.cards : [];
+      if (res?.data?.policyTimeBonus) {
+        policyTimeBonus.value = {
+          overtimeBonusPoints: Number(res.data.policyTimeBonus.overtimeBonusPoints ?? 5),
+          holidayWorkBonusPoints: Number(res.data.policyTimeBonus.holidayWorkBonusPoints ?? 5),
+        };
+      }
     } else if (activeTab.value === 'alerts' && summary.value.capabilities.canViewAlerts) {
       const res = await apiClient<{ alerts: IntegrityAlertItem[] }>(
         `/points/reviews/alerts?status=${alertStatusFilter.value}`,
@@ -512,7 +532,7 @@ async function handleApproveTimeBonus(item: PendingTaskItem) {
         body: JSON.stringify({ timeBonusDecision: 'APPROVE' }),
       },
     );
-    showToast(res?.data?.message || 'Klaim tambahan waktu (+5 poin) disetujui.');
+    showToast(res?.data?.message || 'Klaim tambahan poin waktu kerja disetujui.');
     await refreshAll();
   } catch (err: any) {
     showToast(err?.message || 'Gagal menyetujui klaim waktu.', true);
@@ -1064,7 +1084,7 @@ onMounted(async () => {
                         @click="handleApproveTimeBonus(item)"
                       >
                         <CheckCircle2 :size="13" />
-                        <span>Setujui (+5 Poin)</span>
+                        <span>Setujui (+{{ getItemTimeBonusPoints(item) }} Poin)</span>
                       </button>
                       <button
                         type="button"
@@ -1090,7 +1110,7 @@ onMounted(async () => {
                           item.overtimeApprovalStatus === 'REJECTED' ||
                           item.holidayApprovalStatus === 'REJECTED'
                             ? 'Klaim Ditolak (0 Poin)'
-                            : 'Klaim Disetujui (+5 Poin)'
+                            : `Klaim Disetujui (+${getItemTimeBonusPoints(item)} Poin)`
                         }}
                       </span>
                     </div>
@@ -1476,7 +1496,7 @@ onMounted(async () => {
         <div class="modal-body">
           <p class="modal-task-preview">"{{ rejectTimeModal.item?.taskText }}"</p>
           <p class="modal-helper">
-            Menolak klaim Lembur/Tanggal Merah hanya membatalkan tambahan +5 poin waktu tanpa menghapus poin hasil kerja tugasnya.
+            Menolak klaim Lembur/Tanggal Merah hanya membatalkan poin tambahan waktu kerja tanpa menghapus poin hasil kerja tugasnya.
           </p>
           <label class="form-label" for="reject-time-note">
             Alasan Penolakan Klaim (Wajib min. 5 karakter)

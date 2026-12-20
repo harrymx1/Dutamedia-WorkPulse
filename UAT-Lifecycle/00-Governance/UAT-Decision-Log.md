@@ -374,3 +374,22 @@
 - **Dampak Implementasi:** Mempertahankan logika penentuan `morningTiming = TimingStatus.LATE` saat `isReopenedWindow === true` pada `backend/src/daily/services/daily.service.ts` dan ketentuan `K-04` pada `Dokumen-Rencana-Final-Launch/Rencana-Master-7-Fase-dan-Aturan-Wajib-Menuju-Launch.md`.
 
 ---
+
+### [DEC-016-UAT / DEC-019] Penentuan Otomatis Kelompok Target Poin dari Peran/Status/Jabatan, Pembatasan Tombol Tutup Buku Akhir Bulan, dan Hak Akses Admin Sistem
+- **Decision ID:** `DEC-016-UAT` (Referensi Arsitektur: `DEC-019`)
+- **Tanggal:** 20/12/2026 — 17:05 WIB
+- **Pengambil Keputusan (Decision Maker):** Harry (Acceptance Owner)
+- **Konteks:** Pada pengujian langsung Fase 3 di halaman Struktur Organisasi (`/admin/organization`), ditemukan tampilan teks kelompok target poin dan pilihan `Kelompok Target Poin Bulanan` di formulir `+ Atur Penugasan Baru`. Selain itu, pemeriksaan menyeluruh juga menemukan celah tombol `Tutup Buku Akhir Bulan` muncul untuk bulan yang masih berjalan, karyawan dari Undangan Karyawan selalu mendapat target 500, serta perlunya kejelasan hak akses `Admin Sistem` pada Rekap Poin Tim dan Tutup Buku.
+- **Keputusan Resmi yang Mengikat (`DEC-019`):**
+  1. **Kelompok Target Poin Ditentukan 100% Otomatis di Belakang Layar:**
+     - Seluruh teks dan pilihan kelompok target poin dihapus dari halaman Struktur Organisasi (`/admin/organization`), karena halaman tersebut khusus untuk susunan atasan, divisi, dan kewenangan proyek — bukan untuk sistem poin.
+     - Sistem selalu menghitung kelompok target secara otomatis dari kombinasi **Peran**, **Status Karyawan**, dan **Nama Jabatan** dengan urutan: Direktur/CEO & Admin Sistem → dikecualikan; status Magang → Magang / Junior; Supervisor / Project Manager / Head → Lead / Manager / Head / PM; nama jabatan mengandung kata `Junior` / `Jr` / `Trainee` / `Magang` / `Intern` → Magang / Junior; selain itu → Staf / Senior / Spesialis.
+     - Label kelompok target ditulis tanpa angka mati `(350 poin)` / `(500 poin)` karena besaran angka target dapat diubah di menu Kebijakan.
+  2. **Tombol `Tutup Buku Akhir Bulan` Hanya untuk Bulan Lalu yang Penguncian Otomatisnya Tertahan:**
+     - Penguncian rapor bulan berjalan atau sebelum tanggal jadwal otomatis (Hari Kerja ke-N bulan berikutnya) ditolak agar poin sisa hari pada bulan berjalan tidak berpindah ke bulan berikutnya.
+     - Tombol manual hanya muncul apabila bulan sudah lewat, tanggal jadwal penguncian otomatis sudah tiba/terlewati, dan rapor bulan tersebut belum terkunci.
+  3. **Hak Akses Admin Sistem Sementara Tetap Dipertahankan:**
+     - Untuk saat ini, peran `Admin Sistem` tetap memiliki akses penuh memantau Rekap Poin Tim dan menjalankan Tutup Buku Akhir Bulan sesuai dokumen proposal v2.0.
+- **Dampak Implementasi:** Mengubah `point-target-tier.util.ts`, `organization.service.ts`, `assign-org.dto.ts`, `admin-users.service.ts`, `point-target-calculator.service.ts`, `point-ledger-engine.service.ts`, `point-daily-scheduler.service.ts`, `team-points-recap.service.ts`, `OrgMappingView.vue`, menghapus `frontend/src/utils/pointTargetTier.ts`, dan memperbarui `TeamPointsRecapView.vue` serta `seed.ts`.
+
+---

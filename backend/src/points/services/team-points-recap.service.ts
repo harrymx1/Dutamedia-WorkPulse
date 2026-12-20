@@ -39,6 +39,17 @@ function getMonthDateBounds(periodMonth: string): { firstDate: Date; lastDate: D
   };
 }
 
+function getNextPeriodMonth(periodMonth: string): string {
+  const [yStr, mStr] = periodMonth.split('-');
+  let year = Number(yStr);
+  let month = Number(mStr) + 1;
+  if (month > 12) {
+    month = 1;
+    year += 1;
+  }
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
 function escapeCsvCell(val: unknown): string {
   const raw = String(val ?? '');
   if (/[",\r\n]/.test(raw)) {
@@ -79,6 +90,31 @@ export class TeamPointsRecapService {
     private readonly pointLedgerEngine: PointLedgerEngineService,
     private readonly pointDailyScheduler: PointDailySchedulerService,
   ) {}
+
+  private async resolveAutoClosingSchedule(periodMonth: string, pointCfg: any): Promise<{
+    nextMonth: string;
+    closingWorkdayN: number;
+    autoClosingDate: string;
+  }> {
+    const nextMonth = getNextPeriodMonth(periodMonth);
+    const { firstDate: nextFirst, lastDate: nextLast } = getMonthDateBounds(nextMonth);
+    const holidays = (this.prisma as any).companyHoliday?.findMany
+      ? await (this.prisma as any).companyHoliday.findMany({
+          where: { holidayDate: { gte: nextFirst, lte: nextLast } },
+          select: { holidayDate: true },
+        })
+      : [];
+    const holidaySet = new Set<string>(
+      (holidays || []).map((h: any) => new Date(h.holidayDate).toISOString().slice(0, 10)),
+    );
+    const closingWorkdayN = Math.max(1, Number(pointCfg?.monthlyClosingWorkday ?? 3));
+    const autoClosingDate = this.targetCalculator.getNthWorkdayOfMonth(
+      nextMonth,
+      closingWorkdayN,
+      holidaySet,
+    );
+    return { nextMonth, closingWorkdayN, autoClosingDate };
+  }
 
   async resolveActorScope(actorUserId: string): Promise<TeamRecapActorScope> {
     const today = new Date(this.clockService.todayString('Asia/Jakarta'));
@@ -595,10 +631,20 @@ export class TeamPointsRecapService {
           allowedFunctions.has(opt.value as CanonicalFunction),
         );
 
+    const currentMonth = todayStr.slice(0, 7);
+    const { autoClosingDate } = await this.resolveAutoClosingSchedule(periodMonth, pointCfg);
+    const canClosePeriodNow = Boolean(
+      scope.canClosePeriod &&
+        !isPeriodClosed &&
+        periodMonth < currentMonth &&
+        todayStr >= autoClosingDate,
+    );
+
     return {
       periodMonth,
       isPeriodClosed,
       lockedAt,
+      autoClosingDate,
       isTrialPeriod: Boolean(pointCfg.isTrialPeriod),
       pendingClosingBlocker: {
         pendingManagerCount: Number(pendingManagerInPeriod || 0),
@@ -621,6 +667,7 @@ export class TeamPointsRecapService {
         canProjectAdjust: scope.canProjectAdjust,
         maxProjectLimit: scope.maxProjectLimit,
         canClosePeriod: scope.canClosePeriod,
+        canClosePeriodNow,
       },
       rows,
     };
@@ -850,6 +897,31 @@ export class TeamPointsRecapService {
         code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
         message: 'Hanya HRGA, Direktur, atau System Admin yang dapat menjalankan Tutup Buku Akhir Bulan.',
         statusCode: HttpStatus.FORBIDDEN,
+      });
+    }
+
+    const todayStr = this.clockService.todayString('Asia/Jakarta');
+    const currentMonth = todayStr.slice(0, 7);
+    const { firstDate } = getMonthDateBounds(dto.periodMonth);
+    const pointCfg = await this.targetCalculator.resolvePointPolicy(firstDate);
+    const { closingWorkdayN, autoClosingDate } = await this.resolveAutoClosingSchedule(
+      dto.periodMonth,
+      pointCfg,
+    );
+
+    if (dto.periodMonth >= currentMonth) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `Periode ${dto.periodMonth} belum berakhir. Rapor bulanan dikunci otomatis pada Hari Kerja ke-${closingWorkdayN} bulan berikutnya (${autoClosingDate}).`,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if (todayStr < autoClosingDate) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `Jadwal penguncian otomatis rapor ${dto.periodMonth} baru berjalan pada ${autoClosingDate} (Hari Kerja ke-${closingWorkdayN} bulan berikutnya). Tombol ini hanya digunakan apabila penguncian otomatis tertahan.`,
+        statusCode: HttpStatus.BAD_REQUEST,
       });
     }
 

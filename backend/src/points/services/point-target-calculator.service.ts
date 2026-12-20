@@ -160,7 +160,7 @@ export class PointTargetCalculatorService {
             select: {
               role: true,
               employmentStatus: true,
-              pointTargetTier: true,
+              jobTitle: true,
               effectiveDate: true,
               endDate: true,
             },
@@ -217,9 +217,11 @@ export class PointTargetCalculatorService {
         continue;
       }
 
-      const resolvedTier: PointTargetTier =
-        activeOrg.pointTargetTier ||
-        resolveDefaultPointTargetTier(activeOrg.role, activeOrg.employmentStatus);
+      const resolvedTier: PointTargetTier = resolveDefaultPointTargetTier(
+        activeOrg.role,
+        activeOrg.employmentStatus,
+        activeOrg.jobTitle,
+      );
 
       if (resolvedTier === PointTargetTier.EXEMPT) {
         tierDayBreakdown[PointTargetTier.EXEMPT] += 1;
@@ -271,7 +273,7 @@ export class PointTargetCalculatorService {
       targetTierSummary = formatPointTargetTierLabel(usedTiers[0]);
     } else {
       targetTierSummary = usedTiers
-        .map((t) => `${formatPointTargetTierLabel(t)} (${tierDayBreakdown[t]} hr)`)
+        .map((t) => `${formatPointTargetTierLabel(t)} (${tierDayBreakdown[t]} hari)`)
         .join(' + ');
     }
 

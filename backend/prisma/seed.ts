@@ -18,7 +18,6 @@ import {
   CanonicalRole,
   CanonicalFunction,
   EmploymentStatus,
-  PointTargetTier,
   PolicyCategory,
   BlockerSeverity,
   BlockerType,
@@ -458,7 +457,6 @@ async function main() {
       jobTitle: 'Junior Developer',
       role: CanonicalRole.EMPLOYEE,
       function: CanonicalFunction.Engineering,
-      pointTargetTier: PointTargetTier.JUNIOR_INTERN,
       directManagerId: headEngUser.id,
       effectiveDate: monthStartDate,
       assignmentReason: 'Onboarding Junior Developer di bawah Head of Engineering',
@@ -659,9 +657,11 @@ async function main() {
 
   for (const assignment of orgAssignments) {
     const targetEmploymentStatus = (assignment as any).employmentStatus || EmploymentStatus.PERMANENT;
-    const targetPointTargetTier =
-      (assignment as any).pointTargetTier ||
-      resolveDefaultPointTargetTier(assignment.role, targetEmploymentStatus);
+    const targetPointTargetTier = resolveDefaultPointTargetTier(
+      assignment.role,
+      targetEmploymentStatus,
+      assignment.jobTitle,
+    );
     const targetEndDate = (assignment as any).endDate ?? null;
     const allRows = await prisma.organizationalAssignment.findMany({
       where: { userId: assignment.userId },
