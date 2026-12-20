@@ -140,19 +140,51 @@ defineExpose({ focusWeight, isExpanded, selectedTab });
 </template>
 
 <style scoped>
-.weight-examples-panel {
-  border-color: #cde3da;
-  background: #fbfefd;
+.panel.weight-examples-panel {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
 }
 
-.clickable {
+.panel-head {
+  padding: 16px 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  transition: background 0.15s;
+}
+
+.panel-head.clickable {
   cursor: pointer;
 }
 
-.examples-head-left h2 {
+.panel-head.clickable:hover {
+  background: var(--color-surface-subtle);
+}
+
+.examples-head-left {
+  min-width: 0;
+}
+
+.kicker {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-brand-primary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+
+.panel-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-text-primary);
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
 }
 
 .inline-icon {
@@ -163,19 +195,55 @@ defineExpose({ focusWeight, isExpanded, selectedTab });
 .examples-head-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  flex-shrink: 0;
   flex-wrap: wrap;
 }
 
-.icon-text-btn {
+.badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  padding: 6px 10px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
-.examples-body {
+.badge-info {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.btn-secondary.icon-text-btn {
+  padding: 7px 12px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+}
+
+.btn-secondary.icon-text-btn:hover {
+  background: var(--color-surface-subtle);
+  border-color: var(--color-brand-primary);
+}
+
+.panel-body.examples-body {
+  padding: 16px 20px 20px;
+  border-top: 1px solid var(--color-border-subtle);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -295,6 +363,12 @@ defineExpose({ focusWeight, isExpanded, selectedTab });
 }
 
 @media (max-width: 720px) {
+  .panel-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
   .weight-tabs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
