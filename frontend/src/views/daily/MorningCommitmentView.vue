@@ -1432,6 +1432,13 @@ onUnmounted(() => {
                   >
                     Prioritas Tinggi
                   </span>
+                  <span
+                    v-else
+                    class="badge badge-priority-normal"
+                    :data-testid="`summary-slot-priority-${idx}`"
+                  >
+                    Prioritas Normal
+                  </span>
                   <span v-if="slot.initialRisk === 'GREEN'" class="badge badge-active">GREEN — Terkendali</span>
                   <span v-else-if="slot.initialRisk === 'AMBER'" class="badge badge-warning">YELLOW — Berisiko</span>
                   <span v-else-if="slot.initialRisk === 'RED'" class="badge badge-danger">RED — Kritis</span>
@@ -4052,6 +4059,12 @@ select.input-control {
   background: #ffedd5;
   color: #c2410c;
   border: 1px solid #fdba74;
+}
+
+.badge-priority-normal {
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+  border: 1px solid var(--color-border-subtle);
 }
 
 @media (max-width: 768px) {
