@@ -365,6 +365,7 @@ function createDefaultPointSystemForm() {
     managerManualAdjustmentLimit: 30,
     pmProjectAdjustmentLimit: 20,
     disputeWindowWorkdays: 2,
+    overtimeReportWindowWorkdays: 1,
   };
 }
 
@@ -2331,6 +2332,10 @@ onUnmounted(() => {
                   <dt>Batas Klarifikasi &amp; Banding</dt>
                   <dd class="mono">{{ activePointSystem.disputeWindowWorkdays }} hari kerja</dd>
                 </div>
+                <div class="ps-kv-row">
+                  <dt>Batas Kirim Laporan Lembur</dt>
+                  <dd class="mono">{{ activePointSystem.overtimeReportWindowWorkdays ?? 1 }} hari kerja</dd>
+                </div>
               </dl>
             </div>
           </div>
@@ -2975,6 +2980,10 @@ onUnmounted(() => {
               <div class="form-group">
                 <label for="input-pt-overtime">Tambahan Poin Lembur *</label>
                 <input id="input-pt-overtime" v-model.number="formPointSystem.overtimeBonusPoints" type="number" min="0" max="50" class="input-control" data-testid="input-pt-overtime" required />
+              </div>
+              <div class="form-group">
+                <label for="input-pt-overtime-window">Batas Kirim Laporan Lembur (Hari Kerja) *</label>
+                <input id="input-pt-overtime-window" v-model.number="formPointSystem.overtimeReportWindowWorkdays" type="number" min="1" max="5" class="input-control" data-testid="input-pt-overtime-window" required />
               </div>
               <div class="form-group">
                 <label for="input-pt-holiday">Tambahan Kerja Tanggal Merah *</label>

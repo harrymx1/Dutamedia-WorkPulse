@@ -296,6 +296,7 @@ async function main() {
   const officialEmails = usersData.map((u) => u.email);
 
   // Bersihkan seluruh data dinamis/latihan demo agar setiap kali seed dijalankan kondisi kembali 100% bersih
+  await prisma.overtimeReport.deleteMany({});
   await prisma.pointDispute.deleteMany({});
   await prisma.pointIntegrityAlert.deleteMany({});
   await prisma.pointLedgerEntry.deleteMany({});
@@ -321,6 +322,7 @@ async function main() {
     const extraIds = extraUsers.map((u) => u.id);
     await prisma.session.deleteMany({ where: { userId: { in: extraIds } } });
     await prisma.userInvitation.deleteMany({ where: { userId: { in: extraIds } } });
+    await prisma.overtimeReport.deleteMany({ where: { userId: { in: extraIds } } });
     await prisma.dailyAccountabilityRecord.deleteMany({ where: { userId: { in: extraIds } } });
     await prisma.organizationalAssignment.deleteMany({ where: { userId: { in: extraIds } } });
     await prisma.projectAuthorityMapping.deleteMany({

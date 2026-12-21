@@ -55,6 +55,23 @@ interface OrgContextSnapshot {
   [key: string]: unknown;
 }
 
+interface OvertimeReportRecord {
+  id: string;
+  workDate: string;
+  reportType: string;
+  taskText: string;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+  outcome: string;
+  continuation?: string;
+  overtimeNote?: string;
+  overtimeApprovalStatus?: string;
+  noBeforeEvidenceDeclared?: boolean;
+  beforeEvidences?: WorkEvidenceItem[];
+  afterEvidences?: WorkEvidenceItem[];
+}
+
 interface DailyRecordRow {
   id: string;
   workDate: string;
@@ -66,6 +83,7 @@ interface DailyRecordRow {
   orgContextSnapshot?: OrgContextSnapshot | null;
   commitments: CommitmentRecord[];
   additionalWorks: AdditionalWorkRecord[];
+  overtimeReports?: OvertimeReportRecord[];
 }
 
 interface HistoryKpi {
@@ -328,7 +346,7 @@ function exportCsv() {
     return;
   }
 
-  const headers = ['Tanggal', 'Waktu Pagi', 'Waktu EOD', 'Status Pagi', 'Status Akhir (Refleksi)', 'Jml Komitmen', 'Jml Pekerjaan Tambahan'];
+  const headers = ['Tanggal', 'Waktu Pagi', 'Waktu EOD', 'Status Pagi', 'Status Akhir (Refleksi)', 'Jml Komitmen', 'Jml Pekerjaan Tambahan', 'Jml Laporan Lembur'];
   const rows = records.value.map((r) => [
     r.workDate.split('T')[0],
     formatTimingLabel(r.morningTiming, 'morning'),
@@ -337,6 +355,7 @@ function exportCsv() {
     r.finalDailyStatus ? formatDailyStatusLabel(r.finalDailyStatus) : '-',
     r.commitments.length,
     r.additionalWorks.length,
+    r.overtimeReports?.length || 0,
   ]);
 
   const csvLines = [headers, ...rows].map((row) => row.map(escapeCsvCell).join(','));
@@ -489,7 +508,7 @@ onMounted(() => {
                     </span>
                     <span v-else class="text-muted">-</span>
                   </td>
-                  <td class="mono">{{ r.commitments.length + r.additionalWorks.length }} Item</td>
+                  <td class="mono">{{ r.commitments.length + r.additionalWorks.length + (r.overtimeReports?.length || 0) }} Item</td>
                   <td>
                     <button type="button" class="expand-btn" :aria-expanded="!!expandedRows[r.id]">
                       <span>{{ expandedRows[r.id] ? 'Tutup' : 'Detail' }}</span>
@@ -594,6 +613,51 @@ onMounted(() => {
                               :before-evidences="w.beforeEvidences || []"
                               :after-evidences="w.afterEvidences || []"
                               :no-before-evidence-declared="Boolean(w.noBeforeEvidenceDeclared)"
+                              :show-after="true"
+                              compact
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div v-if="r.overtimeReports && r.overtimeReports.length > 0" class="sub-section" data-testid="history-overtime-section">
+                        <h4>Laporan Lembur ({{ r.overtimeReports.length }}):</h4>
+                        <div class="items-list">
+                          <div v-for="ot in r.overtimeReports" :key="ot.id" class="sub-item">
+                            <div class="sub-item-header">
+                              <span class="item-text">{{ ot.taskText }}</span>
+                              <span class="badge badge-neutral">
+                                {{ ot.reportType === 'NEW_OVERTIME_TASK' ? 'Tugas Baru Lembur' : 'Lanjutan Tugas' }}
+                              </span>
+                              <span class="badge badge-info wp-datetime">
+                                {{ ot.startTime }}–{{ ot.endTime }} WIB
+                              </span>
+                              <span
+                                class="badge"
+                                :class="
+                                  ot.outcome === 'COMPLETED'
+                                    ? 'badge-ontime'
+                                    : ot.outcome === 'ADDITIONAL_PROGRESS'
+                                      ? 'badge-late'
+                                      : 'badge-neutral'
+                                "
+                              >
+                                {{
+                                  ot.outcome === 'COMPLETED'
+                                    ? 'Selesai'
+                                    : ot.outcome === 'ADDITIONAL_PROGRESS'
+                                      ? 'Progres Tambahan'
+                                      : 'Belum Tuntas'
+                                }}
+                              </span>
+                            </div>
+                            <div v-if="ot.overtimeNote" class="sub-item-meta">
+                              <strong>Catatan Lembur:</strong> {{ ot.overtimeNote }}
+                            </div>
+                            <EvidenceBeforeAfterCard
+                              :before-evidences="ot.beforeEvidences || []"
+                              :after-evidences="ot.afterEvidences || []"
+                              :no-before-evidence-declared="Boolean(ot.noBeforeEvidenceDeclared)"
                               :show-after="true"
                               compact
                             />

@@ -91,6 +91,7 @@ interface MyPointReport {
     leaveDaysCount: number;
     exemptionDaysCount: number;
     activeWorkdays: number;
+    blockedTasksCount?: number;
   };
   pendingApproval: {
     pendingManagerCount: number;
@@ -183,6 +184,7 @@ const report = ref<MyPointReport>({
     leaveDaysCount: 0,
     exemptionDaysCount: 0,
     activeWorkdays: 0,
+    blockedTasksCount: 0,
   },
   pendingApproval: {
     pendingManagerCount: 0,
@@ -586,6 +588,14 @@ onMounted(() => {
             </strong>
           </div>
         </div>
+        <p
+          v-if="(report.targetDetails.blockedTasksCount ?? 0) > 0"
+          class="blocked-tasks-note"
+          data-testid="my-points-blocked-tasks-note"
+          style="margin: 0.75rem 0 0; font-size: 0.8125rem; color: var(--color-text-secondary, #5B6B65);"
+        >
+          {{ report.targetDetails.blockedTasksCount }} tugas tertahan Blocker bulan ini (bebas pengurangan keterlambatan selama tertahan Blocker aktif).
+        </p>
       </section>
 
       <!-- RIWAYAT TRANSAKSI POIN (+ / -) -->

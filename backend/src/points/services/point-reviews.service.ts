@@ -233,7 +233,10 @@ export class PointReviewsService {
       const pendingRecords = await this.findPendingDailyRecordsRaw(ctx, dailyScope);
       pendingCardsCount = pendingRecords.length;
       for (const r of pendingRecords) {
-        pendingTasksCount += r.pendingCommitmentsCount + r.pendingAdditionalWorksCount;
+        pendingTasksCount +=
+          r.pendingCommitmentsCount +
+          r.pendingAdditionalWorksCount +
+          (r.pendingOvertimeReportsCount || 0);
       }
     }
 
@@ -327,6 +330,16 @@ export class PointReviewsService {
               },
             },
           },
+          {
+            overtimeReports: {
+              some: {
+                OR: [
+                  { weightApprovalStatus: PointApprovalStatus.PENDING },
+                  { overtimeApprovalStatus: PointApprovalStatus.PENDING },
+                ],
+              },
+            },
+          },
         ],
       },
       include: {
@@ -356,6 +369,18 @@ export class PointReviewsService {
             },
           },
         },
+        overtimeReports: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            linkedBlocker: {
+              select: { id: true, status: true, severity: true, description: true },
+            },
+            evidences: {
+              select: WORK_EVIDENCE_METADATA_SELECT,
+              orderBy: { createdAt: 'asc' },
+            },
+          },
+        },
       },
       orderBy: [{ workDate: 'asc' }, { eodSubmittedAt: 'asc' }],
     });
@@ -367,12 +392,17 @@ export class PointReviewsService {
       const pendingAdditionalWorks = (r.additionalWorks || []).filter((aw: any) =>
         this.isTaskItemPending(aw),
       );
+      const pendingOvertimeReports = (r.overtimeReports || []).filter((ot: any) =>
+        this.isTaskItemPending(ot),
+      );
       return {
         record: r,
         pendingCommitments,
         pendingAdditionalWorks,
+        pendingOvertimeReports,
         pendingCommitmentsCount: pendingCommitments.length,
         pendingAdditionalWorksCount: pendingAdditionalWorks.length,
+        pendingOvertimeReportsCount: pendingOvertimeReports.length,
       };
     });
   }
@@ -428,6 +458,12 @@ export class PointReviewsService {
           chainRootsToCheckOvertime.add(aw.chainRootId);
         }
       }
+      for (const ot of row.pendingOvertimeReports || []) {
+        allEntityIds.push(ot.id);
+        if (ot.chainRootId) {
+          chainRootsToCheckOvertime.add(ot.chainRootId);
+        }
+      }
     }
 
     const ledgerEntries =
@@ -462,7 +498,7 @@ export class PointReviewsService {
     const priorChainClaimsMap = new Map<string, Array<{ id: string; workDate: string }>>();
     if (chainRootsToCheckOvertime.size > 0) {
       const chainRootsArr = Array.from(chainRootsToCheckOvertime);
-      const [priorCommits, priorAws] = await Promise.all([
+      const [priorCommits, priorAws, priorOts] = await Promise.all([
         (this.prisma as any).commitment?.findMany
           ? (this.prisma as any).commitment.findMany({
               where: {
@@ -489,14 +525,27 @@ export class PointReviewsService {
               },
             })
           : Promise.resolve([]),
+        (this.prisma as any).overtimeReport?.findMany
+          ? (this.prisma as any).overtimeReport.findMany({
+              where: {
+                chainRootId: { in: chainRootsArr },
+              },
+              select: {
+                id: true,
+                chainRootId: true,
+                workDate: true,
+              },
+            })
+          : Promise.resolve([]),
       ]);
 
-      for (const row of [...(priorCommits || []), ...(priorAws || [])]) {
+      for (const row of [...(priorCommits || []), ...(priorAws || []), ...(priorOts || [])]) {
         if (!row?.chainRootId) continue;
         const list = priorChainClaimsMap.get(row.chainRootId) || [];
+        const rawDate = row.dailyRecord?.workDate ?? row.workDate;
         list.push({
           id: row.id,
-          workDate: row.dailyRecord?.workDate ? toIsoDate(row.dailyRecord.workDate) : '',
+          workDate: rawDate ? toIsoDate(new Date(rawDate)) : '',
         });
         priorChainClaimsMap.set(row.chainRootId, list);
       }
@@ -529,11 +578,15 @@ export class PointReviewsService {
 
       const buildItemPayload = (
         item: any,
-        entityType: 'commitments' | 'additional_works',
+        entityType: 'commitments' | 'additional_works' | 'overtime_reports',
       ) => {
         const meta = entityType === 'additional_works' ? awMeta[String(item.id)] || {} : {};
         const legacyRef =
-          entityType === 'commitments' ? item.referenceLink : meta.referenceLink || null;
+          entityType === 'commitments'
+            ? item.referenceLink
+            : entityType === 'additional_works'
+              ? meta.referenceLink || null
+              : null;
         const enriched = enrichWorkItemWithEvidences(item, legacyRef);
         const itemEntries = ledgerByEntityId.get(item.id) || [];
 
@@ -555,11 +608,14 @@ export class PointReviewsService {
         const priorClaimsOnChain = (priorChainClaimsMap.get(chainRoot) || []).filter(
           (p) => p.id !== item.id && p.workDate < workDateStr,
         );
-        const hasTimeClaim = Boolean(item.isOvertimeClaim || item.isHolidayWorkClaim);
+        const isOvertimeReport = entityType === 'overtime_reports';
+        const hasTimeClaim = isOvertimeReport
+          ? true
+          : Boolean(item.isOvertimeClaim || item.isHolidayWorkClaim);
         const hasRecurringOvertimeWarning = hasTimeClaim && priorClaimsOnChain.length > 0;
 
         const linkedBlocker =
-          entityType === 'additional_works'
+          entityType === 'additional_works' || entityType === 'overtime_reports'
             ? item.linkedBlocker || null
             : Array.isArray(item.blockers) && item.blockers.length > 0
               ? item.blockers[0]
@@ -611,6 +667,19 @@ export class PointReviewsService {
       const items = [
         ...row.pendingCommitments.map((c: any) => buildItemPayload(c, 'commitments')),
         ...row.pendingAdditionalWorks.map((aw: any) => buildItemPayload(aw, 'additional_works')),
+        ...(row.pendingOvertimeReports || []).map((ot: any) => ({
+          ...buildItemPayload(ot, 'overtime_reports'),
+          reportType: ot.reportType,
+          startTime: ot.startTime,
+          endTime: ot.endTime,
+          durationMinutes: ot.durationMinutes,
+          isOvertimeClaim: true,
+          overtimeNote: ot.overtimeNote,
+          overtimeWorkDate: toIsoDate(new Date(ot.workDate)),
+          isHolidayWorkClaim: false,
+          projectCode: ot.projectCode || null,
+          reason: ot.isOperationalIncident ? 'OPERATIONAL_INCIDENT' : null,
+        })),
       ];
 
       const pendingWeightCount = items.filter(
@@ -656,15 +725,19 @@ export class PointReviewsService {
    */
   async submitTaskDecision(
     actorUserId: string,
-    entityType: 'commitments' | 'additional_works',
+    entityType: 'commitments' | 'additional_works' | 'overtime_reports',
     entityId: string,
     dto: TaskPointDecisionDto,
     auditMeta?: { ipAddress?: string; userAgent?: string },
   ) {
-    if (entityType !== 'commitments' && entityType !== 'additional_works') {
+    if (
+      entityType !== 'commitments' &&
+      entityType !== 'additional_works' &&
+      entityType !== 'overtime_reports'
+    ) {
       throw new AppException({
         code: ErrorCode.VALIDATION_FAILED,
-        message: 'Jenis tugas tidak valid (harus commitments atau additional_works).',
+        message: 'Jenis tugas tidak valid (harus commitments, additional_works, atau overtime_reports).',
         statusCode: HttpStatus.BAD_REQUEST,
       });
     }
@@ -714,14 +787,23 @@ export class PointReviewsService {
               },
             },
           })
-        : await this.prisma.additionalWork.findUnique({
-            where: { id: entityId },
-            include: {
-              dailyRecord: {
-                include: { user: { select: { id: true, fullName: true } } },
+        : entityType === 'additional_works'
+          ? await this.prisma.additionalWork.findUnique({
+              where: { id: entityId },
+              include: {
+                dailyRecord: {
+                  include: { user: { select: { id: true, fullName: true } } },
+                },
               },
-            },
-          });
+            })
+          : await (this.prisma as any).overtimeReport.findUnique({
+              where: { id: entityId },
+              include: {
+                dailyRecord: {
+                  include: { user: { select: { id: true, fullName: true } } },
+                },
+              },
+            });
 
     if (!task || !task.dailyRecord) {
       throw new AppException({
@@ -734,16 +816,27 @@ export class PointReviewsService {
     const ctx = await this.resolveReviewerContext(actorUserId);
     await this.assertCanReviewDailyEmployee(ctx, task.dailyRecord.userId);
 
-    const settled = await this.pointLedgerEngine.settleTaskReviewDecision({
-      entityType,
-      entityId,
-      reviewerUserId: actorUserId,
-      weightDecision: dto.weightDecision,
-      revisedWeight: dto.revisedWeight,
-      weightReviewNote: dto.weightReviewNote?.trim(),
-      timeBonusDecision: dto.timeBonusDecision,
-      timeBonusReviewNote: dto.timeBonusReviewNote?.trim(),
-    });
+    const settled =
+      entityType === 'overtime_reports'
+        ? await this.pointLedgerEngine.settleOvertimeReportDecision({
+            overtimeReportId: entityId,
+            reviewerUserId: actorUserId,
+            weightDecision: dto.weightDecision,
+            revisedWeight: dto.revisedWeight,
+            weightReviewNote: dto.weightReviewNote?.trim(),
+            timeBonusDecision: dto.timeBonusDecision,
+            timeBonusReviewNote: dto.timeBonusReviewNote?.trim(),
+          })
+        : await this.pointLedgerEngine.settleTaskReviewDecision({
+            entityType,
+            entityId,
+            reviewerUserId: actorUserId,
+            weightDecision: dto.weightDecision,
+            revisedWeight: dto.revisedWeight,
+            weightReviewNote: dto.weightReviewNote?.trim(),
+            timeBonusDecision: dto.timeBonusDecision,
+            timeBonusReviewNote: dto.timeBonusReviewNote?.trim(),
+          });
 
     const snap = (task.dailyRecord.orgContextSnapshot as any) || {};
     const employeeDivision = (snap.function || CanonicalFunction.Engineering) as CanonicalFunction;
@@ -871,6 +964,7 @@ export class PointReviewsService {
         user: { select: { id: true, fullName: true } },
         commitments: true,
         additionalWorks: true,
+        overtimeReports: true,
       },
     });
 
@@ -916,6 +1010,21 @@ export class PointReviewsService {
       await this.pointLedgerEngine.settleTaskReviewDecision({
         entityType: 'additional_works',
         entityId: aw.id,
+        reviewerUserId: actorUserId,
+        ...(needWeight ? { weightDecision: 'APPROVE' as const } : {}),
+        ...(needTime ? { timeBonusDecision: 'APPROVE' as const } : {}),
+      });
+      if (needWeight) approvedWeightCount += 1;
+      if (needTime) approvedTimeClaimCount += 1;
+    }
+
+    for (const ot of record.overtimeReports || []) {
+      const needWeight = ot.weightApprovalStatus === PointApprovalStatus.PENDING;
+      const needTime = ot.overtimeApprovalStatus === PointApprovalStatus.PENDING;
+      if (!needWeight && !needTime) continue;
+
+      await this.pointLedgerEngine.settleOvertimeReportDecision({
+        overtimeReportId: ot.id,
         reviewerUserId: actorUserId,
         ...(needWeight ? { weightDecision: 'APPROVE' as const } : {}),
         ...(needTime ? { timeBonusDecision: 'APPROVE' as const } : {}),

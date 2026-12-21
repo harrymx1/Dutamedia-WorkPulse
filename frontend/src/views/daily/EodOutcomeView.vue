@@ -321,26 +321,16 @@ function canShowTodayTimeClaimForAdditionalWork(w: AdditionalWorkOutcomeItem): b
   if (w.overtimeWorkDate && workDate.value && String(w.overtimeWorkDate).split('T')[0] < workDate.value) {
     return false;
   }
-  return dayCategory.value === 'REGULAR_WORKDAY' || dayCategory.value === 'HOLIDAY_OPTIONAL_WORK';
+  return dayCategory.value === 'HOLIDAY_OPTIONAL_WORK';
 }
 
 function canShowTodayTimeClaimForCommitment(): boolean {
-  return dayCategory.value === 'REGULAR_WORKDAY' || dayCategory.value === 'HOLIDAY_OPTIONAL_WORK';
-}
-
-function toggleCommitmentOvertime(c: CommitmentOutcomeItem) {
-  c.isOvertimeClaim = !c.isOvertimeClaim;
-  if (c.isOvertimeClaim) c.isHolidayWorkClaim = false;
+  return dayCategory.value === 'HOLIDAY_OPTIONAL_WORK';
 }
 
 function toggleCommitmentHoliday(c: CommitmentOutcomeItem) {
   c.isHolidayWorkClaim = !c.isHolidayWorkClaim;
   if (c.isHolidayWorkClaim) c.isOvertimeClaim = false;
-}
-
-function toggleAwOvertime(w: AdditionalWorkOutcomeItem) {
-  w.isOvertimeClaim = !w.isOvertimeClaim;
-  if (w.isOvertimeClaim) w.isHolidayWorkClaim = false;
 }
 
 function toggleAwHoliday(w: AdditionalWorkOutcomeItem) {
@@ -879,10 +869,6 @@ async function submitEod(bypassMismatchConfirm = false) {
       errorMessage.value = `${item.label}: Wajib melampirkan minimal 1 bukti penyelesaian (file, gambar, atau tautan) pada tahap Sesudah untuk status Selesai / Sebagian.`;
       return;
     }
-    if (hasPositiveProgressOutcome(item.outcome) && item.isOvertimeClaim && item.overtimeNote.trim().length < 5) {
-      errorMessage.value = `${item.label}: Keterangan lembur wajib diisi minimal 5 karakter.`;
-      return;
-    }
     if (hasPositiveProgressOutcome(item.outcome) && item.isHolidayWorkClaim && item.holidayWorkNote.trim().length < 5) {
       errorMessage.value = `${item.label}: Keterangan kerja tanggal merah wajib diisi minimal 5 karakter.`;
       return;
@@ -907,7 +893,6 @@ async function submitEod(bypassMismatchConfirm = false) {
       workDate: workDate.value,
       commitmentOutcomes: commitments.value.map((c) => {
         const allowClaim = hasPositiveProgressOutcome(c.outcome) && canShowTodayTimeClaimForCommitment();
-        const isOt = allowClaim && dayCategory.value === 'REGULAR_WORKDAY' && c.isOvertimeClaim;
         const isHol = allowClaim && dayCategory.value === 'HOLIDAY_OPTIONAL_WORK' && c.isHolidayWorkClaim;
         return {
           commitmentId: c.id,
@@ -921,8 +906,6 @@ async function submitEod(bypassMismatchConfirm = false) {
           afterEvidenceIds:
             c.afterFiles.length > 0 ? c.afterFiles.map((f) => f.id) : undefined,
           afterEvidenceLinks: c.afterLinks.length > 0 ? c.afterLinks : undefined,
-          isOvertimeClaim: isOt ? true : undefined,
-          overtimeNote: isOt && c.overtimeNote.trim() ? c.overtimeNote.trim() : undefined,
           isHolidayWorkClaim: isHol ? true : undefined,
           holidayWorkNote: isHol && c.holidayWorkNote.trim() ? c.holidayWorkNote.trim() : undefined,
         };
@@ -933,10 +916,6 @@ async function submitEod(bypassMismatchConfirm = false) {
         const isRetro = Boolean(
           w.overtimeWorkDate && workDate.value && String(w.overtimeWorkDate).split('T')[0] < workDate.value,
         );
-        const isOt =
-          allowClaim &&
-          w.isOvertimeClaim &&
-          (isRetro || dayCategory.value === 'REGULAR_WORKDAY');
         const isHol =
           allowClaim &&
           w.isHolidayWorkClaim &&
@@ -953,8 +932,6 @@ async function submitEod(bypassMismatchConfirm = false) {
           afterEvidenceIds:
             w.afterFiles.length > 0 ? w.afterFiles.map((f) => f.id) : undefined,
           afterEvidenceLinks: w.afterLinks.length > 0 ? w.afterLinks : undefined,
-          isOvertimeClaim: positive ? Boolean(isOt) : false,
-          overtimeNote: isOt && w.overtimeNote.trim() ? w.overtimeNote.trim() : undefined,
           isHolidayWorkClaim: positive ? Boolean(isHol) : false,
           holidayWorkNote: isHol && w.holidayWorkNote.trim() ? w.holidayWorkNote.trim() : undefined,
         };
@@ -1020,6 +997,10 @@ onMounted(() => {
           <span class="step-num">3</span>
           <span>EOD Outcome</span>
         </AccessLink>
+        <AccessLink to="/daily/overtime" class="step-item">
+          <span class="step-num">4</span>
+          <span>Laporan Lembur</span>
+        </AccessLink>
       </div>
 
       <div class="workflow-actions">
@@ -1079,7 +1060,7 @@ onMounted(() => {
                 <span v-else-if="activeExemption" class="badge badge-active">DISPENSASI RESMI</span>
                 <span v-else-if="hasSubmittedEod" class="badge badge-active">SUBMITTED (Terkunci)</span>
                 <span v-else-if="isEodLocked" class="badge badge-danger">LOCKED (Pasca {{ eodLockCutoff }} WIB)</span>
-                <span v-else-if="isLate" class="badge badge-late">Di Luar Jam Normal (Lembur Fleksibel)</span>
+                <span v-else-if="isLate" class="badge badge-late">Lewat Batas Tepat Waktu</span>
                 <span v-else class="badge badge-ontime">ON-TIME</span>
               </div>
             </div>
@@ -1153,6 +1134,14 @@ onMounted(() => {
             <AccessLink to="/corrections/eod" class="btn btn-secondary btn-sm">
               Ajukan Koreksi EOD
             </AccessLink>
+            <AccessLink
+              v-if="dayCategory === 'REGULAR_WORKDAY'"
+              to="/daily/overtime"
+              class="btn btn-secondary btn-sm"
+              data-testid="btn-eod-locked-open-overtime"
+            >
+              Ada lembur malam ini? Buka Laporan Lembur
+            </AccessLink>
           </div>
         </div>
       </div>
@@ -1163,7 +1152,7 @@ onMounted(() => {
         <div class="submitted-banner-content">
           <div class="submitted-banner-title">
             <strong>Hari Kerja Telah Berakhir & Terkunci Permanen:</strong>
-            <span>Batas cut-off lembur ({{ eodLockCutoff }} WIB) telah terlewati.</span>
+            <span>Batas kunci Evaluasi Sore ({{ eodLockCutoff }} WIB) telah terlewati.</span>
           </div>
           <p class="submitted-banner-desc">
             Evaluasi tidak dapat lagi disubmit secara reguler. Silakan hubungi atasan atau ajukan permohonan koreksi jika diperlukan.
@@ -1171,6 +1160,14 @@ onMounted(() => {
           <div class="submitted-banner-actions">
             <AccessLink to="/corrections/eod" class="btn btn-secondary btn-sm">
               Ajukan Koreksi EOD
+            </AccessLink>
+            <AccessLink
+              v-if="dayCategory === 'REGULAR_WORKDAY'"
+              to="/daily/overtime"
+              class="btn btn-secondary btn-sm"
+              data-testid="btn-eod-locked-open-overtime"
+            >
+              Ada lembur malam ini? Buka Laporan Lembur
             </AccessLink>
           </div>
         </div>
@@ -1356,30 +1353,14 @@ onMounted(() => {
                 </div>
               </div>
 
-              <!-- Klaim Lembur / Kerja Tanggal Merah untuk Komitmen Pagi (Fase 3.2) -->
+              <!-- Klaim Kerja Tanggal Merah untuk Komitmen Pagi (Lembur hari kerja dipindah ke Laporan Lembur) -->
               <div
                 v-if="hasPositiveProgressOutcome(c.outcome) && canShowTodayTimeClaimForCommitment()"
                 class="eod-time-claim-box"
                 :data-testid="`eod-commitment-time-claim-${c.id}`"
               >
                 <label
-                  v-if="dayCategory === 'REGULAR_WORKDAY'"
-                  class="eod-time-claim-check"
-                  :data-testid="`eod-commitment-overtime-label-${c.id}`"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="c.isOvertimeClaim"
-                    :disabled="isFormLocked"
-                    :data-testid="`eod-commitment-overtime-checkbox-${c.id}`"
-                    @change="toggleCommitmentOvertime(c)"
-                  />
-                  <span>
-                    <strong>Ajukan Klaim Lembur (+{{ pointSystem.overtimeBonusPoints }} poin)</strong> — Menunggu Persetujuan Atasan
-                  </span>
-                </label>
-                <label
-                  v-else-if="dayCategory === 'HOLIDAY_OPTIONAL_WORK'"
+                  v-if="dayCategory === 'HOLIDAY_OPTIONAL_WORK'"
                   class="eod-time-claim-check"
                   :data-testid="`eod-commitment-holiday-label-${c.id}`"
                 >
@@ -1395,17 +1376,7 @@ onMounted(() => {
                   </span>
                 </label>
 
-                <div v-if="c.isOvertimeClaim" class="eod-time-claim-note">
-                  <input
-                    v-model="c.overtimeNote"
-                    type="text"
-                    class="input-control"
-                    placeholder="Keterangan jam & pekerjaan lembur (min. 5 karakter)..."
-                    :disabled="isFormLocked"
-                    :data-testid="`eod-commitment-overtime-note-${c.id}`"
-                  />
-                </div>
-                <div v-else-if="c.isHolidayWorkClaim" class="eod-time-claim-note">
+                <div v-if="c.isHolidayWorkClaim" class="eod-time-claim-note">
                   <input
                     v-model="c.holidayWorkNote"
                     type="text"
@@ -1625,9 +1596,9 @@ onMounted(() => {
                 </div>
               </div>
 
-              <!-- Klaim Lembur / Kerja Tanggal Merah untuk Pekerjaan Tambahan (Fase 3.2) -->
+              <!-- Klaim Kerja Tanggal Merah untuk Pekerjaan Tambahan (Lembur hari kerja dipindah ke Laporan Lembur) -->
               <div
-                v-if="hasPositiveProgressOutcome(w.outcome) && !MISSED_MORNING_REASONS.has(w.reason) && (canShowTodayTimeClaimForAdditionalWork(w) || w.isOvertimeClaim || w.isHolidayWorkClaim)"
+                v-if="hasPositiveProgressOutcome(w.outcome) && !MISSED_MORNING_REASONS.has(w.reason) && (canShowTodayTimeClaimForAdditionalWork(w) || w.isHolidayWorkClaim)"
                 class="eod-time-claim-box"
                 :data-testid="`eod-aw-time-claim-${w.id}`"
               >
@@ -1636,22 +1607,7 @@ onMounted(() => {
                 </div>
                 <template v-if="canShowTodayTimeClaimForAdditionalWork(w)">
                   <label
-                    v-if="dayCategory === 'REGULAR_WORKDAY'"
-                    class="eod-time-claim-check"
-                  >
-                    <input
-                      type="checkbox"
-                      :checked="w.isOvertimeClaim"
-                      :disabled="isFormLocked"
-                      :data-testid="`eod-aw-overtime-checkbox-${w.id}`"
-                      @change="toggleAwOvertime(w)"
-                    />
-                    <span>
-                      <strong>Ajukan Klaim Lembur (+{{ pointSystem.overtimeBonusPoints }} poin)</strong> — Menunggu Persetujuan Atasan
-                    </span>
-                  </label>
-                  <label
-                    v-else-if="dayCategory === 'HOLIDAY_OPTIONAL_WORK'"
+                    v-if="dayCategory === 'HOLIDAY_OPTIONAL_WORK'"
                     class="eod-time-claim-check"
                   >
                     <input
@@ -1666,16 +1622,7 @@ onMounted(() => {
                     </span>
                   </label>
                 </template>
-                <div v-if="w.isOvertimeClaim" class="eod-time-claim-note">
-                  <input
-                    v-model="w.overtimeNote"
-                    type="text"
-                    class="input-control"
-                    placeholder="Keterangan jam & pekerjaan lembur (min. 5 karakter)..."
-                    :disabled="isFormLocked"
-                  />
-                </div>
-                <div v-else-if="w.isHolidayWorkClaim" class="eod-time-claim-note">
+                <div v-if="w.isHolidayWorkClaim" class="eod-time-claim-note">
                   <input
                     v-model="w.holidayWorkNote"
                     type="text"
@@ -2043,9 +1990,19 @@ onMounted(() => {
             <p>Hari kerja Anda telah ditutup secara resmi. Terima kasih atas dedikasi dan akuntabilitas Anda hari ini!</p>
           </div>
         </div>
-        <AccessLink to="/daily/history" class="btn btn-secondary history-btn">
-          <span>Lihat Ringkasan Riwayat Akuntabilitas &rarr;</span>
-        </AccessLink>
+        <div class="submitted-banner-actions" style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+          <AccessLink
+            v-if="dayCategory === 'REGULAR_WORKDAY'"
+            to="/daily/overtime"
+            class="btn btn-secondary history-btn"
+            data-testid="btn-eod-success-open-overtime"
+          >
+            <span>Ada lembur malam ini? Buka Laporan Lembur</span>
+          </AccessLink>
+          <AccessLink to="/daily/history" class="btn btn-secondary history-btn">
+            <span>Lihat Ringkasan Riwayat Akuntabilitas &rarr;</span>
+          </AccessLink>
+        </div>
       </div>
       </template>
     </main>

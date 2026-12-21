@@ -62,6 +62,7 @@ interface CommitmentSlot {
   priorityLevel: TaskPriorityKey;
   originCommitmentId?: string;
   originAdditionalWorkId?: string;
+  originOvertimeReportId?: string;
   carryOverDaysCount: number;
   beforeFiles: WorkEvidenceItem[];
   beforeLinks: string[];
@@ -86,9 +87,10 @@ interface ActiveBlockerOption {
 
 interface CarryOverDraft {
   draftKey?: string;
-  originType?: 'COMMITMENT' | 'ADDITIONAL_WORK';
+  originType?: 'COMMITMENT' | 'ADDITIONAL_WORK' | 'OVERTIME_REPORT';
   originCommitmentId?: string | null;
   originAdditionalWorkId?: string | null;
+  originOvertimeReportId?: string | null;
   taskText: string;
   referenceLink: string | null;
   projectCode?: string | null;
@@ -488,6 +490,7 @@ async function loadTodayState() {
           priorityLevel: normalizePriorityLevel(c.priorityLevel),
           originCommitmentId: c.originCommitmentId || undefined,
           originAdditionalWorkId: c.originAdditionalWorkId || undefined,
+          originOvertimeReportId: c.originOvertimeReportId || undefined,
           carryOverDaysCount: c.carryOverDaysCount || 0,
           beforeFiles: (c.beforeEvidences || []).filter((e: any) => e.evidenceType === 'FILE'),
           beforeLinks: (c.beforeEvidences || [])
@@ -556,6 +559,7 @@ function removeSlot(index: number) {
 
 function getCarryOverDraftKey(draft: CarryOverDraft): string {
   if (draft.draftKey) return draft.draftKey;
+  if (draft.originOvertimeReportId) return `ot:${draft.originOvertimeReportId}`;
   if (draft.originAdditionalWorkId) return `aw:${draft.originAdditionalWorkId}`;
   return `cmt:${draft.originCommitmentId || ''}`;
 }
@@ -574,6 +578,12 @@ function isSlotUntouched(slot: CommitmentSlot): boolean {
 
 function isDraftApplied(draftOrKey: CarryOverDraft | string): boolean {
   const key = typeof draftOrKey === 'string' ? draftOrKey : getCarryOverDraftKey(draftOrKey);
+  if (key.startsWith('ot:')) {
+    const otId = key.slice(3);
+    return commitmentSlots.value.some(
+      (s) => s.originOvertimeReportId === otId && s.taskText.trim().length > 0,
+    );
+  }
   if (key.startsWith('aw:')) {
     const awId = key.slice(3);
     return commitmentSlots.value.some(
@@ -620,6 +630,7 @@ function applyCarryOver(draft: CarryOverDraft, silent = false): boolean {
       priorityLevel: normalizePriorityLevel(draft.priorityLevel),
       originCommitmentId: draft.originCommitmentId || undefined,
       originAdditionalWorkId: draft.originAdditionalWorkId || undefined,
+      originOvertimeReportId: draft.originOvertimeReportId || undefined,
       carryOverDaysCount: draft.carryOverDaysCount,
       beforeFiles: [],
       beforeLinks: [],
@@ -840,6 +851,10 @@ function restoreLocalDraft() {
           typeof s.originAdditionalWorkId === 'string' && s.originAdditionalWorkId
             ? s.originAdditionalWorkId
             : undefined,
+        originOvertimeReportId:
+          typeof s.originOvertimeReportId === 'string' && s.originOvertimeReportId
+            ? s.originOvertimeReportId
+            : undefined,
         weight: normalizeWorkWeight(s.weight),
         priorityLevel: normalizePriorityLevel(s.priorityLevel),
         carryOverDaysCount:
@@ -997,6 +1012,7 @@ async function submitMorningCheckin() {
             priorityLevel: s.priorityLevel,
             originCommitmentId: s.originCommitmentId || undefined,
             originAdditionalWorkId: s.originAdditionalWorkId || undefined,
+            originOvertimeReportId: s.originOvertimeReportId || undefined,
           })),
       zeroCommitmentReason: isZeroCommitment.value ? zeroCommitmentReason.value.trim() : undefined,
     };
@@ -1074,6 +1090,10 @@ onUnmounted(() => {
         <AccessLink to="/daily/eod" class="step-item">
           <span class="step-num">3</span>
           <span>EOD Outcome</span>
+        </AccessLink>
+        <AccessLink to="/daily/overtime" class="step-item">
+          <span class="step-num">4</span>
+          <span>Laporan Lembur</span>
         </AccessLink>
       </div>
 
@@ -1583,7 +1603,13 @@ onUnmounted(() => {
                 <div class="carry-meta">
                   <span class="carry-meta-text">
                     <strong>Sumber:</strong>
-                    {{ item.originType === 'ADDITIONAL_WORK' ? 'Pekerjaan Tambahan Kemarin' : 'Komitmen Pagi Kemarin' }}
+                    {{
+                      item.originType === 'OVERTIME_REPORT'
+                        ? 'Laporan Lembur Kemarin'
+                        : item.originType === 'ADDITIONAL_WORK'
+                          ? 'Pekerjaan Tambahan Kemarin'
+                          : 'Komitmen Pagi Kemarin'
+                    }}
                   </span>
                   <span class="carry-meta-text"><strong>Keputusan EOD:</strong> Dilanjutkan</span>
                   <span v-if="item.weight" class="badge" :class="getWorkWeightBadgeClass(item.weight)">
@@ -2036,6 +2062,13 @@ onUnmounted(() => {
                     + Buat Tiket Blocker Baru
                   </button>
                 </div>
+                <p
+                  class="field-helper-text"
+                  :data-testid="`morning-blocker-link-helper-${idx}`"
+                  style="margin: 0.35rem 0 0; font-size: 0.78rem; color: var(--color-text-secondary, #5B6B65); line-height: 1.4;"
+                >
+                  Tautkan Blocker hanya jika tugas Anda terhambat kendala tersebut, atau jika perbaikan Blocker menjadi pekerjaan utama harian Anda. Penanganan Blocker biasa dan Beri Bantuan cukup dilakukan di Antrean Blocker.
+                </p>
               </div>
 
               <div class="form-group">

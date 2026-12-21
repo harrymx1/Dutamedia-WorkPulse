@@ -42,6 +42,7 @@ interface TeamRecapRow {
   achievementPercent: number;
   performanceCategory: string;
   weightDistribution: WeightDistribution;
+  blockedTasksCount?: number;
   pendingReviewCount: number;
   canAdjustThisUser: boolean;
 }
@@ -119,6 +120,7 @@ const REASON_CATEGORY_OPTIONS = [
   { value: 'SPECIAL_CONTRIBUTION', label: 'Kontribusi Khusus / Inisiatif Tambahan' },
   { value: 'PROJECT_DELIVERY_BONUS', label: 'Kontribusi Penting Proyek' },
   { value: 'QUALITY_REWORK_CORRECTION', label: 'Koreksi Kualitas Hasil Kerja' },
+  { value: 'BLOCKER_IMPACT_COMPENSATION', label: 'Kompensasi Hambatan Blocker di Luar Kendali' },
   { value: 'DATA_CORRECTION', label: 'Penyesuaian Koreksi Data Poin' },
   { value: 'OTHER_OFFICIAL_NOTE', label: 'Pertimbangan Resmi Pimpinan Lainnya' },
 ];
@@ -671,6 +673,9 @@ onMounted(() => {
                 <td>
                   <div class="emp-name">{{ row.fullName }}</div>
                   <div class="emp-job">{{ row.jobTitle }}</div>
+                  <div v-if="(row.blockedTasksCount ?? 0) > 0" class="pending-mini" data-testid="recap-blocked-tasks-note">
+                    {{ row.blockedTasksCount }} tugas tertahan Blocker bulan ini
+                  </div>
                   <div v-if="row.pendingReviewCount > 0" class="pending-mini">
                     {{ row.pendingReviewCount }} item menunggu pemeriksaan
                   </div>

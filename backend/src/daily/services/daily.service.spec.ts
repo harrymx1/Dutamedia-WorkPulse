@@ -2014,7 +2014,7 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
         }),
       ).rejects.toThrow('tidak berhak memilih Prioritas Tinggi');
 
-      // Tolak Klaim Lembur pada Sabtu (WEEKEND -> +0 poin tambahan)
+      // Tolak Klaim Lembur di AdditionalWork (kini dipindah ke tab Laporan Lembur terpisah)
       mockPrisma.companyHoliday = { findFirst: vi.fn().mockResolvedValue(null) };
       await expect(
         service.submitAdditionalWork('usr-1', 'rec-aw', {
@@ -2024,7 +2024,7 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
           overtimeNote: 'Kerja hari Sabtu jam 10-14',
           noBeforeEvidenceDeclared: true,
         }),
-      ).rejects.toThrow('Sabtu dan Minggu');
+      ).rejects.toThrow('Laporan Lembur');
 
       // Izinkan OPERATIONAL_INCIDENT dengan Tanggal Aktual Pengerjaan kemarin (2026-12-25 = HOLIDAY_OPTIONAL_WORK) + Klaim Kerja Tanggal Merah & tautan Blocker!
       mockPrisma.companyHoliday.findFirst.mockImplementation(async ({ where }: any) => {
@@ -2083,7 +2083,7 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
       );
     });
 
-    it('sets weightApprovalStatus PENDING on COMPLETED/PARTIALLY_COMPLETED with EOD overtime claim, and NOT_REQUIRED on NOT_COMPLETED/CANCELLED (Decision #6)', async () => {
+    it('sets weightApprovalStatus PENDING on COMPLETED/PARTIALLY_COMPLETED and NOT_REQUIRED on NOT_COMPLETED/CANCELLED, while rejecting EOD overtime claim', async () => {
       mockClock.todayString = vi.fn(() => '2026-10-28'); // Rabu hari kerja reguler
       mockClock.now = vi.fn(() => new Date('2026-10-28T11:30:00.000Z')); // 18:30 WIB
       mockPrisma.companyHoliday = { findFirst: vi.fn().mockResolvedValue(null) };
@@ -2121,6 +2121,24 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
         additionalWorks: [],
       });
 
+      // EOD wajib menolak isOvertimeClaim: true (dipindah ke Laporan Lembur)
+      await expect(
+        service.submitEodOutcome('usr-1', {
+          workDate: '2026-10-28',
+          finalDailyStatus: DailyRiskStatus.AMBER,
+          dailyRiskExplanation: 'Tugas kedua tertahan karena menunggu data klien',
+          commitmentOutcomes: [
+            {
+              commitmentId: 'c-done',
+              outcome: CommitmentOutcome.COMPLETED,
+              afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/101'],
+              isOvertimeClaim: true,
+              overtimeNote: 'Menuntaskan pengujian integrasi pukul 17:15-18:30 WIB',
+            },
+          ],
+        }),
+      ).rejects.toThrow('Laporan Lembur');
+
       await service.submitEodOutcome('usr-1', {
         workDate: '2026-10-28',
         finalDailyStatus: DailyRiskStatus.AMBER,
@@ -2130,8 +2148,6 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
             commitmentId: 'c-done',
             outcome: CommitmentOutcome.COMPLETED,
             afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/101'],
-            isOvertimeClaim: true,
-            overtimeNote: 'Menuntaskan pengujian integrasi pukul 17:15-18:30 WIB',
           },
           {
             commitmentId: 'c-zero',
@@ -2147,8 +2163,8 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
           data: expect.objectContaining({
             outcome: CommitmentOutcome.COMPLETED,
             weightApprovalStatus: 'PENDING',
-            isOvertimeClaim: true,
-            overtimeApprovalStatus: 'PENDING',
+            isOvertimeClaim: false,
+            overtimeApprovalStatus: null,
           }),
         }),
       );

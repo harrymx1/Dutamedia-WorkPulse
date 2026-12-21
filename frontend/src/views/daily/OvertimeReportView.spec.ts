@@ -1,0 +1,240 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { mount } from '@vue/test-utils';
+import { createRouter, createMemoryHistory } from 'vue-router';
+import { createPinia, setActivePinia } from 'pinia';
+import OvertimeReportView from './OvertimeReportView.vue';
+
+function createTestRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/daily/morning', component: { template: '<div>Morning</div>' } },
+      { path: '/daily/additional-work', component: { template: '<div>Additional</div>' } },
+      { path: '/daily/eod', component: { template: '<div>EOD</div>' } },
+      { path: '/daily/overtime', component: OvertimeReportView },
+      { path: '/raise-blockers', component: { template: '<div>Blocker</div>' } },
+      { path: '/notifications', component: { template: '<div>Notif</div>' } },
+    ],
+  });
+}
+
+describe('OvertimeReportView.vue (Laporan Lembur Terpisah)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    setActivePinia(createPinia());
+  });
+
+  it('menampilkan tab ke-4 aktif, daftar tanggal, pilihan Jenis A/B, dan dapat mengirim laporan lembur baru', async () => {
+    const router = createTestRouter();
+    await router.push('/daily/overtime');
+    await router.isReady();
+
+    const fetchMock = vi.fn().mockImplementation((url: string, opts?: any) => {
+      if (String(url).includes('/daily/overtime/context')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: {
+              selectedWorkDate: '2026-12-21',
+              availableDates: [
+                {
+                  workDate: '2026-12-21',
+                  dayCategory: 'REGULAR_WORKDAY',
+                  holidayName: null,
+                  isRegularWorkday: true,
+                  hasEodSubmitted: true,
+                  hasApprovedZeroCommitment: false,
+                  exemptionReason: null,
+                  isEligible: true,
+                  ineligibleReason: null,
+                  submittedCount: 0,
+                },
+              ],
+              selectedDateStatus: {
+                workDate: '2026-12-21',
+                dayCategory: 'REGULAR_WORKDAY',
+                holidayName: null,
+                isRegularWorkday: true,
+                hasEodSubmitted: true,
+                hasApprovedZeroCommitment: false,
+                exemptionReason: null,
+                isEligible: true,
+                ineligibleReason: null,
+                submittedCount: 0,
+              },
+              continuableTasks: [
+                {
+                  reportType: 'CONTINUE_COMMITMENT',
+                  sourceId: 'cmt-1',
+                  sequenceNo: 1,
+                  taskText: 'Selesaikan integrasi webhook pembayaran',
+                  outcome: 'PARTIALLY_COMPLETED',
+                  weight: 'HIGH',
+                  priorityLevel: 'NORMAL',
+                  projectCode: 'PRJ-01',
+                  linkedBlockerId: null,
+                },
+              ],
+              submittedReports: [],
+              availableProjects: [{ projectCode: 'PRJ-01', projectName: 'WorkPulse Core' }],
+              activeBlockers: [],
+              pointSystem: {
+                basePoints: { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 },
+                priorityBonusLowMedium: 5,
+                priorityBonusHighVeryHigh: 10,
+                maxSelfHighPriorityPerDay: 2,
+                overtimeBonusPoints: 5,
+                holidayWorkBonusPoints: 5,
+                overtimeReportWindowWorkdays: 1,
+              },
+            },
+          }),
+        });
+      }
+      if (String(url).includes('/points/examples/my-division')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ success: true, data: null }),
+        });
+      }
+      if (String(url).endsWith('/daily/overtime') && opts?.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: { id: 'ot-new-1' },
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ success: true, data: {} }) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(OvertimeReportView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((r) => setTimeout(r, 30));
+
+    // Step 4 aktif di workflow-bar
+    expect(wrapper.find('.step-item.active').text()).toContain('Laporan Lembur');
+    expect(wrapper.find('[data-testid="overtime-date-panel"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="overtime-form-panel"]').exists()).toBe(true);
+
+    // Default Jenis A (CONTINUE) karena ada continuableTasks
+    expect(wrapper.find('[data-testid="ot-source-select"]').exists()).toBe(true);
+
+    // Pindah ke Jenis B (NEW)
+    await wrapper.find('[data-testid="ot-mode-new"]').trigger('click');
+    await wrapper.find('[data-testid="ot-task-text"]').setValue('Hotfix timeout server pembayaran malam');
+    await wrapper.find('[data-testid="ot-incident-checkbox"]').setValue(true);
+    await wrapper.find('[data-testid="ot-start-time"]').setValue('22:00');
+    await wrapper.find('[data-testid="ot-end-time"]').setValue('00:30');
+    expect(wrapper.find('[data-testid="ot-duration-box"]').text()).toContain('2 jam 30 menit');
+
+    await wrapper
+      .find('[data-testid="ot-note"]')
+      .setValue('Memperbaiki konfigurasi timeout dan verifikasi transaksi kembali normal.');
+
+    // Tambah bukti link Before & After (karena default EvidenceUploader mungkin memakai mode link langsung)
+    const beforeCheckboxes = wrapper.findAll('.eu-no-before-check input[type="checkbox"], [data-testid="evidence-uploader-dropzone"] input[type="checkbox"], input[type="checkbox"]');
+    const beforeLinkInputs = wrapper.findAll('.eu-link-input');
+    const beforeAddBtns = wrapper.findAll('.eu-add-link-btn');
+    if (beforeLinkInputs.length >= 2) {
+      await beforeLinkInputs[0].setValue('https://docs.dutamedia.internal/before-205');
+      await beforeAddBtns[0].trigger('click');
+      await beforeLinkInputs[beforeLinkInputs.length - 1].setValue(
+        'https://github.com/dutamedia/workpulse/pull/205',
+      );
+      await beforeAddBtns[beforeAddBtns.length - 1].trigger('click');
+    } else {
+      expect(beforeCheckboxes.length).toBeGreaterThan(0);
+    }
+
+    // Kirim form
+    await wrapper.find('form').trigger('submit.prevent');
+    await new Promise((r) => setTimeout(r, 40));
+
+    const postCall = fetchMock.mock.calls.find(
+      ([url, opts]: any) => String(url).endsWith('/daily/overtime') && opts?.method === 'POST',
+    );
+    expect(postCall).toBeTruthy();
+    const sent = JSON.parse(postCall![1].body);
+    expect(sent).toMatchObject({
+      workDate: '2026-12-21',
+      reportType: 'NEW_OVERTIME_TASK',
+      isOperationalIncident: true,
+      priorityLevel: 'HIGH',
+      startTime: '22:00',
+      endTime: '00:30',
+      outcome: 'COMPLETED',
+    });
+  });
+
+  it('menampilkan banner tidak memenuhi syarat ketika Evaluasi Sore belum dikirim', async () => {
+    const router = createTestRouter();
+    await router.push('/daily/overtime');
+    await router.isReady();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (String(url).includes('/daily/overtime/context')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              success: true,
+              data: {
+                selectedWorkDate: '2026-12-21',
+                availableDates: [
+                  {
+                    workDate: '2026-12-21',
+                    dayCategory: 'REGULAR_WORKDAY',
+                    holidayName: null,
+                    isRegularWorkday: true,
+                    hasEodSubmitted: false,
+                    hasApprovedZeroCommitment: false,
+                    exemptionReason: null,
+                    isEligible: false,
+                    ineligibleReason:
+                      'Kirim Evaluasi Sore untuk tanggal 2026-12-21 terlebih dahulu sebelum mengisi Laporan Lembur.',
+                    submittedCount: 0,
+                  },
+                ],
+                selectedDateStatus: {
+                  workDate: '2026-12-21',
+                  dayCategory: 'REGULAR_WORKDAY',
+                  holidayName: null,
+                  isRegularWorkday: true,
+                  hasEodSubmitted: false,
+                  hasApprovedZeroCommitment: false,
+                  exemptionReason: null,
+                  isEligible: false,
+                  ineligibleReason:
+                    'Kirim Evaluasi Sore untuk tanggal 2026-12-21 terlebih dahulu sebelum mengisi Laporan Lembur.',
+                  submittedCount: 0,
+                },
+                continuableTasks: [],
+                submittedReports: [],
+                availableProjects: [],
+                activeBlockers: [],
+              },
+            }),
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: null }) });
+      }),
+    );
+
+    const wrapper = mount(OvertimeReportView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(wrapper.find('[data-testid="overtime-ineligible-banner"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="overtime-ineligible-banner"]').text()).toContain(
+      'Kirim Evaluasi Sore',
+    );
+    expect(wrapper.find('[data-testid="overtime-form-panel"]').exists()).toBe(false);
+  });
+});

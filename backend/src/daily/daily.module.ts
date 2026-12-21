@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
 import { DailyController } from './controllers/daily.controller';
+import { OvertimeReportController } from './controllers/overtime-report.controller';
 import { BlockerController } from './controllers/blocker.controller';
 import { BlockerTaxonomyController } from './controllers/blocker-taxonomy.controller';
 import { DailyService } from './services/daily.service';
+import { OvertimeReportService } from './services/overtime-report.service';
 import { BlockerService } from './services/blocker.service';
 import { BlockerTaxonomyService } from './services/blocker-taxonomy.service';
 import { BlockerDependencySlaService } from './services/blocker-dependency-sla.service';
@@ -19,9 +21,10 @@ import { PointsModule } from '../points/points.module';
 
 @Module({
   imports: [AuthModule, PolicyModule, OrganizationModule, StorageModule, PointsModule],
-  controllers: [DailyController, BlockerController, BlockerTaxonomyController],
+  controllers: [DailyController, OvertimeReportController, BlockerController, BlockerTaxonomyController],
   providers: [
     DailyService,
+    OvertimeReportService,
     BlockerService,
     BlockerTaxonomyService,
     BlockerDependencySlaService,
@@ -33,6 +36,7 @@ import { PointsModule } from '../points/points.module';
   ],
   exports: [
     DailyService,
+    OvertimeReportService,
     BlockerService,
     BlockerTaxonomyService,
     BlockerDependencySlaService,

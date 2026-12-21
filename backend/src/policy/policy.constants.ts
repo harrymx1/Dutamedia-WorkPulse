@@ -397,6 +397,7 @@ export interface PointSystemPolicyConfig {
   managerManualAdjustmentLimit: number;
   pmProjectAdjustmentLimit: number;
   disputeWindowWorkdays: number;
+  overtimeReportWindowWorkdays: number;
 }
 
 export const CANONICAL_POLICY_FALLBACKS: Record<PolicyCategory, any> = {
@@ -514,6 +515,7 @@ export const CANONICAL_POLICY_FALLBACKS: Record<PolicyCategory, any> = {
     managerManualAdjustmentLimit: 30,
     pmProjectAdjustmentLimit: 20,
     disputeWindowWorkdays: 2,
+    overtimeReportWindowWorkdays: 1,
   } as PointSystemPolicyConfig,
 };
 

@@ -777,8 +777,12 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
       'Hotfix gateway produksi lintas service',
     );
 
-    // Pada hari WEEKEND, info +0 tampil jika tanggal pengerjaan tetap hari ini
-    expect(wrapper.find('[data-testid="aw-weekend-no-claim-info"]').exists()).toBe(true);
+    // Pada hari WEEKEND, tidak menampilkan kotak klaim lembur maupun tanggal merah
+    expect(wrapper.find('[data-testid="aw-time-claim-box"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="aw-claim-holiday-checkbox"]').exists()).toBe(false);
+
+    // Panduan ringkas tautan Blocker wajib tampil
+    expect(wrapper.find('[data-testid="aw-blocker-link-helper"]').exists()).toBe(true);
 
     // Pilih MISSED_IN_PLANNING -> prioritas terkunci NORMAL dan kotak klaim hilang
     await wrapper.find('[data-testid="select-reason"]').setValue('MISSED_IN_PLANNING');
@@ -792,10 +796,7 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
     expect(wrapper.find('[data-testid="aw-linked-blocker-chip"]').exists()).toBe(false);
     await wrapper.find('#input-ref-link').setValue('https://docs.dutamedia.internal/incident-202');
 
-    // Pilih tanggal aktual pengerjaan kemarin (2026-12-25) -> opsi klaim susulan tampil
-    await wrapper.find('[data-testid="input-overtime-work-date"]').setValue('2026-12-25');
-    await wrapper.find('[data-testid="aw-retro-holiday-radio"]').setValue(true);
-    await wrapper.find('[data-testid="input-time-claim-note"]').setValue('Dikerjakan pukul 21:30-23:00 WIB');
+    // Submit pada hari kerja biasa/weekend tanpa field isOvertimeClaim maupun overtimeWorkDate
     await wrapper.find('form').trigger('submit.prevent');
     await new Promise((resolve) => setTimeout(resolve, 25));
 
@@ -810,8 +811,9 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
       priorityLevel: 'HIGH',
       linkedBlockerId: 'blk-202',
       referenceLink: 'https://docs.dutamedia.internal/incident-202',
-      isHolidayWorkClaim: true,
-      overtimeWorkDate: '2026-12-25',
+      isHolidayWorkClaim: false,
     });
+    expect(sent.isOvertimeClaim).toBeUndefined();
+    expect(sent.overtimeWorkDate).toBeUndefined();
   });
 });

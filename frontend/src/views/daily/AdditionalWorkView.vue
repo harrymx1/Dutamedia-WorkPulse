@@ -176,9 +176,8 @@ const formReferenceLink = ref('');
 const formLinkedBlockerId = ref('');
 const formWeight = ref<WorkWeightKey>('MEDIUM');
 const formPriorityLevel = ref<TaskPriorityKey>('NORMAL');
-const formTimeClaimType = ref<'NONE' | 'OVERTIME' | 'HOLIDAY_WORK'>('NONE');
+const formTimeClaimType = ref<'NONE' | 'HOLIDAY_WORK'>('NONE');
 const formTimeClaimNote = ref('');
-const formOvertimeWorkDate = ref('');
 const formBeforeFiles = ref<WorkEvidenceItem[]>([]);
 const formBeforeLinks = ref<string[]>([]);
 const formNoBeforeEvidenceDeclared = ref(false);
@@ -222,27 +221,6 @@ const isSelfHighQuotaBlocked = computed(
     existingSelfHighUsed.value >= maxSelfHighPriority.value,
 );
 
-const minOvertimeWorkDate = computed(() => {
-  if (!workDate.value) return '';
-  const d = new Date(`${workDate.value}T12:00:00+07:00`);
-  if (Number.isNaN(d.getTime())) return '';
-  d.setUTCDate(d.getUTCDate() - 14);
-  return d.toISOString().split('T')[0];
-});
-
-const isRetroactiveWorkDate = computed(
-  () => Boolean(formOvertimeWorkDate.value && workDate.value && formOvertimeWorkDate.value < workDate.value),
-);
-
-const isSelectedOvertimeDateWeekend = computed(() => {
-  const target = formOvertimeWorkDate.value || workDate.value;
-  if (!target) return false;
-  const d = new Date(`${target}T12:00:00+07:00`);
-  if (Number.isNaN(d.getTime())) return false;
-  const day = d.getUTCDay();
-  return day === 0 || day === 6;
-});
-
 watch(formReason, (nextReason) => {
   if (nextReason === 'OPERATIONAL_INCIDENT') {
     formPriorityLevel.value = 'HIGH';
@@ -250,21 +228,6 @@ watch(formReason, (nextReason) => {
     formPriorityLevel.value = 'NORMAL';
     formTimeClaimType.value = 'NONE';
     formTimeClaimNote.value = '';
-    formOvertimeWorkDate.value = workDate.value || '';
-  }
-});
-
-watch(formOvertimeWorkDate, () => {
-  if (isSelectedOvertimeDateWeekend.value) {
-    formTimeClaimType.value = 'NONE';
-  } else if (!isRetroactiveWorkDate.value) {
-    if (dayCategory.value === 'HOLIDAY_EXPECTED_WORK' || dayCategory.value === 'WEEKEND') {
-      formTimeClaimType.value = 'NONE';
-    } else if (dayCategory.value === 'REGULAR_WORKDAY' && formTimeClaimType.value === 'HOLIDAY_WORK') {
-      formTimeClaimType.value = 'NONE';
-    } else if (dayCategory.value === 'HOLIDAY_OPTIONAL_WORK' && formTimeClaimType.value === 'OVERTIME') {
-      formTimeClaimType.value = 'NONE';
-    }
   }
 });
 
@@ -272,8 +235,8 @@ function focusWeightExamples(weight: WorkWeightKey) {
   examplesPanelRef.value?.focusWeight(weight);
 }
 
-function toggleSingleTimeClaim(kind: 'OVERTIME' | 'HOLIDAY_WORK') {
-  formTimeClaimType.value = formTimeClaimType.value === kind ? 'NONE' : kind;
+function toggleHolidayWorkClaim() {
+  formTimeClaimType.value = formTimeClaimType.value === 'HOLIDAY_WORK' ? 'NONE' : 'HOLIDAY_WORK';
 }
 
 function formatBlockerOptionTitle(description?: string | null): string {
@@ -378,9 +341,6 @@ async function loadTodayState() {
       pointSystem.value = { ...DEFAULT_POINT_SYSTEM_SUMMARY };
     }
     divisionExamples.value = res.data.divisionExamples || null;
-    if (!editingWorkId.value && !formOvertimeWorkDate.value) {
-      formOvertimeWorkDate.value = res.data.workDate || '';
-    }
     activeLeave.value = (res.data as any).activeLeave || null;
     activeExemption.value = (res.data as any).activeExemption || null;
     isMorningLocked.value = Boolean(res.data.cutoffTimings?.isMorningLocked);
@@ -447,7 +407,6 @@ function resetForm() {
   formPriorityLevel.value = 'NORMAL';
   formTimeClaimType.value = 'NONE';
   formTimeClaimNote.value = '';
-  formOvertimeWorkDate.value = workDate.value || '';
   formBeforeFiles.value = [];
   formBeforeLinks.value = [];
   formNoBeforeEvidenceDeclared.value = false;
@@ -486,16 +445,10 @@ function startEdit(item: AdditionalWorkItem) {
   if (item.isHolidayWorkClaim) {
     formTimeClaimType.value = 'HOLIDAY_WORK';
     formTimeClaimNote.value = item.holidayWorkNote || '';
-  } else if (item.isOvertimeClaim) {
-    formTimeClaimType.value = 'OVERTIME';
-    formTimeClaimNote.value = item.overtimeNote || '';
   } else {
     formTimeClaimType.value = 'NONE';
     formTimeClaimNote.value = '';
   }
-  formOvertimeWorkDate.value = item.overtimeWorkDate
-    ? String(item.overtimeWorkDate).split('T')[0]
-    : workDate.value || '';
   formBeforeFiles.value = (item.beforeEvidences || []).filter((e) => e.evidenceType === 'FILE');
   formBeforeLinks.value = (item.beforeEvidences || [])
     .filter((e) => e.evidenceType === 'LINK' && e.externalUrl && e.externalUrl !== item.referenceLink)
@@ -591,14 +544,9 @@ async function addAdditionalWork() {
     return;
   }
 
-  if (!isMissedMorningReasonSelected.value && formTimeClaimType.value !== 'NONE') {
+  if (!isMissedMorningReasonSelected.value && formTimeClaimType.value === 'HOLIDAY_WORK') {
     if (formTimeClaimNote.value.trim().length < 5) {
-      showToast(
-        formTimeClaimType.value === 'HOLIDAY_WORK'
-          ? 'Keterangan kerja tanggal merah wajib diisi minimal 5 karakter.'
-          : 'Keterangan lembur wajib diisi minimal 5 karakter.',
-        true,
-      );
+      showToast('Keterangan kerja tanggal merah wajib diisi minimal 5 karakter.', true);
       return;
     }
   }
@@ -625,15 +573,11 @@ async function addAdditionalWork() {
       ? 'NORMAL'
       : formPriorityLevel.value;
 
-  const isOvertimeClaim = !isMissedMorningReasonSelected.value && formTimeClaimType.value === 'OVERTIME';
   const isHolidayWorkClaim =
-    !isMissedMorningReasonSelected.value && formTimeClaimType.value === 'HOLIDAY_WORK';
+    !isMissedMorningReasonSelected.value &&
+    dayCategory.value === 'HOLIDAY_OPTIONAL_WORK' &&
+    formTimeClaimType.value === 'HOLIDAY_WORK';
   const cleanTimeNote = formTimeClaimNote.value.trim();
-  const hasRetroDate =
-    (isOvertimeClaim || isHolidayWorkClaim) &&
-    formOvertimeWorkDate.value &&
-    workDate.value &&
-    formOvertimeWorkDate.value !== workDate.value;
 
   const payload = {
     taskText: finalTaskText,
@@ -648,9 +592,6 @@ async function addAdditionalWork() {
     linkedBlockerId: formLinkedBlockerId.value.trim() ? formLinkedBlockerId.value.trim() : undefined,
     weight: formWeight.value,
     priorityLevel: effectivePriority,
-    isOvertimeClaim,
-    overtimeNote: isOvertimeClaim && cleanTimeNote ? cleanTimeNote : undefined,
-    overtimeWorkDate: hasRetroDate ? formOvertimeWorkDate.value : undefined,
     isHolidayWorkClaim,
     holidayWorkNote: isHolidayWorkClaim && cleanTimeNote ? cleanTimeNote : undefined,
   };
@@ -718,6 +659,10 @@ onMounted(() => {
         <AccessLink to="/daily/eod" class="step-item">
           <span class="step-num">3</span>
           <span>EOD Outcome</span>
+        </AccessLink>
+        <AccessLink to="/daily/overtime" class="step-item">
+          <span class="step-num">4</span>
+          <span>Laporan Lembur</span>
         </AccessLink>
       </div>
 
@@ -970,6 +915,13 @@ onMounted(() => {
                     Tiket Blocker Tertaut (#BLK-{{ formLinkedBlockerId.slice(0, 6).toUpperCase() }})
                   </option>
                 </select>
+                <p
+                  class="field-helper-text"
+                  data-testid="aw-blocker-link-helper"
+                  style="margin: 0.35rem 0 0; font-size: 0.78rem; color: var(--color-text-secondary, #5B6B65); line-height: 1.4;"
+                >
+                  Tautkan Blocker hanya jika tugas Anda terhambat kendala tersebut, atau jika perbaikan Blocker menjadi pekerjaan utama harian Anda. Penanganan Blocker biasa dan Beri Bantuan cukup dilakukan di Antrean Blocker.
+                </p>
               </div>
 
               <div class="form-group">
@@ -1083,65 +1035,29 @@ onMounted(() => {
               </div>
             </div>
 
-            <!-- Klaim Lembur / Kerja Tanggal Merah (Saling Eksklusif, K-02 & K-09) -->
-            <div v-if="!isMissedMorningReasonSelected" class="time-claim-box" data-testid="aw-time-claim-box">
+            <!-- Klaim Kerja Tanggal Merah (khusus Tanggal Merah sukarela; lembur hari kerja dipindah ke Laporan Lembur) -->
+            <div
+              v-if="!isMissedMorningReasonSelected && dayCategory === 'HOLIDAY_OPTIONAL_WORK'"
+              class="time-claim-box"
+              data-testid="aw-time-claim-box"
+            >
               <div class="time-claim-head">
                 <div>
-                  <label class="form-label">Klaim Tambahan Waktu (Opsional — Menunggu Persetujuan Atasan)</label>
+                  <label class="form-label">Klaim Kerja Tanggal Merah (Opsional — Menunggu Persetujuan Atasan)</label>
                   <p class="time-claim-desc">
-                    Hanya diisi jika pekerjaan ini dikerjakan di luar jam kerja reguler (Lembur) atau pada Tanggal Merah resmi.
+                    Hanya diisi jika pekerjaan ini dikerjakan pada Tanggal Merah resmi ({{ holidayName || 'Hari Libur Resmi' }}).
                   </p>
                 </div>
-                <div class="work-date-field">
-                  <label for="input-overtime-work-date" class="work-date-label">Tanggal Aktual Pengerjaan</label>
-                  <input
-                    id="input-overtime-work-date"
-                    v-model="formOvertimeWorkDate"
-                    type="date"
-                    class="input-control work-date-input"
-                    :min="minOvertimeWorkDate || undefined"
-                    :max="workDate || undefined"
-                    :disabled="isFormDisabled"
-                    data-testid="input-overtime-work-date"
-                  />
-                </div>
               </div>
 
-              <div v-if="isSelectedOvertimeDateWeekend" class="time-claim-info" data-testid="aw-weekend-no-claim-info">
-                Hari Sabtu dan Minggu bukan hari tambahan poin lembur maupun tanggal merah; pekerjaan tetap mendapat poin dasar penuh.
-              </div>
-
-              <div
-                v-else-if="!isRetroactiveWorkDate && dayCategory === 'HOLIDAY_EXPECTED_WORK'"
-                class="time-claim-info"
-                data-testid="aw-expected-holiday-no-claim-info"
-              >
-                Kelompok Anda terdaftar sebagai kelompok yang diwajarkan masuk pada Tanggal Merah ini ({{ holidayName || 'Hari Libur' }}), sehingga mendapat poin dasar penuh tanpa tambahan Klaim Kerja Tanggal Merah.
-              </div>
-
-              <div v-else-if="!isRetroactiveWorkDate && dayCategory === 'REGULAR_WORKDAY'" class="time-claim-controls">
-                <label class="time-claim-checkbox-row" data-testid="aw-claim-overtime-label">
-                  <input
-                    type="checkbox"
-                    :checked="formTimeClaimType === 'OVERTIME'"
-                    :disabled="isFormDisabled"
-                    data-testid="aw-claim-overtime-checkbox"
-                    @change="toggleSingleTimeClaim('OVERTIME')"
-                  />
-                  <span>
-                    <strong>Ajukan Klaim Lembur (+{{ pointSystem.overtimeBonusPoints }} poin)</strong> — dikerjakan di luar jam kantor (09:00–17:00 WIB)
-                  </span>
-                </label>
-              </div>
-
-              <div v-else-if="!isRetroactiveWorkDate && dayCategory === 'HOLIDAY_OPTIONAL_WORK'" class="time-claim-controls">
+              <div class="time-claim-controls">
                 <label class="time-claim-checkbox-row" data-testid="aw-claim-holiday-label">
                   <input
                     type="checkbox"
                     :checked="formTimeClaimType === 'HOLIDAY_WORK'"
                     :disabled="isFormDisabled"
                     data-testid="aw-claim-holiday-checkbox"
-                    @change="toggleSingleTimeClaim('HOLIDAY_WORK')"
+                    @change="toggleHolidayWorkClaim()"
                   />
                   <span>
                     <strong>Ajukan Klaim Kerja Tanggal Merah (+{{ pointSystem.holidayWorkBonusPoints }} poin)</strong> — {{ holidayName || 'Hari Libur Resmi' }}
@@ -1149,52 +1065,39 @@ onMounted(() => {
                 </label>
               </div>
 
-              <div v-else class="time-claim-controls" data-testid="aw-retroactive-claim-options">
-                <p class="time-claim-retro-hint">
-                  Pencatatan susulan untuk pengerjaan pada <strong>{{ formOvertimeWorkDate }}</strong> (misalnya lembur atau tugas setelah formulir ditutup pukul {{ eodLockCutoff }} WIB):
-                </p>
-                <div class="time-claim-radio-row">
-                  <label class="time-claim-radio">
-                    <input type="radio" value="NONE" v-model="formTimeClaimType" :disabled="isFormDisabled" />
-                    <span>Tanpa Klaim Tambahan Waktu</span>
-                  </label>
-                  <label class="time-claim-radio">
-                    <input
-                      type="radio"
-                      value="OVERTIME"
-                      v-model="formTimeClaimType"
-                      :disabled="isFormDisabled"
-                      data-testid="aw-retro-overtime-radio"
-                    />
-                    <span>Klaim Lembur (+{{ pointSystem.overtimeBonusPoints }})</span>
-                  </label>
-                  <label class="time-claim-radio">
-                    <input
-                      type="radio"
-                      value="HOLIDAY_WORK"
-                      v-model="formTimeClaimType"
-                      :disabled="isFormDisabled"
-                      data-testid="aw-retro-holiday-radio"
-                    />
-                    <span>Klaim Kerja Tanggal Merah (+{{ pointSystem.holidayWorkBonusPoints }})</span>
-                  </label>
-                </div>
-              </div>
-
-              <div v-if="formTimeClaimType !== 'NONE'" class="form-group time-claim-note-group">
+              <div v-if="formTimeClaimType === 'HOLIDAY_WORK'" class="form-group time-claim-note-group">
                 <label for="input-time-claim-note" class="form-label">
-                  {{ formTimeClaimType === 'HOLIDAY_WORK' ? 'Keterangan Kerja Tanggal Merah *' : 'Keterangan Jam & Ringkasan Lembur *' }}
+                  Keterangan Kerja Tanggal Merah *
                 </label>
                 <input
                   id="input-time-claim-note"
                   v-model="formTimeClaimNote"
                   type="text"
                   class="input-control"
-                  placeholder="Contoh: Mengerjakan perbaikan pukul 19:30–21:15 WIB..."
+                  placeholder="Contoh: Menangani rilis darurat pada hari libur resmi..."
                   :disabled="isFormDisabled"
                   data-testid="input-time-claim-note"
                 />
               </div>
+            </div>
+
+            <div
+              v-else-if="!isMissedMorningReasonSelected && dayCategory === 'HOLIDAY_EXPECTED_WORK'"
+              class="time-claim-box"
+              data-testid="aw-time-claim-box"
+            >
+              <div class="time-claim-info" data-testid="aw-expected-holiday-no-claim-info">
+                Kelompok Anda terdaftar sebagai kelompok yang diwajarkan masuk pada Tanggal Merah ini ({{ holidayName || 'Hari Libur' }}), sehingga mendapat poin dasar penuh tanpa tambahan Klaim Kerja Tanggal Merah.
+              </div>
+            </div>
+
+            <div
+              v-else-if="!isMissedMorningReasonSelected && dayCategory === 'REGULAR_WORKDAY'"
+              class="time-claim-info"
+              data-testid="aw-overtime-moved-notice"
+            >
+              Untuk pekerjaan lembur di luar jam kerja kantor hari ini (setelah Evaluasi Sore), silakan laporkan melalui menu
+              <AccessLink to="/daily/overtime" class="link-inline">Laporan Lembur</AccessLink>.
             </div>
 
             <!-- Bukti Kondisi Sebelum Pekerjaan Tambahan (Gelombang 2A — Wajib Cerdas) -->

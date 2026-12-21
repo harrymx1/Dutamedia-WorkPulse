@@ -359,4 +359,85 @@ export class PointTargetCalculatorService {
     if (achievementPercent >= 75) return 'Perlu Pembinaan';
     return 'Di Bawah Standar';
   }
+
+  /**
+   * Menghitung jumlah tugas unik milik karyawan pada bulan tertentu yang tertahan / tertaut tiket Blocker.
+   * Membantu atasan menilai capaian rapor secara adil tanpa pemotongan target otomatis yang rawan disalahgunakan.
+   */
+  async countBlockedTasksForUsersInMonth(
+    userIds: string[],
+    periodMonth: string,
+  ): Promise<Map<string, number>> {
+    const result = new Map<string, number>();
+    if (!userIds || userIds.length === 0) return result;
+    const { firstDateStr, lastDateStr } = getMonthDateBounds(periodMonth);
+    const firstDate = new Date(firstDateStr);
+    const lastDate = new Date(lastDateStr);
+
+    if (!(this.prisma as any).dailyAccountabilityRecord?.findMany) {
+      return result;
+    }
+
+    const records: any[] = await (this.prisma as any).dailyAccountabilityRecord.findMany({
+      where: {
+        userId: { in: userIds },
+        workDate: { gte: firstDate, lte: lastDate },
+      },
+      select: {
+        userId: true,
+        orgContextSnapshot: true,
+        commitments: {
+          select: {
+            id: true,
+            sequenceNo: true,
+            blockers: { select: { id: true } },
+          },
+        },
+        additionalWorks: {
+          select: {
+            id: true,
+            linkedBlockerId: true,
+          },
+        },
+        overtimeReports: {
+          select: {
+            id: true,
+            linkedBlockerId: true,
+            sourceCommitmentId: true,
+            sourceAdditionalWorkId: true,
+          },
+        },
+      },
+    });
+
+    const seenKeysByUser = new Map<string, Set<string>>();
+    for (const r of records || []) {
+      const uid = r.userId;
+      if (!seenKeysByUser.has(uid)) seenKeysByUser.set(uid, new Set<string>());
+      const seen = seenKeysByUser.get(uid)!;
+      const cmtMeta = (r.orgContextSnapshot as any)?.commitmentMeta || {};
+
+      for (const c of r.commitments || []) {
+        const hasLinked =
+          (Array.isArray(c.blockers) && c.blockers.length > 0) ||
+          Boolean(cmtMeta[String(c.sequenceNo)]?.linkedBlockerId);
+        if (hasLinked) seen.add(`cmt:${c.id}`);
+      }
+      for (const aw of r.additionalWorks || []) {
+        if (aw.linkedBlockerId) seen.add(`aw:${aw.id}`);
+      }
+      for (const ot of r.overtimeReports || []) {
+        if (ot.linkedBlockerId) {
+          if (ot.sourceCommitmentId) seen.add(`cmt:${ot.sourceCommitmentId}`);
+          else if (ot.sourceAdditionalWorkId) seen.add(`aw:${ot.sourceAdditionalWorkId}`);
+          else seen.add(`ot:${ot.id}`);
+        }
+      }
+    }
+
+    for (const [uid, set] of seenKeysByUser.entries()) {
+      result.set(uid, set.size);
+    }
+    return result;
+  }
 }

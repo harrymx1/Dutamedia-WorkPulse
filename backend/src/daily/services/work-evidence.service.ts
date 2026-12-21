@@ -317,6 +317,13 @@ export class WorkEvidenceService {
             },
           },
         },
+        overtimeReport: {
+          select: {
+            id: true,
+            overtimeApprovalStatus: true,
+            weightApprovalStatus: true,
+          },
+        },
       },
     });
 
@@ -355,6 +362,17 @@ export class WorkEvidenceService {
       });
     }
 
+    if (
+      evidence.overtimeReport &&
+      evidence.overtimeReport.overtimeApprovalStatus !== 'PENDING'
+    ) {
+      throw new AppException({
+        code: ErrorCode.BUSINESS_RULE_ALREADY_SUBMITTED,
+        message: 'Bukti pada Laporan Lembur yang sudah diperiksa atasan tidak dapat dihapus.',
+        statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+    }
+
     await (this.prisma as any).workEvidence.delete({ where: { id: evidenceId } });
     return { deleted: true, id: evidenceId };
   }
@@ -378,6 +396,9 @@ export class WorkEvidenceService {
         additionalWork: {
           select: { dailyRecord: { select: { userId: true } } },
         },
+        overtimeReport: {
+          select: { userId: true },
+        },
       },
     });
 
@@ -392,6 +413,7 @@ export class WorkEvidenceService {
     const ownerUserId =
       evidence.commitment?.dailyRecord?.userId ||
       evidence.additionalWork?.dailyRecord?.userId ||
+      evidence.overtimeReport?.userId ||
       evidence.uploadedByUserId;
 
     if (ownerUserId !== requesterUserId) {
@@ -419,6 +441,7 @@ export class WorkEvidenceService {
       stage: EvidenceStage;
       commitmentId?: string;
       additionalWorkId?: string;
+      overtimeReportId?: string;
       evidenceIds?: string[] | null;
       evidenceLinks?: string[] | null;
       replaceExistingLinks?: boolean;
@@ -449,6 +472,7 @@ export class WorkEvidenceService {
           stage: true,
           commitmentId: true,
           additionalWorkId: true,
+          overtimeReportId: true,
         },
       });
 
@@ -463,7 +487,8 @@ export class WorkEvidenceService {
       for (const row of found) {
         const linkedElsewhere =
           (row.commitmentId && row.commitmentId !== params.commitmentId) ||
-          (row.additionalWorkId && row.additionalWorkId !== params.additionalWorkId);
+          (row.additionalWorkId && row.additionalWorkId !== params.additionalWorkId) ||
+          (row.overtimeReportId && row.overtimeReportId !== params.overtimeReportId);
         if (linkedElsewhere) {
           throw new AppException({
             code: ErrorCode.VALIDATION_FAILED,
@@ -479,19 +504,24 @@ export class WorkEvidenceService {
           stage: params.stage,
           ...(params.commitmentId ? { commitmentId: params.commitmentId } : {}),
           ...(params.additionalWorkId ? { additionalWorkId: params.additionalWorkId } : {}),
+          ...(params.overtimeReportId ? { overtimeReportId: params.overtimeReportId } : {}),
         },
       });
     }
 
     const normalizedLinks = normalizeEvidenceLinks(params.evidenceLinks);
 
-    if (params.replaceExistingLinks && (params.commitmentId || params.additionalWorkId)) {
+    if (
+      params.replaceExistingLinks &&
+      (params.commitmentId || params.additionalWorkId || params.overtimeReportId)
+    ) {
       await tx.workEvidence.deleteMany({
         where: {
           stage: params.stage,
           evidenceType: EvidenceType.LINK,
           ...(params.commitmentId ? { commitmentId: params.commitmentId } : {}),
           ...(params.additionalWorkId ? { additionalWorkId: params.additionalWorkId } : {}),
+          ...(params.overtimeReportId ? { overtimeReportId: params.overtimeReportId } : {}),
         },
       });
     }
@@ -502,6 +532,7 @@ export class WorkEvidenceService {
           uploadedByUserId: params.userId,
           commitmentId: params.commitmentId || null,
           additionalWorkId: params.additionalWorkId || null,
+          overtimeReportId: params.overtimeReportId || null,
           stage: params.stage,
           evidenceType: EvidenceType.LINK,
           externalUrl: url,

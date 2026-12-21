@@ -20,6 +20,7 @@ import BlockerTaxonomyAdminView from '../views/admin/BlockerTaxonomyAdminView.vu
 import MorningCommitmentView from '../views/daily/MorningCommitmentView.vue';
 import AdditionalWorkView from '../views/daily/AdditionalWorkView.vue';
 import EodOutcomeView from '../views/daily/EodOutcomeView.vue';
+import OvertimeReportView from '../views/daily/OvertimeReportView.vue';
 import MyHistoryView from '../views/daily/MyHistoryView.vue';
 import RaiseBlockerView from '../views/blockers/RaiseBlockerView.vue';
 import BlockerQueueView from '../views/blockers/BlockerQueueView.vue';
@@ -124,6 +125,12 @@ const routes: RouteRecordRaw[] = [
     path: '/daily/eod',
     name: 'daily-eod',
     component: EodOutcomeView,
+    meta: { requiresAuth: true, roles: OPERATIONAL_ROLES },
+  },
+  {
+    path: '/daily/overtime',
+    name: 'daily-overtime',
+    component: OvertimeReportView,
     meta: { requiresAuth: true, roles: OPERATIONAL_ROLES },
   },
   {

@@ -460,6 +460,11 @@ export class TeamPointsRecapService {
     const searchNorm = (params?.search || '').trim().toLowerCase();
     const categoryFilter = (params?.category || '').trim();
 
+    const blockedTasksMap =
+      typeof this.targetCalculator.countBlockedTasksForUsersInMonth === 'function'
+        ? await this.targetCalculator.countBlockedTasksForUsersInMonth(userIds, periodMonth)
+        : new Map<string, number>();
+
     const rows: any[] = [];
     const adjustableEmployees: Array<{
       userId: string;
@@ -581,6 +586,7 @@ export class TeamPointsRecapService {
         performanceCategory,
         weightDistribution,
         pendingReviewCount: agg.pendingCount,
+        blockedTasksCount: blockedTasksMap.get(uid) || 0,
         canAdjustThisUser,
       });
     }
@@ -1013,6 +1019,7 @@ export class TeamPointsRecapService {
       'Tugas Medium',
       'Tugas High',
       'Tugas Very High',
+      'Tugas Tertahan Blocker',
       'Menunggu Pemeriksaan',
     ];
 
@@ -1035,6 +1042,7 @@ export class TeamPointsRecapService {
           r.weightDistribution?.MEDIUM || 0,
           r.weightDistribution?.HIGH || 0,
           r.weightDistribution?.VERY_HIGH || 0,
+          r.blockedTasksCount || 0,
           r.pendingReviewCount || 0,
         ]
           .map(escapeCsvCell)

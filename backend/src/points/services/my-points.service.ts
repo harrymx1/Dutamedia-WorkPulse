@@ -318,6 +318,12 @@ export class MyPointsService {
       };
     });
 
+    const blockedMap =
+      typeof this.targetCalculator.countBlockedTasksForUsersInMonth === 'function'
+        ? await this.targetCalculator.countBlockedTasksForUsersInMonth([userId], periodMonth)
+        : new Map<string, number>();
+    const blockedTasksCount = blockedMap.get(userId) || 0;
+
     return {
       periodMonth,
       isClosed,
@@ -345,6 +351,7 @@ export class MyPointsService {
         activeWorkdays: isClosed
           ? Number(closedSnapshot.activeWorkdays)
           : targetCalc.activeWorkdays,
+        blockedTasksCount,
       },
       pendingApproval: {
         pendingManagerCount,

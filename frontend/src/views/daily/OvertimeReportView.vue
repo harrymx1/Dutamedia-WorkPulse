@@ -1,0 +1,1491 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import TopBar from '../../components/TopBar.vue';
+import ToastPopup from '../../components/ToastPopup.vue';
+import AccessLink from '../../components/AccessLink.vue';
+import EvidenceUploader from '../../components/EvidenceUploader.vue';
+import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
+import DivisionWeightExamplesPanel from '../../components/DivisionWeightExamplesPanel.vue';
+import { apiClient } from '../../api/client';
+import { formatDateWib } from '../../utils/dateTime';
+import { getBlockerStatusLabel } from '../../utils/blockerStatus';
+import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
+import {
+  DEFAULT_POINT_SYSTEM_SUMMARY,
+  WORK_WEIGHT_OPTIONS,
+  getWorkWeightBasePoints,
+  getWorkWeightBadgeClass,
+  getWorkWeightLabel,
+  type DivisionExamplesSummary,
+  type PointSystemSummary,
+  type TaskPriorityKey,
+  type WorkWeightKey,
+} from '../../utils/workWeight';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  Info,
+  Moon,
+  Plus,
+  Trash2,
+} from 'lucide-vue-next';
+
+interface DateStatusItem {
+  workDate: string;
+  dayCategory: string;
+  holidayName: string | null;
+  isRegularWorkday: boolean;
+  hasEodSubmitted: boolean;
+  hasApprovedZeroCommitment: boolean;
+  exemptionReason: string | null;
+  isEligible: boolean;
+  ineligibleReason: string | null;
+  submittedCount: number;
+}
+
+interface ContinuableTask {
+  reportType: 'CONTINUE_COMMITMENT' | 'CONTINUE_ADDITIONAL_WORK';
+  sourceId: string;
+  sequenceNo: number | null;
+  taskText: string;
+  outcome: string;
+  weight: WorkWeightKey;
+  priorityLevel: TaskPriorityKey;
+  projectCode: string | null;
+  linkedBlockerId: string | null;
+}
+
+interface SubmittedOvertimeReport {
+  id: string;
+  workDate: string;
+  reportType: 'CONTINUE_COMMITMENT' | 'CONTINUE_ADDITIONAL_WORK' | 'NEW_OVERTIME_TASK';
+  taskText: string;
+  projectCode: string | null;
+  linkedBlockerId: string | null;
+  isOperationalIncident: boolean;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+  outcome: 'COMPLETED' | 'ADDITIONAL_PROGRESS' | 'UNRESOLVED_ATTEMPT';
+  continuation: 'CONTINUE' | 'DO_NOT_CONTINUE';
+  overtimeNote: string;
+  weight: WorkWeightKey;
+  approvedWeight: WorkWeightKey | null;
+  weightApprovalStatus: string;
+  priorityLevel: TaskPriorityKey;
+  overtimeApprovalStatus: string;
+  noBeforeEvidenceDeclared: boolean;
+  beforeEvidences: WorkEvidenceItem[];
+  afterEvidences: WorkEvidenceItem[];
+}
+
+interface ProjectOption {
+  projectCode: string;
+  projectName: string;
+}
+
+interface ActiveBlockerOption {
+  id: string;
+  code: string;
+  severity: string;
+  status: string;
+  description: string;
+  projectCodeReference?: string | null;
+}
+
+const loading = ref(true);
+const submitting = ref(false);
+const deletingId = ref<string | null>(null);
+const toastMessage = ref<string | null>(null);
+const errorMessage = ref<string | null>(null);
+
+const selectedWorkDate = ref('');
+const availableDates = ref<DateStatusItem[]>([]);
+const selectedDateStatus = ref<DateStatusItem | null>(null);
+const continuableTasks = ref<ContinuableTask[]>([]);
+const submittedReports = ref<SubmittedOvertimeReport[]>([]);
+const availableProjects = ref<ProjectOption[]>([]);
+const activeBlockers = ref<ActiveBlockerOption[]>([]);
+const divisionExamples = ref<DivisionExamplesSummary | null>(null);
+const examplesPanelRef = ref<InstanceType<typeof DivisionWeightExamplesPanel> | null>(null);
+const isBlockerPickerOpen = ref(false);
+
+const pointSystem = ref<PointSystemSummary & { overtimeReportWindowWorkdays?: number }>({
+  ...DEFAULT_POINT_SYSTEM_SUMMARY,
+  overtimeReportWindowWorkdays: 1,
+});
+
+// Form state
+const mode = ref<'CONTINUE' | 'NEW'>('CONTINUE');
+const selectedSourceKey = ref('');
+const formTaskText = ref('');
+const formIsOperationalIncident = ref(false);
+const formProjectCode = ref('');
+const formLinkedBlockerId = ref('');
+const formWeight = ref<WorkWeightKey>('MEDIUM');
+const formPriorityLevel = ref<TaskPriorityKey>('NORMAL');
+const formStartTime = ref('17:30');
+const formEndTime = ref('19:30');
+const formOutcome = ref<'COMPLETED' | 'ADDITIONAL_PROGRESS' | 'UNRESOLVED_ATTEMPT'>('COMPLETED');
+const formContinuation = ref<'CONTINUE' | 'DO_NOT_CONTINUE'>('CONTINUE');
+const formOvertimeNote = ref('');
+const formBeforeFiles = ref<WorkEvidenceItem[]>([]);
+const formBeforeLinks = ref<string[]>([]);
+const formNoBeforeEvidenceDeclared = ref(false);
+const formAfterFiles = ref<WorkEvidenceItem[]>([]);
+const formAfterLinks = ref<string[]>([]);
+
+const selectedSourceTask = computed(() => {
+  if (mode.value !== 'CONTINUE' || !selectedSourceKey.value) return null;
+  return (
+    continuableTasks.value.find(
+      (t) => `${t.reportType}:${t.sourceId}` === selectedSourceKey.value,
+    ) || null
+  );
+});
+
+const durationLabel = computed(() => {
+  if (!/^\d{2}:\d{2}$/.test(formStartTime.value) || !/^\d{2}:\d{2}$/.test(formEndTime.value)) {
+    return '-';
+  }
+  const [sh, sm] = formStartTime.value.split(':').map(Number);
+  const [eh, em] = formEndTime.value.split(':').map(Number);
+  const startMin = sh * 60 + sm;
+  let endMin = eh * 60 + em;
+  const isOvernight = endMin <= startMin;
+  if (isOvernight) endMin += 1440;
+  const diff = endMin - startMin;
+  const hrs = Math.floor(diff / 60);
+  const mins = diff % 60;
+  const text = hrs > 0 ? `${hrs} jam${mins > 0 ? ` ${mins} menit` : ''}` : `${mins} menit`;
+  return isOvernight ? `${text} (lewat tengah malam)` : text;
+});
+
+function formatDurationMinutes(mins: number): string {
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h > 0 && m > 0) return `${h} jam ${m} menit`;
+  if (h > 0) return `${h} jam`;
+  return `${m} menit`;
+}
+
+function formatOutcomeLabel(outcome: string): string {
+  switch (outcome) {
+    case 'COMPLETED':
+      return 'Tuntas Selesai Penuh';
+    case 'ADDITIONAL_PROGRESS':
+      return 'Ada Progres Tambahan';
+    case 'UNRESOLVED_ATTEMPT':
+      return 'Belum Tuntas (Ada Bukti Upaya)';
+    case 'PARTIALLY_COMPLETED':
+      return 'Selesai Sebagian';
+    case 'NOT_COMPLETED':
+      return 'Belum Selesai';
+    default:
+      return outcome;
+  }
+}
+
+function formatReportTypeLabel(type: string): string {
+  switch (type) {
+    case 'CONTINUE_COMMITMENT':
+      return 'Lanjutan Komitmen Pagi';
+    case 'CONTINUE_ADDITIONAL_WORK':
+      return 'Lanjutan Pekerjaan Tambahan';
+    case 'NEW_OVERTIME_TASK':
+      return 'Tugas Lembur Baru';
+    default:
+      return type;
+  }
+}
+
+function formatApprovalLabel(status?: string | null): string {
+  switch (status) {
+    case 'APPROVED':
+      return 'Disetujui';
+    case 'REVISED':
+      return 'Direvisi & Disetujui';
+    case 'REJECTED':
+      return 'Ditolak';
+    case 'PENDING':
+      return 'Menunggu Pemeriksaan';
+    default:
+      return 'Tidak Perlu';
+  }
+}
+
+function getApprovalClass(status?: string | null): string {
+  switch (status) {
+    case 'APPROVED':
+    case 'REVISED':
+      return 'badge-active';
+    case 'REJECTED':
+      return 'badge-danger';
+    case 'PENDING':
+      return 'badge-warning';
+    default:
+      return 'badge-neutral';
+  }
+}
+
+function getLinkedBlockerLabel(id?: string | null): string {
+  if (!id) return '';
+  const blk = activeBlockers.value.find((b) => b.id === id);
+  return blk
+    ? `${blk.code} (${blk.severity}) — ${blk.description}`
+    : `#BLK-${id.slice(0, 6).toUpperCase()}`;
+}
+
+function selectBlockerItem(blk: ActiveBlockerOption) {
+  formLinkedBlockerId.value = blk.id;
+  if (!formProjectCode.value && blk.projectCodeReference) {
+    formProjectCode.value = blk.projectCodeReference;
+  }
+  isBlockerPickerOpen.value = false;
+}
+
+function focusWeightExamples(weight: WorkWeightKey) {
+  examplesPanelRef.value?.focusWeight(weight);
+}
+
+function toggleOperationalIncident() {
+  formIsOperationalIncident.value = !formIsOperationalIncident.value;
+  if (formIsOperationalIncident.value) {
+    formPriorityLevel.value = 'HIGH';
+  }
+}
+
+function resetForm() {
+  formTaskText.value = '';
+  formIsOperationalIncident.value = false;
+  formProjectCode.value = '';
+  formLinkedBlockerId.value = '';
+  formWeight.value = 'MEDIUM';
+  formPriorityLevel.value = 'NORMAL';
+  formStartTime.value = '17:30';
+  formEndTime.value = '19:30';
+  formOutcome.value = 'COMPLETED';
+  formContinuation.value = 'CONTINUE';
+  formOvertimeNote.value = '';
+  formBeforeFiles.value = [];
+  formBeforeLinks.value = [];
+  formNoBeforeEvidenceDeclared.value = false;
+  formAfterFiles.value = [];
+  formAfterLinks.value = [];
+  selectedSourceKey.value =
+    continuableTasks.value.length > 0
+      ? `${continuableTasks.value[0].reportType}:${continuableTasks.value[0].sourceId}`
+      : '';
+  mode.value = continuableTasks.value.length > 0 ? 'CONTINUE' : 'NEW';
+}
+
+async function loadContext(targetDate?: string) {
+  loading.value = true;
+  errorMessage.value = null;
+  try {
+    const qs = targetDate ? `?workDate=${encodeURIComponent(targetDate)}` : '';
+    const res = await apiClient<any>(`/daily/overtime/context${qs}`);
+    const data = res?.data || {};
+    availableDates.value = Array.isArray(data.availableDates) ? data.availableDates : [];
+    selectedWorkDate.value = data.selectedWorkDate || '';
+    selectedDateStatus.value = data.selectedDateStatus || null;
+    continuableTasks.value = Array.isArray(data.continuableTasks) ? data.continuableTasks : [];
+    submittedReports.value = Array.isArray(data.submittedReports) ? data.submittedReports : [];
+    availableProjects.value = Array.isArray(data.availableProjects) ? data.availableProjects : [];
+    activeBlockers.value = Array.isArray(data.activeBlockers) ? data.activeBlockers : [];
+    if (data.pointSystem) {
+      pointSystem.value = {
+        ...DEFAULT_POINT_SYSTEM_SUMMARY,
+        ...data.pointSystem,
+      };
+    }
+    resetForm();
+  } catch (err: any) {
+    errorMessage.value = err?.message || 'Gagal memuat halaman Laporan Lembur.';
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function loadDivisionExamples() {
+  try {
+    const res = await apiClient<DivisionExamplesSummary>('/points/examples/my-division');
+    if (res?.data) {
+      divisionExamples.value = res.data;
+    }
+  } catch {
+    // Opsional
+  }
+}
+
+async function selectDate(ds: string) {
+  if (ds === selectedWorkDate.value) return;
+  await loadContext(ds);
+}
+
+async function handleSubmit() {
+  toastMessage.value = null;
+  errorMessage.value = null;
+
+  if (!selectedDateStatus.value?.isEligible) {
+    errorMessage.value =
+      selectedDateStatus.value?.ineligibleReason ||
+      'Tanggal ini belum memenuhi syarat pengiriman Laporan Lembur.';
+    return;
+  }
+
+  if (mode.value === 'CONTINUE' && !selectedSourceTask.value) {
+    errorMessage.value = 'Pilih tugas dari Evaluasi Sore yang dilanjutkan secara lembur.';
+    return;
+  }
+
+  if (mode.value === 'NEW' && formTaskText.value.trim().length < 5) {
+    errorMessage.value = 'Deskripsi tugas lembur baru wajib diisi minimal 5 karakter.';
+    return;
+  }
+
+  if (formOvertimeNote.value.trim().length < 10) {
+    errorMessage.value = 'Catatan pekerjaan lembur wajib diisi minimal 10 karakter.';
+    return;
+  }
+
+  const totalAfter = formAfterFiles.value.length + formAfterLinks.value.length;
+  if (totalAfter === 0) {
+    errorMessage.value =
+      'Lampirkan minimal 1 bukti pekerjaan lembur (berkas, gambar, atau tautan) pada tahap Sesudah.';
+    return;
+  }
+
+  if (mode.value === 'NEW') {
+    const totalBefore = formBeforeFiles.value.length + formBeforeLinks.value.length;
+    if (totalBefore === 0 && !formNoBeforeEvidenceDeclared.value) {
+      errorMessage.value =
+        'Lampirkan minimal 1 bukti kondisi awal atau centang "Belum ada berkas/tautan awal".';
+      return;
+    }
+  }
+
+  submitting.value = true;
+  try {
+    const payload: Record<string, any> = {
+      workDate: selectedWorkDate.value,
+      startTime: formStartTime.value,
+      endTime: formEndTime.value,
+      outcome: formOutcome.value,
+      continuation: formOutcome.value === 'COMPLETED' ? 'DO_NOT_CONTINUE' : formContinuation.value,
+      overtimeNote: formOvertimeNote.value.trim(),
+      afterEvidenceIds: formAfterFiles.value.map((f) => f.id),
+      afterEvidenceLinks: formAfterLinks.value,
+    };
+
+    if (mode.value === 'CONTINUE' && selectedSourceTask.value) {
+      payload.reportType = selectedSourceTask.value.reportType;
+      if (selectedSourceTask.value.reportType === 'CONTINUE_COMMITMENT') {
+        payload.sourceCommitmentId = selectedSourceTask.value.sourceId;
+      } else {
+        payload.sourceAdditionalWorkId = selectedSourceTask.value.sourceId;
+      }
+    } else {
+      payload.reportType = 'NEW_OVERTIME_TASK';
+      payload.taskText = formTaskText.value.trim();
+      payload.weight = formWeight.value;
+      payload.priorityLevel = formIsOperationalIncident.value ? 'HIGH' : formPriorityLevel.value;
+      payload.isOperationalIncident = formIsOperationalIncident.value;
+      if (formProjectCode.value) payload.projectCode = formProjectCode.value;
+      if (formLinkedBlockerId.value) payload.linkedBlockerId = formLinkedBlockerId.value;
+      payload.noBeforeEvidenceDeclared = formNoBeforeEvidenceDeclared.value;
+      payload.beforeEvidenceIds = formBeforeFiles.value.map((f) => f.id);
+      payload.beforeEvidenceLinks = formBeforeLinks.value;
+    }
+
+    const res = await apiClient<{ message?: string }>('/daily/overtime', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+
+    toastMessage.value =
+      res?.data?.message || 'Laporan Lembur berhasil dikirim dan menunggu pemeriksaan atasan.';
+    await loadContext(selectedWorkDate.value);
+  } catch (err: any) {
+    errorMessage.value = err?.message || 'Gagal mengirim Laporan Lembur.';
+  } finally {
+    submitting.value = false;
+  }
+}
+
+async function handleDelete(report: SubmittedOvertimeReport) {
+  deletingId.value = report.id;
+  toastMessage.value = null;
+  errorMessage.value = null;
+  try {
+    await apiClient(`/daily/overtime/${report.id}`, { method: 'DELETE' });
+    toastMessage.value = 'Laporan Lembur berhasil dihapus.';
+    await loadContext(selectedWorkDate.value);
+  } catch (err: any) {
+    errorMessage.value = err?.message || 'Gagal menghapus Laporan Lembur.';
+  } finally {
+    deletingId.value = null;
+  }
+}
+
+onMounted(() => {
+  void loadContext();
+  void loadDivisionExamples();
+});
+</script>
+
+<template>
+  <div class="daily-layout">
+    <TopBar breadcrumb="Workspace / My Today / Laporan Lembur" />
+
+    <!-- Daily Workflow Step Bar -->
+    <nav class="workflow-bar" aria-label="Alur Akuntabilitas Harian">
+      <div class="step-items">
+        <AccessLink to="/daily/morning" class="step-item">
+          <span class="step-num">1</span>
+          <span>Morning Commitment</span>
+        </AccessLink>
+        <AccessLink to="/daily/additional-work" class="step-item">
+          <span class="step-num">2</span>
+          <span>Additional Work</span>
+        </AccessLink>
+        <AccessLink to="/daily/eod" class="step-item">
+          <span class="step-num">3</span>
+          <span>EOD Outcome</span>
+        </AccessLink>
+        <AccessLink to="/daily/overtime" class="step-item active">
+          <span class="step-num">4</span>
+          <span>Laporan Lembur</span>
+        </AccessLink>
+      </div>
+
+      <div class="workflow-actions">
+        <AccessLink
+          to="/raise-blockers"
+          class="btn-report-blocker"
+          title="Laporkan kendala kritis atau dependensi"
+        >
+          <AlertTriangle :size="15" />
+          <span>Laporkan Blocker</span>
+        </AccessLink>
+      </div>
+    </nav>
+
+    <ToastPopup
+      :toast-message="toastMessage"
+      :error-message="errorMessage"
+      @clear-toast="toastMessage = null"
+      @clear-error="errorMessage = null"
+    />
+
+    <main class="main-content">
+      <header class="page-head">
+        <div>
+          <span class="kicker">Di Luar Jam Kantor (Senin–Jumat)</span>
+          <h1>Laporan Lembur</h1>
+          <p class="page-desc">
+            Catat hasil pekerjaan di luar jam kerja normal (setelah 17:00 WIB) secara terpisah dari Evaluasi Sore. Boleh dikerjakan tanpa izin awal; tambahan <strong>+{{ pointSystem.overtimeBonusPoints }} poin</strong> masuk setelah diperiksa atasan.
+          </p>
+        </div>
+        <div class="window-pill">
+          <Clock :size="14" />
+          <span>Batas kirim: {{ pointSystem.overtimeReportWindowWorkdays ?? 1 }} hari kerja berikutnya</span>
+        </div>
+      </header>
+
+      <!-- Pemilih Tanggal Lembur -->
+      <section class="panel date-panel" data-testid="overtime-date-panel">
+        <div class="panel-head">
+          <div>
+            <span class="kicker">Langkah 1</span>
+            <h2>Pilih Tanggal Lembur</h2>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="date-chips">
+            <button
+              v-for="d in availableDates"
+              :key="d.workDate"
+              type="button"
+              class="date-chip"
+              :class="{
+                active: selectedWorkDate === d.workDate,
+                eligible: d.isEligible,
+                locked: !d.isEligible,
+              }"
+              :data-testid="`ot-date-${d.workDate}`"
+              @click="selectDate(d.workDate)"
+            >
+              <span class="dc-date">{{ formatDateWib(d.workDate, d.workDate) }}</span>
+              <span class="dc-meta">
+                {{
+                  d.isEligible
+                    ? d.submittedCount > 0
+                      ? `Siap diisi · ${d.submittedCount} terkirim`
+                      : 'Siap diisi'
+                    : d.isRegularWorkday
+                      ? 'Belum siap'
+                      : 'Bukan hari lembur'
+                }}
+              </span>
+            </button>
+          </div>
+          <p class="hint-line">
+            <Info :size="14" />
+            <span>
+              Laporan Lembur khusus <strong>Hari Kerja Normal (Senin–Jumat bukan Tanggal Merah)</strong>. Hari Sabtu/Minggu tidak termasuk lembur, dan Tanggal Merah memakai Klaim Kerja Tanggal Merah di Evaluasi Sore.
+            </span>
+          </p>
+        </div>
+      </section>
+
+      <div v-if="loading" class="panel empty-state">
+        <Clock :size="24" />
+        <p>Memuat data Laporan Lembur...</p>
+      </div>
+
+      <!-- Status belum memenuhi syarat -->
+      <section
+        v-else-if="selectedDateStatus && !selectedDateStatus.isEligible"
+        class="panel ineligible-panel"
+        data-testid="overtime-ineligible-banner"
+      >
+        <div class="panel-body ineligible-body">
+          <Moon :size="26" class="ineligible-icon" />
+          <div>
+            <h3>Laporan Lembur Belum Dapat Diisi untuk {{ formatDateWib(selectedDateStatus.workDate, selectedDateStatus.workDate) }}</h3>
+            <p>{{ selectedDateStatus.ineligibleReason }}</p>
+            <AccessLink
+              v-if="selectedDateStatus.isRegularWorkday && !selectedDateStatus.exemptionReason"
+              to="/daily/eod"
+              class="btn btn-primary btn-sm"
+            >
+              Buka Evaluasi Sore
+            </AccessLink>
+          </div>
+        </div>
+      </section>
+
+      <!-- Formulir Laporan Lembur -->
+      <section v-else class="panel" data-testid="overtime-form-panel">
+        <div class="panel-head">
+          <div>
+            <span class="kicker">Langkah 2</span>
+            <h2>Isi Laporan Lembur — {{ formatDateWib(selectedWorkDate, selectedWorkDate) }}</h2>
+          </div>
+        </div>
+
+        <div class="panel-body">
+          <!-- Pilihan 2 Jenis Laporan Lembur -->
+          <div class="mode-grid" data-testid="overtime-mode-grid">
+            <button
+              type="button"
+              class="mode-card"
+              :class="{ active: mode === 'CONTINUE' }"
+              :disabled="continuableTasks.length === 0"
+              data-testid="ot-mode-continue"
+              @click="mode = 'CONTINUE'"
+            >
+              <strong>Lanjutkan Tugas Hari Ini</strong>
+              <span>
+                {{
+                  continuableTasks.length > 0
+                    ? `${continuableTasks.length} tugas Selesai Sebagian / Belum Selesai tersedia`
+                    : 'Tidak ada tugas yang belum selesai pada tanggal ini'
+                }}
+              </span>
+            </button>
+            <button
+              type="button"
+              class="mode-card"
+              :class="{ active: mode === 'NEW' }"
+              data-testid="ot-mode-new"
+              @click="mode = 'NEW'"
+            >
+              <strong>Tugas Lembur Baru / Darurat</strong>
+              <span>Pekerjaan mendadak di luar rencana pagi/siang (mis. gangguan server malam hari)</span>
+            </button>
+          </div>
+
+          <form class="ot-form" @submit.prevent="handleSubmit">
+            <!-- Jenis A: Lanjutkan Tugas -->
+            <div v-if="mode === 'CONTINUE'" class="form-group">
+              <label for="ot-source-select" class="form-label">Pilih Tugas dari Evaluasi Sore *</label>
+              <select
+                id="ot-source-select"
+                v-model="selectedSourceKey"
+                class="input-control"
+                data-testid="ot-source-select"
+                required
+              >
+                <option
+                  v-for="t in continuableTasks"
+                  :key="`${t.reportType}:${t.sourceId}`"
+                  :value="`${t.reportType}:${t.sourceId}`"
+                >
+                  [{{ t.reportType === 'CONTINUE_COMMITMENT' ? `Komitmen #${t.sequenceNo}` : 'Pekerjaan Tambahan' }} · {{ formatOutcomeLabel(t.outcome) }} · {{ getWorkWeightLabel(t.weight) }}] {{ t.taskText }}
+                </option>
+              </select>
+              <p v-if="selectedSourceTask" class="field-hint">
+                Bobot mengikuti tugas asal (<strong>{{ getWorkWeightLabel(selectedSourceTask.weight) }}</strong>). Bila dituntaskan saat lembur, sistem otomatis menghitung selisih poin dasarnya saja (tidak ganda).
+              </p>
+            </div>
+
+            <!-- Jenis B: Tugas Baru -->
+            <template v-else>
+              <div class="form-group">
+                <label for="ot-task-text" class="form-label">Deskripsi Tugas Lembur Baru *</label>
+                <textarea
+                  id="ot-task-text"
+                  v-model="formTaskText"
+                  rows="2"
+                  class="input-control"
+                  placeholder="Jelaskan pekerjaan lembur yang dikerjakan di luar jam kantor..."
+                  data-testid="ot-task-text"
+                  required
+                ></textarea>
+              </div>
+
+              <label class="incident-toggle">
+                <input
+                  type="checkbox"
+                  :checked="formIsOperationalIncident"
+                  data-testid="ot-incident-checkbox"
+                  @change="toggleOperationalIncident"
+                />
+                <span>
+                  <strong>Perbaikan Error / Bug Kritis</strong> — otomatis berstatus Prioritas Tinggi
+                </span>
+              </label>
+
+              <div class="two-col">
+                <div class="form-group">
+                  <label for="ot-project" class="form-label">Proyek (Opsional)</label>
+                  <select id="ot-project" v-model="formProjectCode" class="input-control">
+                    <option value="">-- Non-Proyek / Operasional Rutin --</option>
+                    <option
+                      v-for="prj in availableProjects"
+                      :key="prj.projectCode"
+                      :value="prj.projectCode"
+                    >
+                      [{{ prj.projectCode }}] {{ prj.projectName }}
+                    </option>
+                  </select>
+                </div>
+
+                <div class="form-group">
+                  <label class="form-label">Tautan Tiket Blocker (Opsional)</label>
+                  <div class="picker-wrap">
+                    <button
+                      type="button"
+                      class="btn-picker"
+                      data-testid="ot-blocker-picker-btn"
+                      @click="isBlockerPickerOpen = !isBlockerPickerOpen"
+                    >
+                      <span>{{ formLinkedBlockerId ? 'Ganti Blocker Tertaut' : 'Pilih Blocker Aktif' }}</span>
+                      <ChevronDown :size="14" />
+                    </button>
+                    <div v-if="isBlockerPickerOpen" class="picker-menu">
+                      <div v-if="activeBlockers.length === 0" class="picker-empty">
+                        Tidak ada tiket Blocker aktif.
+                      </div>
+                      <button
+                        v-for="blk in activeBlockers"
+                        :key="blk.id"
+                        type="button"
+                        class="picker-item"
+                        @click="selectBlockerItem(blk)"
+                      >
+                        <strong>{{ blk.code }} · {{ blk.severity }} · {{ getBlockerStatusLabel(blk.status) }}</strong>
+                        <span>{{ blk.description }}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div v-if="formLinkedBlockerId" class="linked-chip">
+                    <span>{{ getLinkedBlockerLabel(formLinkedBlockerId) }}</span>
+                    <button type="button" class="link-clear" @click="formLinkedBlockerId = ''">Lepas</button>
+                  </div>
+                  <p class="field-hint">
+                    Tautkan Blocker hanya jika perbaikan Blocker ini menjadi pekerjaan utama lembur Anda. Penanganan Blocker biasa dan Beri Bantuan cukup dilakukan di Antrean Blocker.
+                  </p>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <div class="label-row">
+                  <label class="form-label">Ukuran Bobot Pekerjaan *</label>
+                  <button
+                    type="button"
+                    class="btn-text-link"
+                    @click="focusWeightExamples(formWeight)"
+                  >
+                    Lihat Contoh Divisi
+                  </button>
+                </div>
+                <div class="weight-grid">
+                  <label
+                    v-for="opt in WORK_WEIGHT_OPTIONS"
+                    :key="opt.value"
+                    class="weight-card"
+                    :class="{ selected: formWeight === opt.value }"
+                    :data-testid="`ot-weight-${opt.value}`"
+                  >
+                    <input v-model="formWeight" type="radio" name="ot-weight" :value="opt.value" />
+                    <span>{{ opt.label }}</span>
+                    <strong>+{{ getWorkWeightBasePoints(opt.value, pointSystem.basePoints) }}</strong>
+                  </label>
+                </div>
+                <DivisionWeightExamplesPanel
+                  ref="examplesPanelRef"
+                  :division-examples="divisionExamples"
+                  :base-points="pointSystem.basePoints"
+                  :active-weight="formWeight"
+                />
+              </div>
+
+              <div class="form-group">
+                <EvidenceUploader
+                  stage="BEFORE"
+                  :files="formBeforeFiles"
+                  :links="formBeforeLinks"
+                  :no-before-evidence-declared="formNoBeforeEvidenceDeclared"
+                  :allow-no-before-declaration="true"
+                  :required="true"
+                  title="Bukti Kondisi Awal (Before) *"
+                  hint="Lampirkan tangkapan layar kendala/tugas awal atau centang jika pekerjaan baru dari nol."
+                  @update:files="formBeforeFiles = $event"
+                  @update:links="formBeforeLinks = $event"
+                  @update:no-before-evidence-declared="formNoBeforeEvidenceDeclared = $event"
+                />
+              </div>
+            </template>
+
+            <!-- Jam Mulai, Selesai, & Hasil Lembur -->
+            <div class="three-col">
+              <div class="form-group">
+                <label for="ot-start-time" class="form-label">Jam Mulai Lembur *</label>
+                <input
+                  id="ot-start-time"
+                  v-model="formStartTime"
+                  type="time"
+                  class="input-control"
+                  data-testid="ot-start-time"
+                  required
+                />
+              </div>
+              <div class="form-group">
+                <label for="ot-end-time" class="form-label">Jam Selesai Lembur *</label>
+                <input
+                  id="ot-end-time"
+                  v-model="formEndTime"
+                  type="time"
+                  class="input-control"
+                  data-testid="ot-end-time"
+                  required
+                />
+              </div>
+              <div class="form-group">
+                <span class="form-label">Durasi Terhitung</span>
+                <div class="duration-box" data-testid="ot-duration-box">{{ durationLabel }}</div>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Hasil Setelah Lembur *</label>
+              <div class="outcome-grid">
+                <label
+                  class="outcome-card"
+                  :class="{ selected: formOutcome === 'COMPLETED' }"
+                  data-testid="ot-outcome-COMPLETED"
+                >
+                  <input v-model="formOutcome" type="radio" name="ot-outcome" value="COMPLETED" />
+                  <strong>Tuntas Selesai Penuh</strong>
+                  <span>Sisa poin dasar tugas + klaim lembur; tidak ditarik lagi ke besok pagi.</span>
+                </label>
+                <label
+                  class="outcome-card"
+                  :class="{ selected: formOutcome === 'ADDITIONAL_PROGRESS' }"
+                  data-testid="ot-outcome-ADDITIONAL_PROGRESS"
+                >
+                  <input v-model="formOutcome" type="radio" name="ot-outcome" value="ADDITIONAL_PROGRESS" />
+                  <strong>Ada Progres Tambahan</strong>
+                  <span>Masih berlanjut besok; klaim tambahan lembur tetap diajukan ke atasan.</span>
+                </label>
+                <label
+                  class="outcome-card"
+                  :class="{ selected: formOutcome === 'UNRESOLVED_ATTEMPT' }"
+                  data-testid="ot-outcome-UNRESOLVED_ATTEMPT"
+                >
+                  <input v-model="formOutcome" type="radio" name="ot-outcome" value="UNRESOLVED_ATTEMPT" />
+                  <strong>Belum Tuntas (Ada Bukti Upaya)</strong>
+                  <span>Poin dasar 0, namun klaim tambahan lembur tetap diperiksa atasan.</span>
+                </label>
+              </div>
+            </div>
+
+            <div v-if="mode === 'NEW' && formOutcome !== 'COMPLETED'" class="form-group">
+              <label for="ot-continuation" class="form-label">Kelanjutan Hari Kerja Berikutnya</label>
+              <select id="ot-continuation" v-model="formContinuation" class="input-control">
+                <option value="CONTINUE">Lanjutkan Besok (masuk draf Komitmen Pagi)</option>
+                <option value="DO_NOT_CONTINUE">Tidak Dilanjutkan Besok</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="ot-note" class="form-label">Catatan Pekerjaan Lembur * (min. 10 karakter)</label>
+              <textarea
+                id="ot-note"
+                v-model="formOvertimeNote"
+                rows="3"
+                class="input-control"
+                placeholder="Ringkas hasil atau upaya yang sudah dikerjakan selama lembur..."
+                data-testid="ot-note"
+                required
+              ></textarea>
+            </div>
+
+            <div class="form-group">
+              <EvidenceUploader
+                stage="AFTER"
+                :files="formAfterFiles"
+                :links="formAfterLinks"
+                :required="true"
+                title="Bukti Hasil / Upaya Lembur (After) *"
+                hint="Wajib minimal 1 berkas, gambar, atau tautan bukti untuk seluruh hasil lembur."
+                @update:files="formAfterFiles = $event"
+                @update:links="formAfterLinks = $event"
+              />
+            </div>
+
+            <div class="form-actions">
+              <button
+                type="submit"
+                class="btn btn-primary"
+                :disabled="submitting"
+                data-testid="btn-submit-overtime"
+              >
+                <Plus :size="16" />
+                <span>{{ submitting ? 'Mengirim...' : 'Kirim Laporan Lembur' }}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- Daftar Laporan Lembur Terkirim untuk Tanggal Terpilih -->
+      <section class="panel" data-testid="overtime-submitted-list">
+        <div class="panel-head">
+          <div>
+            <span class="kicker">Riwayat Tanggal Terpilih</span>
+            <h2>Laporan Lembur Terkirim ({{ submittedReports.length }})</h2>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div v-if="submittedReports.length === 0" class="empty-state">
+            <CheckCircle2 :size="26" class="empty-icon" />
+            <p>Belum ada Laporan Lembur yang dikirim untuk tanggal ini.</p>
+          </div>
+          <div v-else class="report-list">
+            <article v-for="r in submittedReports" :key="r.id" class="report-card">
+              <div class="rc-top">
+                <div class="rc-badges">
+                  <span class="badge badge-neutral">{{ formatReportTypeLabel(r.reportType) }}</span>
+                  <span class="badge" :class="getWorkWeightBadgeClass(r.approvedWeight || r.weight)">
+                    {{ getWorkWeightLabel(r.approvedWeight || r.weight) }}
+                  </span>
+                  <span class="badge badge-info">{{ r.startTime }}–{{ r.endTime }} WIB ({{ formatDurationMinutes(r.durationMinutes) }})</span>
+                  <span class="badge" :class="r.outcome === 'COMPLETED' ? 'badge-active' : 'badge-warning'">
+                    {{ formatOutcomeLabel(r.outcome) }}
+                  </span>
+                  <span class="badge" :class="getApprovalClass(r.overtimeApprovalStatus)">
+                    Lembur: {{ formatApprovalLabel(r.overtimeApprovalStatus) }}
+                  </span>
+                </div>
+                <button
+                  v-if="r.overtimeApprovalStatus === 'PENDING'"
+                  type="button"
+                  class="btn-del"
+                  :disabled="deletingId === r.id"
+                  @click="handleDelete(r)"
+                >
+                  <Trash2 :size="14" />
+                  <span>Hapus</span>
+                </button>
+              </div>
+              <h4>{{ r.taskText }}</h4>
+              <p class="rc-note">{{ r.overtimeNote }}</p>
+              <EvidenceBeforeAfterCard
+                :before-evidences="r.beforeEvidences || []"
+                :after-evidences="r.afterEvidences || []"
+                :no-before-evidence-declared="Boolean(r.noBeforeEvidenceDeclared)"
+                compact
+              />
+            </article>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</template>
+
+<style scoped>
+.daily-layout {
+  min-height: 100vh;
+  background: var(--color-surface-ground);
+  color: var(--color-text-primary);
+}
+
+.workflow-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 24px;
+  background: var(--color-surface-card);
+  border-bottom: 1px solid var(--color-border-subtle);
+  flex-wrap: wrap;
+}
+
+.step-items {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.step-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition: background 0.15s, color 0.15s;
+}
+
+.step-item:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text-primary);
+}
+
+.step-item.active {
+  background: var(--color-brand-soft, #e6f4ee);
+  color: var(--color-brand-primary, #00674d);
+  border-color: var(--color-brand-border, #a7d7c5);
+}
+
+.step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: currentColor;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.step-item:not(.active) .step-num {
+  background: var(--color-border-strong, #cbd5e1);
+  color: var(--color-text-primary);
+}
+
+.btn-report-blocker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #b45309;
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+  text-decoration: none;
+}
+
+.main-content {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px 20px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.kicker {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-brand-primary, #00674d);
+  margin-bottom: 4px;
+}
+
+.page-head h1 {
+  margin: 0 0 6px;
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.page-desc {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+  max-width: 720px;
+  line-height: 1.5;
+}
+
+.window-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--color-surface-card);
+  border: 1px solid var(--color-border-subtle);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.panel {
+  background: var(--color-surface-card);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 14px;
+  overflow: visible;
+}
+
+.panel-head {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.panel-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.panel-body {
+  padding: 18px 20px;
+}
+
+.date-chips {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.date-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-ground);
+  cursor: pointer;
+  color: var(--color-text-primary);
+  text-align: left;
+}
+
+.date-chip.active {
+  border-color: var(--color-brand-primary, #00674d);
+  background: var(--color-brand-soft, #e6f4ee);
+}
+
+.dc-date {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dc-meta {
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+}
+
+.hint-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+  line-height: 1.45;
+}
+
+.ineligible-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.ineligible-icon {
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.ineligible-body h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.ineligible-body p {
+  margin: 0 0 12px;
+  font-size: 13.5px;
+  color: var(--color-text-secondary);
+}
+
+.mode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.mode-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1.5px solid var(--color-border-subtle);
+  background: var(--color-surface-ground);
+  cursor: pointer;
+  text-align: left;
+  color: var(--color-text-primary);
+}
+
+.mode-card.active {
+  border-color: var(--color-brand-primary, #00674d);
+  background: var(--color-brand-soft, #e6f4ee);
+}
+
+.mode-card:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mode-card span {
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+}
+
+.ot-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-label {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.input-control {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface-card);
+  color: var(--color-text-primary);
+  font-size: 13.5px;
+  font-family: inherit;
+}
+
+.field-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  line-height: 1.4;
+}
+
+.two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.three-col {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.duration-box {
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-ground);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.incident-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.btn-text-link {
+  border: none;
+  background: none;
+  color: var(--color-brand-primary, #00674d);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.weight-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.weight-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1.5px solid var(--color-border-subtle);
+  background: var(--color-surface-ground);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.weight-card.selected {
+  border-color: var(--color-brand-primary, #00674d);
+  background: var(--color-brand-soft, #e6f4ee);
+}
+
+.outcome-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.outcome-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--color-border-subtle);
+  background: var(--color-surface-ground);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.outcome-card.selected {
+  border-color: var(--color-brand-primary, #00674d);
+  background: var(--color-brand-soft, #e6f4ee);
+}
+
+.outcome-card span {
+  font-size: 11.5px;
+  color: var(--color-text-secondary);
+}
+
+.picker-wrap {
+  position: relative;
+}
+
+.btn-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface-card);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.picker-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 25;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--color-surface-card);
+  border: 1px solid var(--color-border-strong, #cbd5e1);
+  border-radius: 10px;
+  box-shadow: 0 12px 24px rgba(15, 23, 42, 0.12);
+  padding: 6px;
+}
+
+.picker-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--color-text-primary);
+}
+
+.picker-item:hover {
+  background: var(--color-surface-hover);
+}
+
+.picker-item span {
+  color: var(--color-text-secondary);
+}
+
+.picker-empty {
+  padding: 12px;
+  font-size: 12.5px;
+  color: var(--color-text-secondary);
+}
+
+.linked-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  font-size: 12px;
+}
+
+.link-clear {
+  border: none;
+  background: none;
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px;
+  text-align: center;
+  color: var(--color-text-secondary);
+  font-size: 13.5px;
+}
+
+.report-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.report-card {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 10px;
+  padding: 14px;
+  background: var(--color-surface-ground);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rc-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.rc-badges {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.report-card h4 {
+  margin: 0;
+  font-size: 14.5px;
+}
+
+.rc-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.btn-del {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (max-width: 768px) {
+  .mode-grid,
+  .two-col,
+  .three-col,
+  .weight-grid,
+  .outcome-grid {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

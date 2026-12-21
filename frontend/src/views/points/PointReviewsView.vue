@@ -40,9 +40,13 @@ interface ReviewSummary {
 }
 
 interface PendingTaskItem {
-  entityType: 'commitments' | 'additional_works';
+  entityType: 'commitments' | 'additional_works' | 'overtime_reports';
   entityId: string;
   sequenceNo: number | null;
+  reportType?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  durationMinutes?: number | null;
   taskText: string;
   reason: string | null;
   assignedByName: string | null;
@@ -186,6 +190,8 @@ const OUTCOME_LABELS: Record<string, string> = {
   PARTIALLY_COMPLETED: 'Sebagian',
   NOT_COMPLETED: 'Belum Selesai',
   CANCELLED: 'Dibatalkan',
+  ADDITIONAL_PROGRESS: 'Progres Tambahan Lembur',
+  UNRESOLVED_ATTEMPT: 'Belum Tuntas (Sudah Dicoba)',
 };
 
 const ADDITIONAL_REASON_LABELS: Record<string, string> = {
@@ -950,10 +956,21 @@ onMounted(async () => {
                     <div class="task-kicker-row">
                       <span class="kicker-tag">
                         {{
-                          item.entityType === 'commitments'
-                            ? `Komitmen Pagi #${item.sequenceNo || 1}`
-                            : `Pekerjaan Tambahan (${ADDITIONAL_REASON_LABELS[item.reason || ''] || item.reason || 'Tambahan'})`
+                          item.entityType === 'overtime_reports'
+                            ? item.reportType === 'NEW_OVERTIME_TASK'
+                              ? 'Laporan Lembur (Tugas Baru)'
+                              : 'Laporan Lembur (Lanjutan Tugas)'
+                            : item.entityType === 'commitments'
+                              ? `Komitmen Pagi #${item.sequenceNo || 1}`
+                              : `Pekerjaan Tambahan (${ADDITIONAL_REASON_LABELS[item.reason || ''] || item.reason || 'Tambahan'})`
                         }}
+                      </span>
+                      <span
+                        v-if="item.entityType === 'overtime_reports' && item.startTime && item.endTime"
+                        class="pill neutral wp-datetime"
+                        data-testid="overtime-review-hours-badge"
+                      >
+                        {{ item.startTime }}–{{ item.endTime }} WIB<template v-if="item.durationMinutes"> ({{ item.durationMinutes }} mnt)</template>
                       </span>
                       <span class="pill" :class="item.outcome === 'COMPLETED' ? 'green' : 'amber'">
                         {{ OUTCOME_LABELS[item.outcome || ''] || item.outcome || '-' }}
@@ -1040,8 +1057,17 @@ onMounted(async () => {
                       </button>
                     </div>
                     <div v-else class="db-settled">
-                      <span class="pill green">
-                        {{ item.weightApprovalStatus === 'REVISED' ? 'Bobot Direvisi' : 'Bobot Disetujui' }}
+                      <span
+                        class="pill"
+                        :class="item.weightApprovalStatus === 'NOT_REQUIRED' ? 'neutral' : 'green'"
+                      >
+                        {{
+                          item.weightApprovalStatus === 'NOT_REQUIRED'
+                            ? 'Tidak Perlu Persetujuan Bobot'
+                            : item.weightApprovalStatus === 'REVISED'
+                              ? 'Bobot Direvisi'
+                              : 'Bobot Disetujui'
+                        }}
                       </span>
                       <span v-if="item.weightReviewNote" class="settled-note">
                         "{{ item.weightReviewNote }}"

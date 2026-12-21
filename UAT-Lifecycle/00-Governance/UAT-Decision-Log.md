@@ -393,3 +393,22 @@
 - **Dampak Implementasi:** Mengubah `point-target-tier.util.ts`, `organization.service.ts`, `assign-org.dto.ts`, `admin-users.service.ts`, `point-target-calculator.service.ts`, `point-ledger-engine.service.ts`, `point-daily-scheduler.service.ts`, `team-points-recap.service.ts`, `OrgMappingView.vue`, menghapus `frontend/src/utils/pointTargetTier.ts`, dan memperbarui `TeamPointsRecapView.vue` serta `seed.ts`.
 
 ---
+
+### [DEC-017-UAT / DEC-020] Pemisahan Menu `Laporan Lembur` dari `Evaluasi Sore` & 4 Penyempurnaan Keadilan Blocker
+- **Decision ID:** `DEC-017-UAT` (Referensi Arsitektur: `DEC-020`)
+- **Tanggal:** 21/12/2026 — 12:00 WIB
+- **Pengambil Keputusan (Decision Maker):** Harry (Acceptance Owner)
+- **Konteks:** Sebelumnya, klaim lembur digabung di dalam `Pekerjaan Tambahan` dan `Evaluasi Sore`, serta ada pengecualian jam `Evaluasi Sore` bagi lembur. Hal ini membuat batas `Evaluasi Sore` menjadi tidak jelas bagi karyawan yang ingin melanjutkan pekerjaan setelah jam kantor, termasuk tugas yang sebelumnya sudah selesai sebagian atau belum selesai. Selain itu, diperlukan kejelasan pemakaian tautan Blocker pada tugas harian dan tampilan dampak hambatan Blocker pada rapor bulanan.
+- **Keputusan Resmi yang Mengikat (`DEC-020`):**
+  1. **Batas Waktu `Laporan Lembur` (Keputusan 1A):** Formulir **`Laporan Lembur`** (`/daily/overtime`, Tab ke-4 di `My Today`) terpisah dari `Evaluasi Sore`, tidak terikat jam kunci `21:00 WIB`, dan dapat dikirim hingga `overtimeReportWindowWorkdays` hari kerja berikutnya (nilai awal `1` hari kerja, dapat diatur `1–5` di menu `Kebijakan`).
+  2. **Syarat Wajib Pengiriman (Keputusan 2A):** `Laporan Lembur` hanya dapat dibuat untuk tanggal kerja yang sudah memiliki `Evaluasi Sore` terkirim atau `0 Komitmen` yang telah disetujui.
+  3. **Cakupan Hari (Keputusan 3A):** `Laporan Lembur` hanya berlaku untuk **Hari Kerja Normal** (Senin–Jumat bukan tanggal merah). Sabtu/Minggu, tanggal merah, cuti resmi, dan dispensasi resmi tidak diizinkan memakai `Laporan Lembur`. `Klaim Kerja Tanggal Merah (+5)` tetap berada di `Pekerjaan Tambahan` dan `Evaluasi Sore` khusus karyawan biasa pada hari libur resmi opsional.
+  4. **Disiplin Harian `+2` Murni:** Bonus `Disiplin Harian (+2)` hanya berlaku pada Hari Kerja Normal jika minimal 1 tugas tercatat serta `Komitmen Pagi` dan `Evaluasi Sore` dikirim tepat waktu.
+  5. **4 Penyempurnaan Keadilan & Kejelasan Blocker:**
+     - Menampilkan jumlah tugas tertahan Blocker bulan ini (`blockedTasksCount`) di `Rekap Poin Tim` (termasuk kolom CSV `Tugas Tertahan Blocker`) dan di `Rapor Poin Saya`.
+     - Menambahkan kategori alasan `Kompensasi Hambatan Blocker di Luar Kendali` (`BLOCKER_IMPACT_COMPENSATION`) di modal penyesuaian poin manual.
+     - Menambahkan kategori `Gangguan Operasional / Hambatan Kerja Penuh` pada pilihan dan penyaring halaman `Manajemen Dispensasi` HRGA.
+     - Menambahkan keterangan singkat di bawah pilihan tautan Blocker pada `Komitmen Pagi`, `Pekerjaan Tambahan`, dan `Laporan Lembur` agar fungsinya tidak tertukar dengan penanganan Blocker di `Antrean Blocker`.
+- **Dampak Implementasi:** Migrasi `20261221120000_separate_overtime_reports`, penambahan `OvertimeReportService`/`Controller`/`OvertimeReportView.vue`, pembaruan `DailyService`, `WorkEvidenceService`, `PointLedgerEngineService`, `PointReviewsService`, `MyPointsService`, `TeamPointsRecapService`, `PolicySettingsView.vue`, `MorningCommitmentView.vue`, `AdditionalWorkView.vue`, `EodOutcomeView.vue`, `PointReviewsView.vue`, `MyHistoryView.vue`, `ExemptionManagementView.vue`, dan `seed.ts`.
+
+---

@@ -295,6 +295,21 @@ Menindaklanjuti pemeriksaan menyeluruh bersama Harry (`DEC-019`), dilakukan 10 p
 - Hak akses `Admin Sistem` ke `Rekap Poin Tim` dan `Tutup Buku Akhir Bulan` **tetap dipertahankan** untuk saat ini.
 - Tombol `Tutup Buku Akhir Bulan` hanya dipakai untuk bulan lalu yang penguncian otomatisnya tertahan.
 
+#### Pemisahan `Laporan Lembur` dari `Evaluasi Sore` & 4 Penyempurnaan Keadilan Blocker (21 Desember 2026 — `DEC-020`)
+1. **Menu dan formulir terpisah `Laporan Lembur` (`/daily/overtime`, Tab ke-4 di `My Today`):**
+   - `Evaluasi Sore` (`/daily/eod`) dan `Pekerjaan Tambahan` (`/daily/additional-work`) tidak lagi memuat centang `Klaim Lembur` maupun kolom tanggal susulan lembur. `Klaim Kerja Tanggal Merah` tetap tersedia khusus karyawan biasa pada hari libur resmi opsional.
+   - **Batas waktu (Keputusan 1A):** `Laporan Lembur` tidak terikat jam kunci `21:00 WIB` Evaluasi Sore dan dapat dikirim sampai `overtimeReportWindowWorkdays` hari kerja berikutnya (nilai awal `1` hari kerja, dapat diubah `1–5` di menu `Kebijakan`).
+   - **Syarat wajib (Keputusan 2A):** hanya dapat diisi untuk tanggal kerja yang sudah memiliki `Evaluasi Sore` terkirim atau `0 Komitmen` yang sudah disetujui.
+   - **Cakupan hari (Keputusan 3A):** hanya untuk **Hari Kerja Normal** (Senin–Jumat bukan tanggal merah). Akhir pekan, tanggal merah, cuti resmi, dan dispensasi resmi ditolak.
+   - Mendukung 3 jenis laporan (`Lanjutan Komitmen Pagi`, `Lanjutan Pekerjaan Tambahan`, dan `Tugas Baru Lembur` termasuk `Perbaikan Error / Bug Kritis` otomatis `Prioritas Tinggi`) dengan 3 pilihan hasil (`Selesai`, `Progres Tambahan`, `Belum Tuntas`), bukti *After* wajib, dan pemeriksaan bobot serta tambahan lembur terpisah di `Pemeriksaan Poin Tim`.
+2. **Disiplin Harian `+2` Murni:**
+   - Bonus `Disiplin Harian (+2)` hanya diberikan pada Hari Kerja Normal saat karyawan mencatat minimal 1 tugas serta mengirim `Komitmen Pagi` dan `Evaluasi Sore` tepat waktu. Pengecualian lembur dihapus karena lembur dilaporkan terpisah di `Laporan Lembur`.
+3. **4 Penyempurnaan Keadilan & Kejelasan Blocker:**
+   - Menampilkan jumlah tugas tertahan Blocker bulan ini (`blockedTasksCount`) sebagai keterangan ringkas di `Rekap Poin Tim` (termasuk kolom CSV `Tugas Tertahan Blocker`) dan di `Rapor Poin Saya`.
+   - Menambahkan alasan `Kompensasi Hambatan Blocker di Luar Kendali` (`BLOCKER_IMPACT_COMPENSATION`) pada modal `+ Penyesuaian Poin Manual` di `Rekap Poin Tim`.
+   - Menambahkan kategori `Gangguan Operasional / Hambatan Kerja Penuh` pada pilihan dan penyaring halaman `Manajemen Dispensasi` HRGA.
+   - Menambahkan 1 baris keterangan panduan di bawah pilihan Blocker pada `Komitmen Pagi`, `Pekerjaan Tambahan`, dan `Laporan Lembur` agar pemakaian tautan Blocker tidak tertukar dengan proses penanganan di `Antrean Blocker`.
+
 ---
 
 ### FASE 4 — Modul Rekomendasi Bobot Pekerjaan Berbasis AI API (Mode 2 — Gemini Flash / DeepSeek)

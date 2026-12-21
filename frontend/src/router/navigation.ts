@@ -276,7 +276,10 @@ export function canAccessRoute(
 
   // Sub-rute My Today mengikuti aturan Workspace (/daily/morning)
   const normalizedPath =
-    path === '/daily/additional-work' || path === '/daily/eod' || path === '/daily'
+    path === '/daily/additional-work' ||
+    path === '/daily/eod' ||
+    path === '/daily/overtime' ||
+    path === '/daily'
       ? '/daily/morning'
       : path;
 

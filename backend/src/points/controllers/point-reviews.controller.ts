@@ -49,7 +49,7 @@ export class PointReviewsController {
   ])
   async submitTaskDecision(
     @Req() req: any,
-    @Param('entityType') entityType: 'commitments' | 'additional_works',
+    @Param('entityType') entityType: 'commitments' | 'additional_works' | 'overtime_reports',
     @Param('entityId') entityId: string,
     @Body() dto: TaskPointDecisionDto,
   ) {

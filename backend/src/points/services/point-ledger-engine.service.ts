@@ -14,6 +14,7 @@ import {
   LeaveStatus,
   NotificationChannel,
   NotificationStatus,
+  OvertimeOutcome,
   PointApprovalStatus,
   PointLedgerStatus,
   PointSourceType,
@@ -488,6 +489,15 @@ export class PointLedgerEngineService {
         if (aw?.id) linkedEntityIds.add(aw.id);
       }
     }
+    if (txOrPrisma.overtimeReport?.findMany) {
+      const ots = await txOrPrisma.overtimeReport.findMany({
+        where: { linkedBlockerId: blockerId },
+        select: { id: true },
+      });
+      for (const ot of ots || []) {
+        if (ot?.id) linkedEntityIds.add(ot.id);
+      }
+    }
     if (linkedEntityIds.size === 0) return 0;
 
     const entries = await txOrPrisma.pointLedgerEntry.findMany({
@@ -738,21 +748,12 @@ export class PointLedgerEngineService {
     const hasRecordedTaskToday = commitments.length > 0 || additionalWorks.length > 0;
 
     let disciplineAwarded = false;
-    const hasOvertimeOrIncidentToday =
-      commitments.some((c) => Boolean(c.isOvertimeClaim)) ||
-      additionalWorks.some(
-        (aw) =>
-          Boolean(aw.isOvertimeClaim) ||
-          aw.reason === AdditionalWorkReason.OPERATIONAL_INCIDENT,
-      );
-    const eodQualifiedOnTime =
-      record.eodTiming === TimingStatus.ON_TIME || hasOvertimeOrIncidentToday;
-
+    // Disiplin harian (+2) murni untuk check-in pagi tepat waktu + evaluasi sore tepat waktu pada Hari Kerja Normal.
     if (
       isRegularWorkday &&
       hasRecordedTaskToday &&
       record.morningTiming === TimingStatus.ON_TIME &&
-      eodQualifiedOnTime &&
+      record.eodTiming === TimingStatus.ON_TIME &&
       Number(pointCfg.disciplineOnTimePoints ?? 2) > 0
     ) {
       await this.recordLedgerEntryIdempotent(this.prisma, {
@@ -765,10 +766,7 @@ export class PointLedgerEngineService {
         pointsDelta: Number(pointCfg.disciplineOnTimePoints ?? 2),
         status: PointLedgerStatus.APPROVED,
         reasonCategory: 'DISCIPLINE_ONTIME',
-        reasonNote:
-          record.eodTiming === TimingStatus.ON_TIME
-            ? `Disiplin check-in pagi dan evaluasi sore tepat waktu (${workDateStr}).`
-            : `Disiplin check-in pagi tepat waktu dengan pengecualian lembur/insiden kritis sebelum batas kunci malam (${workDateStr}).`,
+        reasonNote: `Disiplin check-in pagi dan evaluasi sore tepat waktu (${workDateStr}).`,
       });
       disciplineAwarded = true;
     }
@@ -2439,5 +2437,297 @@ export class PointLedgerEngineService {
       }
     }
     return penalized;
+  }
+
+  /**
+   * Menghitung entri PENDING_MANAGER_REVIEW ketika karyawan mengirim Laporan Lembur terpisah (/daily/overtime).
+   * - Poin dicatat pada bulan sesuai `workDate` (tanggal lembur).
+   * - Bila outcome === COMPLETED atau (ADDITIONAL_PROGRESS pada tugas baru / sumber NOT_COMPLETED),
+   *   poin dasar/selisih rantai + bonus prioritas dihitung dengan anti-dobel Blocker (K-07).
+   * - Poin tambahan lembur (+overtimeBonusPoints) selalu masuk sebagai entri terpisah (K-02).
+   */
+  async processOvertimeReportSubmitted(overtimeReportId: string) {
+    if (!(this.prisma as any).overtimeReport?.findUnique) return null;
+    const report: any = await (this.prisma as any).overtimeReport.findUnique({
+      where: { id: overtimeReportId },
+    });
+    if (!report) return null;
+
+    const workDateStr = toIsoDate(new Date(report.workDate));
+    const pointCfg = await this.resolvePointPolicy(new Date(workDateStr));
+    if (this.isBeforeEffectiveStartDate(workDateStr, pointCfg)) {
+      return { skippedBeforeEffectiveDate: true };
+    }
+
+    const mappedOutcome =
+      report.outcome === OvertimeOutcome.COMPLETED
+        ? CommitmentOutcome.COMPLETED
+        : report.outcome === OvertimeOutcome.ADDITIONAL_PROGRESS
+          ? CommitmentOutcome.PARTIALLY_COMPLETED
+          : CommitmentOutcome.NOT_COMPLETED;
+
+    const chainRootId = report.chainRootId || report.id;
+    const weight: WorkWeight = report.approvedWeight || report.weight || WorkWeight.MEDIUM;
+    const priorityLevel: TaskPriorityLevel = report.priorityLevel || TaskPriorityLevel.NORMAL;
+
+    let basePointsDelta = 0;
+    let priorityBonusPoints = 0;
+
+    if (report.weightApprovalStatus === PointApprovalStatus.PENDING) {
+      const [priorOut, blockerBase] = await Promise.all([
+        this.getPriorApprovedChainOutput(report.userId, chainRootId, report.id),
+        report.linkedBlockerId
+          ? this.getBlockerBasePointsEarnedByUser(report.userId, report.linkedBlockerId)
+          : Promise.resolve(0),
+      ]);
+      const calc = this.computeTaskOutputPoints({
+        outcome: mappedOutcome,
+        finalWeight: weight,
+        priorityLevel,
+        carryOverDaysCount: 0,
+        reason: null,
+        hasActiveBlockerForPriorityGrace: false,
+        priorApprovedChainBasePoints: priorOut.priorBasePoints,
+        priorPartialCountOnChain: priorOut.priorPartialCount,
+        blockerBaseAlreadyEarned: blockerBase,
+        isOvertimeClaim: true,
+        isHolidayWorkClaim: false,
+        pointCfg,
+      });
+      basePointsDelta = calc.basePointsDelta;
+      priorityBonusPoints = calc.priorityBonusPoints;
+
+      if (basePointsDelta > 0) {
+        const srcType =
+          mappedOutcome === CommitmentOutcome.COMPLETED
+            ? PointSourceType.OUTPUT_BASE
+            : PointSourceType.OUTPUT_PARTIAL;
+        await this.recordLedgerEntryIdempotent(this.prisma, {
+          userId: report.userId,
+          workDateStr,
+          sourceType: srcType,
+          sourceEntityType: 'overtime_reports',
+          sourceEntityId: report.id,
+          chainRootId,
+          idempotencyKey: `output:overtime_reports:${report.id}:${srcType}`,
+          pointsDelta: basePointsDelta,
+          status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
+          projectCode: report.projectCode || null,
+          reasonCategory:
+            mappedOutcome === CommitmentOutcome.COMPLETED
+              ? 'OVERTIME_TASK_COMPLETED_PENDING'
+              : 'OVERTIME_TASK_PARTIAL_PENDING',
+          reasonNote: `Hasil Laporan Lembur (${report.startTime}–${report.endTime} WIB): "${String(report.taskText).slice(0, 140)}"`,
+        });
+      }
+
+      if (priorityBonusPoints > 0) {
+        await this.recordLedgerEntryIdempotent(this.prisma, {
+          userId: report.userId,
+          workDateStr,
+          sourceType: PointSourceType.PRIORITY_BONUS,
+          sourceEntityType: 'overtime_reports',
+          sourceEntityId: report.id,
+          chainRootId,
+          idempotencyKey: `priority:overtime_reports:${report.id}`,
+          pointsDelta: priorityBonusPoints,
+          status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
+          projectCode: report.projectCode || null,
+          reasonCategory: 'PRIORITY_HIGH_BONUS',
+          reasonNote: `Bonus Prioritas Tinggi Laporan Lembur: "${String(report.taskText).slice(0, 140)}"`,
+        });
+      }
+    }
+
+    const overtimeBonusPoints = Number(pointCfg.overtimeBonusPoints ?? 5);
+    if (overtimeBonusPoints > 0) {
+      await this.recordLedgerEntryIdempotent(this.prisma, {
+        userId: report.userId,
+        workDateStr,
+        sourceType: PointSourceType.OVERTIME_BONUS,
+        sourceEntityType: 'overtime_reports',
+        sourceEntityId: report.id,
+        chainRootId,
+        idempotencyKey: `overtime:overtime_reports:${report.id}`,
+        pointsDelta: overtimeBonusPoints,
+        status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
+        projectCode: report.projectCode || null,
+        reasonCategory: 'OVERTIME_BONUS',
+        reasonNote: `Klaim Tambahan Lembur (${report.startTime}–${report.endTime} WIB): "${String(report.overtimeNote || report.taskText).slice(0, 140)}"`,
+      });
+    }
+
+    return {
+      overtimeReportId: report.id,
+      basePointsDelta,
+      priorityBonusPoints,
+      overtimeBonusPoints,
+    };
+  }
+
+  /**
+   * Menyelesaikan keputusan atasan atas Bobot/Hasil dan/atau Tambahan Lembur pada `overtime_reports` secara terpisah (K-02).
+   */
+  async settleOvertimeReportDecision(params: {
+    overtimeReportId: string;
+    reviewerUserId: string;
+    weightDecision?: 'APPROVE' | 'REVISE';
+    revisedWeight?: WorkWeight;
+    weightReviewNote?: string;
+    timeBonusDecision?: 'APPROVE' | 'REJECT';
+    timeBonusReviewNote?: string;
+  }) {
+    const now = this.clockService.now();
+    return this.prisma.$transaction(async (tx: any) => {
+      const report: any = await tx.overtimeReport.findUnique({
+        where: { id: params.overtimeReportId },
+      });
+      if (!report) return null;
+
+      const workDateStr = toIsoDate(new Date(report.workDate));
+      const pointCfg = await this.resolvePointPolicy(new Date(workDateStr));
+      const chainRootId = report.chainRootId || report.id;
+      const updates: Record<string, any> = {};
+
+      let finalWeight: WorkWeight = report.approvedWeight || report.weight || WorkWeight.MEDIUM;
+      let weightPointsSettled = 0;
+
+      if (params.weightDecision && report.weightApprovalStatus !== PointApprovalStatus.NOT_REQUIRED) {
+        if (params.weightDecision === 'REVISE' && params.revisedWeight) {
+          finalWeight = params.revisedWeight;
+          updates.approvedWeight = params.revisedWeight;
+          updates.weightApprovalStatus = PointApprovalStatus.REVISED;
+        } else {
+          updates.approvedWeight = finalWeight;
+          updates.weightApprovalStatus = PointApprovalStatus.APPROVED;
+        }
+        updates.weightReviewedById = params.reviewerUserId;
+        updates.weightReviewedAt = now;
+        if (params.weightReviewNote) updates.weightReviewNote = params.weightReviewNote;
+
+        const mappedOutcome =
+          report.outcome === OvertimeOutcome.COMPLETED
+            ? CommitmentOutcome.COMPLETED
+            : report.outcome === OvertimeOutcome.ADDITIONAL_PROGRESS
+              ? CommitmentOutcome.PARTIALLY_COMPLETED
+              : CommitmentOutcome.NOT_COMPLETED;
+
+        const [priorOut, blockerBase] = await Promise.all([
+          this.getPriorApprovedChainOutput(report.userId, chainRootId, report.id, tx),
+          report.linkedBlockerId
+            ? this.getBlockerBasePointsEarnedByUser(report.userId, report.linkedBlockerId, tx)
+            : Promise.resolve(0),
+        ]);
+
+        const calc = this.computeTaskOutputPoints({
+          outcome: mappedOutcome,
+          finalWeight,
+          priorityLevel: report.priorityLevel || TaskPriorityLevel.NORMAL,
+          carryOverDaysCount: 0,
+          reason: null,
+          hasActiveBlockerForPriorityGrace: false,
+          priorApprovedChainBasePoints: priorOut.priorBasePoints,
+          priorPartialCountOnChain: priorOut.priorPartialCount,
+          blockerBaseAlreadyEarned: blockerBase,
+          isOvertimeClaim: true,
+          isHolidayWorkClaim: false,
+          pointCfg,
+        });
+
+        const srcType =
+          mappedOutcome === CommitmentOutcome.COMPLETED
+            ? PointSourceType.OUTPUT_BASE
+            : PointSourceType.OUTPUT_PARTIAL;
+
+        await this.settleOrReconcileTaskEntry(tx, {
+          userId: report.userId,
+          workDateStr,
+          entityType: 'overtime_reports',
+          entityId: report.id,
+          chainRootId,
+          idempotencyKey: `output:overtime_reports:${report.id}:${srcType}`,
+          sourceType: srcType,
+          targetDelta: calc.basePointsDelta,
+          reviewerUserId: params.reviewerUserId,
+          projectCode: report.projectCode || null,
+          reasonCategory:
+            params.weightDecision === 'REVISE'
+              ? 'OVERTIME_TASK_WEIGHT_REVISED'
+              : 'OVERTIME_TASK_OUTPUT_APPROVED',
+          reasonNote: `Hasil Laporan Lembur (${report.startTime}–${report.endTime} WIB · Bobot ${finalWeight}): "${String(report.taskText).slice(0, 120)}"${params.weightReviewNote ? ` — ${params.weightReviewNote}` : ''}`,
+          now,
+        });
+
+        await this.settleOrReconcileTaskEntry(tx, {
+          userId: report.userId,
+          workDateStr,
+          entityType: 'overtime_reports',
+          entityId: report.id,
+          chainRootId,
+          idempotencyKey: `priority:overtime_reports:${report.id}`,
+          sourceType: PointSourceType.PRIORITY_BONUS,
+          targetDelta: calc.priorityBonusPoints,
+          reviewerUserId: params.reviewerUserId,
+          projectCode: report.projectCode || null,
+          reasonCategory: 'PRIORITY_HIGH_BONUS',
+          reasonNote: `Bonus Prioritas Tinggi Laporan Lembur (${finalWeight}): "${String(report.taskText).slice(0, 120)}"`,
+          now,
+        });
+
+        weightPointsSettled = calc.basePointsDelta + calc.priorityBonusPoints;
+      }
+
+      let timeBonusSettled = 0;
+      if (params.timeBonusDecision) {
+        const overtimeBonusPts = Number(pointCfg.overtimeBonusPoints ?? 5);
+        updates.overtimeApprovalStatus =
+          params.timeBonusDecision === 'APPROVE'
+            ? PointApprovalStatus.APPROVED
+            : PointApprovalStatus.REJECTED;
+        updates.timeBonusReviewedById = params.reviewerUserId;
+        updates.timeBonusReviewedAt = now;
+        if (params.timeBonusReviewNote) updates.timeBonusReviewNote = params.timeBonusReviewNote;
+
+        const desiredTimePts = params.timeBonusDecision === 'APPROVE' ? overtimeBonusPts : 0;
+        await this.settleOrReconcileTaskEntry(tx, {
+          userId: report.userId,
+          workDateStr,
+          entityType: 'overtime_reports',
+          entityId: report.id,
+          chainRootId,
+          idempotencyKey: `overtime:overtime_reports:${report.id}`,
+          sourceType: PointSourceType.OVERTIME_BONUS,
+          targetDelta: desiredTimePts,
+          rejectWhenZero: params.timeBonusDecision === 'REJECT',
+          reviewerUserId: params.reviewerUserId,
+          projectCode: report.projectCode || null,
+          reasonCategory:
+            params.timeBonusDecision === 'APPROVE'
+              ? 'OVERTIME_BONUS_APPROVED'
+              : 'OVERTIME_BONUS_REJECTED',
+          reasonNote:
+            params.timeBonusDecision === 'APPROVE'
+              ? `Tambahan Lembur disetujui (${report.startTime}–${report.endTime} WIB): "${String(report.overtimeNote || report.taskText).slice(0, 120)}"`
+              : `Tambahan Lembur ditolak: ${params.timeBonusReviewNote || 'Tidak memenuhi syarat lembur'}`,
+          now,
+        });
+        timeBonusSettled = desiredTimePts;
+      }
+
+      if (Object.keys(updates).length > 0) {
+        await tx.overtimeReport.update({
+          where: { id: report.id },
+          data: updates,
+        });
+      }
+
+      return {
+        entityType: 'overtime_reports',
+        entityId: report.id,
+        finalWeight,
+        weightPointsSettled,
+        timeBonusSettled,
+      };
+    });
   }
 }

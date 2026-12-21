@@ -247,13 +247,14 @@ describe('PointLedgerEngineService (Fase 3.3)', () => {
   });
 
   describe('processEodSubmissionPoints (Disiplin +2, Carry-Over -5, Sorotan, & K-01 Notifikasi Gabungan)', () => {
-    it('mencatat Disiplin +2 (termasuk pengecualian lembur), poin sementara PENDING_MANAGER_REVIEW, penalti Carry-Over -5 tanpa Blocker aktif, dan tepat 1 notifikasi gabungan ke atasan (K-01)', async () => {
+    it('mencatat Disiplin +2 murni (tanpa pengecualian lembur di EOD), poin sementara PENDING_MANAGER_REVIEW, penalti Carry-Over -5 tanpa Blocker aktif, dan tepat 1 notifikasi gabungan ke atasan (K-01)', async () => {
       prismaMock.dailyAccountabilityRecord.findUnique.mockResolvedValue({
         id: 'rec-1',
         userId: 'emp-1',
         workDate: new Date('2026-12-17'),
         morningTiming: TimingStatus.ON_TIME,
-        eodSubmittedAt: new Date('2026-12-17T12:30:00.000Z'), // 19:30 WIB (lewat 18:00, tapi ada lembur -> tetap +2!)
+        eodTiming: TimingStatus.ON_TIME,
+        eodSubmittedAt: new Date('2026-12-17T10:30:00.000Z'), // 17:30 WIB (tepat waktu sebelum 18:00)
         finalDailyStatus: DailyRiskStatus.RED,
         orgContextSnapshot: {},
         user: { id: 'emp-1', fullName: 'Budi Santoso' },

@@ -19,6 +19,7 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
         { path: '/daily/morning', component: { template: '<div>Morning</div>' } },
         { path: '/daily/additional-work', component: { template: '<div>Add</div>' } },
         { path: '/daily/eod', component: EodOutcomeView },
+        { path: '/daily/overtime', component: { template: '<div>Overtime</div>' } },
         { path: '/daily/history', component: { template: '<div>History</div>' } },
         { path: '/profile', component: { template: '<div>Profile</div>' } },
         { path: '/corrections/eod', component: { template: '<div>EodCorrection</div>' } },
@@ -836,7 +837,7 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    expect(wrapper.text()).toContain('Di Luar Jam Normal (Lembur Fleksibel)');
+    expect(wrapper.text()).toContain('Lewat Batas Tepat Waktu');
     expect(wrapper.text()).not.toContain('LATE (Lembur Fleksibel)');
   });
 
@@ -1399,7 +1400,18 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
 
   it('allows overtime claim on REGULAR_WORKDAY and holiday claim on HOLIDAY_OPTIONAL_WORK when completed, hiding claims on NOT_COMPLETED and WEEKEND (Fase 3.2)', async () => {
     // 1. Hari Kerja Reguler -> Klaim Lembur muncul saat Selesai, hilang saat Belum Selesai
-    const fetchRegular = vi.fn().mockImplementation((url: string) => {
+    let eodPosted = false;
+    const fetchRegular = vi.fn().mockImplementation((url: string, opts?: any) => {
+      if (String(url).includes('/daily/eod') && opts?.method === 'POST') {
+        eodPosted = true;
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: { eodSubmittedAt: '2026-10-28T11:30:00.000Z' },
+          }),
+        });
+      }
       if (String(url).includes('/daily/today')) {
         return Promise.resolve({
           ok: true,
@@ -1435,7 +1447,7 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
                   },
                 ],
                 additionalWorks: [],
-                eodSubmittedAt: null,
+                eodSubmittedAt: eodPosted ? '2026-10-28T11:30:00.000Z' : null,
               },
             },
           }),
@@ -1452,12 +1464,10 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
 
     expect(wrapperReg.text()).toContain('High (+20)');
     expect(wrapperReg.text()).toContain('Prioritas Tinggi');
-    expect(wrapperReg.find('[data-testid="eod-commitment-overtime-checkbox-c-ot-1"]').exists()).toBe(true);
+    // Lembur hari kerja kini dipindah ke tab Laporan Lembur terpisah
+    expect(wrapperReg.find('[data-testid="eod-commitment-overtime-checkbox-c-ot-1"]').exists()).toBe(false);
     expect(wrapperReg.find('[data-testid="eod-commitment-holiday-checkbox-c-ot-1"]').exists()).toBe(false);
 
-    // Centang Klaim Lembur & validasi keterangan minimal 5 karakter
-    await wrapperReg.find('[data-testid="eod-commitment-overtime-checkbox-c-ot-1"]').trigger('change');
-    await wrapperReg.find('[data-testid="eod-commitment-overtime-note-c-ot-1"]').setValue('Lembur rilis pukul 17:15-18:30 WIB');
     await wrapperReg.find('.eu-link-input').setValue('https://github.com/dutamedia/workpulse/pull/88');
     await wrapperReg.find('.eu-add-link-btn').trigger('click');
     await wrapperReg.find('[data-testid="btn-submit-eod"]').trigger('click');
@@ -1470,9 +1480,12 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
     const sent = JSON.parse(postCall![1].body);
     expect(sent.commitmentOutcomes[0]).toMatchObject({
       commitmentId: 'c-ot-1',
-      isOvertimeClaim: true,
-      overtimeNote: 'Lembur rilis pukul 17:15-18:30 WIB',
     });
+    expect(sent.commitmentOutcomes[0].isOvertimeClaim).toBeUndefined();
+    expect(
+      wrapperReg.find('[data-testid="btn-eod-success-open-overtime"]').exists() ||
+        wrapperReg.find('[data-testid="btn-eod-locked-open-overtime"]').exists(),
+    ).toBe(true);
 
     // 2. Hari Tanggal Merah Opsional -> hanya Klaim Kerja Tanggal Merah yang muncul, dan hilang jika outcome NOT_COMPLETED
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({

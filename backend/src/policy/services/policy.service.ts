@@ -744,6 +744,7 @@ export class PolicyService {
         [cfg.managerManualAdjustmentLimit, 5, 100, 'Batas Penyesuaian Manual Head / Atasan'],
         [cfg.pmProjectAdjustmentLimit, 5, 100, 'Batas Penyesuaian Proyek oleh PM'],
         [cfg.disputeWindowWorkdays, 1, 10, 'Jendela Klarifikasi / Banding Karyawan (Hari Kerja)'],
+        [cfg.overtimeReportWindowWorkdays, 1, 5, 'Batas Kirim Laporan Lembur (Hari Kerja)'],
       ];
       for (const [val, min, max, label] of intChecks) {
         if (val !== undefined) {

@@ -262,6 +262,15 @@ export class DailyService {
     const wantsOvertime = Boolean(params.isOvertimeClaim);
     const wantsHoliday = Boolean(params.isHolidayWorkClaim);
 
+    if (wantsOvertime) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message:
+          'Klaim lembur kini dilaporkan terpisah melalui tab Laporan Lembur setelah Evaluasi Sore dikirim.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
     if (wantsOvertime && wantsHoliday) {
       throw new AppException({
         code: ErrorCode.VALIDATION_FAILED,
@@ -618,6 +627,7 @@ export class DailyService {
 
     const continuedOriginIds = new Set<string>();
     const continuedAdditionalWorkIds = new Set<string>();
+    const continuedOvertimeReportIds = new Set<string>();
     const seenCarryOverKeys = new Set<string>();
 
     for (const srcDateStr of carryOverSourceDates) {
@@ -631,6 +641,7 @@ export class DailyService {
         include: {
           commitments: true,
           additionalWorks: true,
+          overtimeReports: true,
         },
       });
 
@@ -639,13 +650,27 @@ export class DailyService {
         tomorrowPriority = (prevRecord.orgContextSnapshot as any)?.tomorrowPriority || null;
       }
 
-      // Catat originCommitmentId & originAdditionalWorkId yang sudah dilanjutkan pada hari yang lebih baru
+      const completedOvertimeCommitIds = new Set<string>(
+        ((prevRecord as any).overtimeReports || [])
+          .filter((ot: any) => ot.outcome === 'COMPLETED' && ot.sourceCommitmentId)
+          .map((ot: any) => ot.sourceCommitmentId),
+      );
+      const completedOvertimeAwIds = new Set<string>(
+        ((prevRecord as any).overtimeReports || [])
+          .filter((ot: any) => ot.outcome === 'COMPLETED' && ot.sourceAdditionalWorkId)
+          .map((ot: any) => ot.sourceAdditionalWorkId),
+      );
+
+      // Catat originCommitmentId, originAdditionalWorkId, & originOvertimeReportId yang sudah dilanjutkan pada hari yang lebih baru
       for (const c of prevRecord.commitments || []) {
         if (c.originCommitmentId) {
           continuedOriginIds.add(c.originCommitmentId);
         }
         if ((c as any).originAdditionalWorkId) {
           continuedAdditionalWorkIds.add((c as any).originAdditionalWorkId);
+        }
+        if ((c as any).originOvertimeReportId) {
+          continuedOvertimeReportIds.add((c as any).originOvertimeReportId);
         }
       }
 
@@ -658,6 +683,7 @@ export class DailyService {
             (c) =>
               c.continuation === ContinuationStatus.CONTINUE &&
               !continuedOriginIds.has(c.id) &&
+              !completedOvertimeCommitIds.has(c.id) &&
               !seenCarryOverKeys.has(`cmt:${c.id}`),
           )
           .map((c: any) => {
@@ -669,6 +695,7 @@ export class DailyService {
               originType: 'COMMITMENT' as const,
               originCommitmentId: c.id,
               originAdditionalWorkId: null,
+              originOvertimeReportId: null,
               chainRootId: c.chainRootId || c.id,
               taskText: c.taskText,
               referenceLink: c.referenceLink,
@@ -688,6 +715,7 @@ export class DailyService {
             (aw: any) =>
               aw.continuation === ContinuationStatus.CONTINUE &&
               !continuedAdditionalWorkIds.has(aw.id) &&
+              !completedOvertimeAwIds.has(aw.id) &&
               !seenCarryOverKeys.has(`aw:${aw.id}`),
           )
           .map((aw: any) => {
@@ -699,6 +727,7 @@ export class DailyService {
               originType: 'ADDITIONAL_WORK' as const,
               originCommitmentId: null,
               originAdditionalWorkId: aw.id,
+              originOvertimeReportId: null,
               chainRootId: aw.chainRootId || aw.id,
               taskText: aw.taskText,
               referenceLink: awMeta.referenceLink || null,
@@ -713,7 +742,38 @@ export class DailyService {
             };
           });
 
-        availableCarryOvers.push(...commitmentCarryOvers, ...awCarryOvers);
+        const otCarryOvers = ((prevRecord as any).overtimeReports || [])
+          .filter(
+            (ot: any) =>
+              ot.reportType === 'NEW_OVERTIME_TASK' &&
+              ot.continuation === ContinuationStatus.CONTINUE &&
+              ot.outcome !== 'COMPLETED' &&
+              !continuedOvertimeReportIds.has(ot.id) &&
+              !seenCarryOverKeys.has(`ot:${ot.id}`),
+          )
+          .map((ot: any) => {
+            seenCarryOverKeys.add(`ot:${ot.id}`);
+            return {
+              draftKey: `ot:${ot.id}`,
+              originType: 'OVERTIME_REPORT' as const,
+              originCommitmentId: null,
+              originAdditionalWorkId: null,
+              originOvertimeReportId: ot.id,
+              chainRootId: ot.chainRootId || ot.id,
+              taskText: ot.taskText,
+              referenceLink: null,
+              projectCode: ot.projectCode || null,
+              linkedBlockerId: ot.linkedBlockerId || null,
+              weight: ot.approvedWeight || ot.weight || WorkWeight.MEDIUM,
+              priorityLevel: ot.priorityLevel || TaskPriorityLevel.NORMAL,
+              carryOverDaysCount: 1,
+              suggestedRisk: ot.linkedBlockerId ? CommitmentRisk.AMBER : CommitmentRisk.GREEN,
+              isAmberWarningAdvised: false,
+              continuationReason: ot.overtimeNote || null,
+            };
+          });
+
+        availableCarryOvers.push(...commitmentCarryOvers, ...awCarryOvers, ...otCarryOvers);
       }
     }
 
@@ -1185,6 +1245,7 @@ export class DailyService {
       let carryOverDaysCount = 0;
       let originCommitmentId: string | null = null;
       let originAdditionalWorkId: string | null = null;
+      let originOvertimeReportId: string | null = null;
       let chainRootId: string | null = null;
       let inheritedWeight: WorkWeight | null = null;
       let inheritedPriority: TaskPriorityLevel | null = null;
@@ -1245,6 +1306,27 @@ export class DailyService {
         chainRootId = parentAw.chainRootId || parentAw.id;
         inheritedWeight = parentAw.approvedWeight || parentAw.weight || WorkWeight.MEDIUM;
         inheritedPriority = parentAw.priorityLevel || TaskPriorityLevel.NORMAL;
+      } else if (item.originOvertimeReportId && (this.prisma as any).overtimeReport?.findUnique) {
+        const parentOt: any = await (this.prisma as any).overtimeReport.findUnique({
+          where: { id: item.originOvertimeReportId },
+        });
+        if (
+          !parentOt ||
+          parentOt.userId !== userId ||
+          !carryOverSourceSet.has(new Date(parentOt.workDate).toISOString().split('T')[0])
+        ) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: `Komitmen #${i + 1} merujuk ke tugas lembur lanjutan yang tidak valid atau bukan berasal dari hari kerja sebelumnya (${prevWorkdayStr}).`,
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        isCarryOver = true;
+        originOvertimeReportId = parentOt.id;
+        carryOverDaysCount = 1;
+        chainRootId = parentOt.chainRootId || parentOt.id;
+        inheritedWeight = parentOt.approvedWeight || parentOt.weight || WorkWeight.MEDIUM;
+        inheritedPriority = parentOt.priorityLevel || TaskPriorityLevel.NORMAL;
       }
 
       const weight = item.weight || inheritedWeight || WorkWeight.MEDIUM;
@@ -1295,6 +1377,7 @@ export class DailyService {
         carryOverDaysCount,
         originCommitmentId,
         originAdditionalWorkId,
+        originOvertimeReportId,
         chainRootId,
         weight,
         priorityLevel,
@@ -1365,6 +1448,7 @@ export class DailyService {
                 carryOverDaysCount: c.carryOverDaysCount,
                 originCommitmentId: c.originCommitmentId,
                 originAdditionalWorkId: c.originAdditionalWorkId || null,
+                originOvertimeReportId: c.originOvertimeReportId || null,
                 chainRootId: c.chainRootId || null,
                 weight: c.weight || WorkWeight.MEDIUM,
                 priorityLevel: c.priorityLevel || TaskPriorityLevel.NORMAL,
@@ -3774,6 +3858,15 @@ export class DailyService {
             },
           },
         },
+        overtimeReports: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            evidences: {
+              select: WORK_EVIDENCE_METADATA_SELECT,
+              orderBy: { createdAt: 'asc' },
+            },
+          },
+        },
       },
       orderBy: { workDate: 'desc' },
     });
@@ -3799,6 +3892,15 @@ export class DailyService {
             legacyRef,
           );
         }),
+        overtimeReports: (r.overtimeReports || []).map((ot: any) =>
+          enrichWorkItemWithEvidences(
+            {
+              ...ot,
+              workDate: ot.workDate instanceof Date ? ot.workDate.toISOString().split('T')[0] : ot.workDate,
+            },
+            null,
+          ),
+        ),
       };
     });
 

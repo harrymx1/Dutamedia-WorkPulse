@@ -60,6 +60,10 @@ export class CommitmentItemDto {
   originAdditionalWorkId?: string;
 
   @IsOptional()
+  @IsUUID('4', { message: 'ID laporan lembur asal tidak valid' })
+  originOvertimeReportId?: string;
+
+  @IsOptional()
   @IsEnum(WorkWeight, { message: 'Ukuran bobot pekerjaan harus Low, Medium, High, atau Very High' })
   weight?: WorkWeight;
 

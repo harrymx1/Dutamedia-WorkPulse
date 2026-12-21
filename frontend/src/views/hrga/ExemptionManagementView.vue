@@ -344,6 +344,7 @@ onMounted(() => {
                 <option value="Pelatihan Sertifikasi">Pelatihan / Sertifikasi Profesional</option>
                 <option value="Cuti Khusus">Cuti Khusus / Dispensasi Resmi Perusahaan</option>
                 <option value="Tugas Khusus">Tugas Khusus Manajemen Eksekutif</option>
+                <option value="Gangguan Operasional / Hambatan Kerja Penuh">Gangguan Operasional / Hambatan Kerja Penuh</option>
                 <option value="Pengecualian Permanen">Pengecualian Permanen (Bebas Komitmen Harian)</option>
               </select>
             </div>
@@ -422,6 +423,7 @@ onMounted(() => {
                 <option value="Pelatihan Sertifikasi">Pelatihan Sertifikasi</option>
                 <option value="Cuti Khusus">Cuti Khusus</option>
                 <option value="Tugas Khusus">Tugas Khusus</option>
+                <option value="Gangguan Operasional / Hambatan Kerja Penuh">Gangguan Operasional / Hambatan Kerja Penuh</option>
                 <option value="Pengecualian Permanen">Pengecualian Permanen</option>
               </select>
             </div>

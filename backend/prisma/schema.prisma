@@ -253,6 +253,9 @@ model User {
   reviewedCommitmentTimeBonus  Commitment[]                 @relation("ReviewedCommitmentTimeBonus")
   reviewedAdditionalWeights    AdditionalWork[]             @relation("ReviewedAdditionalWorkWeights")
   reviewedAdditionalTimeBonus  AdditionalWork[]             @relation("ReviewedAdditionalWorkTimeBonus")
+  overtimeReports              OvertimeReport[]             @relation("UserOvertimeReports")
+  reviewedOvertimeWeights      OvertimeReport[]             @relation("ReviewedOvertimeReportWeights")
+  reviewedOvertimeTimeBonus    OvertimeReport[]             @relation("ReviewedOvertimeReportTimeBonus")
   createdWorkWeightExamples    WorkWeightExample[]          @relation("CreatedWorkWeightExamples")
   updatedWorkWeightExamples    WorkWeightExample[]          @relation("UpdatedWorkWeightExamples")
   pointLedgerEntries           PointLedgerEntry[]           @relation("UserPointLedgerEntries")
@@ -698,6 +701,7 @@ model DailyAccountabilityRecord {
   zeroCommitmentReviewedBy User?             @relation("ReviewedZeroCommitments", fields: [zeroCommitmentReviewedById], references: [id], onDelete: SetNull)
   commitments              Commitment[]
   additionalWorks          AdditionalWork[]
+  overtimeReports          OvertimeReport[]
   complianceEvents         ComplianceEvent[]
 
   @@unique([userId, workDate], map: "uq_user_work_date")
@@ -760,6 +764,7 @@ model Commitment {
   aiConfidence             Int?                @map("ai_confidence") @db.SmallInt
   aiReason                 String?             @map("ai_reason") @db.Text
   originAdditionalWorkId   String?             @map("origin_additional_work_id") @db.Uuid
+  originOvertimeReportId   String?             @map("origin_overtime_report_id") @db.Uuid
   chainRootId              String?             @map("chain_root_id") @db.Uuid
   createdAt                DateTime            @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt                DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
@@ -772,6 +777,7 @@ model Commitment {
   blockers            BlockerTicket[]
   correctionRequests  CorrectionRequest[]
   evidences           WorkEvidence[]
+  overtimeReports     OvertimeReport[]          @relation("CommitmentOvertimeReports")
 
   @@unique([dailyRecordId, sequenceNo], map: "uq_record_sequence")
   @@index([originCommitmentId], map: "idx_commitments_origin")
@@ -822,6 +828,7 @@ model AdditionalWork {
   weightReviewedBy    User?                     @relation("ReviewedAdditionalWorkWeights", fields: [weightReviewedById], references: [id], onDelete: SetNull)
   timeBonusReviewedBy User?                     @relation("ReviewedAdditionalWorkTimeBonus", fields: [timeBonusReviewedById], references: [id], onDelete: SetNull)
   evidences           WorkEvidence[]
+  overtimeReports     OvertimeReport[]          @relation("AdditionalWorkOvertimeReports")
 
   @@index([linkedBlockerId], map: "idx_additional_works_blocker")
   @@index([chainRootId], map: "idx_additional_works_chain_root")
@@ -833,6 +840,7 @@ model WorkEvidence {
   uploadedByUserId String        @map("uploaded_by_user_id") @db.Uuid
   commitmentId     String?       @map("commitment_id") @db.Uuid
   additionalWorkId String?       @map("additional_work_id") @db.Uuid
+  overtimeReportId String?       @map("overtime_report_id") @db.Uuid
   stage            EvidenceStage
   evidenceType     EvidenceType  @map("evidence_type")
   fileName         String?       @map("file_name") @db.VarChar(255)
@@ -846,11 +854,80 @@ model WorkEvidence {
   uploadedBy     User            @relation("UploadedWorkEvidences", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
   commitment     Commitment?     @relation(fields: [commitmentId], references: [id], onDelete: Cascade)
   additionalWork AdditionalWork? @relation(fields: [additionalWorkId], references: [id], onDelete: Cascade)
+  overtimeReport OvertimeReport? @relation(fields: [overtimeReportId], references: [id], onDelete: Cascade)
 
   @@index([commitmentId, stage], map: "idx_work_evidences_commitment_stage")
   @@index([additionalWorkId, stage], map: "idx_work_evidences_additional_stage")
+  @@index([overtimeReportId, stage], map: "idx_work_evidences_overtime_stage")
   @@index([uploadedByUserId, createdAt], map: "idx_work_evidences_uploader")
   @@map("work_evidences")
+}
+
+enum OvertimeReportType {
+  CONTINUE_COMMITMENT
+  CONTINUE_ADDITIONAL_WORK
+  NEW_OVERTIME_TASK
+
+  @@map("overtime_report_type_enum")
+}
+
+enum OvertimeOutcome {
+  COMPLETED
+  ADDITIONAL_PROGRESS
+  UNRESOLVED_ATTEMPT
+
+  @@map("overtime_outcome_enum")
+}
+
+model OvertimeReport {
+  id                       String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  dailyRecordId            String               @map("daily_record_id") @db.Uuid
+  userId                   String               @map("user_id") @db.Uuid
+  workDate                 DateTime             @map("work_date") @db.Date
+  reportType               OvertimeReportType   @map("report_type")
+  sourceCommitmentId       String?              @map("source_commitment_id") @db.Uuid
+  sourceAdditionalWorkId   String?              @map("source_additional_work_id") @db.Uuid
+  chainRootId              String?              @map("chain_root_id") @db.Uuid
+  taskText                 String               @map("task_text") @db.Text
+  projectCode              String?              @map("project_code") @db.VarChar(50)
+  linkedBlockerId          String?              @map("linked_blocker_id") @db.Uuid
+  isOperationalIncident    Boolean              @default(false) @map("is_operational_incident")
+  startTime                String               @map("start_time") @db.VarChar(5)
+  endTime                  String               @map("end_time") @db.VarChar(5)
+  durationMinutes          Int                  @map("duration_minutes")
+  outcome                  OvertimeOutcome
+  continuation             ContinuationStatus   @default(DO_NOT_CONTINUE)
+  overtimeNote             String               @map("overtime_note") @db.Text
+  noBeforeEvidenceDeclared Boolean              @default(false) @map("no_before_evidence_declared")
+  weight                   WorkWeight           @default(MEDIUM)
+  approvedWeight           WorkWeight?          @map("approved_weight")
+  weightApprovalStatus     PointApprovalStatus  @default(NOT_REQUIRED) @map("weight_approval_status")
+  weightReviewedById       String?              @map("weight_reviewed_by_id") @db.Uuid
+  weightReviewedAt         DateTime?            @map("weight_reviewed_at") @db.Timestamptz()
+  weightReviewNote         String?              @map("weight_review_note") @db.Text
+  priorityLevel            TaskPriorityLevel    @default(NORMAL) @map("priority_level")
+  overtimeApprovalStatus   PointApprovalStatus  @default(PENDING) @map("overtime_approval_status")
+  timeBonusReviewedById    String?              @map("time_bonus_reviewed_by_id") @db.Uuid
+  timeBonusReviewedAt      DateTime?            @map("time_bonus_reviewed_at") @db.Timestamptz()
+  timeBonusReviewNote      String?              @map("time_bonus_review_note") @db.Text
+  createdAt                DateTime             @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt                DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  dailyRecord          DailyAccountabilityRecord @relation(fields: [dailyRecordId], references: [id], onDelete: Cascade)
+  user                 User                      @relation("UserOvertimeReports", fields: [userId], references: [id], onDelete: Restrict)
+  sourceCommitment     Commitment?               @relation("CommitmentOvertimeReports", fields: [sourceCommitmentId], references: [id], onDelete: SetNull)
+  sourceAdditionalWork AdditionalWork?           @relation("AdditionalWorkOvertimeReports", fields: [sourceAdditionalWorkId], references: [id], onDelete: SetNull)
+  linkedBlocker        BlockerTicket?            @relation("BlockerOvertimeReports", fields: [linkedBlockerId], references: [id], onDelete: SetNull)
+  weightReviewedBy     User?                     @relation("ReviewedOvertimeReportWeights", fields: [weightReviewedById], references: [id], onDelete: SetNull)
+  timeBonusReviewedBy  User?                     @relation("ReviewedOvertimeReportTimeBonus", fields: [timeBonusReviewedById], references: [id], onDelete: SetNull)
+  evidences            WorkEvidence[]
+
+  @@index([dailyRecordId], map: "idx_overtime_reports_daily_record")
+  @@index([userId, workDate], map: "idx_overtime_reports_user_date")
+  @@index([chainRootId], map: "idx_overtime_reports_chain_root")
+  @@index([sourceCommitmentId], map: "idx_overtime_reports_source_commitment")
+  @@index([sourceAdditionalWorkId], map: "idx_overtime_reports_source_additional")
+  @@map("overtime_reports")
 }
 
 model BlockerTicket {
@@ -896,6 +973,7 @@ model BlockerTicket {
   pausedBy             User?                 @relation("PausedBlockers", fields: [pausedByUserId], references: [id], onDelete: SetNull)
   linkedCommitment       Commitment?           @relation(fields: [linkedCommitmentId], references: [id], onDelete: SetNull)
   linkedAdditionalWorks  AdditionalWork[]      @relation("BlockerAdditionalWorks")
+  linkedOvertimeReports  OvertimeReport[]      @relation("BlockerOvertimeReports")
   supportContributions   SupportContribution[]
   dependencies         BlockerDependency[]   @relation("BlockerDependencies")
   dependents           BlockerDependency[]   @relation("BlockerDependents")
