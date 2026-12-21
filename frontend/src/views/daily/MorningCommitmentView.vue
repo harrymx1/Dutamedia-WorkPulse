@@ -1457,10 +1457,10 @@ onUnmounted(() => {
                   </span>
                 </div>
 
-                <div class="meta-field">
+                <div v-if="slot.referenceLink" class="meta-field">
                   <span class="meta-label">Tautan / PR / Tiket:</span>
                   <a
-                    v-if="slot.referenceLink && slot.referenceLink.startsWith('http')"
+                    v-if="slot.referenceLink.startsWith('http')"
                     :href="slot.referenceLink"
                     target="_blank"
                     rel="noopener noreferrer"
@@ -1470,20 +1470,18 @@ onUnmounted(() => {
                     <ExternalLink :size="11" />
                     <span class="truncate-link">{{ slot.referenceLink }}</span>
                   </a>
-                  <span v-else-if="slot.referenceLink" class="meta-val text-link-inline">
+                  <span v-else class="meta-val text-link-inline">
                     <LinkIcon :size="11" />
                     <span>{{ slot.referenceLink }}</span>
                   </span>
-                  <span v-else class="meta-val text-muted">-</span>
                 </div>
 
-                <div class="meta-field">
+                <div v-if="slot.linkedBlockerId" class="meta-field">
                   <span class="meta-label">Blocker Aktif:</span>
-                  <span v-if="slot.linkedBlockerId" class="meta-pill blocker-pill">
+                  <span class="meta-pill blocker-pill">
                     <AlertTriangle :size="11" />
                     <span>{{ getBlockerCode(slot.linkedBlockerId) }}</span>
                   </span>
-                  <span v-else class="meta-val text-muted">-</span>
                 </div>
               </div>
 

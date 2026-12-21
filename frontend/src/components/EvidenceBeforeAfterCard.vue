@@ -37,6 +37,9 @@ const lightboxItem = ref<{ title: string; url: string } | null>(null);
 
 const hasBefore = computed(() => props.beforeEvidences.length > 0);
 const hasAfter = computed(() => props.afterEvidences.length > 0);
+const isMinimalNoBeforeOnly = computed(
+  () => !hasBefore.value && !hasAfter.value && !props.showAfter && props.noBeforeEvidenceDeclared,
+);
 
 const shouldRender = computed(
   () =>
@@ -80,7 +83,11 @@ async function handleOpen(item: WorkEvidenceItem) {
 </script>
 
 <template>
-  <div v-if="shouldRender" class="ebac-wrapper" :class="{ 'is-compact': compact }">
+  <div
+    v-if="shouldRender"
+    class="ebac-wrapper"
+    :class="{ 'is-compact': compact, 'is-minimal-row': isMinimalNoBeforeOnly }"
+  >
     <div class="ebac-head">
       <span class="ebac-label">Bukti Pekerjaan</span>
       <span v-if="hasBefore && hasAfter" class="ebac-pill pill-complete">
@@ -92,12 +99,15 @@ async function handleOpen(item: WorkEvidenceItem) {
       <span v-else-if="hasBefore" class="ebac-pill pill-partial">
         Bukti Sebelum Tercatat
       </span>
+      <span v-else-if="isMinimalNoBeforeOnly" class="ebac-pill pill-neutral">
+        Tanpa Berkas Awal (Tugas baru / koordinasi lisan)
+      </span>
       <span v-else-if="noBeforeEvidenceDeclared" class="ebac-pill pill-neutral">
         Tanpa Berkas Awal (Tercatat)
       </span>
     </div>
 
-    <div class="ebac-grid" :class="{ 'single-col': !showAfter }">
+    <div v-if="!isMinimalNoBeforeOnly" class="ebac-grid" :class="{ 'single-col': !showAfter }">
       <!-- Kolom Sebelum -->
       <div class="ebac-col">
         <div class="ebac-col-title before-title">Kondisi Sebelum</div>
@@ -199,6 +209,14 @@ async function handleOpen(item: WorkEvidenceItem) {
 
 .ebac-wrapper.is-compact {
   padding: 8px 10px;
+}
+
+.ebac-wrapper.is-minimal-row {
+  padding: 8px 12px;
+}
+
+.ebac-wrapper.is-minimal-row .ebac-head {
+  margin-bottom: 0;
 }
 
 .ebac-head {
