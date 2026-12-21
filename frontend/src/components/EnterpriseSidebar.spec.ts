@@ -116,7 +116,7 @@ describe('EnterpriseSidebar.vue (IMP-020, IMP-021)', () => {
     // 3. Nav text list must contain administrative items
     expect(navTextList).toContain('Struktur Organisasi');
     expect(navTextList).toContain('Kelola Pengguna');
-    expect(navTextList).toContain('Kebijakan & Cut-off');
+    expect(navTextList).toContain('Pengaturan Kebijakan');
   });
 
   it('hides Management group completely when logged in as EMPLOYEE', async () => {
