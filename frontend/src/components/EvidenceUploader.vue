@@ -6,7 +6,7 @@ import {
   FileText,
   Image as ImageIcon,
   Trash2,
-  Plus,
+  Link2,
   ExternalLink,
   Eye,
   X,
@@ -475,7 +475,7 @@ async function openPreview(item: WorkEvidenceItem) {
           v-model="linkInput"
           type="url"
           class="eu-link-input"
-          placeholder="Atau tempel tautan (https://...) lalu klik +"
+          placeholder="Atau tempel link (https://...) lalu klik Tautkan"
           :disabled="links.length >= MAX_LINKS"
           @keydown.enter.prevent="addLink"
         />
@@ -485,7 +485,7 @@ async function openPreview(item: WorkEvidenceItem) {
           :disabled="!linkInput.trim() || links.length >= MAX_LINKS"
           @click="addLink"
         >
-          <Plus :size="14" /> Tautan
+          <Link2 :size="14" /> Tautkan
         </button>
       </div>
     </div>
