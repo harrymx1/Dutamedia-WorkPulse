@@ -1283,9 +1283,6 @@ onMounted(() => {
                     <span v-if="item.projectCode" class="badge badge-info" style="background: #E6F4EE; color: #00674D;">
                       Proyek: {{ item.projectCode }}
                     </span>
-                    <span v-if="item.assignedByUser" class="assigned-by">
-                      Ditugaskan oleh: <strong>{{ item.assignedByUser.fullName }}</strong>
-                    </span>
                   </div>
                   <div v-if="!isEodClosedOrLocked" class="work-actions">
                     <button
@@ -1311,8 +1308,13 @@ onMounted(() => {
                   </div>
                 </div>
                 <div class="work-title">{{ item.taskText }}</div>
-                <div v-if="item.referenceLink" class="work-ref-line">
-                  Referensi: {{ item.referenceLink }}
+                <div v-if="item.assignedByUser || item.referenceLink" class="work-meta-line">
+                  <span v-if="item.assignedByUser" class="assigned-by">
+                    Ditugaskan oleh: <strong>{{ item.assignedByUser.fullName }}</strong>
+                  </span>
+                  <span v-if="item.referenceLink" class="work-ref-line">
+                    Referensi: {{ item.referenceLink }}
+                  </span>
                 </div>
 
                 <EvidenceBeforeAfterCard
@@ -1800,8 +1802,8 @@ select.input-control {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 12px;
+  flex-wrap: nowrap;
   margin-bottom: 8px;
 }
 
@@ -1809,8 +1811,15 @@ select.input-control {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 10px;
+  gap: 6px 8px;
+  flex: 1;
   min-width: 0;
+}
+
+@media (max-width: 520px) {
+  .work-header-row {
+    flex-wrap: wrap;
+  }
 }
 
 .work-actions {
@@ -1856,8 +1865,17 @@ select.input-control {
   color: var(--color-brand-primary);
 }
 
+.work-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin-top: 6px;
+  margin-bottom: 4px;
+}
+
 .assigned-by {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--color-text-secondary);
 }
 
@@ -1869,9 +1887,8 @@ select.input-control {
 }
 
 .work-ref-line {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--color-text-secondary);
-  margin-top: 4px;
   overflow-wrap: anywhere;
 }
 

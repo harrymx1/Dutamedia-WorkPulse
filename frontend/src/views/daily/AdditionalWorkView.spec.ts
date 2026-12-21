@@ -623,11 +623,13 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    // Tombol Edit & Hapus tampil sebelum EOD terkunci
+    // Tombol Edit & Hapus tampil di pojok kanan header kartu, sedangkan "Ditugaskan oleh" berada di bawah judul tugas
     const editBtn = wrapper.find('[data-testid="btn-edit-aw"]');
     const deleteBtn = wrapper.find('[data-testid="btn-delete-aw"]');
     expect(editBtn.exists()).toBe(true);
     expect(deleteBtn.exists()).toBe(true);
+    expect(wrapper.find('.work-header .assigned-by').exists()).toBe(false);
+    expect(wrapper.find('.work-meta-line .assigned-by').text()).toContain('Bambang Pratama');
 
     // Uji Edit -> PATCH /daily/additional-work/aw-10
     await editBtn.trigger('click');
