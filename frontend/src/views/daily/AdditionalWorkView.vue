@@ -915,13 +915,6 @@ onMounted(() => {
                     Tiket Blocker Tertaut (#BLK-{{ formLinkedBlockerId.slice(0, 6).toUpperCase() }})
                   </option>
                 </select>
-                <p
-                  class="field-helper-text"
-                  data-testid="aw-blocker-link-helper"
-                  style="margin: 0.35rem 0 0; font-size: 0.78rem; color: var(--color-text-secondary, #5B6B65); line-height: 1.4;"
-                >
-                  Tautkan Blocker hanya jika tugas Anda terhambat kendala tersebut, atau jika perbaikan Blocker menjadi pekerjaan utama harian Anda. Penanganan Blocker biasa dan Beri Bantuan cukup dilakukan di Antrean Blocker.
-                </p>
               </div>
 
               <div class="form-group">
@@ -936,6 +929,13 @@ onMounted(() => {
                 />
               </div>
             </div>
+            <p
+              class="field-helper-text"
+              data-testid="aw-blocker-link-helper"
+              style="margin: -6px 0 2px; font-size: 12px; color: var(--color-text-secondary, #5B6B65); line-height: 1.4;"
+            >
+              Tautkan Blocker hanya jika tugas Anda terhambat kendala tersebut, atau jika perbaikan Blocker menjadi pekerjaan utama harian Anda. Penanganan Blocker biasa dan Beri Bantuan cukup dilakukan di Antrean Blocker.
+            </p>
 
             <!-- Ukuran Bobot & Tingkat Prioritas Pekerjaan (Fase 3.2) -->
             <div class="weight-priority-grid" data-testid="aw-weight-priority-grid">

@@ -8,11 +8,11 @@ import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vu
 import DivisionWeightExamplesPanel from '../../components/DivisionWeightExamplesPanel.vue';
 import { apiClient } from '../../api/client';
 import { formatDateWib } from '../../utils/dateTime';
-import { getBlockerStatusLabel } from '../../utils/blockerStatus';
 import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
 import {
   DEFAULT_POINT_SYSTEM_SUMMARY,
   WORK_WEIGHT_OPTIONS,
+  getPriorityBonusPoints,
   getWorkWeightBasePoints,
   getWorkWeightBadgeClass,
   getWorkWeightLabel,
@@ -24,7 +24,6 @@ import {
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronDown,
   Clock,
   Info,
   Moon,
@@ -110,7 +109,6 @@ const availableProjects = ref<ProjectOption[]>([]);
 const activeBlockers = ref<ActiveBlockerOption[]>([]);
 const divisionExamples = ref<DivisionExamplesSummary | null>(null);
 const examplesPanelRef = ref<InstanceType<typeof DivisionWeightExamplesPanel> | null>(null);
-const isBlockerPickerOpen = ref(false);
 
 const pointSystem = ref<PointSystemSummary & { overtimeReportWindowWorkdays?: number }>({
   ...DEFAULT_POINT_SYSTEM_SUMMARY,
@@ -230,20 +228,20 @@ function getApprovalClass(status?: string | null): string {
   }
 }
 
-function getLinkedBlockerLabel(id?: string | null): string {
-  if (!id) return '';
-  const blk = activeBlockers.value.find((b) => b.id === id);
-  return blk
-    ? `${blk.code} (${blk.severity}) — ${blk.description}`
-    : `#BLK-${id.slice(0, 6).toUpperCase()}`;
+function formatBlockerOptionTitle(description?: string | null): string {
+  const clean = (description || '').trim();
+  if (!clean) return 'Tanpa judul';
+  const bracketMatch = clean.match(/^\[([^\]]+)\]/);
+  const title = bracketMatch ? bracketMatch[1].trim() : clean;
+  return title.length > 75 ? `${title.slice(0, 72)}...` : title;
 }
 
-function selectBlockerItem(blk: ActiveBlockerOption) {
-  formLinkedBlockerId.value = blk.id;
-  if (!formProjectCode.value && blk.projectCodeReference) {
+function handleLinkedBlockerChange() {
+  const blk = activeBlockers.value.find((b) => b.id === formLinkedBlockerId.value);
+  if (!blk) return;
+  if (blk.projectCodeReference && !formProjectCode.value) {
     formProjectCode.value = blk.projectCodeReference;
   }
-  isBlockerPickerOpen.value = false;
 }
 
 function focusWeightExamples(weight: WorkWeightKey) {
@@ -662,7 +660,7 @@ onMounted(() => {
 
               <div class="two-col">
                 <div class="form-group">
-                  <label for="ot-project" class="form-label">Proyek (Opsional)</label>
+                  <label for="ot-project" class="form-label">Proyek Terkait (Opsional)</label>
                   <select id="ot-project" v-model="formProjectCode" class="input-control">
                     <option value="">-- Non-Proyek / Operasional Rutin --</option>
                     <option
@@ -676,67 +674,109 @@ onMounted(() => {
                 </div>
 
                 <div class="form-group">
-                  <label class="form-label">Tautan Tiket Blocker (Opsional)</label>
-                  <div class="picker-wrap">
-                    <button
-                      type="button"
-                      class="btn-picker"
-                      data-testid="ot-blocker-picker-btn"
-                      @click="isBlockerPickerOpen = !isBlockerPickerOpen"
+                  <label for="select-overtime-blocker" class="form-label">Tiket Blocker Aktif (Opsional)</label>
+                  <select
+                    id="select-overtime-blocker"
+                    v-model="formLinkedBlockerId"
+                    class="input-control"
+                    data-testid="select-overtime-blocker"
+                    @change="handleLinkedBlockerChange"
+                  >
+                    <option value="">-- Tidak Terkait Blocker --</option>
+                    <option
+                      v-for="blk in activeBlockers"
+                      :key="blk.id"
+                      :value="blk.id"
                     >
-                      <span>{{ formLinkedBlockerId ? 'Ganti Blocker Tertaut' : 'Pilih Blocker Aktif' }}</span>
-                      <ChevronDown :size="14" />
-                    </button>
-                    <div v-if="isBlockerPickerOpen" class="picker-menu">
-                      <div v-if="activeBlockers.length === 0" class="picker-empty">
-                        Tidak ada tiket Blocker aktif.
-                      </div>
-                      <button
-                        v-for="blk in activeBlockers"
-                        :key="blk.id"
-                        type="button"
-                        class="picker-item"
-                        @click="selectBlockerItem(blk)"
-                      >
-                        <strong>{{ blk.code }} · {{ blk.severity }} · {{ getBlockerStatusLabel(blk.status) }}</strong>
-                        <span>{{ blk.description }}</span>
-                      </button>
-                    </div>
-                  </div>
-                  <div v-if="formLinkedBlockerId" class="linked-chip">
-                    <span>{{ getLinkedBlockerLabel(formLinkedBlockerId) }}</span>
-                    <button type="button" class="link-clear" @click="formLinkedBlockerId = ''">Lepas</button>
-                  </div>
-                  <p class="field-hint">
-                    Tautkan Blocker hanya jika perbaikan Blocker ini menjadi pekerjaan utama lembur Anda. Penanganan Blocker biasa dan Beri Bantuan cukup dilakukan di Antrean Blocker.
-                  </p>
+                      [{{ blk.code }} · {{ blk.severity }}] {{ formatBlockerOptionTitle(blk.description) }}
+                    </option>
+                    <option
+                      v-if="formLinkedBlockerId && !activeBlockers.some((b) => b.id === formLinkedBlockerId)"
+                      :value="formLinkedBlockerId"
+                    >
+                      Tiket Blocker Tertaut (#BLK-{{ formLinkedBlockerId.slice(0, 6).toUpperCase() }})
+                    </option>
+                  </select>
                 </div>
               </div>
+              <p class="field-hint" data-testid="ot-blocker-link-helper" style="margin-top: -6px;">
+                Tautkan Blocker hanya jika perbaikan Blocker ini menjadi pekerjaan utama lembur Anda. Penanganan Blocker biasa dan Beri Bantuan cukup dilakukan di Antrean Blocker.
+              </p>
 
-              <div class="form-group">
-                <div class="label-row">
-                  <label class="form-label">Ukuran Bobot Pekerjaan *</label>
-                  <button
-                    type="button"
-                    class="btn-text-link"
-                    @click="focusWeightExamples(formWeight)"
-                  >
-                    Lihat Contoh Divisi
-                  </button>
+              <div class="weight-priority-grid" data-testid="ot-weight-priority-grid">
+                <div class="form-group">
+                  <div class="label-with-link">
+                    <label class="form-label">Ukuran Bobot Pekerjaan *</label>
+                    <button
+                      type="button"
+                      class="btn-inline-examples"
+                      data-testid="btn-open-ot-examples"
+                      @click="focusWeightExamples(formWeight)"
+                    >
+                      Lihat Contoh Divisi
+                    </button>
+                  </div>
+                  <div class="weight-options">
+                    <label
+                      v-for="opt in WORK_WEIGHT_OPTIONS"
+                      :key="opt.value"
+                      class="weight-option-card"
+                      :class="{ selected: formWeight === opt.value }"
+                      :data-testid="`ot-weight-${opt.value}`"
+                    >
+                      <input v-model="formWeight" type="radio" name="ot-weight" :value="opt.value" />
+                      <span class="weight-opt-top">
+                        <span class="weight-opt-label">{{ opt.label }}</span>
+                        <span class="weight-opt-pts">+{{ getWorkWeightBasePoints(opt.value, pointSystem.basePoints) }}</span>
+                      </span>
+                      <span class="weight-opt-desc">{{ opt.shortDesc }}</span>
+                    </label>
+                  </div>
                 </div>
-                <div class="weight-grid">
-                  <label
-                    v-for="opt in WORK_WEIGHT_OPTIONS"
-                    :key="opt.value"
-                    class="weight-card"
-                    :class="{ selected: formWeight === opt.value }"
-                    :data-testid="`ot-weight-${opt.value}`"
-                  >
-                    <input v-model="formWeight" type="radio" name="ot-weight" :value="opt.value" />
-                    <span>{{ opt.label }}</span>
-                    <strong>+{{ getWorkWeightBasePoints(opt.value, pointSystem.basePoints) }}</strong>
-                  </label>
+
+                <div class="form-group">
+                  <div class="label-with-link">
+                    <label class="form-label">Tingkat Prioritas *</label>
+                    <span v-if="formIsOperationalIncident" class="priority-hint-inline">
+                      Otomatis Prioritas Tinggi
+                    </span>
+                  </div>
+                  <div class="priority-options">
+                    <label
+                      class="priority-option-card"
+                      :class="{
+                        selected: formPriorityLevel === 'NORMAL',
+                        disabled: formIsOperationalIncident,
+                      }"
+                      data-testid="ot-priority-NORMAL"
+                    >
+                      <input
+                        v-model="formPriorityLevel"
+                        type="radio"
+                        name="ot-priority"
+                        value="NORMAL"
+                        :disabled="formIsOperationalIncident"
+                      />
+                      <span class="priority-opt-title">Normal</span>
+                      <span class="priority-opt-sub">Pekerjaan lembur reguler · Poin dasar</span>
+                    </label>
+                    <label
+                      class="priority-option-card high"
+                      :class="{ selected: formPriorityLevel === 'HIGH' }"
+                      data-testid="ot-priority-HIGH"
+                    >
+                      <input
+                        v-model="formPriorityLevel"
+                        type="radio"
+                        name="ot-priority"
+                        value="HIGH"
+                      />
+                      <span class="priority-opt-title">Prioritas Tinggi</span>
+                      <span class="priority-opt-sub">Pekerjaan mendesak · +{{ getPriorityBonusPoints(formWeight, 'HIGH', pointSystem) }} poin jika tuntas</span>
+                    </label>
+                  </div>
                 </div>
+
                 <DivisionWeightExamplesPanel
                   ref="examplesPanelRef"
                   :division-examples="divisionExamples"
@@ -1257,45 +1297,181 @@ onMounted(() => {
   cursor: pointer;
 }
 
-.label-row {
+.weight-priority-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 4px;
+}
+
+.label-with-link {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
 }
 
-.btn-text-link {
-  border: none;
-  background: none;
+.label-with-link .form-label {
+  margin-bottom: 0;
+}
+
+.btn-inline-examples {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid #b7dfd0;
+  background: #f2faf6;
   color: var(--color-brand-primary, #00674d);
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  padding: 0;
+  transition: background 0.15s, border-color 0.15s;
 }
 
-.weight-grid {
+.btn-inline-examples:hover {
+  background: #e6f4ee;
+  border-color: var(--color-brand-primary, #00674d);
+}
+
+.priority-hint-inline {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--color-surface-subtle, #f1f5f9);
+  border: 1px solid var(--color-border-subtle);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.weight-options {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
 }
 
-.weight-card {
+.weight-option-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 5px;
+  padding: 11px 14px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm, 8px);
+  background: var(--color-surface-card, #ffffff);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.weight-option-card:hover:not(.selected) {
+  border-color: var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface-subtle, #f8fafc);
+}
+
+.priority-option-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm, 8px);
+  background: var(--color-surface-card, #ffffff);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.priority-option-card:hover:not(.selected):not(.disabled) {
+  border-color: var(--color-border-strong, #cbd5e1);
+  background: var(--color-surface-subtle, #f8fafc);
+}
+
+.weight-option-card input,
+.priority-option-card input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.weight-option-card.selected {
+  background: #e6f4ee;
+  border-color: var(--color-brand-primary, #00674d);
+}
+
+.weight-opt-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 9px 12px;
-  border-radius: 8px;
-  border: 1.5px solid var(--color-border-subtle);
-  background: var(--color-surface-ground);
-  cursor: pointer;
-  font-size: 13px;
 }
 
-.weight-card.selected {
+.priority-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.priority-option-card.selected {
+  background: #e6f4ee;
   border-color: var(--color-brand-primary, #00674d);
-  background: var(--color-brand-soft, #e6f4ee);
+}
+
+.priority-option-card.selected .priority-opt-title {
+  color: var(--color-brand-primary, #00674d);
+}
+
+.priority-option-card.high.selected {
+  background: #fff7ed;
+  border-color: #ea580c;
+}
+
+.priority-option-card.high.selected .priority-opt-title {
+  color: #c2410c;
+}
+
+.priority-option-card.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.weight-opt-label,
+.priority-opt-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.weight-opt-pts {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--color-surface-subtle, #f1f5f9);
+  color: var(--color-brand-primary, #00674d);
+  white-space: nowrap;
+}
+
+.weight-option-card.selected .weight-opt-pts {
+  background: var(--color-brand-primary, #00674d);
+  color: #fff;
+}
+
+.weight-opt-desc,
+.priority-opt-sub {
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  line-height: 1.35;
 }
 
 .outcome-grid {
@@ -1324,89 +1500,6 @@ onMounted(() => {
 .outcome-card span {
   font-size: 11.5px;
   color: var(--color-text-secondary);
-}
-
-.picker-wrap {
-  position: relative;
-}
-
-.btn-picker {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--color-border-strong, #cbd5e1);
-  background: var(--color-surface-card);
-  color: var(--color-text-primary);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.picker-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  z-index: 25;
-  max-height: 240px;
-  overflow-y: auto;
-  background: var(--color-surface-card);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
-  border-radius: 10px;
-  box-shadow: 0 12px 24px rgba(15, 23, 42, 0.12);
-  padding: 6px;
-}
-
-.picker-item {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border: none;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  border-radius: 6px;
-  font-size: 12px;
-  color: var(--color-text-primary);
-}
-
-.picker-item:hover {
-  background: var(--color-surface-hover);
-}
-
-.picker-item span {
-  color: var(--color-text-secondary);
-}
-
-.picker-empty {
-  padding: 12px;
-  font-size: 12.5px;
-  color: var(--color-text-secondary);
-}
-
-.linked-chip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  font-size: 12px;
-}
-
-.link-clear {
-  border: none;
-  background: none;
-  color: #dc2626;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
 }
 
 .form-actions {
@@ -1445,11 +1538,14 @@ onMounted(() => {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: nowrap;
+  gap: 12px;
 }
 
 .rc-badges {
   display: flex;
+  flex: 1;
+  min-width: 0;
   gap: 6px;
   flex-wrap: wrap;
 }
@@ -1468,6 +1564,7 @@ onMounted(() => {
 .btn-del {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 4px;
   padding: 5px 10px;
   border-radius: 6px;
@@ -1479,12 +1576,28 @@ onMounted(() => {
   cursor: pointer;
 }
 
+@media (max-width: 900px) {
+  .weight-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 768px) {
   .mode-grid,
   .two-col,
   .three-col,
-  .weight-grid,
   .outcome-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .rc-top {
+    flex-wrap: wrap;
+  }
+
+  .weight-options,
+  .priority-options {
     grid-template-columns: 1fr;
   }
 }

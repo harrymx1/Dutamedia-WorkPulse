@@ -78,7 +78,16 @@ describe('OvertimeReportView.vue (Laporan Lembur Terpisah)', () => {
               ],
               submittedReports: [],
               availableProjects: [{ projectCode: 'PRJ-01', projectName: 'WorkPulse Core' }],
-              activeBlockers: [],
+              activeBlockers: [
+                {
+                  id: 'blk-301',
+                  code: '#BLK-301',
+                  severity: 'HIGH',
+                  status: 'IN_PROGRESS',
+                  description: '[Server Lambat] Timeout pada layanan laporan',
+                  projectCodeReference: 'PRJ-01',
+                },
+              ],
               pointSystem: {
                 basePoints: { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 },
                 priorityBonusLowMedium: 5,
@@ -126,8 +135,16 @@ describe('OvertimeReportView.vue (Laporan Lembur Terpisah)', () => {
 
     // Pindah ke Jenis B (NEW)
     await wrapper.find('[data-testid="ot-mode-new"]').trigger('click');
+    expect(wrapper.find('[data-testid="select-overtime-blocker"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="ot-blocker-link-helper"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="ot-priority-NORMAL"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="ot-priority-HIGH"]').exists()).toBe(true);
+
     await wrapper.find('[data-testid="ot-task-text"]').setValue('Hotfix timeout server pembayaran malam');
+    await wrapper.find('[data-testid="select-overtime-blocker"]').setValue('blk-301');
     await wrapper.find('[data-testid="ot-incident-checkbox"]').setValue(true);
+    expect(wrapper.find('[data-testid="ot-priority-NORMAL"] input').attributes('disabled')).toBeDefined();
+    await wrapper.find('[data-testid="ot-weight-HIGH"] input').setValue(true);
     await wrapper.find('[data-testid="ot-start-time"]').setValue('22:00');
     await wrapper.find('[data-testid="ot-end-time"]').setValue('00:30');
     expect(wrapper.find('[data-testid="ot-duration-box"]').text()).toContain('2 jam 30 menit');
@@ -164,6 +181,8 @@ describe('OvertimeReportView.vue (Laporan Lembur Terpisah)', () => {
       workDate: '2026-12-21',
       reportType: 'NEW_OVERTIME_TASK',
       isOperationalIncident: true,
+      linkedBlockerId: 'blk-301',
+      weight: 'HIGH',
       priorityLevel: 'HIGH',
       startTime: '22:00',
       endTime: '00:30',
