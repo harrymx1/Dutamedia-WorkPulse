@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import {
+  BlockerStatus,
   CanonicalFunction,
   ContinuationStatus,
   EvidenceStage,
@@ -36,12 +37,11 @@ import {
 import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
 import { CreateOvertimeReportDto } from '../dto/overtime-report.dto';
 
-const ACTIVE_BLOCKER_STATUSES = [
-  'OPEN',
-  'ACKNOWLEDGED',
-  'IN_PROGRESS',
-  'ESCALATED',
-  'RESOLVED',
+const ACTIVE_BLOCKER_STATUSES: BlockerStatus[] = [
+  BlockerStatus.OPEN,
+  BlockerStatus.ACKNOWLEDGED,
+  BlockerStatus.IN_PROGRESS,
+  BlockerStatus.PAUSED,
 ];
 
 function toIsoDate(d: Date): string {

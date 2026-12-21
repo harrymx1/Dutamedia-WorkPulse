@@ -256,4 +256,37 @@ describe('OvertimeReportView.vue (Laporan Lembur Terpisah)', () => {
     );
     expect(wrapper.find('[data-testid="overtime-form-panel"]').exists()).toBe(false);
   });
+
+  it('menampilkan panel gagal muat dan tombol Muat Ulang saat API context gagal tanpa menampilkan formulir kosong', async () => {
+    const router = createTestRouter();
+    await router.push('/daily/overtime');
+    await router.isReady();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (String(url).includes('/daily/overtime/context')) {
+          return Promise.resolve({
+            ok: false,
+            status: 500,
+            json: async () => ({
+              success: false,
+              error: { message: 'Terjadi kesalahan internal pada sistem.' },
+            }),
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: null }) });
+      }),
+    );
+
+    const wrapper = mount(OvertimeReportView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(wrapper.find('[data-testid="overtime-error-panel"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="btn-retry-overtime"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="overtime-form-panel"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="overtime-date-panel"]').exists()).toBe(false);
+  });
 });

@@ -178,6 +178,7 @@ function isItemActive(to: string): boolean {
     return route.path === '/daily/morning' ||
            route.path === '/daily/additional-work' ||
            route.path === '/daily/eod' ||
+           route.path === '/daily/overtime' ||
            route.path === '/daily';
   }
   return route.path === to;

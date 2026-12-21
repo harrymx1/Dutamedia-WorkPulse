@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
+  BlockerStatus,
   OvertimeOutcome,
   OvertimeReportType,
   PointApprovalStatus,
@@ -69,6 +70,51 @@ describe('OvertimeReportService (Pemisahan Laporan Lembur — DEC-020)', () => {
       mockEvidence,
       mockLedgerEngine,
     );
+  });
+
+  it('getContext: hanya memakai nilai enum BlockerStatus yang sah (tanpa ESCALATED)', async () => {
+    mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+      id: 'rec-1',
+      eodSubmittedAt: new Date('2026-12-21T10:30:00.000Z'),
+      zeroCommitmentReviewStatus: null,
+      orgContextSnapshot: {},
+      commitments: [],
+      additionalWorks: [],
+      overtimeReports: [],
+    });
+    mockPrisma.overtimeReport.count = vi.fn().mockResolvedValue(0);
+    mockPrisma.overtimeReport.findMany = vi.fn().mockResolvedValue([]);
+    mockPrisma.projectAuthorityMapping = { findMany: vi.fn().mockResolvedValue([]) };
+    mockPrisma.blockerTicket = {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          id: 'blk-1',
+          severity: 'HIGH',
+          status: BlockerStatus.IN_PROGRESS,
+          description: 'Server lambat',
+          projectCodeReference: 'PRJ-01',
+        },
+      ]),
+    };
+
+    const res = await service.getContext('usr-1');
+    expect(res.activeBlockers).toHaveLength(1);
+    expect(mockPrisma.blockerTicket.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          status: {
+            in: [
+              BlockerStatus.OPEN,
+              BlockerStatus.ACKNOWLEDGED,
+              BlockerStatus.IN_PROGRESS,
+              BlockerStatus.PAUSED,
+            ],
+          },
+        },
+      }),
+    );
+    const passedStatuses = mockPrisma.blockerTicket.findMany.mock.calls[0][0].where.status.in;
+    expect(passedStatuses).not.toContain('ESCALATED');
   });
 
   it('Keputusan 1A: menolak tanggal yang melewati batas overtimeReportWindowWorkdays (default 1 hari kerja)', async () => {
