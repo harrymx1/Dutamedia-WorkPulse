@@ -8,7 +8,6 @@ import DivisionWeightExamplesPanel from '../../components/DivisionWeightExamples
 import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
 import { ref, computed, onMounted, watch } from 'vue';
 import { apiClient } from '../../api/client';
-import { getBlockerStatusLabel } from '../../utils/blockerStatus';
 import { formatDateSpanWib, formatDateWib } from '../../utils/dateTime';
 import { isInternStatus } from '../../utils/employmentStatus';
 import {
@@ -34,7 +33,6 @@ import {
   AlertCircle,
   AlertTriangle,
   Briefcase,
-  ChevronDown,
   CalendarCheck,
   Lock,
 } from 'lucide-vue-next';
@@ -123,7 +121,6 @@ const morningCommitments = ref<any[]>([]);
 const availableManagers = ref<SimpleUser[]>([]);
 const availableProjects = ref<ProjectOption[]>([]);
 const activeBlockers = ref<ActiveBlockerOption[]>([]);
-const isBlockerPickerOpen = ref(false);
 const editingWorkId = ref<string | null>(null);
 const deletingWorkId = ref<string | null>(null);
 const deleteReason = ref('');
@@ -279,14 +276,23 @@ function toggleSingleTimeClaim(kind: 'OVERTIME' | 'HOLIDAY_WORK') {
   formTimeClaimType.value = formTimeClaimType.value === kind ? 'NONE' : kind;
 }
 
-function getLinkedBlockerLabel(id?: string | null): string {
-  if (!id) return '';
-  const blk = activeBlockers.value.find((b) => b.id === id);
-  return blk ? `${blk.code} (${blk.severity}) — ${blk.description}` : `#BLK-${id.slice(0, 6).toUpperCase()}`;
+function formatBlockerOptionTitle(description?: string | null): string {
+  const clean = (description || '').trim();
+  if (!clean) return 'Tanpa judul';
+  const bracketMatch = clean.match(/^\[([^\]]+)\]/);
+  const title = bracketMatch ? bracketMatch[1].trim() : clean;
+  return title.length > 75 ? `${title.slice(0, 72)}...` : title;
 }
 
-function unlinkBlocker() {
-  formLinkedBlockerId.value = '';
+function handleLinkedBlockerChange() {
+  const blk = activeBlockers.value.find((b) => b.id === formLinkedBlockerId.value);
+  if (!blk) return;
+  if (blk.projectCodeReference && !formProjectCode.value) {
+    formProjectCode.value = blk.projectCodeReference;
+  }
+  if (!formTaskText.value.trim()) {
+    formTaskText.value = `Menyelesaikan kendala ${blk.code}: ${formatBlockerOptionTitle(blk.description)}`;
+  }
 }
 
 function formatReason(reason: string): string {
@@ -426,18 +432,6 @@ async function loadTodayState() {
   }
 }
 
-function selectBlockerItem(blocker: ActiveBlockerOption) {
-  formLinkedBlockerId.value = blocker.id;
-  formReferenceLink.value = `[${blocker.code}] ${blocker.description}`;
-  if (blocker.projectCodeReference && !formProjectCode.value) {
-    formProjectCode.value = blocker.projectCodeReference;
-  }
-  if (!formTaskText.value.trim()) {
-    formTaskText.value = `Menyelesaikan kendala ${blocker.code}: ${blocker.description}`;
-  }
-  isBlockerPickerOpen.value = false;
-}
-
 function resetForm() {
   editingWorkId.value = null;
   formTaskText.value = '';
@@ -457,7 +451,6 @@ function resetForm() {
   formBeforeFiles.value = [];
   formBeforeLinks.value = [];
   formNoBeforeEvidenceDeclared.value = false;
-  isBlockerPickerOpen.value = false;
 }
 
 function startEdit(item: AdditionalWorkItem) {
@@ -508,7 +501,6 @@ function startEdit(item: AdditionalWorkItem) {
     .filter((e) => e.evidenceType === 'LINK' && e.externalUrl && e.externalUrl !== item.referenceLink)
     .map((e) => e.externalUrl as string);
   formNoBeforeEvidenceDeclared.value = Boolean(item.noBeforeEvidenceDeclared);
-  isBlockerPickerOpen.value = false;
 
   if (formSectionRef.value && typeof formSectionRef.value.scrollIntoView === 'function') {
     formSectionRef.value.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -932,7 +924,7 @@ onMounted(() => {
               </div>
             </div>
 
-            <div class="form-row">
+            <div class="form-row context-three-col" data-testid="form-row-context">
               <div class="form-group">
                 <label for="select-project" class="form-label">Proyek Terkait (Opsional)</label>
                 <select
@@ -954,72 +946,42 @@ onMounted(() => {
               </div>
 
               <div class="form-group">
-                <label for="input-ref-link" class="form-label">Tautan Referensi / Tiket Tugas (Opsional)</label>
-                <div class="input-picker-group">
-                  <input
-                    id="input-ref-link"
-                    v-model="formReferenceLink"
-                    type="text"
-                    class="input-control picker-input-flex"
-                    placeholder="https://... atau pilih blocker"
-                    :disabled="isFormDisabled"
-                  />
-                  <div class="picker-dropdown-wrap">
-                    <button
-                      type="button"
-                      class="btn-picker-trigger"
-                      data-testid="select-additional-blocker"
-                      title="Pilih tiket blocker aktif yang sedang ditangani"
-                      :disabled="isFormDisabled"
-                      @click="isBlockerPickerOpen = !isBlockerPickerOpen"
-                    >
-                      <span>Pilih Blocker Aktif</span>
-                      <ChevronDown :size="13" />
-                    </button>
-                    <div
-                      v-if="isBlockerPickerOpen"
-                      class="picker-dropdown-menu show"
-                    >
-                      <div class="picker-menu-header">
-                        <span>Blocker Aktif ({{ activeBlockers.length }})</span>
-                        <span class="picker-menu-sub">Klik untuk menautkan</span>
-                      </div>
-                      <div v-if="activeBlockers.length === 0" class="picker-empty">
-                        Tidak ada tiket blocker aktif saat ini.
-                      </div>
-                      <button
-                        v-for="blk in activeBlockers"
-                        :key="blk.id"
-                        type="button"
-                        class="picker-menu-item"
-                        @click="selectBlockerItem(blk)"
-                      >
-                        <div class="picker-item-top">
-                          <span class="picker-item-code">{{ blk.code }}</span>
-                          <span
-                            class="badge-mini"
-                            :class="blk.status === 'OPEN' ? 'open' : blk.status === 'ACKNOWLEDGED' ? 'ack' : 'in-prog'"
-                          >
-                            {{ blk.severity }} · {{ getBlockerStatusLabel(blk.status) }}
-                          </span>
-                        </div>
-                        <div class="picker-item-title">{{ blk.description }}</div>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-                <div v-if="formLinkedBlockerId" class="linked-blocker-chip" data-testid="aw-linked-blocker-chip">
-                  <span>Blocker Tertaut: <strong>{{ getLinkedBlockerLabel(formLinkedBlockerId) }}</strong></span>
-                  <button
-                    type="button"
-                    class="btn-unlink-blocker"
-                    :disabled="isFormDisabled"
-                    data-testid="btn-unlink-aw-blocker"
-                    @click="unlinkBlocker"
+                <label for="select-additional-blocker" class="form-label">Tiket Blocker Aktif (Opsional)</label>
+                <select
+                  id="select-additional-blocker"
+                  v-model="formLinkedBlockerId"
+                  class="input-control"
+                  :disabled="isFormDisabled"
+                  data-testid="select-additional-blocker"
+                  @change="handleLinkedBlockerChange"
+                >
+                  <option value="">-- Tidak Terkait Blocker --</option>
+                  <option
+                    v-for="blk in activeBlockers"
+                    :key="blk.id"
+                    :value="blk.id"
                   >
-                    Lepas Tautan
-                  </button>
-                </div>
+                    [{{ blk.code }} · {{ blk.severity }}] {{ formatBlockerOptionTitle(blk.description) }}
+                  </option>
+                  <option
+                    v-if="formLinkedBlockerId && !activeBlockers.some((b) => b.id === formLinkedBlockerId)"
+                    :value="formLinkedBlockerId"
+                  >
+                    Tiket Blocker Tertaut (#BLK-{{ formLinkedBlockerId.slice(0, 6).toUpperCase() }})
+                  </option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="input-ref-link" class="form-label">Tautan Referensi (Opsional)</label>
+                <input
+                  id="input-ref-link"
+                  v-model="formReferenceLink"
+                  type="text"
+                  class="input-control"
+                  placeholder="https://... (dokumen/tiket)"
+                  :disabled="isFormDisabled"
+                />
               </div>
             </div>
 
@@ -1688,6 +1650,16 @@ onMounted(() => {
   grid-template-columns: 1fr;
 }
 
+.form-row.context-three-col {
+  grid-template-columns: 1fr 1.25fr 1fr;
+}
+
+@media (max-width: 900px) {
+  .form-row.context-three-col {
+    grid-template-columns: 1fr;
+  }
+}
+
 .form-group {
   display: flex;
   flex-direction: column;
@@ -1984,162 +1956,6 @@ select.input-control {
   border: 1px solid var(--color-status-red-border);
 }
 
-.input-picker-group {
-  display: flex;
-  align-items: stretch;
-  gap: 8px;
-  position: relative;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-}
-
-.picker-input-flex {
-  flex: 1;
-  min-width: 0;
-}
-
-.picker-dropdown-wrap {
-  position: relative;
-  flex-shrink: 0;
-}
-
-.btn-picker-trigger {
-  height: 100%;
-  min-height: 38px;
-  padding: 0 12px;
-  background: var(--color-surface-subtle, #f1f5f9);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--color-brand-primary);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.15s ease-in-out;
-}
-
-.btn-picker-trigger:hover:not(:disabled) {
-  background: #e6f4ee;
-  border-color: var(--color-brand-primary);
-}
-
-.picker-dropdown-menu {
-  display: none;
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  width: 340px;
-  max-width: 90vw;
-  max-height: 280px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-md);
-  box-shadow: 0 10px 28px rgba(14, 33, 27, 0.14);
-  z-index: 100;
-  padding: 6px;
-}
-
-.picker-dropdown-menu.show {
-  display: block;
-}
-
-.picker-menu-header {
-  font-size: 11px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--color-text-secondary);
-  padding: 8px 10px 6px;
-  border-bottom: 1px solid var(--color-border-subtle);
-  margin-bottom: 4px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.picker-menu-sub {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: none;
-  color: var(--color-text-secondary);
-}
-
-.picker-empty {
-  padding: 12px 10px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  text-align: center;
-}
-
-.picker-menu-item {
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: 0;
-  padding: 9px 10px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background 0.12s;
-  display: block;
-}
-
-.picker-menu-item:hover {
-  background: var(--color-surface-subtle, #f8fafc);
-}
-
-.picker-item-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 3px;
-}
-
-.picker-item-code {
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--color-status-amber-fg);
-  font-family: var(--font-mono);
-}
-
-.picker-item-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  line-height: 1.35;
-  white-space: normal;
-  word-break: break-word;
-}
-
-.badge-mini {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 4px;
-  display: inline-block;
-}
-
-.badge-mini.open {
-  background: var(--color-status-red-bg);
-  color: var(--color-status-red-fg);
-}
-
-.badge-mini.ack {
-  background: var(--color-status-amber-bg);
-  color: var(--color-status-amber-fg);
-}
-
-.badge-mini.in-prog {
-  background: var(--color-status-green-bg);
-  color: var(--color-status-green-fg);
-}
-
 .alert-banner.leave {
   display: flex;
   align-items: flex-start;
@@ -2333,58 +2149,6 @@ select.input-control {
     right: 16px;
     top: 16px;
   }
-}
-
-@media (max-width: 640px) {
-  .input-picker-group {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .input-picker-group input,
-  .input-picker-group .input-control {
-    width: 100%;
-    min-width: 0;
-    box-sizing: border-box;
-  }
-
-  .btn-picker-trigger {
-    width: 100%;
-    justify-content: center;
-  }
-
-  .picker-dropdown-menu {
-    left: 0;
-    right: 0;
-    width: 100%;
-    max-width: 100%;
-    box-sizing: border-box;
-  }
-}
-
-.linked-blocker-chip {
-  margin-top: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  background: #fef3c7;
-  border: 1px solid #fcd34d;
-  font-size: 12px;
-  color: #92400e;
-}
-
-.btn-unlink-blocker {
-  background: none;
-  border: none;
-  color: #b45309;
-  font-size: 11.5px;
-  font-weight: 700;
-  text-decoration: underline;
-  cursor: pointer;
-  flex-shrink: 0;
 }
 
 .weight-priority-grid {

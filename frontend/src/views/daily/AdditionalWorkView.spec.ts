@@ -783,12 +783,12 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
     expect(wrapper.find('[data-testid="aw-priority-HIGH"] input').attributes('disabled')).toBeDefined();
     expect(wrapper.find('[data-testid="aw-time-claim-box"]').exists()).toBe(false);
 
-    // Kembalikan ke OPERATIONAL_INCIDENT -> otomatis HIGH & tautkan Blocker
+    // Kembalikan ke OPERATIONAL_INCIDENT -> otomatis HIGH & tautkan Blocker lewat dropdown terpisah
     await wrapper.find('[data-testid="select-reason"]').setValue('OPERATIONAL_INCIDENT');
     await wrapper.find('#input-task-text').setValue('Perbaikan timeout gateway dari malam Natal');
-    await wrapper.find('[data-testid="select-additional-blocker"]').trigger('click');
-    await wrapper.find('.picker-menu-item').trigger('click');
-    expect(wrapper.find('[data-testid="aw-linked-blocker-chip"]').text()).toContain('#BLK-202');
+    await wrapper.find('[data-testid="select-additional-blocker"]').setValue('blk-202');
+    expect(wrapper.find('[data-testid="aw-linked-blocker-chip"]').exists()).toBe(false);
+    await wrapper.find('#input-ref-link').setValue('https://docs.dutamedia.internal/incident-202');
 
     // Pilih tanggal aktual pengerjaan kemarin (2026-12-25) -> opsi klaim susulan tampil
     await wrapper.find('[data-testid="input-overtime-work-date"]').setValue('2026-12-25');
@@ -807,6 +807,7 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
       weight: 'HIGH',
       priorityLevel: 'HIGH',
       linkedBlockerId: 'blk-202',
+      referenceLink: 'https://docs.dutamedia.internal/incident-202',
       isHolidayWorkClaim: true,
       overtimeWorkDate: '2026-12-25',
     });
