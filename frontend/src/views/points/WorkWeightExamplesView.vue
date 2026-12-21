@@ -112,7 +112,6 @@ const form = ref({
   roleTitleScope: '',
   exampleText: '',
   hintNote: '',
-  sortOrder: 100,
 });
 
 // Modal Konfirmasi Hapus
@@ -231,7 +230,6 @@ function openCreateModal(defaultWeight?: WorkWeightCode) {
     roleTitleScope: '',
     exampleText: '',
     hintNote: '',
-    sortOrder: 100,
   };
   isFormModalOpen.value = true;
 }
@@ -245,7 +243,6 @@ function openEditModal(item: WorkWeightExampleItem) {
     roleTitleScope: item.roleTitleScope || '',
     exampleText: item.exampleText,
     hintNote: item.hintNote || '',
-    sortOrder: item.sortOrder ?? 100,
   };
   isFormModalOpen.value = true;
 }
@@ -265,7 +262,6 @@ async function submitForm() {
       roleTitleScope: form.value.roleTitleScope.trim() || null,
       exampleText: form.value.exampleText.trim(),
       hintNote: form.value.hintNote.trim() || null,
-      sortOrder: Number(form.value.sortOrder) || 100,
     };
 
     if (editingItem.value) {
@@ -689,29 +685,16 @@ async function handleSeedStarter() {
             ></textarea>
           </div>
 
-          <div class="form-row">
-            <div class="form-group">
-              <label for="ex-scope">Khusus Peran / Jabatan (Opsional)</label>
-              <input
-                id="ex-scope"
-                v-model="form.roleTitleScope"
-                type="text"
-                class="input-control"
-                placeholder="Misal: Backend Developer, QA, Tax Staff"
-                data-testid="input-example-scope"
-              />
-            </div>
-            <div class="form-group">
-              <label for="ex-order">Urutan Tampil</label>
-              <input
-                id="ex-order"
-                v-model.number="form.sortOrder"
-                type="number"
-                min="1"
-                max="9999"
-                class="input-control"
-              />
-            </div>
+          <div class="form-group">
+            <label for="ex-scope">Khusus Peran / Jabatan (Opsional)</label>
+            <input
+              id="ex-scope"
+              v-model="form.roleTitleScope"
+              type="text"
+              class="input-control"
+              placeholder="Misal: Backend Developer, QA, Tax Staff"
+              data-testid="input-example-scope"
+            />
           </div>
 
           <div class="form-group">
