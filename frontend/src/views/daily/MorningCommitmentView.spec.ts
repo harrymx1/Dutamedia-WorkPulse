@@ -1697,4 +1697,67 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
       priorityLevel: 'NORMAL',
     });
   });
+
+  it('memisahkan Proyek Terkait, Tiket Blocker Aktif, dan Tautan Referensi jadi 3 kolom sejajar tanpa duplikasi dropdown dan menjaga status GREEN saat memilih Blocker', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          workDate: '2026-12-22',
+          currentTime: '08:15',
+          cutoffTimings: {
+            morningOnTimeCutoff: '09:00',
+            morningLockCutoff: '09:30',
+            isMorningLocked: false,
+          },
+          availableProjects: [{ projectCode: 'WP-CORE', projectName: 'WorkPulse Core' }],
+          activeBlockers: [
+            {
+              id: 'blk-oom-1',
+              code: '#BLK-OOM1',
+              severity: 'HIGH',
+              status: 'OPEN',
+              description: '[CI Runner OOM] Build runner kehabisan memori saat minifikasi',
+              projectCodeReference: 'WP-CORE',
+            },
+          ],
+          record: null,
+          availableCarryOvers: [],
+        },
+      }),
+    }));
+
+    await router.push('/daily/morning');
+    await router.isReady();
+
+    const wrapper = mount(MorningCommitmentView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    // Baris 3 kolom sejajar langsung tersedia saat risiko GREEN, tanpa tombol Pilih Blocker Aktif lama
+    const contextRow = wrapper.find('[data-testid="morning-context-row-0"]');
+    expect(contextRow.exists()).toBe(true);
+    expect(wrapper.find('[data-testid="resolve-blocker-picker-0"]').exists()).toBe(false);
+    expect(wrapper.findAll('[data-testid="hindered-blocker-select-0"]')).toHaveLength(1);
+    expect(wrapper.find('[data-testid="morning-blocker-link-helper-0"]').exists()).toBe(true);
+    // Helper teks harus berada di luar baris 3 kolom (langsung setelah context row)
+    expect(contextRow.find('[data-testid="morning-blocker-link-helper-0"]').exists()).toBe(false);
+
+    // Pilih Blocker saat risiko GREEN -> tidak menimpa referenceLink dan tidak mengubah risiko menjadi AMBER
+    await wrapper.find('[data-testid="input-ref-link-0"]').setValue('https://github.com/dutamedia/workpulse/pull/310');
+    await wrapper.find('[data-testid="hindered-blocker-select-0"]').setValue('blk-oom-1');
+
+    expect((wrapper.find('[data-testid="select-project-0"]').element as HTMLSelectElement).value).toBe('WP-CORE');
+    expect((wrapper.find('[data-testid="input-ref-link-0"]').element as HTMLInputElement).value).toBe(
+      'https://github.com/dutamedia/workpulse/pull/310',
+    );
+    expect((wrapper.find('input[type="radio"][value="GREEN"]').element as HTMLInputElement).checked).toBe(true);
+
+    // Saat pindah ke YELLOW/RED, dropdown Blocker tetap hanya 1 (tidak diduplikasi di dalam kotak risiko)
+    await wrapper.find('input[type="radio"][value="RED"]').setValue(true);
+    expect(wrapper.findAll('[data-testid="hindered-blocker-select-0"]')).toHaveLength(1);
+    expect(wrapper.findAll('[data-testid="morning-blocker-link-helper-0"]')).toHaveLength(1);
+  });
 });

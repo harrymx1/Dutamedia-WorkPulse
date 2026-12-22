@@ -26,7 +26,6 @@ import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { apiClient } from '../../api/client';
 import { formatTimeWib, formatDateSpanWib, formatDateWib, formatWeekdayDateWib } from '../../utils/dateTime';
-import { getBlockerStatusLabel } from '../../utils/blockerStatus';
 import {
   formatCarryOverBadgeLabel,
   formatCarryOverReminder,
@@ -160,7 +159,6 @@ const selectedCarryOverIds = ref<string[]>([]);
 const draftSavedAt = ref<string | null>(null);
 const availableProjects = ref<ProjectOption[]>([]);
 const activeBlockers = ref<ActiveBlockerOption[]>([]);
-const openBlockerPickerIndex = ref<number | null>(null);
 const pointSystem = ref<PointSystemSummary>({ ...DEFAULT_POINT_SYSTEM_SUMMARY });
 const divisionExamples = ref<DivisionExamplesSummary | null>(null);
 const activeExampleWeight = ref<WorkWeightKey>('MEDIUM');
@@ -892,35 +890,12 @@ function clearLocalDraft(silent = false) {
   }
 }
 
-function toggleBlockerPicker(slotIndex: number) {
-  if (openBlockerPickerIndex.value === slotIndex) {
-    openBlockerPickerIndex.value = null;
-  } else {
-    openBlockerPickerIndex.value = slotIndex;
-  }
-}
-
-function selectBlockerForSlot(slotIndex: number, blocker: ActiveBlockerOption) {
-  const slot = commitmentSlots.value[slotIndex];
-  if (blocker && slot) {
-    slot.referenceLink = `[${blocker.code}] ${blocker.description}`;
-    slot.linkedBlockerId = blocker.id;
-    if (slot.initialRisk === 'GREEN') {
-      slot.initialRisk = 'AMBER';
-    }
-    if (blocker.projectCodeReference && !slot.projectCode) {
-      slot.projectCode = blocker.projectCodeReference;
-    }
-    if (!slot.taskText.trim()) {
-      slot.taskText = `Menyelesaikan kendala ${blocker.code}: ${blocker.description}`;
-    }
-  }
-  openBlockerPickerIndex.value = null;
-}
-
-function truncateOptionText(text: string, maxLen = 65): string {
-  if (!text) return '';
-  return text.length > maxLen ? `${text.slice(0, maxLen)}...` : text;
+function formatBlockerOptionTitle(description?: string | null): string {
+  const clean = (description || '').trim();
+  if (!clean) return 'Tanpa judul';
+  const bracketMatch = clean.match(/^\[([^\]]+)\]/);
+  const title = bracketMatch ? bracketMatch[1].trim() : clean;
+  return title.length > 75 ? `${title.slice(0, 72)}...` : title;
 }
 
 function handleHinderedByBlockerChange(slotIndex: number) {
@@ -928,7 +903,10 @@ function handleHinderedByBlockerChange(slotIndex: number) {
   if (!slot || !slot.linkedBlockerId) return;
   const blocker = activeBlockers.value.find((b) => b.id === slot.linkedBlockerId);
   if (blocker) {
-    if (!slot.knownBlockerNote.trim()) {
+    if (
+      (slot.initialRisk === 'AMBER' || slot.initialRisk === 'RED') &&
+      !slot.knownBlockerNote.trim()
+    ) {
       slot.knownBlockerNote = `Terkait kendala aktif ${blocker.code}: ${blocker.description}`;
     }
     if (blocker.projectCodeReference && !slot.projectCode) {
@@ -1754,8 +1732,8 @@ onUnmounted(() => {
               ></textarea>
             </div>
 
-            <!-- Proyek Terkait & Tautan Referensi / Pilih Blocker Aktif -->
-            <div class="form-row-meta">
+            <!-- Proyek Terkait, Tiket Blocker Aktif, & Tautan Referensi (3 Kolom Sejajar) -->
+            <div class="form-row-meta" :data-testid="`morning-context-row-${idx}`">
               <div class="form-group">
                 <label class="form-label">Proyek Terkait (Opsional)</label>
                 <select
@@ -1776,63 +1754,55 @@ onUnmounted(() => {
               </div>
 
               <div class="form-group">
-                <label class="form-label">Tautkan Tiket Tugas atau Blocker yang Ingin Dikerjakan (Opsional)</label>
-                <div class="input-picker-group">
-                  <div class="input-with-icon picker-input-flex">
-                    <LinkIcon :size="16" class="inner-icon" />
-                    <input
-                      v-model="slot.referenceLink"
-                      type="text"
-                      class="input-control with-icon"
-                      placeholder="https://github.com/... atau pilih blocker"
-                      :disabled="isFormLocked"
-                    />
-                  </div>
-                  <div v-if="!isFormLocked" class="picker-dropdown-wrap">
-                    <button
-                      type="button"
-                      class="btn-picker-trigger"
-                      :data-testid="`resolve-blocker-picker-${idx}`"
-                      title="Pilih tiket blocker aktif yang sedang ditangani"
-                      @click="toggleBlockerPicker(idx)"
-                    >
-                      <span>Pilih Blocker Aktif</span>
-                      <ChevronDown :size="13" />
-                    </button>
-                    <div
-                      v-if="openBlockerPickerIndex === idx"
-                      class="picker-dropdown-menu show"
-                    >
-                      <div class="picker-menu-header">
-                        <span>Blocker Aktif ({{ activeBlockers.length }})</span>
-                        <span class="picker-menu-sub">Klik untuk menautkan</span>
-                      </div>
-                      <div v-if="activeBlockers.length === 0" class="picker-empty">
-                        Tidak ada tiket blocker aktif saat ini.
-                      </div>
-                      <button
-                        v-for="blk in activeBlockers"
-                        :key="blk.id"
-                        type="button"
-                        class="picker-menu-item"
-                        @click="selectBlockerForSlot(idx, blk)"
-                      >
-                        <div class="picker-item-top">
-                          <span class="picker-item-code">{{ blk.code }}</span>
-                          <span
-                            class="badge-mini"
-                            :class="blk.status === 'OPEN' ? 'open' : blk.status === 'ACKNOWLEDGED' ? 'ack' : 'in-prog'"
-                          >
-                            {{ blk.severity }} · {{ getBlockerStatusLabel(blk.status) }}
-                          </span>
-                        </div>
-                        <div class="picker-item-title">{{ blk.description }}</div>
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                <label class="form-label">
+                  {{ slot.initialRisk === 'RED' ? 'Tiket Blocker Aktif (Wajib untuk RED) *' : 'Tiket Blocker Aktif (Opsional)' }}
+                </label>
+                <select
+                  v-model="slot.linkedBlockerId"
+                  class="input-control"
+                  :disabled="isFormLocked"
+                  :required="slot.initialRisk === 'RED'"
+                  :data-testid="`hindered-blocker-select-${idx}`"
+                  @change="handleHinderedByBlockerChange(idx)"
+                >
+                  <option value="">
+                    {{
+                      slot.initialRisk === 'RED'
+                        ? '-- Pilih Tiket Blocker Aktif (Wajib) --'
+                        : '-- Tidak Terkait Blocker --'
+                    }}
+                  </option>
+                  <option v-for="blk in activeBlockers" :key="blk.id" :value="blk.id">
+                    [{{ blk.code }} · {{ blk.severity }}] {{ formatBlockerOptionTitle(blk.description) }}
+                  </option>
+                  <option
+                    v-if="slot.linkedBlockerId && !activeBlockers.some((b) => b.id === slot.linkedBlockerId)"
+                    :value="slot.linkedBlockerId"
+                  >
+                    Tiket Blocker Tertaut (#BLK-{{ slot.linkedBlockerId.slice(0, 6).toUpperCase() }})
+                  </option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">Tautan Referensi (Opsional)</label>
+                <input
+                  v-model="slot.referenceLink"
+                  type="text"
+                  class="input-control"
+                  placeholder="https://... (dokumen/tiket)"
+                  :disabled="isFormLocked"
+                  :data-testid="`input-ref-link-${idx}`"
+                />
               </div>
             </div>
+            <p
+              class="field-helper-text"
+              :data-testid="`morning-blocker-link-helper-${idx}`"
+              style="margin: -8px 0 2px; font-size: 12px; color: var(--color-text-secondary, #5B6B65); line-height: 1.4;"
+            >
+              Tautkan Blocker hanya jika tugas Anda terhambat kendala tersebut, atau jika perbaikan Blocker menjadi pekerjaan utama harian Anda. Penanganan Blocker biasa dan Beri Bantuan cukup dilakukan di Antrean Blocker.
+            </p>
 
             <!-- Bukti Kondisi Sebelum (Gelombang 2A — Wajib Cerdas) -->
             <div class="form-group">
@@ -1992,83 +1962,53 @@ onUnmounted(() => {
 
             <!-- Known Blocker & Support Needed (Muncul jika AMBER / RED) -->
             <div v-if="slot.initialRisk === 'AMBER' || slot.initialRisk === 'RED'" class="blocker-inputs-box">
-              <div class="form-group">
-                <label class="form-label">
-                  {{ slot.initialRisk === 'RED' ? 'Tiket Blocker Penyebab (Wajib untuk RED) *' : 'Tiket Blocker Penyebab (Opsional)' }}
-                </label>
-                <select
-                  v-model="slot.linkedBlockerId"
-                  class="input-control"
-                  :disabled="isFormLocked"
-                  :required="slot.initialRisk === 'RED'"
-                  :data-testid="`hindered-blocker-select-${idx}`"
-                  @change="handleHinderedByBlockerChange(idx)"
-                >
-                  <option value="">
-                    {{
-                      slot.initialRisk === 'RED'
-                        ? '-- Pilih Tiket Blocker Aktif (Wajib) --'
-                        : '-- Tidak Terkait Tiket Blocker Aktif (Risiko / Dependensi Ringan) --'
-                    }}
-                  </option>
-                  <option v-for="blk in activeBlockers" :key="blk.id" :value="blk.id">
-                    {{ blk.code }} [{{ blk.severity }}] — {{ truncateOptionText(blk.description, 65) }}
-                  </option>
-                </select>
-
-                <!-- Panduan & Tombol Pintas Cara A untuk RED (DEC-020) -->
-                <div
-                  v-if="slot.initialRisk === 'RED' && !isFormLocked"
-                  class="blocker-cta-box red-cta"
-                  :data-testid="`red-blocker-cta-${idx}`"
-                >
-                  <div class="blocker-cta-text">
-                    <AlertTriangle :size="15" />
-                    <span>
-                      {{
-                        slot.linkedBlockerId
-                          ? 'Tiket Blocker aktif sudah tertaut sebagai penyebab RED.'
-                          : 'Status RED wajib dikaitkan ke tiket Blocker aktif agar langsung ditangani PIC. Belum ada tiketnya? Draf Anda akan tersimpan otomatis.'
-                      }}
-                    </span>
-                  </div>
-                  <button
-                    v-if="!slot.linkedBlockerId"
-                    type="button"
-                    class="btn-create-blocker-shortcut"
-                    :data-testid="`btn-create-blocker-for-slot-${idx}`"
-                    @click="goToRaiseBlockerForSlot(idx)"
-                  >
-                    + Buat Tiket Blocker Sekarang
-                  </button>
-                </div>
-
-                <!-- Panduan ringkas untuk AMBER (DEC-021) -->
-                <div
-                  v-else-if="slot.initialRisk === 'AMBER' && !isFormLocked"
-                  class="blocker-cta-box amber-cta"
-                  :data-testid="`amber-blocker-hint-${idx}`"
-                >
+              <!-- Panduan & Tombol Pintas Cara A untuk RED (DEC-020) -->
+              <div
+                v-if="slot.initialRisk === 'RED' && !isFormLocked"
+                class="blocker-cta-box red-cta"
+                :data-testid="`red-blocker-cta-${idx}`"
+                style="margin-top: 0;"
+              >
+                <div class="blocker-cta-text">
+                  <AlertTriangle :size="15" />
                   <span>
-                    Opsional untuk <strong>YELLOW</strong>: biarkan tanpa tiket jika sekadar antisipasi dan pekerjaan masih bisa berjalan, atau kaitkan jika sudah ada tiket kendala terkait.
+                    {{
+                      slot.linkedBlockerId
+                        ? 'Tiket Blocker aktif sudah tertaut sebagai penyebab RED.'
+                        : 'Status RED wajib dikaitkan ke tiket Blocker aktif. Pilih tiket pada kolom Tiket Blocker Aktif di atas, atau buat tiket baru (draf tersimpan otomatis).'
+                    }}
                   </span>
-                  <button
-                    v-if="!slot.linkedBlockerId"
-                    type="button"
-                    class="btn-link-shortcut"
-                    :data-testid="`btn-optional-blocker-for-slot-${idx}`"
-                    @click="goToRaiseBlockerForSlot(idx)"
-                  >
-                    + Buat Tiket Blocker Baru
-                  </button>
                 </div>
-                <p
-                  class="field-helper-text"
-                  :data-testid="`morning-blocker-link-helper-${idx}`"
-                  style="margin: 0.35rem 0 0; font-size: 0.78rem; color: var(--color-text-secondary, #5B6B65); line-height: 1.4;"
+                <button
+                  v-if="!slot.linkedBlockerId"
+                  type="button"
+                  class="btn-create-blocker-shortcut"
+                  :data-testid="`btn-create-blocker-for-slot-${idx}`"
+                  @click="goToRaiseBlockerForSlot(idx)"
                 >
-                  Tautkan Blocker hanya jika tugas Anda terhambat kendala tersebut, atau jika perbaikan Blocker menjadi pekerjaan utama harian Anda. Penanganan Blocker biasa dan Beri Bantuan cukup dilakukan di Antrean Blocker.
-                </p>
+                  + Buat Tiket Blocker Sekarang
+                </button>
+              </div>
+
+              <!-- Panduan ringkas untuk AMBER (DEC-021) -->
+              <div
+                v-else-if="slot.initialRisk === 'AMBER' && !isFormLocked"
+                class="blocker-cta-box amber-cta"
+                :data-testid="`amber-blocker-hint-${idx}`"
+                style="margin-top: 0;"
+              >
+                <span>
+                  Opsional untuk <strong>YELLOW</strong>: biarkan tanpa tiket jika sekadar antisipasi dan pekerjaan masih bisa berjalan, atau pilih tiket pada kolom <strong>Tiket Blocker Aktif</strong> di atas.
+                </span>
+                <button
+                  v-if="!slot.linkedBlockerId"
+                  type="button"
+                  class="btn-link-shortcut"
+                  :data-testid="`btn-optional-blocker-for-slot-${idx}`"
+                  @click="goToRaiseBlockerForSlot(idx)"
+                >
+                  + Buat Tiket Blocker Baru
+                </button>
               </div>
 
               <div class="form-group">
@@ -3459,173 +3399,17 @@ select.input-control {
 
 .form-row-meta {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr 1.25fr 1fr;
   gap: 16px;
   width: 100%;
   max-width: 100%;
   min-width: 0;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 900px) {
   .form-row-meta {
     grid-template-columns: 1fr;
   }
-}
-
-.input-picker-group {
-  display: flex;
-  align-items: stretch;
-  gap: 8px;
-  position: relative;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-}
-
-.picker-input-flex {
-  flex: 1;
-  min-width: 0;
-}
-
-.picker-dropdown-wrap {
-  position: relative;
-  flex-shrink: 0;
-}
-
-.btn-picker-trigger {
-  height: 100%;
-  min-height: 38px;
-  padding: 0 12px;
-  background: var(--color-surface-subtle, #f1f5f9);
-  border: 1px solid var(--color-border-strong, #cbd5e1);
-  border-radius: var(--radius-sm);
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--color-brand-primary);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.15s ease-in-out;
-}
-
-.btn-picker-trigger:hover:not(:disabled) {
-  background: #e6f4ee;
-  border-color: var(--color-brand-primary);
-}
-
-.picker-dropdown-menu {
-  display: none;
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  width: 340px;
-  max-width: 90vw;
-  max-height: 280px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: var(--color-surface, #ffffff);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-md);
-  box-shadow: 0 10px 28px rgba(14, 33, 27, 0.14);
-  z-index: 100;
-  padding: 6px;
-}
-
-.picker-dropdown-menu.show {
-  display: block;
-}
-
-.picker-menu-header {
-  font-size: 11px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--color-text-secondary);
-  padding: 8px 10px 6px;
-  border-bottom: 1px solid var(--color-border-subtle);
-  margin-bottom: 4px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.picker-menu-sub {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: none;
-  color: var(--color-text-secondary);
-}
-
-.picker-empty {
-  padding: 12px 10px;
-  font-size: 12px;
-  color: var(--color-text-secondary);
-  text-align: center;
-}
-
-.picker-menu-item {
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: 0;
-  padding: 9px 10px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background 0.12s;
-  display: block;
-}
-
-.picker-menu-item:hover {
-  background: var(--color-surface-subtle, #f8fafc);
-}
-
-.picker-item-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 3px;
-}
-
-.picker-item-code {
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--color-status-amber-fg);
-  font-family: var(--font-mono);
-}
-
-.picker-item-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-  line-height: 1.35;
-  white-space: normal;
-  word-break: break-word;
-}
-
-.badge-mini {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 7px;
-  border-radius: 4px;
-  display: inline-block;
-}
-
-.badge-mini.open {
-  background: var(--color-status-red-bg);
-  color: var(--color-status-red-fg);
-}
-
-.badge-mini.ack {
-  background: var(--color-status-amber-bg);
-  color: var(--color-status-amber-fg);
-}
-
-.badge-mini.in-prog {
-  background: var(--color-status-green-bg);
-  color: var(--color-status-green-fg);
 }
 
 .risk-card {
@@ -3702,31 +3486,6 @@ select.input-control {
 
   .risk-options {
     grid-template-columns: 1fr;
-  }
-
-  .input-picker-group {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .input-picker-group input,
-  .input-picker-group .input-control {
-    width: 100%;
-    min-width: 0;
-    box-sizing: border-box;
-  }
-
-  .btn-picker-trigger {
-    width: 100%;
-    justify-content: center;
-  }
-
-  .picker-dropdown-menu {
-    left: 0;
-    right: 0;
-    width: 100%;
-    max-width: 100%;
-    box-sizing: border-box;
   }
 }
 
