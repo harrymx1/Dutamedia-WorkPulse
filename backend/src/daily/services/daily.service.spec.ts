@@ -1239,7 +1239,7 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
             },
           ],
         }),
-      ).rejects.toThrowError(/RED wajib mengaitkan tiket Blocker aktif/);
+      ).rejects.toThrowError(/RED wajib mengaitkan tiket Blocker penyebab hambatan/);
     });
 
     it('rejects RED commitment when linked blocker is already RESOLVED/inactive (DEC-020)', async () => {
@@ -1875,8 +1875,9 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
         weight: 'HIGH',
         priorityLevel: 'HIGH',
         projectCode: 'PRJ-01',
-        linkedBlockerId: 'blk-prev-1',
-        suggestedRisk: CommitmentRisk.AMBER,
+        linkedBlockerId: null,
+        resolvingBlockerId: 'blk-prev-1',
+        suggestedRisk: CommitmentRisk.GREEN,
       });
     });
 
@@ -2176,6 +2177,235 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
             weightApprovalStatus: 'NOT_REQUIRED',
             isOvertimeClaim: false,
             overtimeApprovalStatus: null,
+          }),
+        }),
+      );
+    });
+  });
+
+  describe('Pemisahan Blocker Dikerjakan vs Penyebab Hambatan & 5 Batas Interaksi', () => {
+    it('keeps initialDailyStatus GREEN when only resolvingBlockerId is selected, and saves resolvingBlockerId separately in commitmentMeta', async () => {
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue(null);
+      mockPrisma.blockerTicket = {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'blk-work-1',
+          description: 'Bug cache Redis di staging',
+          status: 'IN_PROGRESS',
+          severity: 'HIGH',
+          raisedByUserId: 'usr-other',
+          assignedOwnerId: 'usr-1',
+        }),
+      };
+      mockPrisma.dailyAccountabilityRecord.create.mockResolvedValue({ id: 'rec-new-1' });
+      mockPrisma.commitment.create.mockResolvedValue({ id: 'cmt-new-1' });
+      mockPrisma.dailyAccountabilityRecord.findUniqueOrThrow.mockResolvedValue({
+        id: 'rec-new-1',
+        initialDailyStatus: DailyRiskStatus.GREEN,
+        orgContextSnapshot: {},
+        commitments: [],
+      });
+
+      await service.submitMorningCheckin('usr-1', {
+        workDate: '2026-10-28',
+        commitments: [
+          {
+            taskText: 'Perbaiki bug cache Redis pada tiket Blocker',
+            initialRisk: CommitmentRisk.GREEN,
+            resolvingBlockerId: 'blk-work-1',
+            noBeforeEvidenceDeclared: true,
+          },
+        ],
+      });
+
+      expect(mockPrisma.dailyAccountabilityRecord.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            initialDailyStatus: DailyRiskStatus.GREEN,
+            orgContextSnapshot: expect.objectContaining({
+              commitmentMeta: {
+                1: expect.objectContaining({
+                  resolvingBlockerId: 'blk-work-1',
+                  linkedBlockerId: null,
+                }),
+              },
+            }),
+          }),
+        }),
+      );
+    });
+
+    it('accepts PAUSED blocker as hindering blocker for RED commitment', async () => {
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue(null);
+      mockPrisma.blockerTicket = {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'blk-paused-1',
+          description: 'Menunggu jadwal maintenance vendor',
+          status: 'PAUSED',
+          severity: 'HIGH',
+          raisedByUserId: 'usr-1',
+          assignedOwnerId: 'usr-pic',
+        }),
+      };
+      mockPrisma.dailyAccountabilityRecord.create.mockResolvedValue({ id: 'rec-paused' });
+      mockPrisma.commitment.create.mockResolvedValue({ id: 'cmt-paused-1' });
+      mockPrisma.dailyAccountabilityRecord.findUniqueOrThrow.mockResolvedValue({
+        id: 'rec-paused',
+        initialDailyStatus: DailyRiskStatus.RED,
+        orgContextSnapshot: {},
+        commitments: [],
+      });
+
+      await expect(
+        service.submitMorningCheckin('usr-1', {
+          workDate: '2026-10-28',
+          commitments: [
+            {
+              taskText: 'Deploy patch pembayaran',
+              initialRisk: CommitmentRisk.RED,
+              linkedBlockerId: 'blk-paused-1',
+              knownBlockerNote: 'Vendor sedang jeda terjadwal',
+              noBeforeEvidenceDeclared: true,
+            },
+          ],
+        }),
+      ).resolves.toBeDefined();
+    });
+
+    it('rejects self-reported ticket in resolvingBlockerId when user is not assigned PIC', async () => {
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue(null);
+      mockPrisma.blockerTicket = {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'blk-self-1',
+          description: 'Tiket laporan sendiri',
+          status: 'OPEN',
+          severity: 'MEDIUM',
+          raisedByUserId: 'usr-1',
+          assignedOwnerId: 'usr-other',
+        }),
+      };
+
+      await expect(
+        service.submitMorningCheckin('usr-1', {
+          workDate: '2026-10-28',
+          commitments: [
+            {
+              taskText: 'Mencoba kerjakan tiket laporan sendiri',
+              initialRisk: CommitmentRisk.GREEN,
+              resolvingBlockerId: 'blk-self-1',
+            },
+          ],
+        }),
+      ).rejects.toThrowError(/Anda laporkan sendiri/);
+    });
+
+    it('rejects duplicate resolvingBlockerId across morning commitment slots', async () => {
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue(null);
+      mockPrisma.blockerTicket = {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'blk-dup-1',
+          description: 'Tiket sama',
+          status: 'IN_PROGRESS',
+          severity: 'HIGH',
+          raisedByUserId: 'usr-other',
+          assignedOwnerId: 'usr-1',
+        }),
+      };
+
+      await expect(
+        service.submitMorningCheckin('usr-1', {
+          workDate: '2026-10-28',
+          commitments: [
+            {
+              taskText: 'Slot 1 kerjakan tiket',
+              initialRisk: CommitmentRisk.GREEN,
+              resolvingBlockerId: 'blk-dup-1',
+              noBeforeEvidenceDeclared: true,
+            },
+            {
+              taskText: 'Slot 2 kerjakan tiket yang sama',
+              initialRisk: CommitmentRisk.GREEN,
+              resolvingBlockerId: 'blk-dup-1',
+              noBeforeEvidenceDeclared: true,
+            },
+          ],
+        }),
+      ).rejects.toThrowError(/tidak boleh dipilih sebagai Blocker yang Dikerjakan pada lebih dari 1 komitmen/);
+    });
+
+    it('saves eodHinderedByBlockerId separately without mutating morning linkedBlockerId or resolvingBlockerId', async () => {
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+        id: 'rec-eod-meta',
+        userId: 'usr-1',
+        workDate: new Date('2026-10-28'),
+        morningSubmittedAt: new Date('2026-10-28T01:30:00.000Z'),
+        eodSubmittedAt: null,
+        orgContextSnapshot: {
+          commitmentMeta: {
+            1: {
+              projectCode: 'PRJ-01',
+              linkedBlockerId: null,
+              resolvingBlockerId: 'blk-work-1',
+            },
+          },
+          additionalWorkMeta: {},
+        },
+        commitments: [
+          {
+            id: 'c-meta-1',
+            sequenceNo: 1,
+            taskText: 'Tuntaskan migrasi auth',
+            initialRisk: CommitmentRisk.GREEN,
+            weight: 'MEDIUM',
+            noBeforeEvidenceDeclared: true,
+            evidences: [],
+          },
+        ],
+        additionalWorks: [],
+      });
+      mockPrisma.blockerTicket = {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'blk-hinder-eod',
+          description: 'API pihak ketiga gangguan sore',
+          status: 'PAUSED',
+          severity: 'HIGH',
+        }),
+      };
+      mockPrisma.dailyAccountabilityRecord.findUniqueOrThrow.mockResolvedValue({
+        id: 'rec-eod-meta',
+        commitments: [],
+        additionalWorks: [],
+      });
+
+      await service.submitEodOutcome('usr-1', {
+        workDate: '2026-10-28',
+        finalDailyStatus: DailyRiskStatus.AMBER,
+        dailyRiskExplanation: 'Tertahan gangguan API sore hari',
+        commitmentOutcomes: [
+          {
+            commitmentId: 'c-meta-1',
+            outcome: CommitmentOutcome.PARTIALLY_COMPLETED,
+            continuation: ContinuationStatus.CONTINUE,
+            hinderedByBlockerId: 'blk-hinder-eod',
+            afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/202'],
+          },
+        ],
+      });
+
+      expect(mockPrisma.dailyAccountabilityRecord.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'rec-eod-meta', eodSubmittedAt: null },
+          data: expect.objectContaining({
+            orgContextSnapshot: expect.objectContaining({
+              commitmentMeta: {
+                1: expect.objectContaining({
+                  projectCode: 'PRJ-01',
+                  linkedBlockerId: null,
+                  resolvingBlockerId: 'blk-work-1',
+                  eodHinderedByBlockerId: 'blk-hinder-eod',
+                  eodHindranceUpdated: true,
+                }),
+              },
+            }),
           }),
         }),
       );

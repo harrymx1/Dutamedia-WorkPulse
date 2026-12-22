@@ -361,14 +361,16 @@ export class PointTargetCalculatorService {
   }
 
   /**
-   * Menghitung jumlah tugas unik milik karyawan pada bulan tertentu yang tertahan / tertaut tiket Blocker.
-   * Membantu atasan menilai capaian rapor secara adil tanpa pemotongan target otomatis yang rawan disalahgunakan.
+   * Menghitung jumlah tugas unik (chainRootId) dan hari kerja terdampak milik karyawan pada bulan tertentu
+   * yang benar-benar tertahan Blocker penghambat (belum selesai penuh).
+   * Tugas yang justru mengerjakan perbaikan Blocker (resolvingBlockerId / linkedBlockerId pada AW & Lembur)
+   * TIDAK PERNAH dihitung sebagai tugas tertahan.
    */
-  async countBlockedTasksForUsersInMonth(
+  async countBlockedImpactForUsersInMonth(
     userIds: string[],
     periodMonth: string,
-  ): Promise<Map<string, number>> {
-    const result = new Map<string, number>();
+  ): Promise<Map<string, { blockedTasksCount: number; blockedWorkdaysCount: number }>> {
+    const result = new Map<string, { blockedTasksCount: number; blockedWorkdaysCount: number }>();
     if (!userIds || userIds.length === 0) return result;
     const { firstDateStr, lastDateStr } = getMonthDateBounds(periodMonth);
     const firstDate = new Date(firstDateStr);
@@ -385,58 +387,88 @@ export class PointTargetCalculatorService {
       },
       select: {
         userId: true,
+        workDate: true,
         orgContextSnapshot: true,
         commitments: {
           select: {
             id: true,
             sequenceNo: true,
+            chainRootId: true,
+            outcome: true,
             blockers: { select: { id: true } },
           },
         },
         additionalWorks: {
           select: {
             id: true,
-            linkedBlockerId: true,
-          },
-        },
-        overtimeReports: {
-          select: {
-            id: true,
-            linkedBlockerId: true,
-            sourceCommitmentId: true,
-            sourceAdditionalWorkId: true,
+            chainRootId: true,
+            outcome: true,
           },
         },
       },
     });
 
-    const seenKeysByUser = new Map<string, Set<string>>();
+    const seenTasksByUser = new Map<string, Set<string>>();
+    const seenDaysByUser = new Map<string, Set<string>>();
+
     for (const r of records || []) {
       const uid = r.userId;
-      if (!seenKeysByUser.has(uid)) seenKeysByUser.set(uid, new Set<string>());
-      const seen = seenKeysByUser.get(uid)!;
-      const cmtMeta = (r.orgContextSnapshot as any)?.commitmentMeta || {};
+      if (!seenTasksByUser.has(uid)) seenTasksByUser.set(uid, new Set<string>());
+      if (!seenDaysByUser.has(uid)) seenDaysByUser.set(uid, new Set<string>());
+      const taskSet = seenTasksByUser.get(uid)!;
+      const daySet = seenDaysByUser.get(uid)!;
+
+      const snap = (r.orgContextSnapshot as any) || {};
+      const cmtMeta = snap.commitmentMeta || {};
+      const awMeta = snap.additionalWorkMeta || {};
+      const workDateIso = r.workDate
+        ? (r.workDate instanceof Date ? r.workDate : new Date(r.workDate))
+            .toISOString()
+            .split('T')[0]
+        : '';
 
       for (const c of r.commitments || []) {
-        const hasLinked =
-          (Array.isArray(c.blockers) && c.blockers.length > 0) ||
-          Boolean(cmtMeta[String(c.sequenceNo)]?.linkedBlockerId);
-        if (hasLinked) seen.add(`cmt:${c.id}`);
+        const meta = cmtMeta[String(c.sequenceNo)] || {};
+        const effectiveHinderedId = meta.eodHindranceUpdated
+          ? meta.eodHinderedByBlockerId || null
+          : meta.linkedBlockerId || c.blockers?.[0]?.id || null;
+        if (effectiveHinderedId && c.outcome !== 'COMPLETED') {
+          taskSet.add(`cmt:${c.chainRootId || c.id}`);
+          if (workDateIso) daySet.add(workDateIso);
+        }
       }
+
       for (const aw of r.additionalWorks || []) {
-        if (aw.linkedBlockerId) seen.add(`aw:${aw.id}`);
-      }
-      for (const ot of r.overtimeReports || []) {
-        if (ot.linkedBlockerId) {
-          if (ot.sourceCommitmentId) seen.add(`cmt:${ot.sourceCommitmentId}`);
-          else if (ot.sourceAdditionalWorkId) seen.add(`aw:${ot.sourceAdditionalWorkId}`);
-          else seen.add(`ot:${ot.id}`);
+        const meta = awMeta[String(aw.id)] || {};
+        const effectiveHinderedId = meta.eodHinderedByBlockerId || null;
+        if (effectiveHinderedId && aw.outcome !== 'COMPLETED') {
+          taskSet.add(`aw:${aw.chainRootId || aw.id}`);
+          if (workDateIso) daySet.add(workDateIso);
         }
       }
     }
 
-    for (const [uid, set] of seenKeysByUser.entries()) {
-      result.set(uid, set.size);
+    for (const [uid, taskSet] of seenTasksByUser.entries()) {
+      const daySet = seenDaysByUser.get(uid);
+      result.set(uid, {
+        blockedTasksCount: taskSet.size,
+        blockedWorkdaysCount: daySet ? daySet.size : 0,
+      });
+    }
+    return result;
+  }
+
+  /**
+   * Wrapper kompatibel mundur: mengembalikan jumlah tugas unik tertahan Blocker per karyawan.
+   */
+  async countBlockedTasksForUsersInMonth(
+    userIds: string[],
+    periodMonth: string,
+  ): Promise<Map<string, number>> {
+    const impact = await this.countBlockedImpactForUsersInMonth(userIds, periodMonth);
+    const result = new Map<string, number>();
+    for (const [uid, val] of impact.entries()) {
+      result.set(uid, val.blockedTasksCount);
     }
     return result;
   }

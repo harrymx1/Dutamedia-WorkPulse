@@ -1084,7 +1084,7 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
 
     await wrapper.find('[data-testid="btn-submit-morning"]').trigger('click');
     await new Promise((r) => setTimeout(r, 20));
-    expect(wrapper.text()).toContain('Komitmen berisiko RED wajib mengaitkan tiket Blocker aktif');
+    expect(wrapper.text()).toContain('Komitmen berisiko RED wajib mengaitkan tiket Blocker penyebab hambatan');
     expect(fetchMock).toHaveBeenCalledTimes(1); // Hanya GET /daily/today, tidak mengirim POST
   });
 
@@ -1720,6 +1720,18 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
               status: 'OPEN',
               description: '[CI Runner OOM] Build runner kehabisan memori saat minifikasi',
               projectCodeReference: 'WP-CORE',
+              raisedByUserId: 'usr-other',
+              assignedOwnerId: 'usr-pic',
+            },
+            {
+              id: 'blk-self-1',
+              code: '#BLK-SELF1',
+              severity: 'MEDIUM',
+              status: 'OPEN',
+              description: '[Laporan Sendiri] Tiket hambatan milik saya sendiri',
+              projectCodeReference: 'WP-CORE',
+              raisedByUserId: 'usr-test-ctx',
+              assignedOwnerId: 'usr-other-pic',
             },
           ],
           record: null,
@@ -1727,6 +1739,15 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
         },
       }),
     }));
+
+    const authStore = useAuthStore();
+    authStore.user = {
+      id: 'usr-test-ctx',
+      email: 'dev@dutamedia.com',
+      fullName: 'Aditya Nugroho',
+      role: 'EMPLOYEE',
+      status: 'ACTIVE',
+    } as any;
 
     await router.push('/daily/morning');
     await router.isReady();
@@ -1736,18 +1757,32 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     });
     await new Promise((resolve) => setTimeout(resolve, 30));
 
-    // Baris 3 kolom sejajar langsung tersedia saat risiko GREEN, tanpa tombol Pilih Blocker Aktif lama
+    // Baris 3 kolom sejajar langsung tersedia saat risiko GREEN dengan dropdown Blocker yang Dikerjakan
     const contextRow = wrapper.find('[data-testid="morning-context-row-0"]');
     expect(contextRow.exists()).toBe(true);
     expect(wrapper.find('[data-testid="resolve-blocker-picker-0"]').exists()).toBe(false);
-    expect(wrapper.findAll('[data-testid="hindered-blocker-select-0"]')).toHaveLength(1);
+    expect(wrapper.findAll('[data-testid="resolving-blocker-select-0"]')).toHaveLength(1);
     expect(wrapper.find('[data-testid="morning-blocker-link-helper-0"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="morning-blocker-link-helper-0"]').text()).toContain(
+      'Pilih Blocker di sini hanya jika perbaikan Blocker tersebut menjadi pekerjaan utama komitmen Anda',
+    );
+    expect(wrapper.find('[data-testid="morning-blocker-link-helper-0"]').text()).not.toContain(
+      'terhambat',
+    );
+    // Tiket laporan sendiri tidak muncul di dropdown Blocker yang Dikerjakan (atas)
+    const resolvingOptionValues = wrapper
+      .findAll('[data-testid="resolving-blocker-select-0"] option')
+      .map((o) => (o.element as HTMLOptionElement).value);
+    expect(resolvingOptionValues).toContain('blk-oom-1');
+    expect(resolvingOptionValues).not.toContain('blk-self-1');
+    // Saat GREEN, dropdown Tiket Blocker Penyebab Hambatan (bawah) belum tampil
+    expect(wrapper.findAll('[data-testid="hindered-blocker-select-0"]')).toHaveLength(0);
     // Helper teks harus berada di luar baris 3 kolom (langsung setelah context row)
     expect(contextRow.find('[data-testid="morning-blocker-link-helper-0"]').exists()).toBe(false);
 
-    // Pilih Blocker saat risiko GREEN -> tidak menimpa referenceLink dan tidak mengubah risiko menjadi AMBER
+    // Pilih Blocker yang Dikerjakan saat risiko GREEN -> tidak menimpa referenceLink dan tidak mengubah risiko menjadi AMBER
     await wrapper.find('[data-testid="input-ref-link-0"]').setValue('https://github.com/dutamedia/workpulse/pull/310');
-    await wrapper.find('[data-testid="hindered-blocker-select-0"]').setValue('blk-oom-1');
+    await wrapper.find('[data-testid="resolving-blocker-select-0"]').setValue('blk-oom-1');
 
     expect((wrapper.find('[data-testid="select-project-0"]').element as HTMLSelectElement).value).toBe('WP-CORE');
     expect((wrapper.find('[data-testid="input-ref-link-0"]').element as HTMLInputElement).value).toBe(
@@ -1755,9 +1790,20 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     );
     expect((wrapper.find('input[type="radio"][value="GREEN"]').element as HTMLInputElement).checked).toBe(true);
 
-    // Saat pindah ke YELLOW/RED, dropdown Blocker tetap hanya 1 (tidak diduplikasi di dalam kotak risiko)
+    // Saat pindah ke YELLOW/RED, dropdown Tiket Blocker Penyebab Hambatan tampil terpisah di bawah
     await wrapper.find('input[type="radio"][value="RED"]').setValue(true);
+    expect(wrapper.findAll('[data-testid="resolving-blocker-select-0"]')).toHaveLength(1);
     expect(wrapper.findAll('[data-testid="hindered-blocker-select-0"]')).toHaveLength(1);
-    expect(wrapper.findAll('[data-testid="morning-blocker-link-helper-0"]')).toHaveLength(1);
+    await wrapper.find('[data-testid="hindered-blocker-select-0"]').setValue('blk-self-1');
+    expect((wrapper.find('[data-testid="hindered-blocker-select-0"]').element as HTMLSelectElement).value).toBe(
+      'blk-self-1',
+    );
+
+    // Saat kembali ke GREEN, linkedBlockerId dibersihkan tanpa menghapus resolvingBlockerId
+    await wrapper.find('input[type="radio"][value="GREEN"]').setValue(true);
+    expect(wrapper.findAll('[data-testid="hindered-blocker-select-0"]')).toHaveLength(0);
+    expect((wrapper.find('[data-testid="resolving-blocker-select-0"]').element as HTMLSelectElement).value).toBe(
+      'blk-oom-1',
+    );
   });
 });

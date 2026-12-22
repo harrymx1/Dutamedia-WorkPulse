@@ -353,4 +353,113 @@ describe('OvertimeReportService (Pemisahan Laporan Lembur — DEC-020)', () => {
       'tidak dapat dihapus',
     );
   });
+
+  it('menolak CONTINUE_ADDITIONAL_WORK untuk alasan lupa catat pagi (MISSED_IN_PLANNING)', async () => {
+    mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+      id: 'rec-1',
+      eodSubmittedAt: new Date('2026-12-21T10:30:00.000Z'),
+      orgContextSnapshot: {},
+      commitments: [],
+      additionalWorks: [
+        {
+          id: 'aw-missed',
+          taskText: 'Tugas lupa dicatat pagi',
+          outcome: 'PARTIALLY_COMPLETED',
+          reason: 'MISSED_IN_PLANNING',
+          weight: WorkWeight.MEDIUM,
+          approvedWeight: null,
+          priorityLevel: TaskPriorityLevel.NORMAL,
+          chainRootId: 'aw-missed',
+        },
+      ],
+      overtimeReports: [],
+    });
+
+    await expect(
+      service.createOvertimeReport('usr-1', {
+        workDate: '2026-12-21',
+        reportType: OvertimeReportType.CONTINUE_ADDITIONAL_WORK,
+        sourceAdditionalWorkId: 'aw-missed',
+        startTime: '17:30',
+        endTime: '19:00',
+        outcome: OvertimeOutcome.COMPLETED,
+        overtimeNote: 'Mencoba klaim lembur untuk tugas lupa catat pagi.',
+        afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/88'],
+      } as any),
+    ).rejects.toThrow(/Terlewat Catat Pagi/);
+  });
+
+  it('CONTINUE_COMMITMENT menyalin resolvingBlockerId (bukan hindering linkedBlockerId)', async () => {
+    mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+      id: 'rec-1',
+      eodSubmittedAt: new Date('2026-12-21T10:30:00.000Z'),
+      orgContextSnapshot: {
+        commitmentMeta: {
+          1: {
+            linkedBlockerId: 'blk-hindering-only',
+            resolvingBlockerId: 'blk-resolving-1',
+          },
+        },
+      },
+      commitments: [
+        {
+          id: 'cmt-res-1',
+          sequenceNo: 1,
+          taskText: 'Selesaikan perbaikan Blocker malam',
+          outcome: 'PARTIALLY_COMPLETED',
+          weight: WorkWeight.HIGH,
+          approvedWeight: null,
+          priorityLevel: TaskPriorityLevel.NORMAL,
+          chainRootId: 'cmt-res-1',
+        },
+      ],
+      additionalWorks: [],
+      overtimeReports: [],
+    });
+
+    const created = await service.createOvertimeReport('usr-1', {
+      workDate: '2026-12-21',
+      reportType: OvertimeReportType.CONTINUE_COMMITMENT,
+      sourceCommitmentId: 'cmt-res-1',
+      startTime: '18:00',
+      endTime: '20:00',
+      outcome: OvertimeOutcome.COMPLETED,
+      overtimeNote: 'Menyelesaikan perbaikan Blocker pada sesi lembur.',
+      afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/89'],
+    } as any);
+
+    expect(created.linkedBlockerId).toBe('blk-resolving-1');
+  });
+
+  it('NEW_OVERTIME_TASK menegakkan kuota maxSelfHighPriorityPerDay lintas Komitmen, AW, dan Lembur Baru', async () => {
+    mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+      id: 'rec-1',
+      eodSubmittedAt: new Date('2026-12-21T10:30:00.000Z'),
+      orgContextSnapshot: { commitmentMeta: {} },
+      commitments: [
+        { id: 'c-h1', sequenceNo: 1, priorityLevel: TaskPriorityLevel.HIGH },
+      ],
+      additionalWorks: [
+        { id: 'aw-h1', priorityLevel: TaskPriorityLevel.HIGH, reason: 'URGENT_REQUEST', linkedBlockerId: null },
+      ],
+      overtimeReports: [],
+    });
+
+    await expect(
+      service.createOvertimeReport('usr-1', {
+        workDate: '2026-12-21',
+        reportType: OvertimeReportType.NEW_OVERTIME_TASK,
+        taskText: 'Tugas lembur baru prioritas tinggi ke-3',
+        isOperationalIncident: false,
+        priorityLevel: TaskPriorityLevel.HIGH,
+        weight: WorkWeight.HIGH,
+        startTime: '18:00',
+        endTime: '20:00',
+        outcome: OvertimeOutcome.COMPLETED,
+        overtimeNote: 'Mencoba memilih Prioritas Tinggi melebihi kuota harian.',
+        noBeforeEvidenceDeclared: true,
+        afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/90'],
+      } as any),
+    ).rejects.toThrow(/Maksimal 2 tugas Prioritas Tinggi pilihan sendiri/);
+  });
 });

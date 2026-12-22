@@ -17,6 +17,11 @@ import {
   type WorkWeightKey,
 } from '../../utils/workWeight';
 import { useAuthStore } from '../../stores/auth';
+import { canAccessRoute } from '../../router/navigation';
+import {
+  formatHinderingBlockerOptionLabel,
+  sortHinderingBlockers,
+} from '../../utils/blockerOptionLabels';
 import { ref, computed, onMounted, watch } from 'vue';
 import { apiClient } from '../../api/client';
 import { formatTimeWib, formatDateSpanWib, formatDateWib, formatWeekdayDateWib } from '../../utils/dateTime';
@@ -61,6 +66,10 @@ interface ActiveBlockerSummary {
   severity: string;
   type?: string;
   status: string;
+  raisedByUserId?: string | null;
+  assignedOwnerId?: string | null;
+  isReporter?: boolean;
+  isAssignedOwner?: boolean;
 }
 
 interface CommitmentOutcomeItem {
@@ -68,6 +77,8 @@ interface CommitmentOutcomeItem {
   sequenceNo: number;
   taskText: string;
   initialRisk: string;
+  resolvingBlockerId: string;
+  hinderedByBlockerId: string;
   carryOverDaysCount: number;
   weight: WorkWeightKey;
   approvedWeight?: WorkWeightKey | null;
@@ -94,6 +105,8 @@ interface AdditionalWorkOutcomeItem {
   id: string;
   taskText: string;
   reason: string;
+  resolvingBlockerId: string;
+  hinderedByBlockerId: string;
   weight: WorkWeightKey;
   approvedWeight?: WorkWeightKey | null;
   weightApprovalStatus?: string;
@@ -138,6 +151,31 @@ const eodSubmittedAt = ref<string | null>(null);
 const activeLeave = ref<ActiveLeave | null>(null);
 const activeExemption = ref<ActiveExemption | null>(null);
 const myActiveBlockers = ref<ActiveBlockerSummary[]>([]);
+const activeBlockers = ref<ActiveBlockerSummary[]>([]);
+
+const canOpenBlockerQueue = computed(() =>
+  canAccessRoute('/blockers', authStore.user),
+);
+
+function isBlockerStillActive(blockerId?: string | null): boolean {
+  if (!blockerId) return false;
+  return activeBlockers.value.some((b) => b.id === blockerId);
+}
+
+function getHinderingBlockerOptionsForItem(resolvingBlockerId?: string | null) {
+  const base = sortHinderingBlockers(activeBlockers.value, authStore.user?.id);
+  return base.map((blk) => ({
+    ...blk,
+    label: formatHinderingBlockerOptionLabel(blk, authStore.user?.id),
+    disabled: Boolean(resolvingBlockerId && blk.id === resolvingBlockerId),
+  }));
+}
+
+function formatBlockerCodeBadge(blockerId?: string | null): string {
+  if (!blockerId) return '';
+  const blk = activeBlockers.value.find((b) => b.id === blockerId);
+  return blk ? blk.code : `#BLK-${blockerId.slice(0, 6).toUpperCase()}`;
+}
 
 const hasSubmittedEod = computed(() => {
   return eodSubmittedAt.value !== null && eodSubmittedAt.value !== '';
@@ -344,7 +382,13 @@ const requiresRiskExplanation = computed(
 
 const statusSuggestion = computed<{ status: 'GREEN' | 'AMBER' | 'RED'; reason: string } | null>(() => {
   const items = [...commitments.value, ...additionalWorks.value];
-  const hasCriticalBlocker = myActiveBlockers.value.some((b) => b.severity === 'CRITICAL');
+  const unresolvedHinderedSeverities = items
+    .filter((i) => i.outcome !== 'COMPLETED' && Boolean(i.hinderedByBlockerId))
+    .map((i) => activeBlockers.value.find((b) => b.id === i.hinderedByBlockerId)?.severity)
+    .filter(Boolean) as string[];
+  const hasCriticalBlocker =
+    myActiveBlockers.value.some((b) => b.severity === 'CRITICAL') ||
+    unresolvedHinderedSeverities.includes('CRITICAL');
   const hasUnresolvedIncident = additionalWorks.value.some(
     (w) => w.reason === 'OPERATIONAL_INCIDENT' && w.outcome !== 'COMPLETED',
   );
@@ -387,7 +431,10 @@ const statusSuggestion = computed<{ status: 'GREEN' | 'AMBER' | 'RED'; reason: s
     };
   }
 
-  if (myActiveBlockers.value.some((b) => b.severity === 'HIGH')) {
+  if (
+    myActiveBlockers.value.some((b) => b.severity === 'HIGH') ||
+    unresolvedHinderedSeverities.includes('HIGH')
+  ) {
     return {
       status: 'AMBER',
       reason: 'Terdapat blocker aktif dengan prioritas Tinggi (High).',
@@ -484,6 +531,7 @@ function saveLocalDraft(silent = false) {
       overtimeNote: string;
       isHolidayWorkClaim: boolean;
       holidayWorkNote: string;
+      hinderedByBlockerId: string;
     }
   > = {};
   for (const c of commitments.value) {
@@ -496,6 +544,7 @@ function saveLocalDraft(silent = false) {
       overtimeNote: c.overtimeNote,
       isHolidayWorkClaim: c.isHolidayWorkClaim,
       holidayWorkNote: c.holidayWorkNote,
+      hinderedByBlockerId: c.hinderedByBlockerId,
     };
   }
 
@@ -510,6 +559,7 @@ function saveLocalDraft(silent = false) {
       overtimeNote: string;
       isHolidayWorkClaim: boolean;
       holidayWorkNote: string;
+      hinderedByBlockerId: string;
     }
   > = {};
   for (const w of additionalWorks.value) {
@@ -522,6 +572,7 @@ function saveLocalDraft(silent = false) {
       overtimeNote: w.overtimeNote,
       isHolidayWorkClaim: w.isHolidayWorkClaim,
       holidayWorkNote: w.holidayWorkNote,
+      hinderedByBlockerId: w.hinderedByBlockerId,
     };
   }
 
@@ -580,6 +631,10 @@ function restoreLocalDraft() {
               : c.isHolidayWorkClaim,
           holidayWorkNote:
             typeof saved.holidayWorkNote === 'string' ? saved.holidayWorkNote : c.holidayWorkNote,
+          hinderedByBlockerId:
+            typeof saved.hinderedByBlockerId === 'string'
+              ? saved.hinderedByBlockerId
+              : c.hinderedByBlockerId,
         };
       });
     }
@@ -606,6 +661,10 @@ function restoreLocalDraft() {
               : w.isHolidayWorkClaim,
           holidayWorkNote:
             typeof saved.holidayWorkNote === 'string' ? saved.holidayWorkNote : w.holidayWorkNote,
+          hinderedByBlockerId:
+            typeof saved.hinderedByBlockerId === 'string'
+              ? saved.hinderedByBlockerId
+              : w.hinderedByBlockerId,
         };
       });
     }
@@ -689,6 +748,7 @@ async function loadTodayState() {
       activeLeave?: ActiveLeave | null;
       activeExemption?: ActiveExemption | null;
       myActiveBlockers?: ActiveBlockerSummary[];
+      activeBlockers?: ActiveBlockerSummary[];
     }>('/daily/today');
 
     const data = res.data;
@@ -718,6 +778,9 @@ async function loadTodayState() {
     myActiveBlockers.value = Array.isArray((data as any).myActiveBlockers)
       ? (data as any).myActiveBlockers
       : [];
+    activeBlockers.value = Array.isArray((data as any).activeBlockers)
+      ? (data as any).activeBlockers
+      : [];
     showMismatchConfirm.value = false;
 
     if (data.record) {
@@ -733,6 +796,8 @@ async function loadTodayState() {
           sequenceNo: c.sequenceNo,
           taskText: c.taskText,
           initialRisk: c.initialRisk,
+          resolvingBlockerId: c.resolvingBlockerId || '',
+          hinderedByBlockerId: c.eodHinderedByBlockerId || c.linkedBlockerId || '',
           carryOverDaysCount: c.carryOverDaysCount || 0,
           weight: normalizeWorkWeight(c.weight),
           approvedWeight: c.approvedWeight || null,
@@ -763,6 +828,8 @@ async function loadTodayState() {
           id: w.id,
           taskText: w.taskText,
           reason: w.reason,
+          resolvingBlockerId: w.linkedBlockerId || '',
+          hinderedByBlockerId: w.eodHinderedByBlockerId || '',
           weight: normalizeWorkWeight(w.weight),
           approvedWeight: w.approvedWeight || null,
           weightApprovalStatus: w.weightApprovalStatus || undefined,
@@ -908,6 +975,8 @@ async function submitEod(bypassMismatchConfirm = false) {
           afterEvidenceLinks: c.afterLinks.length > 0 ? c.afterLinks : undefined,
           isHolidayWorkClaim: isHol ? true : undefined,
           holidayWorkNote: isHol && c.holidayWorkNote.trim() ? c.holidayWorkNote.trim() : undefined,
+          hinderedByBlockerId:
+            c.outcome !== 'COMPLETED' ? c.hinderedByBlockerId.trim() || '' : undefined,
         };
       }),
       additionalWorkOutcomes: additionalWorks.value.map((w) => {
@@ -934,6 +1003,8 @@ async function submitEod(bypassMismatchConfirm = false) {
           afterEvidenceLinks: w.afterLinks.length > 0 ? w.afterLinks : undefined,
           isHolidayWorkClaim: positive ? Boolean(isHol) : false,
           holidayWorkNote: isHol && w.holidayWorkNote.trim() ? w.holidayWorkNote.trim() : undefined,
+          hinderedByBlockerId:
+            w.outcome !== 'COMPLETED' ? w.hinderedByBlockerId.trim() || '' : undefined,
         };
       }),
       finalDailyStatus: finalDailyStatus.value, // DEC-003: Hak konfirmasi status GREEN dijamin bebas
@@ -1307,7 +1378,24 @@ onMounted(() => {
                 </div>
               </div>
 
-              <!-- If CANCELLED: Reason -->
+              <!-- Pengingat sadar-hak-akses saat Blocker yang Dikerjakan ditandai Selesai -->
+              <div
+                v-if="c.outcome === 'COMPLETED' && c.resolvingBlockerId && isBlockerStillActive(c.resolvingBlockerId)"
+                class="eod-blocker-reminder"
+                data-testid="eod-resolving-blocker-reminder"
+              >
+                <span v-if="canOpenBlockerQueue">
+                  Pengerjaan harian ditandai selesai, namun tiket Blocker terkait masih terbuka. Kirim solusi resmi di Antrean Blocker agar Pelapor dapat menutup tiket.
+                  <AccessLink :to="`/blockers?ticketId=${c.resolvingBlockerId}`" class="link-inline">
+                    Buka Tiket di Antrean Blocker &rarr;
+                  </AccessLink>
+                </span>
+                <span v-else>
+                  Pengerjaan harian ditandai selesai. Beri tahu PIC tiket Blocker terkait agar solusi resmi dikirim melalui Antrean Blocker.
+                </span>
+              </div>
+
+              <!-- If CANCELLED: Reason & optional hindering blocker -->
               <div v-if="c.outcome === 'CANCELLED'" class="conditional-box">
                 <label class="form-label">Alasan Pembatalan Tugas *</label>
                 <textarea
@@ -1318,6 +1406,29 @@ onMounted(() => {
                   :disabled="isFormLocked"
                   required
                 ></textarea>
+
+                <div class="mt-2 form-group">
+                  <label class="form-label">Tiket Blocker Penyebab Hambatan (Opsional)</label>
+                  <select
+                    v-model="c.hinderedByBlockerId"
+                    class="input-control"
+                    :disabled="isFormLocked"
+                    :data-testid="`eod-cmt-hindered-blocker-${c.sequenceNo}`"
+                  >
+                    <option value="">-- Tidak Terhambat Tiket Blocker --</option>
+                    <option
+                      v-for="blk in getHinderingBlockerOptionsForItem(c.resolvingBlockerId)"
+                      :key="blk.id"
+                      :value="blk.id"
+                      :disabled="blk.disabled"
+                    >
+                      {{ blk.label }}{{ blk.disabled ? ' (Blocker yang sedang dikerjakan)' : '' }}
+                    </option>
+                  </select>
+                  <p class="eod-blocker-hint">
+                    Pilih jika tugas ini belum tuntas atau dibatalkan karena tertahan tiket Blocker aktif (membebaskan pengurangan keterlambatan tugas berlanjut).
+                  </p>
+                </div>
               </div>
 
               <!-- If NOT COMPLETED or PARTIALLY: Continuation Decision (DEC-013) -->
@@ -1350,6 +1461,29 @@ onMounted(() => {
                     :disabled="isFormLocked"
                     :required="c.continuation === 'DO_NOT_CONTINUE'"
                   ></textarea>
+                </div>
+
+                <div class="mt-2 form-group">
+                  <label class="form-label">Tiket Blocker Penyebab Hambatan (Opsional)</label>
+                  <select
+                    v-model="c.hinderedByBlockerId"
+                    class="input-control"
+                    :disabled="isFormLocked"
+                    :data-testid="`eod-cmt-hindered-blocker-${c.sequenceNo}`"
+                  >
+                    <option value="">-- Tidak Terhambat Tiket Blocker --</option>
+                    <option
+                      v-for="blk in getHinderingBlockerOptionsForItem(c.resolvingBlockerId)"
+                      :key="blk.id"
+                      :value="blk.id"
+                      :disabled="blk.disabled"
+                    >
+                      {{ blk.label }}{{ blk.disabled ? ' (Blocker yang sedang dikerjakan)' : '' }}
+                    </option>
+                  </select>
+                  <p class="eod-blocker-hint">
+                    Pilih jika tugas ini belum tuntas atau dibatalkan karena tertahan tiket Blocker aktif (membebaskan pengurangan keterlambatan tugas berlanjut).
+                  </p>
                 </div>
               </div>
 
@@ -1459,6 +1593,19 @@ onMounted(() => {
               </div>
               <p class="summary-task-text">{{ c.taskText }}</p>
               <div
+                v-if="c.resolvingBlockerId || (c.outcome !== 'COMPLETED' && c.hinderedByBlockerId)"
+                class="summary-meta-grid"
+              >
+                <div v-if="c.resolvingBlockerId" class="summary-meta-row">
+                  <span class="summary-meta-label">Blocker Dikerjakan:</span>
+                  <span class="summary-meta-val">{{ formatBlockerCodeBadge(c.resolvingBlockerId) }}</span>
+                </div>
+                <div v-if="c.outcome !== 'COMPLETED' && c.hinderedByBlockerId" class="summary-meta-row">
+                  <span class="summary-meta-label">Terhambat Blocker:</span>
+                  <span class="summary-meta-val">{{ formatBlockerCodeBadge(c.hinderedByBlockerId) }}</span>
+                </div>
+              </div>
+              <div
                 v-if="c.outcome === 'PARTIALLY_COMPLETED' || c.outcome === 'NOT_COMPLETED' || c.outcome === 'CANCELLED'"
                 class="summary-meta-grid"
               >
@@ -1550,7 +1697,24 @@ onMounted(() => {
                 </div>
               </div>
 
-              <!-- If CANCELLED: Reason -->
+              <!-- Pengingat sadar-hak-akses saat Blocker yang Dikerjakan pada Pekerjaan Tambahan ditandai Selesai -->
+              <div
+                v-if="w.outcome === 'COMPLETED' && w.resolvingBlockerId && isBlockerStillActive(w.resolvingBlockerId)"
+                class="eod-blocker-reminder"
+                data-testid="eod-resolving-blocker-reminder"
+              >
+                <span v-if="canOpenBlockerQueue">
+                  Pengerjaan harian ditandai selesai, namun tiket Blocker terkait masih terbuka. Kirim solusi resmi di Antrean Blocker agar Pelapor dapat menutup tiket.
+                  <AccessLink :to="`/blockers?ticketId=${w.resolvingBlockerId}`" class="link-inline">
+                    Buka Tiket di Antrean Blocker &rarr;
+                  </AccessLink>
+                </span>
+                <span v-else>
+                  Pengerjaan harian ditandai selesai. Beri tahu PIC tiket Blocker terkait agar solusi resmi dikirim melalui Antrean Blocker.
+                </span>
+              </div>
+
+              <!-- If CANCELLED: Reason & optional hindering blocker -->
               <div v-if="w.outcome === 'CANCELLED'" class="conditional-box">
                 <label class="form-label">Alasan Pembatalan Pekerjaan Tambahan *</label>
                 <textarea
@@ -1561,6 +1725,29 @@ onMounted(() => {
                   :disabled="isFormLocked"
                   required
                 ></textarea>
+
+                <div class="mt-2 form-group">
+                  <label class="form-label">Tiket Blocker Penyebab Hambatan (Opsional)</label>
+                  <select
+                    v-model="w.hinderedByBlockerId"
+                    class="input-control"
+                    :disabled="isFormLocked"
+                    :data-testid="`eod-aw-hindered-blocker-${w.id}`"
+                  >
+                    <option value="">-- Tidak Terhambat Tiket Blocker --</option>
+                    <option
+                      v-for="blk in getHinderingBlockerOptionsForItem(w.resolvingBlockerId)"
+                      :key="blk.id"
+                      :value="blk.id"
+                      :disabled="blk.disabled"
+                    >
+                      {{ blk.label }}{{ blk.disabled ? ' (Blocker yang sedang dikerjakan)' : '' }}
+                    </option>
+                  </select>
+                  <p class="eod-blocker-hint">
+                    Pilih jika tugas ini belum tuntas atau dibatalkan karena tertahan tiket Blocker aktif (membebaskan pengurangan keterlambatan tugas berlanjut).
+                  </p>
+                </div>
               </div>
 
               <!-- If NOT COMPLETED or PARTIALLY: Continuation Decision -->
@@ -1593,6 +1780,29 @@ onMounted(() => {
                     :disabled="isFormLocked"
                     :required="w.continuation === 'DO_NOT_CONTINUE'"
                   ></textarea>
+                </div>
+
+                <div class="mt-2 form-group">
+                  <label class="form-label">Tiket Blocker Penyebab Hambatan (Opsional)</label>
+                  <select
+                    v-model="w.hinderedByBlockerId"
+                    class="input-control"
+                    :disabled="isFormLocked"
+                    :data-testid="`eod-aw-hindered-blocker-${w.id}`"
+                  >
+                    <option value="">-- Tidak Terhambat Tiket Blocker --</option>
+                    <option
+                      v-for="blk in getHinderingBlockerOptionsForItem(w.resolvingBlockerId)"
+                      :key="blk.id"
+                      :value="blk.id"
+                      :disabled="blk.disabled"
+                    >
+                      {{ blk.label }}{{ blk.disabled ? ' (Blocker yang sedang dikerjakan)' : '' }}
+                    </option>
+                  </select>
+                  <p class="eod-blocker-hint">
+                    Pilih jika tugas ini belum tuntas atau dibatalkan karena tertahan tiket Blocker aktif (membebaskan pengurangan keterlambatan tugas berlanjut).
+                  </p>
                 </div>
               </div>
 
@@ -1684,6 +1894,19 @@ onMounted(() => {
                 </span>
               </div>
               <p class="summary-task-text">{{ w.taskText }}</p>
+              <div
+                v-if="w.resolvingBlockerId || (w.outcome !== 'COMPLETED' && w.hinderedByBlockerId)"
+                class="summary-meta-grid"
+              >
+                <div v-if="w.resolvingBlockerId" class="summary-meta-row">
+                  <span class="summary-meta-label">Blocker Dikerjakan:</span>
+                  <span class="summary-meta-val">{{ formatBlockerCodeBadge(w.resolvingBlockerId) }}</span>
+                </div>
+                <div v-if="w.outcome !== 'COMPLETED' && w.hinderedByBlockerId" class="summary-meta-row">
+                  <span class="summary-meta-label">Terhambat Blocker:</span>
+                  <span class="summary-meta-val">{{ formatBlockerCodeBadge(w.hinderedByBlockerId) }}</span>
+                </div>
+              </div>
               <div
                 v-if="w.outcome === 'PARTIALLY_COMPLETED' || w.outcome === 'NOT_COMPLETED' || w.outcome === 'CANCELLED'"
                 class="summary-meta-grid"
@@ -3263,6 +3486,30 @@ textarea.input-control {
   background: #ede9fe;
   color: #5b21b6;
   border: 1px solid #c4b5fd;
+}
+
+.eod-blocker-hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  line-height: 1.4;
+}
+
+.eod-blocker-reminder {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border-strong);
+  font-size: 12.5px;
+  color: var(--color-text-primary);
+  line-height: 1.45;
+}
+
+.eod-blocker-reminder .link-inline {
+  color: var(--color-brand-primary);
+  font-weight: 700;
+  margin-left: 4px;
 }
 
 </style>

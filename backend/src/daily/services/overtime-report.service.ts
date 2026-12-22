@@ -490,12 +490,18 @@ export class OvertimeReportService {
               weight: c.approvedWeight || c.weight || WorkWeight.MEDIUM,
               priorityLevel: c.priorityLevel || TaskPriorityLevel.NORMAL,
               projectCode: cMeta.projectCode || null,
-              linkedBlockerId: cMeta.linkedBlockerId || null,
+              linkedBlockerId: cMeta.resolvingBlockerId || null,
             });
           }
         }
 
         for (const aw of rec.additionalWorks || []) {
+          if (
+            aw.reason === 'MISSED_IN_PLANNING' ||
+            aw.reason === 'MORNING_CUTOFF_MISSED'
+          ) {
+            continue;
+          }
           if (
             (aw.outcome === 'PARTIALLY_COMPLETED' || aw.outcome === 'NOT_COMPLETED') &&
             !reportedAwIds.has(aw.id)
@@ -556,13 +562,15 @@ export class OvertimeReportService {
         ? (this.prisma as any).blockerTicket.findMany({
             where: { status: { in: ACTIVE_BLOCKER_STATUSES } },
             orderBy: { raisedAt: 'desc' },
-            take: 40,
+            take: 100,
             select: {
               id: true,
               severity: true,
               status: true,
               description: true,
               projectCodeReference: true,
+              raisedByUserId: true,
+              assignedOwnerId: true,
             },
           })
         : Promise.resolve([]),
@@ -575,6 +583,80 @@ export class OvertimeReportService {
       }
     }
 
+    const activeBlockerSeverityMap = new Map<string, string>();
+    for (const b of blockers || []) {
+      if (b?.id) activeBlockerSeverityMap.set(b.id, String(b.severity || ''));
+    }
+
+    // Hitung pemakaian kuota Prioritas Tinggi mandiri pada tanggal terpilih
+    let selfHighPriorityUsed = 0;
+    const usedResolvingBlockerIds: string[] = [];
+    if (selectedStatus.isEligible && (this.prisma as any).dailyAccountabilityRecord?.findUnique) {
+      const selectedRec: any = await (this.prisma as any).dailyAccountabilityRecord.findUnique({
+        where: { userId_workDate: { userId, workDate: selectedDateObj } },
+        select: {
+          orgContextSnapshot: true,
+          commitments: {
+            select: {
+              sequenceNo: true,
+              priorityLevel: true,
+              blockers: { select: { severity: true } },
+            },
+          },
+          additionalWorks: {
+            select: {
+              reason: true,
+              priorityLevel: true,
+              linkedBlockerId: true,
+              linkedBlocker: { select: { severity: true } },
+            },
+          },
+          overtimeReports: {
+            select: {
+              reportType: true,
+              priorityLevel: true,
+              isOperationalIncident: true,
+              linkedBlockerId: true,
+              linkedBlocker: { select: { severity: true } },
+            },
+          },
+        },
+      });
+      if (selectedRec) {
+        const sSnap = (selectedRec.orgContextSnapshot as any) || {};
+        const cMetaMap = sSnap.commitmentMeta || {};
+        for (const c of selectedRec.commitments || []) {
+          const cm = cMetaMap[String(c.sequenceNo)] || {};
+          if (cm.resolvingBlockerId) usedResolvingBlockerIds.push(cm.resolvingBlockerId);
+          if (c.priorityLevel !== TaskPriorityLevel.HIGH) continue;
+          const hasCritDirect = Array.isArray(c.blockers)
+            ? c.blockers.some((b: any) => b?.severity === 'CRITICAL')
+            : false;
+          const hasCritMeta =
+            activeBlockerSeverityMap.get(cm.linkedBlockerId) === 'CRITICAL' ||
+            activeBlockerSeverityMap.get(cm.resolvingBlockerId) === 'CRITICAL';
+          if (!hasCritDirect && !hasCritMeta) selfHighPriorityUsed += 1;
+        }
+        for (const aw of selectedRec.additionalWorks || []) {
+          if (aw.linkedBlockerId) usedResolvingBlockerIds.push(aw.linkedBlockerId);
+          if (aw.priorityLevel !== TaskPriorityLevel.HIGH) continue;
+          if (aw.reason === 'NEWLY_ASSIGNED' || aw.reason === 'OPERATIONAL_INCIDENT') continue;
+          if (aw.linkedBlocker?.severity === 'CRITICAL') continue;
+          selfHighPriorityUsed += 1;
+        }
+        for (const ot of selectedRec.overtimeReports || []) {
+          if (ot.reportType === OvertimeReportType.NEW_OVERTIME_TASK && ot.linkedBlockerId) {
+            usedResolvingBlockerIds.push(ot.linkedBlockerId);
+          }
+          if (ot.reportType !== OvertimeReportType.NEW_OVERTIME_TASK) continue;
+          if (ot.priorityLevel !== TaskPriorityLevel.HIGH) continue;
+          if (ot.isOperationalIncident) continue;
+          if (ot.linkedBlocker?.severity === 'CRITICAL') continue;
+          selfHighPriorityUsed += 1;
+        }
+      }
+    }
+
     return {
       todayStr,
       selectedWorkDate: selectedStatus.workDate,
@@ -583,6 +665,8 @@ export class OvertimeReportService {
       continuableTasks,
       submittedReports,
       recentReports,
+      selfHighPriorityUsed,
+      usedResolvingBlockerIds: Array.from(new Set(usedResolvingBlockerIds)),
       availableProjects: Array.from(projMap.entries()).map(([projectCode, projectName]) => ({
         projectCode,
         projectName,
@@ -594,6 +678,10 @@ export class OvertimeReportService {
         status: b.status,
         description: b.description,
         projectCodeReference: b.projectCodeReference || null,
+        raisedByUserId: b.raisedByUserId || null,
+        assignedOwnerId: b.assignedOwnerId || null,
+        isReporter: Boolean(b.raisedByUserId && b.raisedByUserId === userId),
+        isAssignedOwner: Boolean(b.assignedOwnerId && b.assignedOwnerId === userId),
       })),
       division: activeOrg?.function || 'Engineering',
       pointSystem: {
@@ -768,6 +856,17 @@ export class OvertimeReportService {
           statusCode: HttpStatus.NOT_FOUND,
         });
       }
+      if (
+        src.reason === 'MISSED_IN_PLANNING' ||
+        src.reason === 'MORNING_CUTOFF_MISSED'
+      ) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Pekerjaan dengan alasan Terlewat Catat Pagi atau Komitmen Pagi Terlewat tidak dapat diajukan sebagai klaim lembur.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
       if (src.outcome !== 'PARTIALLY_COMPLETED' && src.outcome !== 'NOT_COMPLETED') {
         throw new AppException({
           code: ErrorCode.VALIDATION_FAILED,
@@ -792,7 +891,7 @@ export class OvertimeReportService {
       chainRootId = src.chainRootId || src.id;
       taskText = src.taskText;
       projectCode = cMeta.projectCode || null;
-      linkedBlockerId = cMeta.linkedBlockerId || null;
+      linkedBlockerId = cMeta.resolvingBlockerId || null;
       weight = src.approvedWeight || src.weight || WorkWeight.MEDIUM;
       priorityLevel = src.priorityLevel || TaskPriorityLevel.NORMAL;
       noBeforeEvidenceDeclared = Boolean(src.noBeforeEvidenceDeclared);
@@ -818,6 +917,17 @@ export class OvertimeReportService {
           code: ErrorCode.RESOURCE_NOT_FOUND,
           message: 'Pekerjaan Tambahan sumber tidak ditemukan pada tanggal tersebut.',
           statusCode: HttpStatus.NOT_FOUND,
+        });
+      }
+      if (
+        src.reason === 'MISSED_IN_PLANNING' ||
+        src.reason === 'MORNING_CUTOFF_MISSED'
+      ) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Pekerjaan dengan alasan Terlewat Catat Pagi atau Komitmen Pagi Terlewat tidak dapat diajukan sebagai klaim lembur.',
+          statusCode: HttpStatus.BAD_REQUEST,
         });
       }
       if (src.outcome !== 'PARTIALLY_COMPLETED' && src.outcome !== 'NOT_COMPLETED') {
@@ -880,6 +990,125 @@ export class OvertimeReportService {
       if (isOperationalIncident) {
         priorityLevel = TaskPriorityLevel.HIGH;
       }
+
+      let isCriticalBlocker = false;
+      if (linkedBlockerId) {
+        if ((this.prisma as any).blockerTicket?.findUnique) {
+          const blk = await (this.prisma as any).blockerTicket.findUnique({
+            where: { id: linkedBlockerId },
+            select: {
+              id: true,
+              status: true,
+              severity: true,
+              raisedByUserId: true,
+              assignedOwnerId: true,
+            },
+          });
+          if (!blk || !ACTIVE_BLOCKER_STATUSES.includes(blk.status)) {
+            throw new AppException({
+              code: ErrorCode.VALIDATION_FAILED,
+              message:
+                'Tiket Blocker yang dipilih pada Tugas Lembur Baru tidak ditemukan atau sudah tidak aktif.',
+              statusCode: HttpStatus.BAD_REQUEST,
+            });
+          }
+          if (
+            blk.raisedByUserId &&
+            blk.raisedByUserId === userId &&
+            blk.assignedOwnerId !== userId
+          ) {
+            throw new AppException({
+              code: ErrorCode.VALIDATION_FAILED,
+              message:
+                'Tiket Blocker yang Anda laporkan sendiri tidak dapat dipilih sebagai Blocker yang Dikerjakan.',
+              statusCode: HttpStatus.BAD_REQUEST,
+            });
+          }
+          isCriticalBlocker = blk.severity === 'CRITICAL';
+        }
+
+        const cMetaMap = snap.commitmentMeta || {};
+        const usedInCommit = Object.values(cMetaMap).some(
+          (m: any) => m?.resolvingBlockerId === linkedBlockerId,
+        );
+        const usedInAw = (record.additionalWorks || []).some(
+          (aw: any) => aw.linkedBlockerId === linkedBlockerId,
+        );
+        const usedInOt = (record.overtimeReports || []).some(
+          (ot: any) =>
+            ot.reportType === OvertimeReportType.NEW_OVERTIME_TASK &&
+            ot.linkedBlockerId === linkedBlockerId,
+        );
+        if (usedInCommit || usedInAw || usedInOt) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message:
+              'Tiket Blocker ini sudah tercatat sebagai Blocker yang Dikerjakan pada tugas lain di tanggal kerja yang sama. Gunakan fitur Lanjutkan Tugas Hari Ini bila melanjutkan tugas tersebut.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+      }
+
+      if (
+        priorityLevel === TaskPriorityLevel.HIGH &&
+        !isOperationalIncident &&
+        !isCriticalBlocker
+      ) {
+        const maxSelfHigh = Number(pointCfg.maxSelfHighPriorityPerDay ?? 2);
+        const cMetaMap = snap.commitmentMeta || {};
+        let usedSelfHigh = 0;
+
+        for (const c of record.commitments || []) {
+          if (c.priorityLevel !== TaskPriorityLevel.HIGH) continue;
+          const cm = cMetaMap[String(c.sequenceNo)] || {};
+          const ids = [cm.linkedBlockerId, cm.resolvingBlockerId].filter(Boolean);
+          let crit = false;
+          if (ids.length > 0 && (this.prisma as any).blockerTicket?.findFirst) {
+            const hit = await (this.prisma as any).blockerTicket.findFirst({
+              where: { id: { in: ids }, severity: 'CRITICAL' },
+              select: { id: true },
+            });
+            crit = Boolean(hit);
+          }
+          if (!crit) usedSelfHigh += 1;
+        }
+        for (const aw of record.additionalWorks || []) {
+          if (aw.priorityLevel !== TaskPriorityLevel.HIGH) continue;
+          if (aw.reason === 'NEWLY_ASSIGNED' || aw.reason === 'OPERATIONAL_INCIDENT') continue;
+          let crit = false;
+          if (aw.linkedBlockerId && (this.prisma as any).blockerTicket?.findUnique) {
+            const blk = await (this.prisma as any).blockerTicket.findUnique({
+              where: { id: aw.linkedBlockerId },
+              select: { severity: true },
+            });
+            crit = blk?.severity === 'CRITICAL';
+          }
+          if (!crit) usedSelfHigh += 1;
+        }
+        for (const ot of record.overtimeReports || []) {
+          if (ot.reportType !== OvertimeReportType.NEW_OVERTIME_TASK) continue;
+          if (ot.priorityLevel !== TaskPriorityLevel.HIGH) continue;
+          if (ot.isOperationalIncident) continue;
+          let crit = false;
+          if (ot.linkedBlockerId && (this.prisma as any).blockerTicket?.findUnique) {
+            const blk = await (this.prisma as any).blockerTicket.findUnique({
+              where: { id: ot.linkedBlockerId },
+              select: { severity: true },
+            });
+            crit = blk?.severity === 'CRITICAL';
+          }
+          if (!crit) usedSelfHigh += 1;
+        }
+
+        if (usedSelfHigh + 1 > maxSelfHigh) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: `Maksimal ${maxSelfHigh} tugas Prioritas Tinggi pilihan sendiri per hari telah tercapai (Perbaikan Error / Bug Kritis dan Blocker Critical dikecualikan).`,
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+      }
+
       noBeforeEvidenceDeclared = Boolean(dto.noBeforeEvidenceDeclared);
       if (dto.outcome !== OvertimeOutcome.UNRESOLVED_ATTEMPT) {
         weightApprovalStatus = PointApprovalStatus.PENDING;

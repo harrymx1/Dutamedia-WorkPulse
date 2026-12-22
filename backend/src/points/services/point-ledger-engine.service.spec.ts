@@ -940,5 +940,191 @@ describe('PointLedgerEngineService (Fase 3.3)', () => {
       expect(reversals[1].pointsDelta).toBe(14);
       expect(reversals[1].reasonNote).toContain('sebelumnya +6 poin → baru +20 poin (Selesai · Bobot High)');
     });
+
+    it('menegakkan K-07 anti-dobel dua arah sambil mempertahankan bonus lintas divisi +5 dan mencatat APPROVED 0 (bukan REJECTED)', async () => {
+      clockMock.now.mockReturnValue(new Date('2026-12-18T03:00:00.000Z'));
+      prismaMock.blockerTicket = {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'blk-k07-cross',
+          severity: BlockerSeverity.MEDIUM, // rawBase = 12
+          status: BlockerStatus.IN_PROGRESS,
+          raisedByUserId: 'emp-ops',
+          assignedOwnerId: 'pic-1',
+          raisedAt: new Date('2026-12-18T02:00:00.000Z'), // 1 jam -> tepat waktu
+          slaClockMode: SlaClockMode.BUSINESS_HOURS,
+          pauseLogs: [],
+          projectCodeReference: 'WP-CORE',
+        }),
+      };
+      prismaMock.organizationalAssignment.findFirst
+        .mockResolvedValueOnce({ function: CanonicalFunction.OperationsInfrastructure }) // reporter
+        .mockResolvedValueOnce({ function: CanonicalFunction.Engineering }); // supporter (beda divisi)
+      prismaMock.commitment = {
+        findMany: vi.fn().mockResolvedValue([]),
+      };
+      prismaMock.additionalWork = {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'aw-k07-1', linkedBlockerId: 'blk-k07-cross', dailyRecord: { userId: 'supporter-1' } },
+        ]),
+      };
+      prismaMock.overtimeReport = {
+        findMany: vi.fn().mockResolvedValue([]),
+      };
+      // Sudah pernah mendapat +10 poin dasar dari AW yang mengerjakan tiket blk-k07-cross
+      prismaMock.pointLedgerEntry.findMany.mockImplementation(async ({ where }: any) => {
+        if (where?.sourceType === PointSourceType.CORRECTION_REVERSAL) return [];
+        if (where?.sourceEntityType === 'blocker_tickets') return [];
+        return [
+          {
+            id: 'le-aw-base',
+            userId: 'supporter-1',
+            sourceType: PointSourceType.OUTPUT_BASE,
+            sourceEntityType: 'additional_works',
+            sourceEntityId: 'aw-k07-1',
+            pointsDelta: 10,
+            status: PointLedgerStatus.APPROVED,
+          },
+        ];
+      });
+
+      const supportRes = await service.awardBlockerSupportPoints({
+        blockerId: 'blk-k07-cross',
+        supportId: 'sup-1',
+        supporterUserId: 'supporter-1',
+        decision: 'RESOLVE_AND_CLOSE',
+        actorUserId: 'emp-ops',
+      });
+      // earnedBase 12 - taskBaseAlreadyEarned 10 = netBase 2, + crossDivBonus 5 = 7
+      expect(supportRes?.awardedPoints).toBe(7);
+
+      // Uji settleOrReconcileTaskEntry: ada entri PENDING_MANAGER_REVIEW dari EOD, lalu saat atasan menyetujui
+      // targetDelta menjadi 0 karena Blocker Resolve sudah mencairkan 12 poin -> status APPROVED (0 poin), bukan REJECTED
+      prismaMock._ledgerStore.length = 0;
+      prismaMock._ledgerStore.push({
+        id: 'le-pending-k07',
+        idempotencyKey: 'task-base:commitments:c-zero-k07',
+        userId: 'supporter-1',
+        sourceType: PointSourceType.OUTPUT_BASE,
+        sourceEntityType: 'commitments',
+        sourceEntityId: 'c-zero-k07',
+        pointsDelta: 10,
+        status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
+        reasonNote: 'Hasil komitmen EOD menunggu pemeriksaan',
+      });
+      prismaMock.pointLedgerEntry.findUnique.mockImplementation(async ({ where }: any) => {
+        return prismaMock._ledgerStore.find((e: any) => e.idempotencyKey === where?.idempotencyKey) || null;
+      });
+      prismaMock.dailyAccountabilityRecord = {
+        findMany: vi.fn().mockResolvedValue([]),
+      };
+      prismaMock.commitment = {
+        ...prismaMock.commitment,
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'c-zero-k07',
+          sequenceNo: 1,
+          taskText: 'Selesaikan Blocker yang poin dasarnya sudah diterima penuh',
+          weight: WorkWeight.MEDIUM,
+          approvedWeight: WorkWeight.MEDIUM,
+          weightApprovalStatus: PointApprovalStatus.PENDING,
+          priorityLevel: TaskPriorityLevel.NORMAL,
+          carryOverDaysCount: 0,
+          chainRootId: 'c-zero-k07',
+          outcome: CommitmentOutcome.COMPLETED,
+          isOvertimeClaim: false,
+          isHolidayWorkClaim: false,
+          blockers: [],
+          dailyRecord: {
+            id: 'rec-zero-k07',
+            userId: 'supporter-1',
+            workDate: new Date('2026-12-18'),
+            orgContextSnapshot: { commitmentMeta: { 1: { resolvingBlockerId: 'blk-k07-cross' } } },
+          },
+        }),
+        update: vi.fn().mockResolvedValue({}),
+      };
+      // Sudah mendapat 12 poin dari Blocker Resolve
+      prismaMock.pointLedgerEntry.findMany.mockImplementation(async ({ where }: any) => {
+        if (where?.sourceType === PointSourceType.CORRECTION_REVERSAL) return [];
+        if (where?.sourceEntityType === 'blocker_tickets') {
+          return [
+            {
+              id: 'le-blk-12',
+              userId: 'supporter-1',
+              sourceType: PointSourceType.BLOCKER_SUPPORT,
+              sourceEntityType: 'blocker_tickets',
+              sourceEntityId: 'blk-k07-cross',
+              pointsDelta: 12,
+              reasonCategory: 'BLOCKER_SUPPORT_RESOLVE',
+              status: PointLedgerStatus.APPROVED,
+            },
+          ];
+        }
+        return [];
+      });
+
+      await service.settleTaskReviewDecision({
+        entityType: 'commitments',
+        entityId: 'c-zero-k07',
+        reviewerUserId: 'mgr-1',
+        weightDecision: 'APPROVE',
+      });
+
+      const zeroBaseEntry = prismaMock._ledgerStore.find(
+        (e: any) => e.idempotencyKey === 'task-base:commitments:c-zero-k07',
+      );
+      expect(zeroBaseEntry?.status).toBe(PointLedgerStatus.APPROVED);
+      expect(zeroBaseEntry?.pointsDelta).toBe(0);
+      expect(zeroBaseEntry?.reasonNote).toContain('0 poin dasar tambahan');
+    });
+
+    it('menghitung rantai EOD Sebagian (+3 pending) dilanjutkan Laporan Lembur Tuntas (+7) secara akurat', async () => {
+      prismaMock.overtimeReport = {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'ot-chain-1',
+          userId: 'emp-1',
+          workDate: new Date('2026-12-18'),
+          reportType: 'CONTINUE_COMMITMENT',
+          sourceCommitmentId: 'c-chain-eod',
+          sourceAdditionalWorkId: null,
+          chainRootId: 'c-chain-eod',
+          weight: WorkWeight.MEDIUM, // 10 poin penuh; Sebagian H1 = +3, Tuntas lembur = +7
+          approvedWeight: null,
+          weightApprovalStatus: PointApprovalStatus.PENDING,
+          overtimeApprovalStatus: PointApprovalStatus.PENDING,
+          priorityLevel: TaskPriorityLevel.NORMAL,
+          outcome: 'COMPLETED',
+          linkedBlockerId: null,
+        }),
+      };
+      prismaMock.commitment = {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'c-chain-eod',
+          sequenceNo: 1,
+          carryOverDaysCount: 0,
+          dailyRecord: { orgContextSnapshot: { commitmentMeta: {} } },
+          blockers: [],
+        }),
+      };
+      // Entri EOD Sebagian (+3) masih berstatus PENDING_MANAGER_REVIEW
+      prismaMock.pointLedgerEntry.findMany.mockResolvedValue([
+        {
+          sourceEntityId: 'c-chain-eod',
+          sourceType: PointSourceType.OUTPUT_PARTIAL,
+          pointsDelta: 3,
+          status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
+        },
+      ]);
+
+      const otRes = await service.processOvertimeReportSubmitted('ot-chain-1');
+      expect(otRes?.basePointsDelta).toBe(7); // 10 - 3 pending = +7
+      const otBase = prismaMock._ledgerStore.find(
+        (e: any) => e.idempotencyKey === 'output:overtime_reports:ot-chain-1:OUTPUT_BASE',
+      );
+      expect(otBase?.pointsDelta).toBe(7);
+      const otBonus = prismaMock._ledgerStore.find(
+        (e: any) => e.idempotencyKey === 'overtime:overtime_reports:ot-chain-1',
+      );
+      expect(otBonus?.pointsDelta).toBe(5);
+    });
   });
 });

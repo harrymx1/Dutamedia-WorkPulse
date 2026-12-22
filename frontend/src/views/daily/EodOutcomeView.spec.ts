@@ -24,6 +24,7 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
         { path: '/profile', component: { template: '<div>Profile</div>' } },
         { path: '/corrections/eod', component: { template: '<div>EodCorrection</div>' } },
         { path: '/raise-blockers', component: { template: '<div>Raise</div>' } },
+        { path: '/blockers', component: { template: '<div>Blockers</div>' } },
       ],
     });
   });
@@ -1532,5 +1533,91 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
 
     await wrapperHol.find('input[name="outcome-c-hol-1"][value="NOT_COMPLETED"]').setValue();
     expect(wrapperHol.find('[data-testid="eod-commitment-time-claim-c-hol-1"]').exists()).toBe(false);
+  });
+
+  it('menampilkan dropdown Tiket Blocker Penyebab Hambatan pada status belum selesai/sebagian/dibatalkan dan pengingat RBAC saat COMPLETED pada resolvingBlockerId aktif', async () => {
+    const { useAuthStore } = await import('../../stores/auth');
+    const authStore = useAuthStore();
+    authStore.user = {
+      id: 'usr-emp-1',
+      email: 'dev@dutamedia.com',
+      fullName: 'Aditya Nugroho',
+      role: 'EMPLOYEE',
+      status: 'ACTIVE',
+      isCategoryOwner: false,
+      isTempReviewer: false,
+      isProjectOwner: false,
+    } as any;
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          workDate: '2026-12-22',
+          currentTime: '17:00',
+          cutoffTimings: { eodOnTimeCutoff: '18:00', eodLockCutoff: '21:00', isEodLocked: false },
+          activeBlockers: [
+            {
+              id: 'blk-active-1',
+              code: '#BLK-ACT1',
+              severity: 'HIGH',
+              status: 'IN_PROGRESS',
+              description: 'Gangguan staging server',
+              raisedByUserId: 'usr-other',
+              assignedOwnerId: 'usr-emp-1',
+            },
+          ],
+          record: {
+            id: 'rec-eod-blk',
+            commitments: [
+              {
+                id: 'c-blk-1',
+                sequenceNo: 1,
+                taskText: 'Perbaiki gangguan staging server',
+                initialRisk: 'GREEN',
+                weight: 'MEDIUM',
+                carryOverDaysCount: 0,
+                outcome: 'COMPLETED',
+                resolvingBlockerId: 'blk-active-1',
+                linkedBlockerId: null,
+                noBeforeEvidenceDeclared: true,
+              },
+            ],
+            additionalWorks: [],
+            eodSubmittedAt: null,
+          },
+        },
+      }),
+    }));
+
+    const wrapperEmp = mount(EodOutcomeView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    // Saat COMPLETED dengan resolvingBlockerId aktif: pengingat tampil, tanpa tautan /blockers untuk EMPLOYEE biasa
+    const empReminder = wrapperEmp.find('[data-testid="eod-resolving-blocker-reminder"]');
+    expect(empReminder.exists()).toBe(true);
+    expect(empReminder.find('a[href*="/blockers"]').exists()).toBe(false);
+
+    // Pindah ke PARTIALLY_COMPLETED -> dropdown Tiket Blocker Penyebab Hambatan muncul
+    await wrapperEmp.find('input[name="outcome-c-blk-1"][value="PARTIALLY_COMPLETED"]').setValue();
+    expect(wrapperEmp.find('[data-testid="eod-cmt-hindered-blocker-1"]').exists()).toBe(true);
+
+    // Pindah ke CANCELLED -> dropdown juga tetap tersedia
+    await wrapperEmp.find('input[name="outcome-c-blk-1"][value="CANCELLED"]').setValue();
+    expect(wrapperEmp.find('[data-testid="eod-cmt-hindered-blocker-1"]').exists()).toBe(true);
+
+    // Untuk Penanggung Jawab Kategori / atasan -> pengingat menyertakan tautan Antrean Blocker (/blockers)
+    authStore.user = {
+      ...authStore.user,
+      isCategoryOwner: true,
+    } as any;
+    await wrapperEmp.find('input[name="outcome-c-blk-1"][value="COMPLETED"]').setValue();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const ownerReminder = wrapperEmp.find('[data-testid="eod-resolving-blocker-reminder"]');
+    expect(ownerReminder.exists()).toBe(true);
+    expect(ownerReminder.find('a[href*="/blockers"]').exists()).toBe(true);
   });
 });

@@ -8,8 +8,14 @@ import DivisionWeightExamplesPanel from '../../components/DivisionWeightExamples
 import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
 import { ref, computed, onMounted, watch } from 'vue';
 import { apiClient } from '../../api/client';
+import { useAuthStore } from '../../stores/auth';
 import { formatDateSpanWib, formatDateWib } from '../../utils/dateTime';
 import { isInternStatus } from '../../utils/employmentStatus';
+import {
+  filterAndSortResolvingBlockers,
+  formatBlockerShortTitle,
+  formatResolvingBlockerOptionLabel,
+} from '../../utils/blockerOptionLabels';
 import {
   DEFAULT_POINT_SYSTEM_SUMMARY,
   WORK_WEIGHT_OPTIONS,
@@ -96,9 +102,14 @@ interface ActiveBlockerOption {
   severity: string;
   projectCodeReference: string | null;
   status: string;
+  raisedByUserId?: string | null;
+  assignedOwnerId?: string | null;
+  isReporter?: boolean;
+  isAssignedOwner?: boolean;
 }
 
 // State
+const authStore = useAuthStore();
 const loading = ref(false);
 const submitting = ref(false);
 const deleting = ref(false);
@@ -200,7 +211,10 @@ const maxSelfHighPriority = computed(
 
 const existingSelfHighUsed = computed(() => {
   const fromMorning = morningCommitments.value.filter(
-    (c) => c?.priorityLevel === 'HIGH' && !isCriticalBlockerId(c?.linkedBlockerId),
+    (c) =>
+      c?.priorityLevel === 'HIGH' &&
+      !isCriticalBlockerId(c?.linkedBlockerId) &&
+      !isCriticalBlockerId(c?.resolvingBlockerId),
   ).length;
   const fromAw = additionalWorks.value.filter(
     (aw) =>
@@ -211,6 +225,24 @@ const existingSelfHighUsed = computed(() => {
       !isCriticalBlockerId(aw.linkedBlockerId),
   ).length;
   return fromMorning + fromAw;
+});
+
+const resolvingBlockerOptions = computed(() => {
+  const base = filterAndSortResolvingBlockers(activeBlockers.value, authStore.user?.id);
+  const usedIds = new Set<string>();
+  for (const c of morningCommitments.value) {
+    if (c?.resolvingBlockerId) usedIds.add(c.resolvingBlockerId);
+  }
+  for (const aw of additionalWorks.value) {
+    if (aw.id !== editingWorkId.value && aw.linkedBlockerId) {
+      usedIds.add(aw.linkedBlockerId);
+    }
+  }
+  return base.map((blk) => ({
+    ...blk,
+    label: formatResolvingBlockerOptionLabel(blk, authStore.user?.id),
+    disabled: blk.id !== formLinkedBlockerId.value && usedIds.has(blk.id),
+  }));
 });
 
 const isSelfHighQuotaBlocked = computed(
@@ -239,14 +271,6 @@ function toggleHolidayWorkClaim() {
   formTimeClaimType.value = formTimeClaimType.value === 'HOLIDAY_WORK' ? 'NONE' : 'HOLIDAY_WORK';
 }
 
-function formatBlockerOptionTitle(description?: string | null): string {
-  const clean = (description || '').trim();
-  if (!clean) return 'Tanpa judul';
-  const bracketMatch = clean.match(/^\[([^\]]+)\]/);
-  const title = bracketMatch ? bracketMatch[1].trim() : clean;
-  return title.length > 75 ? `${title.slice(0, 72)}...` : title;
-}
-
 function handleLinkedBlockerChange() {
   const blk = activeBlockers.value.find((b) => b.id === formLinkedBlockerId.value);
   if (!blk) return;
@@ -254,7 +278,7 @@ function handleLinkedBlockerChange() {
     formProjectCode.value = blk.projectCodeReference;
   }
   if (!formTaskText.value.trim()) {
-    formTaskText.value = `Menyelesaikan kendala ${blk.code}: ${formatBlockerOptionTitle(blk.description)}`;
+    formTaskText.value = `Menyelesaikan kendala ${blk.code}: ${formatBlockerShortTitle(blk.description)}`;
   }
 }
 
@@ -891,7 +915,7 @@ onMounted(() => {
               </div>
 
               <div class="form-group">
-                <label for="select-additional-blocker" class="form-label">Tiket Blocker Aktif (Opsional)</label>
+                <label for="select-additional-blocker" class="form-label">Blocker yang Dikerjakan (Opsional)</label>
                 <select
                   id="select-additional-blocker"
                   v-model="formLinkedBlockerId"
@@ -900,13 +924,14 @@ onMounted(() => {
                   data-testid="select-additional-blocker"
                   @change="handleLinkedBlockerChange"
                 >
-                  <option value="">-- Tidak Terkait Blocker --</option>
+                  <option value="">-- Tidak Mengerjakan Blocker --</option>
                   <option
-                    v-for="blk in activeBlockers"
+                    v-for="blk in resolvingBlockerOptions"
                     :key="blk.id"
                     :value="blk.id"
+                    :disabled="blk.disabled"
                   >
-                    [{{ blk.code }} · {{ blk.severity }}] {{ formatBlockerOptionTitle(blk.description) }}
+                    {{ blk.label }}{{ blk.disabled ? ' (Sudah dipakai hari ini)' : '' }}
                   </option>
                   <option
                     v-if="formLinkedBlockerId && !activeBlockers.some((b) => b.id === formLinkedBlockerId)"
@@ -934,7 +959,7 @@ onMounted(() => {
               data-testid="aw-blocker-link-helper"
               style="margin: -6px 0 2px; font-size: 12px; color: var(--color-text-secondary, #5B6B65); line-height: 1.4;"
             >
-              Tautkan Blocker hanya jika tugas Anda terhambat kendala tersebut, atau jika perbaikan Blocker menjadi pekerjaan utama harian Anda. Penanganan Blocker biasa dan Beri Bantuan cukup dilakukan di Antrean Blocker.
+              Pilih Blocker di sini hanya jika perbaikan Blocker tersebut menjadi pekerjaan utama tugas tambahan Anda. Penanganan Blocker biasa dan Beri Bantuan cukup dilakukan di Antrean Blocker.
             </p>
 
             <!-- Ukuran Bobot & Tingkat Prioritas Pekerjaan (Fase 3.2) -->
@@ -1181,7 +1206,7 @@ onMounted(() => {
                       Klaim Kerja Tanggal Merah (+{{ pointSystem.holidayWorkBonusPoints }})
                     </span>
                     <span v-if="item.linkedBlockerId" class="badge badge-blocker-link">
-                      Blocker: #BLK-{{ item.linkedBlockerId.slice(0, 6).toUpperCase() }}
+                      Blocker Dikerjakan: #BLK-{{ item.linkedBlockerId.slice(0, 6).toUpperCase() }}
                     </span>
                     <span v-if="item.projectCode" class="badge badge-info" style="background: #E6F4EE; color: #00674D;">
                       Proyek: {{ item.projectCode }}

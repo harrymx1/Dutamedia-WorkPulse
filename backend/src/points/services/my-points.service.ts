@@ -318,11 +318,24 @@ export class MyPointsService {
       };
     });
 
-    const blockedMap =
-      typeof this.targetCalculator.countBlockedTasksForUsersInMonth === 'function'
-        ? await this.targetCalculator.countBlockedTasksForUsersInMonth([userId], periodMonth)
-        : new Map<string, number>();
-    const blockedTasksCount = blockedMap.get(userId) || 0;
+    let blockedTasksCount = 0;
+    let blockedWorkdaysCount = 0;
+    if (typeof (this.targetCalculator as any).countBlockedImpactForUsersInMonth === 'function') {
+      const impactMap = await (this.targetCalculator as any).countBlockedImpactForUsersInMonth(
+        [userId],
+        periodMonth,
+      );
+      const val = impactMap.get(userId);
+      blockedTasksCount = val?.blockedTasksCount || 0;
+      blockedWorkdaysCount = val?.blockedWorkdaysCount || 0;
+    } else if (typeof this.targetCalculator.countBlockedTasksForUsersInMonth === 'function') {
+      const blockedMap = await this.targetCalculator.countBlockedTasksForUsersInMonth(
+        [userId],
+        periodMonth,
+      );
+      blockedTasksCount = blockedMap.get(userId) || 0;
+      blockedWorkdaysCount = blockedTasksCount > 0 ? blockedTasksCount : 0;
+    }
 
     return {
       periodMonth,
@@ -352,6 +365,7 @@ export class MyPointsService {
           ? Number(closedSnapshot.activeWorkdays)
           : targetCalc.activeWorkdays,
         blockedTasksCount,
+        blockedWorkdaysCount,
       },
       pendingApproval: {
         pendingManagerCount,

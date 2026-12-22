@@ -195,4 +195,55 @@ describe('PointTargetCalculatorService (Fase 3.3)', () => {
     // Dari Kamis 2026-12-31 ke Selasa 2027-01-05 (1 Jan libur, 2-3 akhir pekan): 4 Jan (1), 5 Jan (2) -> 2 hari kerja
     expect(service.countWorkdaysAfter('2026-12-31', '2027-01-05', holidays)).toBe(2);
   });
+
+  it('countBlockedImpactForUsersInMonth: hanya menghitung tugas tertahan (bukan selesai & bukan resolving), dedup chainRootId, dan hitung hari kerja terdampak', async () => {
+    prismaMock.dailyAccountabilityRecord = {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          userId: 'u-1',
+          workDate: new Date('2026-12-01'),
+          orgContextSnapshot: {
+            commitmentMeta: {
+              1: { linkedBlockerId: 'blk-h1', resolvingBlockerId: null },
+              2: { linkedBlockerId: null, resolvingBlockerId: 'blk-res-1' }, // mengerjakan blocker -> tidak dihitung
+              3: { linkedBlockerId: 'blk-h2', resolvingBlockerId: null }, // COMPLETED -> tidak dihitung
+            },
+            additionalWorkMeta: {
+              'aw-res': {}, // AW hanya mengerjakan blocker -> tidak dihitung
+              'aw-hinder': { eodHinderedByBlockerId: 'blk-h3' }, // terhambat saat EOD -> dihitung
+            },
+          },
+          commitments: [
+            { id: 'c1', sequenceNo: 1, chainRootId: 'root-1', outcome: 'PARTIALLY_COMPLETED', blockers: [] },
+            { id: 'c2', sequenceNo: 2, chainRootId: 'root-2', outcome: 'PARTIALLY_COMPLETED', blockers: [] },
+            { id: 'c3', sequenceNo: 3, chainRootId: 'root-3', outcome: 'COMPLETED', blockers: [] },
+          ],
+          additionalWorks: [
+            { id: 'aw-res', chainRootId: 'aw-res', outcome: 'PARTIALLY_COMPLETED' },
+            { id: 'aw-hinder', chainRootId: 'aw-hinder', outcome: 'NOT_COMPLETED' },
+          ],
+        },
+        {
+          userId: 'u-1',
+          workDate: new Date('2026-12-02'),
+          orgContextSnapshot: {
+            commitmentMeta: {
+              1: { linkedBlockerId: 'blk-h1', resolvingBlockerId: null },
+            },
+            additionalWorkMeta: {},
+          },
+          commitments: [
+            { id: 'c1-d2', sequenceNo: 1, chainRootId: 'root-1', outcome: 'NOT_COMPLETED', blockers: [] }, // chainRootId sama
+          ],
+          additionalWorks: [],
+        },
+      ]),
+    };
+
+    const impactMap = await service.countBlockedImpactForUsersInMonth(['u-1'], '2026-12');
+    expect(impactMap.get('u-1')).toEqual({
+      blockedTasksCount: 2, // root-1 (dedup 2 hari) + aw-hinder
+      blockedWorkdaysCount: 2, // 2026-12-01 & 2026-12-02
+    });
+  });
 });

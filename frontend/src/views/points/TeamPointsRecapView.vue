@@ -43,6 +43,7 @@ interface TeamRecapRow {
   performanceCategory: string;
   weightDistribution: WeightDistribution;
   blockedTasksCount?: number;
+  blockedWorkdaysCount?: number;
   pendingReviewCount: number;
   canAdjustThisUser: boolean;
 }
@@ -674,7 +675,12 @@ onMounted(() => {
                   <div class="emp-name">{{ row.fullName }}</div>
                   <div class="emp-job">{{ row.jobTitle }}</div>
                   <div v-if="(row.blockedTasksCount ?? 0) > 0" class="pending-mini" data-testid="recap-blocked-tasks-note">
-                    {{ row.blockedTasksCount }} tugas tertahan Blocker bulan ini
+                    <template v-if="(row.blockedWorkdaysCount ?? 0) > (row.blockedTasksCount ?? 0)">
+                      {{ row.blockedTasksCount }} tugas tertahan Blocker ({{ row.blockedWorkdaysCount }} hari kerja terdampak) bulan ini
+                    </template>
+                    <template v-else>
+                      {{ row.blockedTasksCount }} tugas tertahan Blocker bulan ini
+                    </template>
                   </div>
                   <div v-if="row.pendingReviewCount > 0" class="pending-mini">
                     {{ row.pendingReviewCount }} item menunggu pemeriksaan

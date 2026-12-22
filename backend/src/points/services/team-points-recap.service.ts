@@ -460,10 +460,27 @@ export class TeamPointsRecapService {
     const searchNorm = (params?.search || '').trim().toLowerCase();
     const categoryFilter = (params?.category || '').trim();
 
-    const blockedTasksMap =
-      typeof this.targetCalculator.countBlockedTasksForUsersInMonth === 'function'
-        ? await this.targetCalculator.countBlockedTasksForUsersInMonth(userIds, periodMonth)
-        : new Map<string, number>();
+    let blockedImpactMap = new Map<
+      string,
+      { blockedTasksCount: number; blockedWorkdaysCount: number }
+    >();
+    if (typeof (this.targetCalculator as any).countBlockedImpactForUsersInMonth === 'function') {
+      blockedImpactMap = await (this.targetCalculator as any).countBlockedImpactForUsersInMonth(
+        userIds,
+        periodMonth,
+      );
+    } else if (typeof this.targetCalculator.countBlockedTasksForUsersInMonth === 'function') {
+      const legacyMap = await this.targetCalculator.countBlockedTasksForUsersInMonth(
+        userIds,
+        periodMonth,
+      );
+      for (const [k, v] of legacyMap.entries()) {
+        blockedImpactMap.set(k, {
+          blockedTasksCount: v,
+          blockedWorkdaysCount: v,
+        });
+      }
+    }
 
     const rows: any[] = [];
     const adjustableEmployees: Array<{
@@ -586,7 +603,8 @@ export class TeamPointsRecapService {
         performanceCategory,
         weightDistribution,
         pendingReviewCount: agg.pendingCount,
-        blockedTasksCount: blockedTasksMap.get(uid) || 0,
+        blockedTasksCount: blockedImpactMap.get(uid)?.blockedTasksCount || 0,
+        blockedWorkdaysCount: blockedImpactMap.get(uid)?.blockedWorkdaysCount || 0,
         canAdjustThisUser,
       });
     }
@@ -863,13 +881,24 @@ export class TeamPointsRecapService {
           dto.adjustmentType === 'PROJECT_CONTRIBUTION'
             ? `Penyesuaian Kontribusi Proyek ${resolvedProjectCode}`
             : 'Penyesuaian Poin Manual Atasan';
+        const MANUAL_ADJUSTMENT_CATEGORY_LABELS: Record<string, string> = {
+          SPECIAL_CONTRIBUTION: 'Kontribusi Khusus / Inisiatif Tambahan',
+          PROJECT_DELIVERY_BONUS: 'Kontribusi Penting Proyek',
+          QUALITY_REWORK_CORRECTION: 'Koreksi Kualitas Hasil Kerja',
+          BLOCKER_IMPACT_COMPENSATION: 'Kompensasi Hambatan Blocker di Luar Kendali',
+          DATA_CORRECTION: 'Penyesuaian Koreksi Data Poin',
+          OTHER_OFFICIAL_NOTE: 'Pertimbangan Resmi Pimpinan Lainnya',
+        };
+        const categoryKey = dto.reasonCategory.trim().toUpperCase();
+        const categoryLabel =
+          MANUAL_ADJUSTMENT_CATEGORY_LABELS[categoryKey] || dto.reasonCategory.trim();
         await (this.prisma as any).notification.create({
           data: {
             recipientUserId: dto.targetUserId,
             triggerType: 'POINT_MANUAL_ADJUSTMENT_RECORDED',
             channel: NotificationChannel.IN_APP_CENTER,
             title: `${label} (${sign} Poin)`,
-            message: `Tercatat ${label} sebesar ${sign} poin untuk tanggal ${dto.workDate}. Alasan: "${trimmedNote}". Anda memiliki hak klarifikasi dalam 2 hari kerja melalui halaman Rapor Poin Saya.`,
+            message: `Tercatat ${label} sebesar ${sign} poin untuk tanggal ${dto.workDate}. Kategori: ${categoryLabel}. Alasan: "${trimmedNote}". Anda memiliki hak klarifikasi dalam 2 hari kerja melalui halaman Rapor Poin Saya.`,
             actionUrl: '/points/me',
             relatedEntityType: 'point_ledger_entries',
             relatedEntityId: entry?.id || null,
@@ -1020,6 +1049,7 @@ export class TeamPointsRecapService {
       'Tugas High',
       'Tugas Very High',
       'Tugas Tertahan Blocker',
+      'Hari Kerja Terdampak Blocker',
       'Menunggu Pemeriksaan',
     ];
 
@@ -1043,6 +1073,7 @@ export class TeamPointsRecapService {
           r.weightDistribution?.HIGH || 0,
           r.weightDistribution?.VERY_HIGH || 0,
           r.blockedTasksCount || 0,
+          r.blockedWorkdaysCount || 0,
           r.pendingReviewCount || 0,
         ]
           .map(escapeCsvCell)

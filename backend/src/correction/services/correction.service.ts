@@ -158,9 +158,17 @@ export class CorrectionService {
           : (prevSlotMeta.linkedBlockerId ?? null);
 
       prevMetaMap[slotKey] = {
+        ...prevSlotMeta,
         projectCode: nextProjectCode,
         linkedBlockerId: nextLinkedBlockerId,
       };
+      if (requestedChange.outcome !== undefined) {
+        const mappedOut = mapRequestedOutcome(requestedChange.outcome);
+        if (mappedOut === CommitmentOutcome.COMPLETED) {
+          prevMetaMap[slotKey].eodHinderedByBlockerId = null;
+          prevMetaMap[slotKey].eodHindranceUpdated = false;
+        }
+      }
       await tx.dailyAccountabilityRecord.update({
         where: { id: dailyRecordId },
         data: {
@@ -369,7 +377,7 @@ export class CorrectionService {
             where: { id: nextLinkedBlockerId },
             select: { id: true, description: true, status: true },
           });
-          const activeStatuses = ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'];
+          const activeStatuses = ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS', 'PAUSED'];
           if (!blocker || !activeStatuses.includes(String(blocker.status))) {
             throw new AppException({
               code: ErrorCode.VALIDATION_FAILED,

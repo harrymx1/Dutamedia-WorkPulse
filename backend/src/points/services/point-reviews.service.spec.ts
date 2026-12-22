@@ -121,6 +121,9 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
         orgContextSnapshot: {
           jobTitle: 'Backend Developer',
           function: CanonicalFunction.Engineering,
+          commitmentMeta: {
+            1: { resolvingBlockerId: 'blk-1' },
+          },
         },
         user: { id: 'emp-1', fullName: 'Budi Santoso', email: 'budi@dutamedia.com' },
         commitments: [
@@ -174,6 +177,48 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
       priority: 10,
       timeBonus: 5,
     });
+
+    // Pastikan komitmen yang hanya terhambat Blocker (tanpa resolvingBlockerId) tidak menampilkan banner K-07
+    prismaMock.dailyAccountabilityRecord.findMany.mockResolvedValue([
+      {
+        id: 'rec-hinder-only',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-17'),
+        eodSubmittedAt: new Date('2026-12-17T10:30:00.000Z'),
+        orgContextSnapshot: {
+          jobTitle: 'Backend Developer',
+          function: CanonicalFunction.Engineering,
+          commitmentMeta: {
+            1: { linkedBlockerId: 'blk-1', resolvingBlockerId: null },
+          },
+        },
+        user: { id: 'emp-1', fullName: 'Budi Santoso', email: 'budi@dutamedia.com' },
+        commitments: [
+          {
+            id: 'c-hinder-only',
+            sequenceNo: 1,
+            taskText: 'Tugas terhambat API',
+            outcome: CommitmentOutcome.PARTIALLY_COMPLETED,
+            isCarryOver: false,
+            carryOverDaysCount: 0,
+            chainRootId: 'c-hinder-only',
+            weight: WorkWeight.MEDIUM,
+            approvedWeight: null,
+            weightApprovalStatus: PointApprovalStatus.PENDING,
+            priorityLevel: TaskPriorityLevel.NORMAL,
+            isOvertimeClaim: false,
+            isHolidayWorkClaim: false,
+            evidences: [],
+            blockers: [{ id: 'blk-1', status: 'OPEN', severity: 'HIGH', description: 'API macet' }],
+          },
+        ],
+        additionalWorks: [],
+      },
+    ]);
+    prismaMock.commitment.findMany.mockResolvedValue([]);
+    prismaMock.pointLedgerEntry.findMany.mockResolvedValue([]);
+    const hinderRes = await service.getPendingDailyReviewCards('head-eng');
+    expect(hinderRes.cards[0].items[0].hasLinkedBlocker).toBe(false);
   });
 
   it('menolak upaya atasan menyetujui pengajuan poin miliknya sendiri (anti-self-review 403)', async () => {

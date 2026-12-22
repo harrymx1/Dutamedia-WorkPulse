@@ -92,6 +92,7 @@ interface MyPointReport {
     exemptionDaysCount: number;
     activeWorkdays: number;
     blockedTasksCount?: number;
+    blockedWorkdaysCount?: number;
   };
   pendingApproval: {
     pendingManagerCount: number;
@@ -128,6 +129,15 @@ const SOURCE_LABELS: Record<string, string> = {
   MANUAL_ADJUSTMENT: 'Penyesuaian Manual Atasan',
   PROJECT_CONTRIBUTION: 'Penyesuaian Kontribusi Proyek (PM)',
   CORRECTION_REVERSAL: 'Penyesuaian / Pembalikan Poin',
+};
+
+const REASON_CATEGORY_LABELS: Record<string, string> = {
+  SPECIAL_CONTRIBUTION: 'Kontribusi Khusus / Inisiatif Tambahan',
+  PROJECT_DELIVERY_BONUS: 'Kontribusi Penting Proyek',
+  QUALITY_REWORK_CORRECTION: 'Koreksi Kualitas Hasil Kerja',
+  BLOCKER_IMPACT_COMPENSATION: 'Kompensasi Hambatan Blocker di Luar Kendali',
+  DATA_CORRECTION: 'Penyesuaian Koreksi Data Poin',
+  OTHER_OFFICIAL_NOTE: 'Pertimbangan Resmi Pimpinan Lainnya',
 };
 
 const LEDGER_STATUS_LABELS: Record<string, { label: string; cls: string }> = {
@@ -594,7 +604,12 @@ onMounted(() => {
           data-testid="my-points-blocked-tasks-note"
           style="margin: 0.75rem 0 0; font-size: 0.8125rem; color: var(--color-text-secondary, #5B6B65);"
         >
-          {{ report.targetDetails.blockedTasksCount }} tugas tertahan Blocker bulan ini (bebas pengurangan keterlambatan selama tertahan Blocker aktif).
+          <template v-if="(report.targetDetails.blockedWorkdaysCount ?? 0) > (report.targetDetails.blockedTasksCount ?? 0)">
+            {{ report.targetDetails.blockedTasksCount }} tugas tertahan Blocker ({{ report.targetDetails.blockedWorkdaysCount }} hari kerja terdampak) bulan ini (bebas pengurangan keterlambatan selama tertahan Blocker aktif).
+          </template>
+          <template v-else>
+            {{ report.targetDetails.blockedTasksCount }} tugas tertahan Blocker bulan ini (bebas pengurangan keterlambatan selama tertahan Blocker aktif).
+          </template>
         </p>
       </section>
 
@@ -664,6 +679,16 @@ onMounted(() => {
               <div class="tx-kicker">
                 <span class="tx-date">{{ formatDateId(tx.workDate) }}</span>
                 <span class="tx-source">{{ SOURCE_LABELS[tx.sourceType] || tx.sourceType }}</span>
+                <span
+                  v-if="
+                    (tx.sourceType === 'MANUAL_ADJUSTMENT' || tx.sourceType === 'PROJECT_CONTRIBUTION') &&
+                    REASON_CATEGORY_LABELS[tx.reasonCategory]
+                  "
+                  class="pill neutral"
+                  data-testid="tx-reason-category-pill"
+                >
+                  {{ REASON_CATEGORY_LABELS[tx.reasonCategory] }}
+                </span>
                 <span class="pill" :class="LEDGER_STATUS_LABELS[tx.status]?.cls || 'neutral'">
                   {{ LEDGER_STATUS_LABELS[tx.status]?.label || tx.status }}
                 </span>

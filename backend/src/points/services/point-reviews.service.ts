@@ -558,6 +558,7 @@ export class PointReviewsService {
     for (const row of rawList) {
       const rec = row.record;
       const snap = (rec.orgContextSnapshot as any) || {};
+      const cmtMeta = snap.commitmentMeta || {};
       const awMeta = snap.additionalWorkMeta || {};
       const employeeDivision = snap.function || 'Engineering';
       const employeeDivisionLabel = formatCanonicalDivisionLabel(employeeDivision);
@@ -580,7 +581,12 @@ export class PointReviewsService {
         item: any,
         entityType: 'commitments' | 'additional_works' | 'overtime_reports',
       ) => {
-        const meta = entityType === 'additional_works' ? awMeta[String(item.id)] || {} : {};
+        const meta =
+          entityType === 'additional_works'
+            ? awMeta[String(item.id)] || {}
+            : entityType === 'commitments'
+              ? cmtMeta[String(item.sequenceNo)] || {}
+              : {};
         const legacyRef =
           entityType === 'commitments'
             ? item.referenceLink
@@ -617,9 +623,11 @@ export class PointReviewsService {
         const linkedBlocker =
           entityType === 'additional_works' || entityType === 'overtime_reports'
             ? item.linkedBlocker || null
-            : Array.isArray(item.blockers) && item.blockers.length > 0
-              ? item.blockers[0]
-              : null;
+            : null;
+        const resolvingBlockerId =
+          entityType === 'commitments'
+            ? meta.resolvingBlockerId || null
+            : item.linkedBlockerId || linkedBlocker?.id || null;
 
         return {
           entityType,
@@ -650,9 +658,9 @@ export class PointReviewsService {
           recurringOvertimeWarningText: hasRecurringOvertimeWarning
             ? `Perhatian: Tugas berlanjut ini sudah mengajukan klaim lembur/tanggal merah ${priorClaimsOnChain.length}x pada hari sebelumnya.`
             : null,
-          linkedBlockerId: item.linkedBlockerId || linkedBlocker?.id || null,
-          hasLinkedBlocker: Boolean(item.linkedBlockerId || linkedBlocker?.id),
-          projectCode: meta.projectCode || null,
+          linkedBlockerId: resolvingBlockerId,
+          hasLinkedBlocker: Boolean(resolvingBlockerId),
+          projectCode: meta.projectCode || item.projectCode || null,
           estimatedPoints: {
             base: Number(baseEntry?.pointsDelta || 0),
             priority: Number(priorityEntry?.pointsDelta || 0),

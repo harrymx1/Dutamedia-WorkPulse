@@ -23,6 +23,9 @@ interface CommitmentRecord {
   sequenceNo: number;
   taskText: string;
   referenceLink?: string;
+  resolvingBlockerId?: string | null;
+  linkedBlockerId?: string | null;
+  eodHinderedByBlockerId?: string | null;
   initialRisk: string;
   knownBlockerNote?: string;
   isCarryOver: boolean;
@@ -40,6 +43,8 @@ interface AdditionalWorkRecord {
   id: string;
   taskText: string;
   reason: string;
+  linkedBlockerId?: string | null;
+  eodHinderedByBlockerId?: string | null;
   outcome?: string;
   outcomeReason?: string;
   continuation?: string;
@@ -567,6 +572,12 @@ onMounted(() => {
                                 {{ formatOutcomeLabel(c.outcome) }}
                               </span>
                             </div>
+                            <div v-if="c.resolvingBlockerId" class="sub-item-meta">
+                              <strong>Blocker Dikerjakan:</strong> #BLK-{{ c.resolvingBlockerId.slice(0, 6).toUpperCase() }}
+                            </div>
+                            <div v-if="c.eodHinderedByBlockerId || c.linkedBlockerId" class="sub-item-meta">
+                              <strong>Terhambat Blocker:</strong> #BLK-{{ (c.eodHinderedByBlockerId || c.linkedBlockerId || '').slice(0, 6).toUpperCase() }}
+                            </div>
                             <div v-if="c.continuation === 'CONTINUE'" class="sub-item-meta">
                               <strong>Kelanjutan Besok:</strong> {{ c.continuationReason || c.outcomeReason || 'Dilanjutkan ke hari kerja berikutnya' }}
                             </div>
@@ -598,6 +609,12 @@ onMounted(() => {
                               <span v-if="w.outcome" class="badge" :class="getOutcomeBadgeClass(w.outcome)">
                                 {{ formatOutcomeLabel(w.outcome) }}
                               </span>
+                            </div>
+                            <div v-if="w.linkedBlockerId" class="sub-item-meta">
+                              <strong>Blocker Dikerjakan:</strong> #BLK-{{ w.linkedBlockerId.slice(0, 6).toUpperCase() }}
+                            </div>
+                            <div v-if="w.eodHinderedByBlockerId" class="sub-item-meta">
+                              <strong>Terhambat Blocker:</strong> #BLK-{{ w.eodHinderedByBlockerId.slice(0, 6).toUpperCase() }}
                             </div>
                             <div v-if="w.continuation === 'CONTINUE'" class="sub-item-meta">
                               <strong>Kelanjutan Besok:</strong> {{ w.continuationReason || w.outcomeReason || 'Dilanjutkan ke hari kerja berikutnya' }}

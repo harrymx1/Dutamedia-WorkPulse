@@ -22,6 +22,13 @@ import {
 } from '../../utils/workWeight';
 import { useAuthStore } from '../../stores/auth';
 import { getPromptHintForFunction, resolveUserFunction } from '../../config/prompts';
+import {
+  filterAndSortResolvingBlockers,
+  formatBlockerShortTitle,
+  formatHinderingBlockerOptionLabel,
+  formatResolvingBlockerOptionLabel,
+  sortHinderingBlockers,
+} from '../../utils/blockerOptionLabels';
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { apiClient } from '../../api/client';
@@ -53,6 +60,7 @@ interface CommitmentSlot {
   taskText: string;
   referenceLink: string;
   projectCode: string;
+  resolvingBlockerId: string;
   linkedBlockerId: string;
   initialRisk: 'GREEN' | 'AMBER' | 'RED';
   knownBlockerNote: string;
@@ -82,6 +90,10 @@ interface ActiveBlockerOption {
   severity: string;
   projectCodeReference: string | null;
   status: string;
+  raisedByUserId?: string | null;
+  assignedOwnerId?: string | null;
+  isReporter?: boolean;
+  isAssignedOwner?: boolean;
 }
 
 interface CarryOverDraft {
@@ -93,6 +105,7 @@ interface CarryOverDraft {
   taskText: string;
   referenceLink: string | null;
   projectCode?: string | null;
+  resolvingBlockerId?: string | null;
   linkedBlockerId?: string | null;
   weight?: WorkWeightKey;
   priorityLevel?: TaskPriorityKey;
@@ -164,12 +177,14 @@ const divisionExamples = ref<DivisionExamplesSummary | null>(null);
 const activeExampleWeight = ref<WorkWeightKey>('MEDIUM');
 const examplesPanelRef = ref<InstanceType<typeof DivisionWeightExamplesPanel> | null>(null);
 const existingSelfHighAdditionalWorksCount = ref(0);
+const existingOtherResolvingBlockerIds = ref<string[]>([]);
 
 function createEmptySlot(): CommitmentSlot {
   return {
     taskText: '',
     referenceLink: '',
     projectCode: '',
+    resolvingBlockerId: '',
     linkedBlockerId: '',
     initialRisk: 'GREEN',
     knownBlockerNote: '',
@@ -213,10 +228,41 @@ function isCriticalBlockerId(blockerId?: string | null): boolean {
 
 const selfHighPriorityUsed = computed(() => {
   const fromSlots = commitmentSlots.value.filter(
-    (s) => s.priorityLevel === 'HIGH' && !isCriticalBlockerId(s.linkedBlockerId),
+    (s) =>
+      s.priorityLevel === 'HIGH' &&
+      !isCriticalBlockerId(s.linkedBlockerId) &&
+      !isCriticalBlockerId(s.resolvingBlockerId),
   ).length;
   return existingSelfHighAdditionalWorksCount.value + fromSlots;
 });
+
+function getResolvingBlockerOptions(slotIdx: number) {
+  const base = filterAndSortResolvingBlockers(activeBlockers.value, authStore.user?.id);
+  const currentId = commitmentSlots.value[slotIdx]?.resolvingBlockerId || '';
+  const usedInOtherSlots = new Set(
+    commitmentSlots.value
+      .filter((_, i) => i !== slotIdx)
+      .map((s) => s.resolvingBlockerId)
+      .filter(Boolean),
+  );
+  return base.map((blk) => ({
+    ...blk,
+    label: formatResolvingBlockerOptionLabel(blk, authStore.user?.id),
+    disabled:
+      blk.id !== currentId &&
+      (usedInOtherSlots.has(blk.id) || existingOtherResolvingBlockerIds.value.includes(blk.id)),
+  }));
+}
+
+function getHinderingBlockerOptions(slotIdx: number) {
+  const base = sortHinderingBlockers(activeBlockers.value, authStore.user?.id);
+  const resolvingId = commitmentSlots.value[slotIdx]?.resolvingBlockerId || '';
+  return base.map((blk) => ({
+    ...blk,
+    label: formatHinderingBlockerOptionLabel(blk, authStore.user?.id),
+    disabled: Boolean(resolvingId && blk.id === resolvingId),
+  }));
+}
 
 function focusWeightExamples(weight: WorkWeightKey) {
   activeExampleWeight.value = weight;
@@ -348,13 +394,15 @@ const commitmentPlaceholder = computed(() => {
 
 const tomorrowPriority = ref<string | null>(null);
 
-// Computed initial daily status
+// Computed initial daily status (Blocker yang Dikerjakan TIDAK membuat status menjadi YELLOW)
 const initialDailyStatus = computed(() => {
   if (isZeroCommitment.value) return 'NOT_APPLICABLE_NO_COMMITMENT';
   const hasRed = commitmentSlots.value.some((c) => c.initialRisk === 'RED');
   if (hasRed) return 'RED';
   const hasAmber = commitmentSlots.value.some(
-    (c) => c.initialRisk === 'AMBER' || !!c.linkedBlockerId,
+    (c) =>
+      c.initialRisk === 'AMBER' ||
+      (c.initialRisk !== 'GREEN' && !!c.linkedBlockerId),
   );
   if (hasAmber) return 'AMBER';
   return 'GREEN';
@@ -464,8 +512,12 @@ async function loadTodayState() {
             aw?.reason !== 'OPERATIONAL_INCIDENT' &&
             !isCriticalBlockerId(aw?.linkedBlockerId),
         ).length;
+        existingOtherResolvingBlockerIds.value = data.record.additionalWorks
+          .map((aw: any) => aw?.linkedBlockerId)
+          .filter(Boolean);
       } else {
         existingSelfHighAdditionalWorksCount.value = 0;
+        existingOtherResolvingBlockerIds.value = [];
       }
 
       if (isMorningReopenedActive.value) {
@@ -480,6 +532,7 @@ async function loadTodayState() {
           taskText: c.taskText,
           referenceLink: c.referenceLink || '',
           projectCode: c.projectCode || '',
+          resolvingBlockerId: c.resolvingBlockerId || '',
           linkedBlockerId: c.linkedBlockerId || '',
           initialRisk: c.initialRisk,
           knownBlockerNote: c.knownBlockerNote || '',
@@ -567,6 +620,7 @@ function isSlotUntouched(slot: CommitmentSlot): boolean {
     !slot.taskText.trim() &&
     !slot.referenceLink.trim() &&
     !slot.projectCode &&
+    !slot.resolvingBlockerId &&
     !slot.linkedBlockerId &&
     slot.initialRisk === 'GREEN' &&
     !slot.knownBlockerNote.trim() &&
@@ -620,6 +674,7 @@ function applyCarryOver(draft: CarryOverDraft, silent = false): boolean {
       taskText: draft.taskText,
       referenceLink: draft.referenceLink || '',
       projectCode: draft.projectCode || '',
+      resolvingBlockerId: draft.resolvingBlockerId || '',
       linkedBlockerId: draft.linkedBlockerId || '',
       initialRisk: draft.suggestedRisk,
       knownBlockerNote: prefillBlockerNote,
@@ -836,6 +891,7 @@ function restoreLocalDraft() {
         taskText: typeof s.taskText === 'string' ? s.taskText : '',
         referenceLink: typeof s.referenceLink === 'string' ? s.referenceLink : '',
         projectCode: typeof s.projectCode === 'string' ? s.projectCode : '',
+        resolvingBlockerId: typeof s.resolvingBlockerId === 'string' ? s.resolvingBlockerId : '',
         linkedBlockerId: typeof s.linkedBlockerId === 'string' ? s.linkedBlockerId : '',
         initialRisk:
           s.initialRisk === 'AMBER' || s.initialRisk === 'RED' ? s.initialRisk : 'GREEN',
@@ -890,17 +946,39 @@ function clearLocalDraft(silent = false) {
   }
 }
 
-function formatBlockerOptionTitle(description?: string | null): string {
-  const clean = (description || '').trim();
-  if (!clean) return 'Tanpa judul';
-  const bracketMatch = clean.match(/^\[([^\]]+)\]/);
-  const title = bracketMatch ? bracketMatch[1].trim() : clean;
-  return title.length > 75 ? `${title.slice(0, 72)}...` : title;
+function handleResolvingBlockerChange(slotIndex: number) {
+  const slot = commitmentSlots.value[slotIndex];
+  if (!slot || !slot.resolvingBlockerId) return;
+  const blocker = activeBlockers.value.find((b) => b.id === slot.resolvingBlockerId);
+  if (blocker) {
+    if (blocker.projectCodeReference && !slot.projectCode) {
+      slot.projectCode = blocker.projectCodeReference;
+    }
+    if (!slot.taskText.trim()) {
+      slot.taskText = `Menyelesaikan kendala ${blocker.code}: ${formatBlockerShortTitle(blocker.description)}`;
+    }
+  }
+  if (slot.linkedBlockerId && slot.linkedBlockerId === slot.resolvingBlockerId) {
+    slot.linkedBlockerId = '';
+  }
+}
+
+function handleRiskChange(slotIndex: number, nextRisk: 'GREEN' | 'AMBER' | 'RED') {
+  const slot = commitmentSlots.value[slotIndex];
+  if (!slot) return;
+  if (nextRisk === 'GREEN') {
+    slot.linkedBlockerId = '';
+  }
 }
 
 function handleHinderedByBlockerChange(slotIndex: number) {
   const slot = commitmentSlots.value[slotIndex];
   if (!slot || !slot.linkedBlockerId) return;
+  if (slot.resolvingBlockerId && slot.linkedBlockerId === slot.resolvingBlockerId) {
+    slot.linkedBlockerId = '';
+    showToast('Tiket Blocker penyebab hambatan tidak boleh sama dengan Blocker yang sedang dikerjakan.', true);
+    return;
+  }
   const blocker = activeBlockers.value.find((b) => b.id === slot.linkedBlockerId);
   if (blocker) {
     if (
@@ -935,14 +1013,31 @@ async function submitMorningCheckin() {
       return;
     }
 
+    const usedResolving = new Set<string>();
     for (let i = 0; i < commitmentSlots.value.length; i++) {
       const slot = commitmentSlots.value[i];
       if (slot.taskText.trim().length < 3) {
         errorMessage.value = `Slot #${i + 1}: Deskripsi komitmen wajib diisi minimal 3 karakter.`;
         return;
       }
+      if (slot.resolvingBlockerId.trim()) {
+        if (usedResolving.has(slot.resolvingBlockerId.trim())) {
+          errorMessage.value = `Slot #${i + 1}: Tiket Blocker yang sama tidak boleh dipilih sebagai Blocker yang Dikerjakan pada lebih dari 1 komitmen di hari yang sama.`;
+          return;
+        }
+        usedResolving.add(slot.resolvingBlockerId.trim());
+      }
+      if (
+        slot.initialRisk !== 'GREEN' &&
+        slot.resolvingBlockerId.trim() &&
+        slot.linkedBlockerId.trim() &&
+        slot.resolvingBlockerId.trim() === slot.linkedBlockerId.trim()
+      ) {
+        errorMessage.value = `Slot #${i + 1}: Tiket Blocker penyebab hambatan tidak boleh sama dengan Blocker yang sedang dikerjakan.`;
+        return;
+      }
       if (slot.initialRisk === 'RED' && !slot.linkedBlockerId.trim()) {
-        errorMessage.value = `Slot #${i + 1}: Komitmen berisiko RED wajib mengaitkan tiket Blocker aktif. Pilih tiket Blocker yang ada atau klik "+ Buat Tiket Blocker Sekarang".`;
+        errorMessage.value = `Slot #${i + 1}: Komitmen berisiko RED wajib mengaitkan tiket Blocker penyebab hambatan. Pilih tiket pada kolom Tiket Blocker Penyebab Hambatan atau klik "+ Buat Tiket Blocker Sekarang".`;
         return;
       }
       if (
@@ -982,7 +1077,11 @@ async function submitMorningCheckin() {
             beforeEvidenceLinks: s.beforeLinks.length > 0 ? s.beforeLinks : undefined,
             noBeforeEvidenceDeclared: s.noBeforeEvidenceDeclared || undefined,
             projectCode: s.projectCode.trim() ? s.projectCode.trim() : undefined,
-            linkedBlockerId: s.linkedBlockerId.trim() ? s.linkedBlockerId.trim() : undefined,
+            resolvingBlockerId: s.resolvingBlockerId.trim() ? s.resolvingBlockerId.trim() : undefined,
+            linkedBlockerId:
+              s.initialRisk !== 'GREEN' && s.linkedBlockerId.trim()
+                ? s.linkedBlockerId.trim()
+                : undefined,
             initialRisk: s.initialRisk,
             knownBlockerNote: s.knownBlockerNote.trim() ? s.knownBlockerNote.trim() : undefined,
             supportNeeded: s.supportNeeded.trim() ? s.supportNeeded.trim() : undefined,
@@ -1474,8 +1573,16 @@ onUnmounted(() => {
                   </span>
                 </div>
 
-                <div v-if="slot.linkedBlockerId" class="meta-field">
-                  <span class="meta-label">Blocker Aktif:</span>
+                <div v-if="slot.resolvingBlockerId" class="meta-field" :data-testid="`summary-resolving-blocker-${idx}`">
+                  <span class="meta-label">Blocker Dikerjakan:</span>
+                  <span class="meta-pill blocker-pill">
+                    <AlertTriangle :size="11" />
+                    <span>{{ getBlockerCode(slot.resolvingBlockerId) }}</span>
+                  </span>
+                </div>
+
+                <div v-if="slot.linkedBlockerId" class="meta-field" :data-testid="`summary-hindered-blocker-${idx}`">
+                  <span class="meta-label">Terhambat Blocker:</span>
                   <span class="meta-pill blocker-pill">
                     <AlertTriangle :size="11" />
                     <span>{{ getBlockerCode(slot.linkedBlockerId) }}</span>
@@ -1732,7 +1839,7 @@ onUnmounted(() => {
               ></textarea>
             </div>
 
-            <!-- Proyek Terkait, Tiket Blocker Aktif, & Tautan Referensi (3 Kolom Sejajar) -->
+            <!-- Proyek Terkait, Blocker yang Dikerjakan, & Tautan Referensi (3 Kolom Sejajar) -->
             <div class="form-row-meta" :data-testid="`morning-context-row-${idx}`">
               <div class="form-group">
                 <label class="form-label">Proyek Terkait (Opsional)</label>
@@ -1754,32 +1861,28 @@ onUnmounted(() => {
               </div>
 
               <div class="form-group">
-                <label class="form-label">
-                  {{ slot.initialRisk === 'RED' ? 'Tiket Blocker Aktif (Wajib untuk RED) *' : 'Tiket Blocker Aktif (Opsional)' }}
-                </label>
+                <label class="form-label">Blocker yang Dikerjakan (Opsional)</label>
                 <select
-                  v-model="slot.linkedBlockerId"
+                  v-model="slot.resolvingBlockerId"
                   class="input-control"
                   :disabled="isFormLocked"
-                  :required="slot.initialRisk === 'RED'"
-                  :data-testid="`hindered-blocker-select-${idx}`"
-                  @change="handleHinderedByBlockerChange(idx)"
+                  :data-testid="`resolving-blocker-select-${idx}`"
+                  @change="handleResolvingBlockerChange(idx)"
                 >
-                  <option value="">
-                    {{
-                      slot.initialRisk === 'RED'
-                        ? '-- Pilih Tiket Blocker Aktif (Wajib) --'
-                        : '-- Tidak Terkait Blocker --'
-                    }}
-                  </option>
-                  <option v-for="blk in activeBlockers" :key="blk.id" :value="blk.id">
-                    [{{ blk.code }} · {{ blk.severity }}] {{ formatBlockerOptionTitle(blk.description) }}
+                  <option value="">-- Tidak Mengerjakan Blocker --</option>
+                  <option
+                    v-for="blk in getResolvingBlockerOptions(idx)"
+                    :key="blk.id"
+                    :value="blk.id"
+                    :disabled="blk.disabled"
+                  >
+                    {{ blk.label }}{{ blk.disabled ? ' (Sudah dipakai hari ini)' : '' }}
                   </option>
                   <option
-                    v-if="slot.linkedBlockerId && !activeBlockers.some((b) => b.id === slot.linkedBlockerId)"
-                    :value="slot.linkedBlockerId"
+                    v-if="slot.resolvingBlockerId && !activeBlockers.some((b) => b.id === slot.resolvingBlockerId)"
+                    :value="slot.resolvingBlockerId"
                   >
-                    Tiket Blocker Tertaut (#BLK-{{ slot.linkedBlockerId.slice(0, 6).toUpperCase() }})
+                    Tiket Blocker Tertaut (#BLK-{{ slot.resolvingBlockerId.slice(0, 6).toUpperCase() }})
                   </option>
                 </select>
               </div>
@@ -1801,7 +1904,7 @@ onUnmounted(() => {
               :data-testid="`morning-blocker-link-helper-${idx}`"
               style="margin: -8px 0 2px; font-size: 12px; color: var(--color-text-secondary, #5B6B65); line-height: 1.4;"
             >
-              Tautkan Blocker hanya jika tugas Anda terhambat kendala tersebut, atau jika perbaikan Blocker menjadi pekerjaan utama harian Anda. Penanganan Blocker biasa dan Beri Bantuan cukup dilakukan di Antrean Blocker.
+              Pilih Blocker di sini hanya jika perbaikan Blocker tersebut menjadi pekerjaan utama komitmen Anda. Penanganan Blocker biasa dan Beri Bantuan cukup dilakukan di Antrean Blocker.
             </p>
 
             <!-- Bukti Kondisi Sebelum (Gelombang 2A — Wajib Cerdas) -->
@@ -1886,6 +1989,7 @@ onUnmounted(() => {
                       disabled:
                         slot.priorityLevel !== 'HIGH' &&
                         !isCriticalBlockerId(slot.linkedBlockerId) &&
+                        !isCriticalBlockerId(slot.resolvingBlockerId) &&
                         selfHighPriorityUsed >= maxSelfHighPriority,
                     }"
                     :data-testid="`slot-${idx}-priority-HIGH`"
@@ -1899,6 +2003,7 @@ onUnmounted(() => {
                         isFormLocked ||
                         (slot.priorityLevel !== 'HIGH' &&
                           !isCriticalBlockerId(slot.linkedBlockerId) &&
+                          !isCriticalBlockerId(slot.resolvingBlockerId) &&
                           selfHighPriorityUsed >= maxSelfHighPriority)
                       "
                     />
@@ -1923,6 +2028,7 @@ onUnmounted(() => {
                     value="GREEN"
                     v-model="slot.initialRisk"
                     :disabled="isFormLocked"
+                    @change="handleRiskChange(idx, 'GREEN')"
                   />
                   <div class="risk-title">GREEN</div>
                   <div class="risk-desc">Terkendali Mandiri (Tanpa hambatan eksternal)</div>
@@ -1962,6 +2068,46 @@ onUnmounted(() => {
 
             <!-- Known Blocker & Support Needed (Muncul jika AMBER / RED) -->
             <div v-if="slot.initialRisk === 'AMBER' || slot.initialRisk === 'RED'" class="blocker-inputs-box">
+              <div class="form-group">
+                <label class="form-label">
+                  {{
+                    slot.initialRisk === 'RED'
+                      ? 'Tiket Blocker Penyebab Hambatan (Wajib untuk RED) *'
+                      : 'Tiket Blocker Penyebab Hambatan (Opsional)'
+                  }}
+                </label>
+                <select
+                  v-model="slot.linkedBlockerId"
+                  class="input-control"
+                  :disabled="isFormLocked"
+                  :required="slot.initialRisk === 'RED'"
+                  :data-testid="`hindered-blocker-select-${idx}`"
+                  @change="handleHinderedByBlockerChange(idx)"
+                >
+                  <option value="">
+                    {{
+                      slot.initialRisk === 'RED'
+                        ? '-- Pilih Tiket Blocker Penyebab (Wajib) --'
+                        : '-- Tidak Terkait Tiket Blocker Aktif --'
+                    }}
+                  </option>
+                  <option
+                    v-for="blk in getHinderingBlockerOptions(idx)"
+                    :key="blk.id"
+                    :value="blk.id"
+                    :disabled="blk.disabled"
+                  >
+                    {{ blk.label }}{{ blk.disabled ? ' (Sedang dipilih sebagai Blocker yang Dikerjakan)' : '' }}
+                  </option>
+                  <option
+                    v-if="slot.linkedBlockerId && !activeBlockers.some((b) => b.id === slot.linkedBlockerId)"
+                    :value="slot.linkedBlockerId"
+                  >
+                    Tiket Blocker Tertaut (#BLK-{{ slot.linkedBlockerId.slice(0, 6).toUpperCase() }})
+                  </option>
+                </select>
+              </div>
+
               <!-- Panduan & Tombol Pintas Cara A untuk RED (DEC-020) -->
               <div
                 v-if="slot.initialRisk === 'RED' && !isFormLocked"
@@ -1974,8 +2120,8 @@ onUnmounted(() => {
                   <span>
                     {{
                       slot.linkedBlockerId
-                        ? 'Tiket Blocker aktif sudah tertaut sebagai penyebab RED.'
-                        : 'Status RED wajib dikaitkan ke tiket Blocker aktif. Pilih tiket pada kolom Tiket Blocker Aktif di atas, atau buat tiket baru (draf tersimpan otomatis).'
+                        ? 'Tiket Blocker aktif sudah tertaut sebagai penyebab hambatan RED.'
+                        : 'Status RED wajib dikaitkan ke tiket Blocker penyebab hambatan. Pilih tiket pada kolom di atas, atau buat tiket baru (draf tersimpan otomatis).'
                     }}
                   </span>
                 </div>
@@ -1998,7 +2144,7 @@ onUnmounted(() => {
                 style="margin-top: 0;"
               >
                 <span>
-                  Opsional untuk <strong>YELLOW</strong>: biarkan tanpa tiket jika sekadar antisipasi dan pekerjaan masih bisa berjalan, atau pilih tiket pada kolom <strong>Tiket Blocker Aktif</strong> di atas.
+                  Opsional untuk <strong>YELLOW</strong>: biarkan tanpa tiket jika sekadar antisipasi dan pekerjaan masih bisa berjalan, atau pilih tiket penyebab hambatan pada kolom di atas.
                 </span>
                 <button
                   v-if="!slot.linkedBlockerId"

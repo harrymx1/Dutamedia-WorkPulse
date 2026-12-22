@@ -51,6 +51,8 @@ import { ReviewZeroCommitmentDto } from '../dto/review-zero-commitment.dto';
 import { ScopeResolverService } from '../../organization/services/scope-resolver.service';
 import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
 
+const ACTIVE_BLOCKER_STATUS_LIST = ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS', 'PAUSED'];
+
 const SELF_CREATED_ADDITIONAL_REASONS = new Set<AdditionalWorkReason>([
   AdditionalWorkReason.MISSED_IN_PLANNING,
   AdditionalWorkReason.MORNING_CUTOFF_MISSED,
@@ -206,6 +208,172 @@ export class DailyService {
     }
   }
 
+  private async validateResolvingBlocker(params: {
+    userId: string;
+    blockerId: string | null;
+    itemLabel: string;
+  }): Promise<{
+    id: string;
+    description: string;
+    status: string;
+    severity: string;
+    raisedByUserId?: string | null;
+    assignedOwnerId?: string | null;
+  } | null> {
+    if (!params.blockerId) return null;
+    if (!(this.prisma as any).blockerTicket?.findUnique) return null;
+    const blocker = await (this.prisma as any).blockerTicket.findUnique({
+      where: { id: params.blockerId },
+      select: {
+        id: true,
+        description: true,
+        status: true,
+        severity: true,
+        raisedByUserId: true,
+        assignedOwnerId: true,
+      },
+    });
+    if (!blocker || !ACTIVE_BLOCKER_STATUS_LIST.includes(String(blocker.status))) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `Tiket Blocker yang dipilih pada ${params.itemLabel} tidak ditemukan atau sudah tidak aktif.`,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+    if (
+      blocker.raisedByUserId &&
+      blocker.raisedByUserId === params.userId &&
+      blocker.assignedOwnerId !== params.userId
+    ) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message:
+          'Tiket Blocker yang Anda laporkan sendiri tidak dapat dipilih sebagai Blocker yang Dikerjakan. Jika tugas Anda tertahan tiket tersebut, pilih pada kolom Tiket Blocker Penyebab Hambatan.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+    return blocker;
+  }
+
+  private async validateHinderingBlocker(
+    blockerId: string | null,
+    itemLabel: string,
+  ): Promise<{ id: string; description: string; status: string; severity: string } | null> {
+    if (!blockerId) return null;
+    if (!(this.prisma as any).blockerTicket?.findUnique) return null;
+    const blocker = await (this.prisma as any).blockerTicket.findUnique({
+      where: { id: blockerId },
+      select: { id: true, description: true, status: true, severity: true },
+    });
+    if (!blocker || !ACTIVE_BLOCKER_STATUS_LIST.includes(String(blocker.status))) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `Tiket Blocker yang dikaitkan pada ${itemLabel} tidak ditemukan atau sudah tidak aktif. Pilih tiket Blocker yang masih berjalan.`,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+    return blocker;
+  }
+
+  private async assertNoDuplicateResolvingBlockerOnRecord(params: {
+    dailyRecordId?: string;
+    orgContextSnapshot?: any;
+    blockerId: string | null;
+    excludeCommitments?: boolean;
+    excludeAdditionalWorkId?: string;
+  }): Promise<void> {
+    if (!params.dailyRecordId || !params.blockerId) return;
+
+    if (!params.excludeCommitments) {
+      const cMetaMap = (params.orgContextSnapshot as any)?.commitmentMeta || {};
+      const usedInCommitment = Object.values(cMetaMap).some(
+        (m: any) => m?.resolvingBlockerId === params.blockerId,
+      );
+      if (usedInCommitment) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Tiket Blocker ini sudah tercatat sebagai Blocker yang Dikerjakan pada tugas lain di tanggal kerja yang sama. Gunakan 1 tugas terpadu atau lanjutkan tugas tersebut.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+    }
+
+    if ((this.prisma as any).additionalWork?.findFirst) {
+      try {
+        const dupAw = await (this.prisma as any).additionalWork.findFirst({
+          where: {
+            dailyRecordId: params.dailyRecordId,
+            linkedBlockerId: params.blockerId,
+            ...(params.excludeAdditionalWorkId
+              ? { id: { not: params.excludeAdditionalWorkId } }
+              : {}),
+          },
+          select: { id: true },
+        });
+        if (dupAw) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message:
+              'Tiket Blocker ini sudah tercatat sebagai Blocker yang Dikerjakan pada tugas lain di tanggal kerja yang sama. Gunakan 1 tugas terpadu atau lanjutkan tugas tersebut.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+      } catch (err) {
+        if (err instanceof AppException) throw err;
+      }
+    }
+
+    if ((this.prisma as any).overtimeReport?.findFirst) {
+      try {
+        const dupOt = await (this.prisma as any).overtimeReport.findFirst({
+          where: {
+            dailyRecordId: params.dailyRecordId,
+            reportType: 'NEW_OVERTIME_TASK',
+            linkedBlockerId: params.blockerId,
+          },
+          select: { id: true },
+        });
+        if (dupOt) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message:
+              'Tiket Blocker ini sudah tercatat sebagai Blocker yang Dikerjakan pada tugas lain di tanggal kerja yang sama. Gunakan 1 tugas terpadu atau lanjutkan tugas tersebut.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+      } catch (err) {
+        if (err instanceof AppException) throw err;
+      }
+    }
+  }
+
+  private async countSelfHighNewOvertimeTasks(dailyRecordId: string | undefined): Promise<number> {
+    if (!dailyRecordId || !(this.prisma as any).overtimeReport?.findMany) return 0;
+    try {
+      const rows = await (this.prisma as any).overtimeReport.findMany({
+        where: {
+          dailyRecordId,
+          reportType: 'NEW_OVERTIME_TASK',
+          priorityLevel: TaskPriorityLevel.HIGH,
+        },
+        select: {
+          isOperationalIncident: true,
+          linkedBlocker: { select: { severity: true } },
+        },
+      });
+      let count = 0;
+      for (const row of rows || []) {
+        if (row.isOperationalIncident) continue;
+        if (row.linkedBlocker?.severity === BlockerSeverity.CRITICAL) continue;
+        count += 1;
+      }
+      return count;
+    } catch {
+      return 0;
+    }
+  }
+
   private async countSelfHighCommitments(
     dailyRecordId: string | undefined,
     orgContextSnapshot?: any,
@@ -230,8 +398,16 @@ export class DailyService {
           ? row.blockers.some((b: any) => b?.severity === BlockerSeverity.CRITICAL)
           : false;
         if (directCrit) continue;
-        const linkedId = meta[String(row.sequenceNo)]?.linkedBlockerId || null;
-        if (linkedId && (await this.isCriticalBlockerId(linkedId))) continue;
+        const slotMeta = meta[String(row.sequenceNo)] || {};
+        if (slotMeta.linkedBlockerId && (await this.isCriticalBlockerId(slotMeta.linkedBlockerId))) {
+          continue;
+        }
+        if (
+          slotMeta.resolvingBlockerId &&
+          (await this.isCriticalBlockerId(slotMeta.resolvingBlockerId))
+        ) {
+          continue;
+        }
         count += 1;
       }
       return count;
@@ -690,6 +866,9 @@ export class DailyService {
             seenCarryOverKeys.add(`cmt:${c.id}`);
             const nextCount = c.carryOverDaysCount + 1;
             const cMeta = prevMeta[String(c.sequenceNo)] || {};
+            const effectiveHinderedId = cMeta.eodHindranceUpdated
+              ? cMeta.eodHinderedByBlockerId || null
+              : cMeta.linkedBlockerId || c.blockers?.[0]?.id || null;
             return {
               draftKey: `cmt:${c.id}`,
               originType: 'COMMITMENT' as const,
@@ -700,11 +879,13 @@ export class DailyService {
               taskText: c.taskText,
               referenceLink: c.referenceLink,
               projectCode: cMeta.projectCode || null,
-              linkedBlockerId: cMeta.linkedBlockerId || null,
+              resolvingBlockerId: cMeta.resolvingBlockerId || null,
+              linkedBlockerId: effectiveHinderedId,
               weight: c.approvedWeight || c.weight || WorkWeight.MEDIUM,
               priorityLevel: c.priorityLevel || TaskPriorityLevel.NORMAL,
               carryOverDaysCount: nextCount,
-              suggestedRisk: nextCount >= 2 ? CommitmentRisk.AMBER : c.initialRisk,
+              suggestedRisk:
+                nextCount >= 2 || effectiveHinderedId ? CommitmentRisk.AMBER : c.initialRisk,
               isAmberWarningAdvised: nextCount >= 2, // DEC-003: Saran AMBER jika carry-over berlanjut
               continuationReason: c.continuationReason || null,
             };
@@ -721,7 +902,8 @@ export class DailyService {
           .map((aw: any) => {
             seenCarryOverKeys.add(`aw:${aw.id}`);
             const awMeta = prevAwMeta[String(aw.id)] || {};
-            const linkedBlockerId = aw.linkedBlockerId || awMeta.linkedBlockerId || null;
+            const resolvingBlockerId = aw.linkedBlockerId || awMeta.linkedBlockerId || null;
+            const hinderedId = awMeta.eodHinderedByBlockerId || null;
             return {
               draftKey: `aw:${aw.id}`,
               originType: 'ADDITIONAL_WORK' as const,
@@ -732,11 +914,12 @@ export class DailyService {
               taskText: aw.taskText,
               referenceLink: awMeta.referenceLink || null,
               projectCode: awMeta.projectCode || null,
-              linkedBlockerId,
+              resolvingBlockerId,
+              linkedBlockerId: hinderedId,
               weight: aw.approvedWeight || aw.weight || WorkWeight.MEDIUM,
               priorityLevel: aw.priorityLevel || TaskPriorityLevel.NORMAL,
               carryOverDaysCount: 1,
-              suggestedRisk: linkedBlockerId ? CommitmentRisk.AMBER : CommitmentRisk.GREEN,
+              suggestedRisk: hinderedId ? CommitmentRisk.AMBER : CommitmentRisk.GREEN,
               isAmberWarningAdvised: false,
               continuationReason: aw.continuationReason || null,
             };
@@ -763,11 +946,12 @@ export class DailyService {
               taskText: ot.taskText,
               referenceLink: null,
               projectCode: ot.projectCode || null,
-              linkedBlockerId: ot.linkedBlockerId || null,
+              resolvingBlockerId: ot.linkedBlockerId || null,
+              linkedBlockerId: null,
               weight: ot.approvedWeight || ot.weight || WorkWeight.MEDIUM,
               priorityLevel: ot.priorityLevel || TaskPriorityLevel.NORMAL,
               carryOverDaysCount: 1,
-              suggestedRisk: ot.linkedBlockerId ? CommitmentRisk.AMBER : CommitmentRisk.GREEN,
+              suggestedRisk: CommitmentRisk.GREEN,
               isAmberWarningAdvised: false,
               continuationReason: ot.overtimeNote || null,
             };
@@ -800,7 +984,7 @@ export class DailyService {
       projectName,
     }));
 
-    // Ambil daftar blocker aktif (OPEN / ACKNOWLEDGED / IN_PROGRESS)
+    // Ambil daftar blocker aktif (OPEN / ACKNOWLEDGED / IN_PROGRESS / PAUSED)
     let activeBlockers: Array<{
       id: string;
       code: string;
@@ -808,6 +992,10 @@ export class DailyService {
       severity: string;
       projectCodeReference: string | null;
       status: string;
+      raisedByUserId: string | null;
+      assignedOwnerId: string | null;
+      isReporter: boolean;
+      isAssignedOwner: boolean;
     }> = [];
     let myActiveBlockers: Array<{
       id: string;
@@ -821,15 +1009,15 @@ export class DailyService {
       const [openBlockers, userBlockers] = await Promise.all([
         (this.prisma as any).blockerTicket.findMany({
           where: {
-            status: { in: ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'] },
+            status: { in: ACTIVE_BLOCKER_STATUS_LIST },
           },
           orderBy: { raisedAt: 'desc' },
-          take: 30,
+          take: 100,
         }),
         (this.prisma as any).blockerTicket.findMany({
           where: {
             raisedByUserId: userId,
-            status: { in: ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'] },
+            status: { in: ACTIVE_BLOCKER_STATUS_LIST },
           },
           orderBy: { raisedAt: 'desc' },
           select: {
@@ -848,6 +1036,10 @@ export class DailyService {
         severity: b.severity,
         projectCodeReference: b.projectCodeReference || null,
         status: b.status,
+        raisedByUserId: b.raisedByUserId || null,
+        assignedOwnerId: b.assignedOwnerId || null,
+        isReporter: Boolean(b.raisedByUserId && b.raisedByUserId === userId),
+        isAssignedOwner: Boolean(b.assignedOwnerId && b.assignedOwnerId === userId),
       }));
       myActiveBlockers = (userBlockers || []).map((b: any) => ({
         id: b.id,
@@ -859,7 +1051,7 @@ export class DailyService {
       }));
     }
 
-    // Perkaya record dengan metadata projectCode & linkedBlockerId dari orgContextSnapshot
+    // Perkaya record dengan metadata projectCode, resolvingBlockerId, linkedBlockerId (penghambat), & eodHinderedByBlockerId
     let enrichedRecord: any = record;
     if (record) {
       const snap = (record.orgContextSnapshot as any) || {};
@@ -870,11 +1062,17 @@ export class DailyService {
         ...record,
         commitments: (record.commitments || []).map((c: any) => {
           const meta = commitmentMeta[String(c.sequenceNo)] || {};
+          const morningHinderedId = meta.linkedBlockerId || c.blockers?.[0]?.id || null;
           return enrichWorkItemWithEvidences(
             {
               ...c,
               projectCode: meta.projectCode || null,
-              linkedBlockerId: meta.linkedBlockerId || c.blockers?.[0]?.id || null,
+              resolvingBlockerId: meta.resolvingBlockerId || null,
+              linkedBlockerId: morningHinderedId,
+              eodHinderedByBlockerId: meta.eodHindranceUpdated
+                ? meta.eodHinderedByBlockerId || null
+                : morningHinderedId,
+              eodHindranceUpdated: Boolean(meta.eodHindranceUpdated),
             },
             c.referenceLink,
           );
@@ -887,6 +1085,8 @@ export class DailyService {
               ...aw,
               projectCode: meta.projectCode || null,
               linkedBlockerId: aw.linkedBlockerId || meta.linkedBlockerId || null,
+              eodHinderedByBlockerId: meta.eodHinderedByBlockerId || null,
+              eodHindranceUpdated: Boolean(meta.eodHindranceUpdated),
               referenceLink: legacyRef,
             },
             legacyRef,
@@ -1131,12 +1331,14 @@ export class DailyService {
         ? TimingStatus.ON_TIME
         : TimingStatus.LATE;
 
-    // Evaluasi initial daily status
+    // Evaluasi initial daily status (resolvingBlockerId TIDAK membuat status menjadi YELLOW)
     let initialDailyStatus: DailyRiskStatus = DailyRiskStatus.NOT_APPLICABLE_NO_COMMITMENT;
     if (dto.commitments.length > 0) {
       const hasRed = dto.commitments.some((c) => c.initialRisk === CommitmentRisk.RED);
       const hasAmber = dto.commitments.some(
-        (c) => c.initialRisk === CommitmentRisk.AMBER || !!c.linkedBlockerId,
+        (c) =>
+          c.initialRisk === CommitmentRisk.AMBER ||
+          (c.initialRisk !== CommitmentRisk.GREEN && !!c.linkedBlockerId),
       );
       if (hasRed) {
         initialDailyStatus = DailyRiskStatus.RED;
@@ -1171,9 +1373,18 @@ export class DailyService {
     const carryOverSourceSet = new Set<string>(carryOverSourceDates);
     const prevWorkdayStr = carryOverSourceDates[0] || (await this.workdayService.getPreviousWorkday(userId, workDate));
     const resolvedCommitments: any[] = [];
-    const commitmentMeta: Record<string, { projectCode?: string | null; linkedBlockerId?: string | null }> = {};
+    const commitmentMeta: Record<
+      string,
+      {
+        projectCode?: string | null;
+        linkedBlockerId?: string | null;
+        resolvingBlockerId?: string | null;
+      }
+    > = {};
+    const seenResolvingIds = new Set<string>();
     let selfHighPriorityCount = existing?.id
-      ? await this.countSelfHighAdditionalWorks(existing.id)
+      ? (await this.countSelfHighAdditionalWorks(existing.id)) +
+        (await this.countSelfHighNewOvertimeTasks(existing.id))
       : 0;
 
     for (let i = 0; i < dto.commitments.length; i++) {
@@ -1189,43 +1400,82 @@ export class DailyService {
       let resolvedKnownBlockerNote = item.knownBlockerNote
         ? item.knownBlockerNote.trim()
         : null;
-      const linkedBlockerId =
+      const resolvingBlockerId =
+        item.resolvingBlockerId && item.resolvingBlockerId.trim()
+          ? item.resolvingBlockerId.trim()
+          : null;
+      const rawLinkedBlockerId =
         item.linkedBlockerId && item.linkedBlockerId.trim()
           ? item.linkedBlockerId.trim()
           : null;
+      const linkedBlockerId =
+        item.initialRisk === CommitmentRisk.GREEN ? null : rawLinkedBlockerId;
       let isCriticalBlocker = false;
 
-      // Penegakan DEC-020: Risiko RED wajib menautkan tiket Blocker aktif yang masih berjalan
+      if (resolvingBlockerId) {
+        if (seenResolvingIds.has(resolvingBlockerId)) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: `Tiket Blocker yang sama tidak boleh dipilih sebagai Blocker yang Dikerjakan pada lebih dari 1 komitmen di hari yang sama (Komitmen #${i + 1}).`,
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        seenResolvingIds.add(resolvingBlockerId);
+        const resolvingBlk = await this.validateResolvingBlocker({
+          userId,
+          blockerId: resolvingBlockerId,
+          itemLabel: `Komitmen #${i + 1}`,
+        });
+        await this.assertNoDuplicateResolvingBlockerOnRecord({
+          dailyRecordId: existing?.id,
+          orgContextSnapshot: existing?.orgContextSnapshot,
+          blockerId: resolvingBlockerId,
+          excludeCommitments: true,
+        });
+        if (resolvingBlk?.severity === BlockerSeverity.CRITICAL) {
+          isCriticalBlocker = true;
+        }
+      }
+
+      if (resolvingBlockerId && linkedBlockerId && resolvingBlockerId === linkedBlockerId) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Tiket Blocker penyebab hambatan tidak boleh sama dengan Blocker yang sedang dikerjakan pada Komitmen #${i + 1}.`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
+      // Penegakan DEC-020: Risiko RED wajib menautkan tiket Blocker aktif penyebab hambatan
       if (item.initialRisk === CommitmentRisk.RED) {
         if (!linkedBlockerId) {
           throw new AppException({
             code: ErrorCode.VALIDATION_FAILED,
-            message: `Komitmen #${i + 1} dengan tingkat risiko RED wajib mengaitkan tiket Blocker aktif. Buat tiket Blocker terlebih dahulu lalu kaitkan sebagai penyebab.`,
+            message: `Komitmen #${i + 1} dengan tingkat risiko RED wajib mengaitkan tiket Blocker penyebab hambatan. Pilih tiket pada kolom Tiket Blocker Penyebab Hambatan atau buat tiket baru terlebih dahulu.`,
             statusCode: HttpStatus.BAD_REQUEST,
           });
         }
 
-        if ((this.prisma as any).blockerTicket?.findUnique) {
-          const blocker = await (this.prisma as any).blockerTicket.findUnique({
-            where: { id: linkedBlockerId },
-            select: { id: true, description: true, status: true, severity: true },
-          });
-          const activeStatuses = ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS'];
-          if (!blocker || !activeStatuses.includes(String(blocker.status))) {
-            throw new AppException({
-              code: ErrorCode.VALIDATION_FAILED,
-              message: `Tiket Blocker yang dikaitkan pada Komitmen #${i + 1} tidak ditemukan atau sudah tidak aktif. Pilih tiket Blocker yang masih berjalan.`,
-              statusCode: HttpStatus.BAD_REQUEST,
-            });
+        const blocker = await this.validateHinderingBlocker(
+          linkedBlockerId,
+          `Komitmen #${i + 1}`,
+        );
+        if (blocker) {
+          if (blocker.severity === BlockerSeverity.CRITICAL) {
+            isCriticalBlocker = true;
           }
-          isCriticalBlocker = blocker.severity === BlockerSeverity.CRITICAL;
           if (!resolvedKnownBlockerNote) {
             const blkCode = `#BLK-${String(blocker.id).slice(0, 6).toUpperCase()}`;
             resolvedKnownBlockerNote = `Terkait kendala aktif ${blkCode}: ${blocker.description}`;
           }
         }
       } else if (linkedBlockerId) {
-        isCriticalBlocker = await this.isCriticalBlockerId(linkedBlockerId);
+        const blocker = await this.validateHinderingBlocker(
+          linkedBlockerId,
+          `Komitmen #${i + 1}`,
+        );
+        if (blocker?.severity === BlockerSeverity.CRITICAL) {
+          isCriticalBlocker = true;
+        }
       }
 
       // Penegakan DEC-021: Risiko AMBER/RED wajib menyertakan uraian potensi kendala
@@ -1346,8 +1596,12 @@ export class DailyService {
 
       const seqNo = i + 1;
       const projectCode = item.projectCode && item.projectCode.trim() ? item.projectCode.trim() : null;
-      if (projectCode || linkedBlockerId) {
-        commitmentMeta[String(seqNo)] = { projectCode, linkedBlockerId };
+      if (projectCode || linkedBlockerId || resolvingBlockerId) {
+        commitmentMeta[String(seqNo)] = {
+          projectCode,
+          linkedBlockerId,
+          resolvingBlockerId,
+        };
       }
 
       // Validasi Wajib Cerdas (Smart Mandatory) Bukti Sebelum (Gelombang 2)
@@ -2725,10 +2979,16 @@ export class DailyService {
 
     const linkedBlockerId =
       dto.linkedBlockerId && dto.linkedBlockerId.trim() ? dto.linkedBlockerId.trim() : null;
-    const linkedBlocker = await this.validateBlockerIfProvided(
-      linkedBlockerId,
-      'pekerjaan tambahan',
-    );
+    const linkedBlocker = await this.validateResolvingBlocker({
+      userId,
+      blockerId: linkedBlockerId,
+      itemLabel: 'pekerjaan tambahan',
+    });
+    await this.assertNoDuplicateResolvingBlockerOnRecord({
+      dailyRecordId: record.id,
+      orgContextSnapshot: record.orgContextSnapshot,
+      blockerId: linkedBlockerId,
+    });
     const isCriticalBlocker = linkedBlocker?.severity === BlockerSeverity.CRITICAL;
 
     const resolvedWeight = dto.weight || WorkWeight.MEDIUM;
@@ -2763,12 +3023,13 @@ export class DailyService {
       dto.reason !== AdditionalWorkReason.OPERATIONAL_INCIDENT &&
       !isCriticalBlocker;
     if (isSelfCreatedPriority) {
-      const [cmtHigh, awHigh] = await Promise.all([
+      const [cmtHigh, awHigh, otHigh] = await Promise.all([
         this.countSelfHighCommitments(record.id, record.orgContextSnapshot),
         this.countSelfHighAdditionalWorks(record.id),
+        this.countSelfHighNewOvertimeTasks(record.id),
       ]);
       const maxSelfHigh = Number(pointCfg.maxSelfHighPriorityPerDay ?? 2);
-      if (cmtHigh + awHigh + 1 > maxSelfHigh) {
+      if (cmtHigh + awHigh + otHigh + 1 > maxSelfHigh) {
         throw new AppException({
           code: ErrorCode.VALIDATION_FAILED,
           message: `Maksimal ${maxSelfHigh} tugas Prioritas Tinggi pilihan sendiri per hari telah tercapai (tugas Penugasan Atasan, Error / Bug Kritis, atau Blocker Critical dikecualikan).`,
@@ -3006,10 +3267,17 @@ export class DailyService {
       : this.clockService.todayString('Asia/Jakarta');
     const linkedBlockerId =
       dto.linkedBlockerId && dto.linkedBlockerId.trim() ? dto.linkedBlockerId.trim() : null;
-    const linkedBlocker = await this.validateBlockerIfProvided(
-      linkedBlockerId,
-      'pekerjaan tambahan',
-    );
+    const linkedBlocker = await this.validateResolvingBlocker({
+      userId,
+      blockerId: linkedBlockerId,
+      itemLabel: 'pekerjaan tambahan',
+    });
+    await this.assertNoDuplicateResolvingBlockerOnRecord({
+      dailyRecordId: existing.dailyRecordId,
+      orgContextSnapshot: existing.dailyRecord?.orgContextSnapshot,
+      blockerId: linkedBlockerId,
+      excludeAdditionalWorkId: workId,
+    });
     const isCriticalBlocker = linkedBlocker?.severity === BlockerSeverity.CRITICAL;
 
     const resolvedWeight = dto.weight || existing.weight || WorkWeight.MEDIUM;
@@ -3044,12 +3312,13 @@ export class DailyService {
       dto.reason !== AdditionalWorkReason.OPERATIONAL_INCIDENT &&
       !isCriticalBlocker;
     if (isSelfCreatedPriority) {
-      const [cmtHigh, awHigh] = await Promise.all([
+      const [cmtHigh, awHigh, otHigh] = await Promise.all([
         this.countSelfHighCommitments(existing.dailyRecordId, existing.dailyRecord?.orgContextSnapshot),
         this.countSelfHighAdditionalWorks(existing.dailyRecordId, workId),
+        this.countSelfHighNewOvertimeTasks(existing.dailyRecordId),
       ]);
       const maxSelfHigh = Number(pointCfg.maxSelfHighPriorityPerDay ?? 2);
-      if (cmtHigh + awHigh + 1 > maxSelfHigh) {
+      if (cmtHigh + awHigh + otHigh + 1 > maxSelfHigh) {
         throw new AppException({
           code: ErrorCode.VALIDATION_FAILED,
           message: `Maksimal ${maxSelfHigh} tugas Prioritas Tinggi pilihan sendiri per hari telah tercapai (tugas Penugasan Atasan, Error / Bug Kritis, atau Blocker Critical dikecualikan).`,
@@ -3163,8 +3432,13 @@ export class DailyService {
 
     if (this.prisma.dailyAccountabilityRecord.update) {
       const nextMetaMap = { ...(currentSnap.additionalWorkMeta || {}) };
-      if (projectCode || linkedBlockerId || referenceLink) {
-        nextMetaMap[String(workId)] = { projectCode, linkedBlockerId, referenceLink };
+      if (projectCode || linkedBlockerId || referenceLink || prevMeta.eodHinderedByBlockerId) {
+        nextMetaMap[String(workId)] = {
+          ...prevMeta,
+          projectCode,
+          linkedBlockerId,
+          referenceLink,
+        };
       } else {
         delete nextMetaMap[String(workId)];
       }
@@ -3499,6 +3773,19 @@ export class DailyService {
         })
       : null;
 
+    const baseSnapForEod = ((record.orgContextSnapshot as any) || {});
+    const eodCommitmentMeta: Record<string, any> = {
+      ...(baseSnapForEod.commitmentMeta && typeof baseSnapForEod.commitmentMeta === 'object'
+        ? baseSnapForEod.commitmentMeta
+        : {}),
+    };
+    const eodAwMeta: Record<string, any> = {
+      ...(baseSnapForEod.additionalWorkMeta && typeof baseSnapForEod.additionalWorkMeta === 'object'
+        ? baseSnapForEod.additionalWorkMeta
+        : {}),
+    };
+    let eodMetaMutated = false;
+
     const preparedCommitments: Array<{
       commitmentId: string;
       data: any;
@@ -3509,6 +3796,44 @@ export class DailyService {
     for (let idx = 0; idx < dto.commitmentOutcomes.length; idx++) {
       const item = dto.commitmentOutcomes[idx];
       const existingC = existingCommitmentsMap.get(item.commitmentId) || {};
+      const slotKey = existingC.sequenceNo ? String(existingC.sequenceNo) : '';
+      const prevCMeta =
+        slotKey && eodCommitmentMeta[slotKey] && typeof eodCommitmentMeta[slotKey] === 'object'
+          ? { ...eodCommitmentMeta[slotKey] }
+          : {};
+      if (slotKey) {
+        if (item.outcome === CommitmentOutcome.COMPLETED) {
+          if (prevCMeta.eodHinderedByBlockerId || prevCMeta.eodHindranceUpdated) {
+            eodCommitmentMeta[slotKey] = {
+              ...prevCMeta,
+              eodHinderedByBlockerId: null,
+              eodHindranceUpdated: false,
+            };
+            eodMetaMutated = true;
+          }
+        } else if (item.hinderedByBlockerId !== undefined) {
+          const cleanHindered = (item.hinderedByBlockerId || '').trim() || null;
+          if (cleanHindered) {
+            if (prevCMeta.resolvingBlockerId && cleanHindered === prevCMeta.resolvingBlockerId) {
+              throw new AppException({
+                code: ErrorCode.VALIDATION_FAILED,
+                message: `Tiket Blocker penyebab hambatan tidak boleh sama dengan Blocker yang sedang dikerjakan pada Komitmen #${existingC.sequenceNo || idx + 1}.`,
+                statusCode: HttpStatus.BAD_REQUEST,
+              });
+            }
+            await this.validateHinderingBlocker(
+              cleanHindered,
+              `Komitmen #${existingC.sequenceNo || idx + 1}`,
+            );
+          }
+          eodCommitmentMeta[slotKey] = {
+            ...prevCMeta,
+            eodHinderedByBlockerId: cleanHindered,
+            eodHindranceUpdated: true,
+          };
+          eodMetaMutated = true;
+        }
+      }
       const baseData = this.prepareEodOutcomeData(item, 'Komitmen');
       const afterEvidenceLinks = normalizeEvidenceLinks(item.afterEvidenceLinks);
       const afterEvidenceIds = Array.isArray(item.afterEvidenceIds)
@@ -3602,6 +3927,46 @@ export class DailyService {
     for (let idx = 0; idx < awOutcomeItems.length; idx++) {
       const item = awOutcomeItems[idx];
       const existingAw = existingAwMap.get(item.additionalWorkId) || {};
+      const awKey = existingAw.id ? String(existingAw.id) : '';
+      const prevAwMeta =
+        awKey && eodAwMeta[awKey] && typeof eodAwMeta[awKey] === 'object'
+          ? { ...eodAwMeta[awKey] }
+          : {};
+      const awResolvingId = existingAw.linkedBlockerId || prevAwMeta.linkedBlockerId || null;
+      if (awKey) {
+        if (item.outcome === CommitmentOutcome.COMPLETED) {
+          if (prevAwMeta.eodHinderedByBlockerId || prevAwMeta.eodHindranceUpdated) {
+            eodAwMeta[awKey] = {
+              ...prevAwMeta,
+              eodHinderedByBlockerId: null,
+              eodHindranceUpdated: false,
+            };
+            eodMetaMutated = true;
+          }
+        } else if (item.hinderedByBlockerId !== undefined) {
+          const cleanHindered = (item.hinderedByBlockerId || '').trim() || null;
+          if (cleanHindered) {
+            if (awResolvingId && cleanHindered === awResolvingId) {
+              throw new AppException({
+                code: ErrorCode.VALIDATION_FAILED,
+                message:
+                  'Tiket Blocker penyebab hambatan tidak boleh sama dengan Blocker yang sedang dikerjakan pada Pekerjaan Tambahan ini.',
+                statusCode: HttpStatus.BAD_REQUEST,
+              });
+            }
+            await this.validateHinderingBlocker(
+              cleanHindered,
+              `Pekerjaan tambahan #${idx + 1}`,
+            );
+          }
+          eodAwMeta[awKey] = {
+            ...prevAwMeta,
+            eodHinderedByBlockerId: cleanHindered,
+            eodHindranceUpdated: true,
+          };
+          eodMetaMutated = true;
+        }
+      }
       const baseData = this.prepareEodOutcomeData(item, 'Pekerjaan tambahan');
       const afterEvidenceLinks = normalizeEvidenceLinks(item.afterEvidenceLinks);
       const afterEvidenceIds = Array.isArray(item.afterEvidenceIds)
@@ -3729,6 +4094,10 @@ export class DailyService {
       const updatedOrgContext: Record<string, any> = {
         ...((record.orgContextSnapshot as any) || {}),
       };
+      if (eodMetaMutated) {
+        updatedOrgContext.commitmentMeta = eodCommitmentMeta;
+        updatedOrgContext.additionalWorkMeta = eodAwMeta;
+      }
       if (requiresDailyRiskExplanation && normalizedDailyRiskExplanation) {
         updatedOrgContext.dailyRiskExplanation = normalizedDailyRiskExplanation;
       } else {
@@ -3873,12 +4242,27 @@ export class DailyService {
 
     const records = (rawRecords || []).map((r: any) => {
       const snap = (r.orgContextSnapshot as any) || {};
+      const cmtMeta = snap.commitmentMeta || {};
       const awMeta = snap.additionalWorkMeta || {};
       return {
         ...r,
-        commitments: (r.commitments || []).map((c: any) =>
-          enrichWorkItemWithEvidences(c, c.referenceLink),
-        ),
+        commitments: (r.commitments || []).map((c: any) => {
+          const meta = cmtMeta[String(c.sequenceNo)] || {};
+          const morningHinderedId = meta.linkedBlockerId || null;
+          return enrichWorkItemWithEvidences(
+            {
+              ...c,
+              projectCode: meta.projectCode || null,
+              resolvingBlockerId: meta.resolvingBlockerId || null,
+              linkedBlockerId: morningHinderedId,
+              eodHinderedByBlockerId: meta.eodHindranceUpdated
+                ? meta.eodHinderedByBlockerId || null
+                : morningHinderedId,
+              eodHindranceUpdated: Boolean(meta.eodHindranceUpdated),
+            },
+            c.referenceLink,
+          );
+        }),
         additionalWorks: (r.additionalWorks || []).map((aw: any) => {
           const meta = awMeta[String(aw.id)] || {};
           const legacyRef = meta.referenceLink || null;
@@ -3887,6 +4271,8 @@ export class DailyService {
               ...aw,
               projectCode: meta.projectCode || null,
               linkedBlockerId: aw.linkedBlockerId || meta.linkedBlockerId || null,
+              eodHinderedByBlockerId: meta.eodHinderedByBlockerId || null,
+              eodHindranceUpdated: Boolean(meta.eodHindranceUpdated),
               referenceLink: legacyRef,
             },
             legacyRef,

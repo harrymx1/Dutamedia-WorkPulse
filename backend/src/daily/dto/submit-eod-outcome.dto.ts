@@ -73,6 +73,10 @@ export class CommitmentOutcomeItemDto {
   @IsString()
   @MaxLength(500, { message: 'Catatan kerja tanggal merah maksimal 500 karakter' })
   holidayWorkNote?: string;
+
+  @IsOptional()
+  @IsString()
+  hinderedByBlockerId?: string;
 }
 
 export class AdditionalWorkOutcomeItemDto {
@@ -124,6 +128,10 @@ export class AdditionalWorkOutcomeItemDto {
   @IsString()
   @MaxLength(500, { message: 'Catatan kerja tanggal merah maksimal 500 karakter' })
   holidayWorkNote?: string;
+
+  @IsOptional()
+  @IsString()
+  hinderedByBlockerId?: string;
 }
 
 export class InstantBlockerDto {

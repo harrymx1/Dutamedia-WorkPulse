@@ -78,6 +78,10 @@ export class CommitmentItemDto {
   @IsOptional()
   @IsString()
   linkedBlockerId?: string;
+
+  @IsOptional()
+  @IsString()
+  resolvingBlockerId?: string;
 }
 
 export class SubmitMorningCheckinDto {

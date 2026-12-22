@@ -417,40 +417,118 @@ export class PointLedgerEngineService {
     chainRootId: string | null | undefined,
     excludeSourceEntityId: string,
     txOrPrisma: any = this.prisma,
+    includePending = false,
   ): Promise<{ priorBasePoints: number; priorPartialCount: number }> {
     if (!chainRootId || !txOrPrisma?.pointLedgerEntry?.findMany) {
       return { priorBasePoints: 0, priorPartialCount: 0 };
     }
+    const allowedStatuses = includePending
+      ? [PointLedgerStatus.APPROVED, PointLedgerStatus.PENDING_MANAGER_REVIEW]
+      : [PointLedgerStatus.APPROVED];
     const entries = await txOrPrisma.pointLedgerEntry.findMany({
       where: {
         userId,
         chainRootId,
-        status: PointLedgerStatus.APPROVED,
+        status: { in: allowedStatuses },
         sourceType: {
           in: [PointSourceType.OUTPUT_BASE, PointSourceType.OUTPUT_PARTIAL],
         },
         sourceEntityId: { not: excludeSourceEntityId },
       },
-      select: { sourceType: true, pointsDelta: true },
+      select: { id: true, sourceType: true, pointsDelta: true },
     });
     let priorBasePoints = 0;
     let priorPartialCount = 0;
+    const baseEntryIds: string[] = [];
     for (const e of entries || []) {
       priorBasePoints += Number(e.pointsDelta || 0);
+      if (e?.id) baseEntryIds.push(e.id);
       if (e.sourceType === PointSourceType.OUTPUT_PARTIAL && Number(e.pointsDelta || 0) > 0) {
         priorPartialCount += 1;
       }
     }
-    return { priorBasePoints, priorPartialCount };
+    if (baseEntryIds.length > 0 && txOrPrisma?.pointLedgerEntry?.findMany) {
+      const reversals = await txOrPrisma.pointLedgerEntry.findMany({
+        where: {
+          userId,
+          reversedEntryId: { in: baseEntryIds },
+          status: PointLedgerStatus.APPROVED,
+          sourceType: PointSourceType.CORRECTION_REVERSAL,
+        },
+        select: { pointsDelta: true },
+      });
+      for (const rev of reversals || []) {
+        priorBasePoints += Number(rev.pointsDelta || 0);
+      }
+    }
+    return { priorBasePoints: Math.max(0, priorBasePoints), priorPartialCount };
+  }
+
+  private async findUserResolvingTaskEntityIds(
+    userId: string,
+    blockerId: string,
+    txOrPrisma: any = this.prisma,
+  ): Promise<Set<string>> {
+    const entityIds = new Set<string>();
+    if (!userId || !blockerId) return entityIds;
+
+    if (txOrPrisma?.additionalWork?.findMany) {
+      const aws = await txOrPrisma.additionalWork.findMany({
+        where: {
+          linkedBlockerId: blockerId,
+          dailyRecord: { userId },
+        },
+        select: { id: true },
+      });
+      for (const aw of aws || []) {
+        if (aw?.id) entityIds.add(aw.id);
+      }
+    }
+
+    if (txOrPrisma?.overtimeReport?.findMany) {
+      const ots = await txOrPrisma.overtimeReport.findMany({
+        where: {
+          userId,
+          linkedBlockerId: blockerId,
+        },
+        select: { id: true },
+      });
+      for (const ot of ots || []) {
+        if (ot?.id) entityIds.add(ot.id);
+      }
+    }
+
+    if (txOrPrisma?.dailyAccountabilityRecord?.findMany) {
+      const records = await txOrPrisma.dailyAccountabilityRecord.findMany({
+        where: { userId },
+        select: {
+          orgContextSnapshot: true,
+          commitments: { select: { id: true, sequenceNo: true } },
+        },
+      });
+      for (const r of records || []) {
+        const cmtMeta = (r?.orgContextSnapshot as any)?.commitmentMeta || {};
+        for (const c of r?.commitments || []) {
+          if (cmtMeta[String(c.sequenceNo)]?.resolvingBlockerId === blockerId) {
+            entityIds.add(c.id);
+          }
+        }
+      }
+    }
+
+    return entityIds;
   }
 
   private async getBlockerBasePointsEarnedByUser(
     userId: string,
     blockerId: string | null | undefined,
     txOrPrisma: any = this.prisma,
+    options?: { excludeEntityId?: string; crossDivBonus?: number },
   ): Promise<number> {
     if (!blockerId || !txOrPrisma?.pointLedgerEntry?.findMany) return 0;
-    const entries = await txOrPrisma.pointLedgerEntry.findMany({
+    const crossDivBonus = Number(options?.crossDivBonus ?? 5);
+
+    const blockerEntries = await txOrPrisma.pointLedgerEntry.findMany({
       where: {
         userId,
         sourceEntityType: 'blocker_tickets',
@@ -460,9 +538,57 @@ export class PointLedgerEngineService {
           in: [PointSourceType.BLOCKER_PIC, PointSourceType.BLOCKER_SUPPORT],
         },
       },
-      select: { pointsDelta: true },
+      select: { pointsDelta: true, reasonCategory: true },
     });
-    return (entries || []).reduce((acc: number, e: any) => acc + Math.max(0, Number(e.pointsDelta || 0)), 0);
+    let total = 0;
+    for (const e of blockerEntries || []) {
+      const delta = Math.max(0, Number(e.pointsDelta || 0));
+      if (e.reasonCategory === 'BLOCKER_SUPPORT_RESOLVE_CROSS_DIV') {
+        total += Math.max(0, delta - crossDivBonus);
+      } else {
+        total += delta;
+      }
+    }
+
+    // Tambahkan poin dasar dari tugas harian/lembur lain milik user yang mengerjakan blockerId yang sama
+    const resolvingIds = await this.findUserResolvingTaskEntityIds(userId, blockerId, txOrPrisma);
+    if (options?.excludeEntityId) {
+      resolvingIds.delete(options.excludeEntityId);
+    }
+    if (resolvingIds.size > 0) {
+      const taskEntries = await txOrPrisma.pointLedgerEntry.findMany({
+        where: {
+          userId,
+          sourceEntityId: { in: Array.from(resolvingIds) },
+          status: PointLedgerStatus.APPROVED,
+          sourceType: {
+            in: [PointSourceType.OUTPUT_BASE, PointSourceType.OUTPUT_PARTIAL],
+          },
+        },
+        select: { id: true, pointsDelta: true },
+      });
+      const taskEntryIds: string[] = [];
+      for (const e of taskEntries || []) {
+        total += Math.max(0, Number(e.pointsDelta || 0));
+        if (e?.id) taskEntryIds.push(e.id);
+      }
+      if (taskEntryIds.length > 0) {
+        const revs = await txOrPrisma.pointLedgerEntry.findMany({
+          where: {
+            userId,
+            reversedEntryId: { in: taskEntryIds },
+            status: PointLedgerStatus.APPROVED,
+            sourceType: PointSourceType.CORRECTION_REVERSAL,
+          },
+          select: { pointsDelta: true },
+        });
+        for (const r of revs || []) {
+          total += Number(r.pointsDelta || 0);
+        }
+      }
+    }
+
+    return Math.max(0, total);
   }
 
   private async getTaskBasePointsEarnedForBlocker(
@@ -472,32 +598,11 @@ export class PointLedgerEngineService {
   ): Promise<number> {
     if (!txOrPrisma?.pointLedgerEntry?.findMany) return 0;
 
-    const linkedEntityIds = new Set<string>();
-    if (txOrPrisma.blockerTicket?.findUnique) {
-      const blk = await txOrPrisma.blockerTicket.findUnique({
-        where: { id: blockerId },
-        select: { linkedCommitmentId: true },
-      });
-      if (blk?.linkedCommitmentId) linkedEntityIds.add(blk.linkedCommitmentId);
-    }
-    if (txOrPrisma.additionalWork?.findMany) {
-      const aws = await txOrPrisma.additionalWork.findMany({
-        where: { linkedBlockerId: blockerId },
-        select: { id: true },
-      });
-      for (const aw of aws || []) {
-        if (aw?.id) linkedEntityIds.add(aw.id);
-      }
-    }
-    if (txOrPrisma.overtimeReport?.findMany) {
-      const ots = await txOrPrisma.overtimeReport.findMany({
-        where: { linkedBlockerId: blockerId },
-        select: { id: true },
-      });
-      for (const ot of ots || []) {
-        if (ot?.id) linkedEntityIds.add(ot.id);
-      }
-    }
+    const linkedEntityIds = await this.findUserResolvingTaskEntityIds(
+      userId,
+      blockerId,
+      txOrPrisma,
+    );
     if (linkedEntityIds.size === 0) return 0;
 
     const entries = await txOrPrisma.pointLedgerEntry.findMany({
@@ -509,9 +614,78 @@ export class PointLedgerEngineService {
           in: [PointSourceType.OUTPUT_BASE, PointSourceType.OUTPUT_PARTIAL],
         },
       },
-      select: { pointsDelta: true },
+      select: { id: true, pointsDelta: true },
     });
-    return (entries || []).reduce((acc: number, e: any) => acc + Math.max(0, Number(e.pointsDelta || 0)), 0);
+    let total = 0;
+    const entryIds: string[] = [];
+    for (const e of entries || []) {
+      total += Math.max(0, Number(e.pointsDelta || 0));
+      if (e?.id) entryIds.push(e.id);
+    }
+    if (entryIds.length > 0) {
+      const revs = await txOrPrisma.pointLedgerEntry.findMany({
+        where: {
+          userId,
+          reversedEntryId: { in: entryIds },
+          status: PointLedgerStatus.APPROVED,
+          sourceType: PointSourceType.CORRECTION_REVERSAL,
+        },
+        select: { pointsDelta: true },
+      });
+      for (const r of revs || []) {
+        total += Number(r.pointsDelta || 0);
+      }
+    }
+    return Math.max(0, total);
+  }
+
+  private async isBlockerIdActive(
+    blockerId: string | null | undefined,
+    txOrPrisma: any = this.prisma,
+  ): Promise<boolean> {
+    if (!blockerId || !txOrPrisma?.blockerTicket?.findUnique) return false;
+    const blk = await txOrPrisma.blockerTicket.findUnique({
+      where: { id: blockerId },
+      select: { status: true },
+    });
+    return Boolean(blk && ACTIVE_BLOCKER_STATUSES.has(String(blk.status)));
+  }
+
+  private resolveCommitmentBlockerContext(
+    commitment: any,
+    cmtMeta: Record<string, any>,
+  ): {
+    resolvingBlockerId: string | null;
+    effectiveHinderedId: string | null;
+    projectCode: string | null;
+  } {
+    const meta = cmtMeta?.[String(commitment?.sequenceNo)] || {};
+    const resolvingBlockerId = meta.resolvingBlockerId || null;
+    const morningHinderedId = meta.linkedBlockerId || commitment?.blockers?.[0]?.id || null;
+    const effectiveHinderedId = meta.eodHindranceUpdated
+      ? meta.eodHinderedByBlockerId || null
+      : morningHinderedId;
+    return {
+      resolvingBlockerId,
+      effectiveHinderedId,
+      projectCode: meta.projectCode || null,
+    };
+  }
+
+  private resolveAdditionalWorkBlockerContext(
+    aw: any,
+    awMeta: Record<string, any>,
+  ): {
+    resolvingBlockerId: string | null;
+    effectiveHinderedId: string | null;
+    projectCode: string | null;
+  } {
+    const meta = awMeta?.[String(aw?.id)] || {};
+    return {
+      resolvingBlockerId: aw?.linkedBlockerId || meta.linkedBlockerId || null,
+      effectiveHinderedId: meta.eodHinderedByBlockerId || null,
+      projectCode: meta.projectCode || null,
+    };
   }
 
   private async isUserOnApprovedLeaveOrExemption(
@@ -777,23 +951,16 @@ export class PointLedgerEngineService {
     let carryOverPenaltiesRecorded = 0;
 
     for (const c of commitments) {
-      const meta = cmtMeta[String(c.sequenceNo)] || {};
-      const linkedBlockerId = meta.linkedBlockerId || c.blockers?.[0]?.id || null;
-      const projectCode = meta.projectCode || null;
+      const { resolvingBlockerId, effectiveHinderedId, projectCode } =
+        this.resolveCommitmentBlockerContext(c, cmtMeta);
       const chainRootId = c.chainRootId || c.id;
       const finalWeight: WorkWeight = c.approvedWeight || c.weight || WorkWeight.MEDIUM;
 
       let hasActiveBlocker = (c.blockers || []).some((b: any) =>
         ACTIVE_BLOCKER_STATUSES.has(String(b.status)),
       );
-      if (!hasActiveBlocker && linkedBlockerId && (this.prisma as any).blockerTicket?.findUnique) {
-        const blk = await (this.prisma as any).blockerTicket.findUnique({
-          where: { id: linkedBlockerId },
-          select: { status: true },
-        });
-        if (blk && ACTIVE_BLOCKER_STATUSES.has(String(blk.status))) {
-          hasActiveBlocker = true;
-        }
+      if (!hasActiveBlocker && effectiveHinderedId) {
+        hasActiveBlocker = await this.isBlockerIdActive(effectiveHinderedId);
       }
 
       if (
@@ -801,8 +968,11 @@ export class PointLedgerEngineService {
         c.outcome === CommitmentOutcome.PARTIALLY_COMPLETED
       ) {
         const [{ priorBasePoints, priorPartialCount }, blockerBase] = await Promise.all([
-          this.getPriorApprovedChainOutput(record.userId, chainRootId, c.id),
-          this.getBlockerBasePointsEarnedByUser(record.userId, linkedBlockerId),
+          this.getPriorApprovedChainOutput(record.userId, chainRootId, c.id, this.prisma, true),
+          this.getBlockerBasePointsEarnedByUser(record.userId, resolvingBlockerId, this.prisma, {
+            excludeEntityId: c.id,
+            crossDivBonus: Number(pointCfg.blockerCrossDivisionBonus ?? 5),
+          }),
         ]);
 
         const calc = this.computeTaskOutputPoints({
@@ -933,7 +1103,7 @@ export class PointLedgerEngineService {
       }
 
       // 4A. Deteksi Otomatis Peringatan HIDDEN_RISK (Hanya peringatan, tidak memotong otomatis)
-      await this.detectHiddenRiskAlert(record, c, chainRootId, linkedBlockerId, workDateStr);
+      await this.detectHiddenRiskAlert(record, c, chainRootId, effectiveHinderedId, workDateStr);
 
       // 4B. Deteksi Pembatalan Pasca-Sebagian (>= 3x/bulan)
       if (
@@ -952,22 +1122,24 @@ export class PointLedgerEngineService {
 
     // Pekerjaan Tambahan
     for (const aw of additionalWorks) {
-      const meta = awMeta[String(aw.id)] || {};
-      const linkedBlockerId = aw.linkedBlockerId || meta.linkedBlockerId || null;
-      const projectCode = meta.projectCode || null;
+      const { resolvingBlockerId, effectiveHinderedId, projectCode } =
+        this.resolveAdditionalWorkBlockerContext(aw, awMeta);
       const chainRootId = aw.chainRootId || aw.id;
       const finalWeight: WorkWeight = aw.approvedWeight || aw.weight || WorkWeight.MEDIUM;
-      const hasActiveBlocker = Boolean(
-        aw.linkedBlocker && ACTIVE_BLOCKER_STATUSES.has(String(aw.linkedBlocker.status)),
-      );
+      const hasActiveBlocker = effectiveHinderedId
+        ? await this.isBlockerIdActive(effectiveHinderedId)
+        : false;
 
       if (
         aw.outcome === CommitmentOutcome.COMPLETED ||
         aw.outcome === CommitmentOutcome.PARTIALLY_COMPLETED
       ) {
         const [{ priorBasePoints, priorPartialCount }, blockerBase] = await Promise.all([
-          this.getPriorApprovedChainOutput(record.userId, chainRootId, aw.id),
-          this.getBlockerBasePointsEarnedByUser(record.userId, linkedBlockerId),
+          this.getPriorApprovedChainOutput(record.userId, chainRootId, aw.id, this.prisma, true),
+          this.getBlockerBasePointsEarnedByUser(record.userId, resolvingBlockerId, this.prisma, {
+            excludeEntityId: aw.id,
+            crossDivBonus: Number(pointCfg.blockerCrossDivisionBonus ?? 5),
+          }),
         ]);
 
         const calc = this.computeTaskOutputPoints({
@@ -1145,7 +1317,7 @@ export class PointLedgerEngineService {
         },
       },
       include: {
-        dailyRecord: { select: { workDate: true, finalDailyStatus: true } },
+        dailyRecord: { select: { workDate: true, finalDailyStatus: true, orgContextSnapshot: true } },
         blockers: { select: { id: true } },
       },
       orderBy: { createdAt: 'desc' },
@@ -1157,7 +1329,13 @@ export class PointLedgerEngineService {
         prev.initialRisk === CommitmentRisk.GREEN &&
         (!prev.dailyRecord?.finalDailyStatus ||
           prev.dailyRecord.finalDailyStatus === DailyRiskStatus.GREEN);
-      const hadBlocker = Array.isArray(prev.blockers) && prev.blockers.length > 0;
+      const prevMeta = (prev.dailyRecord?.orgContextSnapshot as any)?.commitmentMeta?.[
+        String(prev.sequenceNo)
+      ] || {};
+      const hadBlocker =
+        (Array.isArray(prev.blockers) && prev.blockers.length > 0) ||
+        Boolean(prevMeta.linkedBlockerId) ||
+        Boolean(prevMeta.eodHinderedByBlockerId);
       if (wasGreen && !hadBlocker) {
         consecutiveGreenNoBlocker += 1;
       } else {
@@ -1396,16 +1574,12 @@ export class PointLedgerEngineService {
     const workDateStr = toIsoDate(task.dailyRecord.workDate);
     const pointCfg = await this.resolvePointPolicy(new Date(workDateStr));
     const snap = (task.dailyRecord.orgContextSnapshot as any) || {};
-    const projectCode = isCommitment
-      ? snap.commitmentMeta?.[String(task.sequenceNo)]?.projectCode || null
-      : snap.additionalWorkMeta?.[String(task.id)]?.projectCode || null;
-    const linkedBlockerId = isCommitment
-      ? snap.commitmentMeta?.[String(task.sequenceNo)]?.linkedBlockerId ||
-        task.blockers?.[0]?.id ||
-        null
-      : task.linkedBlockerId ||
-        snap.additionalWorkMeta?.[String(task.id)]?.linkedBlockerId ||
-        null;
+    const blockerCtx = isCommitment
+      ? this.resolveCommitmentBlockerContext(task, snap.commitmentMeta || {})
+      : this.resolveAdditionalWorkBlockerContext(task, snap.additionalWorkMeta || {});
+    const projectCode = blockerCtx.projectCode;
+    const resolvingBlockerId = blockerCtx.resolvingBlockerId;
+    const effectiveHinderedId = blockerCtx.effectiveHinderedId;
     const chainRootId = task.chainRootId || task.id;
     const now = this.clockService.now();
 
@@ -1448,13 +1622,19 @@ export class PointLedgerEngineService {
           });
         }
 
-        const hasActiveBlocker = isCommitment
+        let hasActiveBlocker = isCommitment
           ? (task.blockers || []).some((b: any) => ACTIVE_BLOCKER_STATUSES.has(String(b.status)))
-          : Boolean(task.linkedBlocker && ACTIVE_BLOCKER_STATUSES.has(String(task.linkedBlocker.status)));
+          : false;
+        if (!hasActiveBlocker && effectiveHinderedId) {
+          hasActiveBlocker = await this.isBlockerIdActive(effectiveHinderedId, tx);
+        }
 
         const [{ priorBasePoints, priorPartialCount }, blockerBase] = await Promise.all([
-          this.getPriorApprovedChainOutput(userId, chainRootId, task.id, tx),
-          this.getBlockerBasePointsEarnedByUser(userId, linkedBlockerId, tx),
+          this.getPriorApprovedChainOutput(userId, chainRootId, task.id, tx, false),
+          this.getBlockerBasePointsEarnedByUser(userId, resolvingBlockerId, tx, {
+            excludeEntityId: task.id,
+            crossDivBonus: Number(pointCfg.blockerCrossDivisionBonus ?? 5),
+          }),
         ]);
 
         const calc = this.computeTaskOutputPoints({
@@ -1616,17 +1796,29 @@ export class PointLedgerEngineService {
     }
 
     if (existing.status === PointLedgerStatus.PENDING_MANAGER_REVIEW) {
+      const isOutputBase =
+        params.sourceType === PointSourceType.OUTPUT_BASE ||
+        params.sourceType === PointSourceType.OUTPUT_PARTIAL;
+      let nextStatus: PointLedgerStatus = PointLedgerStatus.APPROVED;
+      let nextNote = params.reasonNote;
+      if (params.rejectWhenZero) {
+        nextStatus = PointLedgerStatus.REJECTED;
+      } else if (params.targetDelta === 0) {
+        if (isOutputBase) {
+          nextStatus = PointLedgerStatus.APPROVED;
+          nextNote = `${params.reasonNote} (0 poin dasar tambahan karena sudah tercakup pada penyelesaian Blocker / cicilan tugas terkait).`;
+        } else {
+          nextStatus = PointLedgerStatus.REVERSED;
+        }
+      }
       await tx.pointLedgerEntry.update({
         where: { id: existing.id },
         data: {
           sourceType: params.sourceType,
           pointsDelta: params.targetDelta,
-          status:
-            params.rejectWhenZero || params.targetDelta === 0
-              ? PointLedgerStatus.REJECTED
-              : PointLedgerStatus.APPROVED,
+          status: nextStatus,
           reasonCategory: params.reasonCategory,
-          reasonNote: params.reasonNote,
+          reasonNote: nextNote,
           approvedByUserId: params.reviewerUserId,
           approvedAt: params.now,
         },
@@ -2043,9 +2235,13 @@ export class PointLedgerEngineService {
       );
       const crossDivBonus =
         isOnTime && isCrossDivision ? Number(pointCfg.blockerCrossDivisionBonus ?? 5) : 0;
-      const grossResolve = (isOnTime ? rawBase : Math.round(rawBase * 0.5)) + crossDivBonus;
+      const earnedBase = isOnTime ? rawBase : Math.round(rawBase * 0.5);
+      const taskBaseAlreadyEarned = await this.getTaskBasePointsEarnedForBlocker(
+        params.supporterUserId,
+        ticket.id,
+      );
 
-      // Kurangi poin partial yang sudah pernah diterima penolong yang sama di tiket ini
+      // Kurangi poin partial yang sudah pernah diterima penolong yang sama atau poin dasar tugas harian yang mengerjakan tiket ini
       let priorPartial = 0;
       if ((this.prisma as any).pointLedgerEntry?.findUnique) {
         const prevPartialEntry = await (this.prisma as any).pointLedgerEntry.findUnique({
@@ -2059,7 +2255,8 @@ export class PointLedgerEngineService {
         }
       }
 
-      awardedPoints = Math.max(0, grossResolve - priorPartial);
+      const netBase = Math.max(0, earnedBase - Math.max(priorPartial, taskBaseAlreadyEarned));
+      awardedPoints = netBase + crossDivBonus;
       if (awardedPoints > 0) {
         await this.recordLedgerEntryIdempotent(this.prisma, {
           userId: params.supporterUserId,
@@ -2474,19 +2671,51 @@ export class PointLedgerEngineService {
     let priorityBonusPoints = 0;
 
     if (report.weightApprovalStatus === PointApprovalStatus.PENDING) {
+      let sourceCarryOverDays = 0;
+      let sourceHasActiveBlocker = false;
+      if (report.sourceCommitmentId && (this.prisma as any).commitment?.findUnique) {
+        const srcCmt = await (this.prisma as any).commitment.findUnique({
+          where: { id: report.sourceCommitmentId },
+          include: { dailyRecord: true, blockers: { select: { id: true, status: true } } },
+        });
+        if (srcCmt) {
+          sourceCarryOverDays = Number(srcCmt.carryOverDaysCount || 0);
+          const srcMeta = (srcCmt.dailyRecord?.orgContextSnapshot as any)?.commitmentMeta || {};
+          const { effectiveHinderedId } = this.resolveCommitmentBlockerContext(srcCmt, srcMeta);
+          sourceHasActiveBlocker =
+            (srcCmt.blockers || []).some((b: any) => ACTIVE_BLOCKER_STATUSES.has(String(b.status))) ||
+            (effectiveHinderedId ? await this.isBlockerIdActive(effectiveHinderedId) : false);
+        }
+      } else if (report.sourceAdditionalWorkId && (this.prisma as any).additionalWork?.findUnique) {
+        const srcAw = await (this.prisma as any).additionalWork.findUnique({
+          where: { id: report.sourceAdditionalWorkId },
+          include: { dailyRecord: true },
+        });
+        if (srcAw) {
+          const srcMeta = (srcAw.dailyRecord?.orgContextSnapshot as any)?.additionalWorkMeta || {};
+          const { effectiveHinderedId } = this.resolveAdditionalWorkBlockerContext(srcAw, srcMeta);
+          sourceHasActiveBlocker = effectiveHinderedId
+            ? await this.isBlockerIdActive(effectiveHinderedId)
+            : false;
+        }
+      }
+
       const [priorOut, blockerBase] = await Promise.all([
-        this.getPriorApprovedChainOutput(report.userId, chainRootId, report.id),
+        this.getPriorApprovedChainOutput(report.userId, chainRootId, report.id, this.prisma, true),
         report.linkedBlockerId
-          ? this.getBlockerBasePointsEarnedByUser(report.userId, report.linkedBlockerId)
+          ? this.getBlockerBasePointsEarnedByUser(report.userId, report.linkedBlockerId, this.prisma, {
+              excludeEntityId: report.id,
+              crossDivBonus: Number(pointCfg.blockerCrossDivisionBonus ?? 5),
+            })
           : Promise.resolve(0),
       ]);
       const calc = this.computeTaskOutputPoints({
         outcome: mappedOutcome,
         finalWeight: weight,
         priorityLevel,
-        carryOverDaysCount: 0,
+        carryOverDaysCount: sourceCarryOverDays,
         reason: null,
-        hasActiveBlockerForPriorityGrace: false,
+        hasActiveBlockerForPriorityGrace: sourceHasActiveBlocker,
         priorApprovedChainBasePoints: priorOut.priorBasePoints,
         priorPartialCountOnChain: priorOut.priorPartialCount,
         blockerBaseAlreadyEarned: blockerBase,
@@ -2578,6 +2807,52 @@ export class PointLedgerEngineService {
     timeBonusReviewNote?: string;
   }) {
     const now = this.clockService.now();
+
+    // Bila ini Laporan Lembur lanjutan dan bobot tugas sumber siang hari masih menunggu persetujuan,
+    // selesaikan bobot tugas sumber lebih dulu agar cicilan siang & selisih lembur cair berurutan tanpa salah status.
+    if (params.weightDecision && (this.prisma as any).overtimeReport?.findUnique) {
+      const preReport: any = await (this.prisma as any).overtimeReport.findUnique({
+        where: { id: params.overtimeReportId },
+        select: {
+          sourceCommitmentId: true,
+          sourceAdditionalWorkId: true,
+          weightApprovalStatus: true,
+        },
+      });
+      if (preReport && preReport.weightApprovalStatus !== PointApprovalStatus.NOT_REQUIRED) {
+        if (preReport.sourceCommitmentId && (this.prisma as any).commitment?.findUnique) {
+          const srcCmt = await (this.prisma as any).commitment.findUnique({
+            where: { id: preReport.sourceCommitmentId },
+            select: { id: true, weightApprovalStatus: true },
+          });
+          if (srcCmt?.weightApprovalStatus === PointApprovalStatus.PENDING) {
+            await this.settleTaskReviewDecision({
+              entityType: 'commitments',
+              entityId: srcCmt.id,
+              reviewerUserId: params.reviewerUserId,
+              weightDecision: 'APPROVE',
+            });
+          }
+        } else if (
+          preReport.sourceAdditionalWorkId &&
+          (this.prisma as any).additionalWork?.findUnique
+        ) {
+          const srcAw = await (this.prisma as any).additionalWork.findUnique({
+            where: { id: preReport.sourceAdditionalWorkId },
+            select: { id: true, weightApprovalStatus: true },
+          });
+          if (srcAw?.weightApprovalStatus === PointApprovalStatus.PENDING) {
+            await this.settleTaskReviewDecision({
+              entityType: 'additional_works',
+              entityId: srcAw.id,
+              reviewerUserId: params.reviewerUserId,
+              weightDecision: 'APPROVE',
+            });
+          }
+        }
+      }
+    }
+
     return this.prisma.$transaction(async (tx: any) => {
       const report: any = await tx.overtimeReport.findUnique({
         where: { id: params.overtimeReportId },
@@ -2612,10 +2887,42 @@ export class PointLedgerEngineService {
               ? CommitmentOutcome.PARTIALLY_COMPLETED
               : CommitmentOutcome.NOT_COMPLETED;
 
+        let sourceCarryOverDays = 0;
+        let sourceHasActiveBlocker = false;
+        if (report.sourceCommitmentId && tx.commitment?.findUnique) {
+          const srcCmt = await tx.commitment.findUnique({
+            where: { id: report.sourceCommitmentId },
+            include: { dailyRecord: true, blockers: { select: { id: true, status: true } } },
+          });
+          if (srcCmt) {
+            sourceCarryOverDays = Number(srcCmt.carryOverDaysCount || 0);
+            const srcMeta = (srcCmt.dailyRecord?.orgContextSnapshot as any)?.commitmentMeta || {};
+            const { effectiveHinderedId } = this.resolveCommitmentBlockerContext(srcCmt, srcMeta);
+            sourceHasActiveBlocker =
+              (srcCmt.blockers || []).some((b: any) => ACTIVE_BLOCKER_STATUSES.has(String(b.status))) ||
+              (effectiveHinderedId ? await this.isBlockerIdActive(effectiveHinderedId, tx) : false);
+          }
+        } else if (report.sourceAdditionalWorkId && tx.additionalWork?.findUnique) {
+          const srcAw = await tx.additionalWork.findUnique({
+            where: { id: report.sourceAdditionalWorkId },
+            include: { dailyRecord: true },
+          });
+          if (srcAw) {
+            const srcMeta = (srcAw.dailyRecord?.orgContextSnapshot as any)?.additionalWorkMeta || {};
+            const { effectiveHinderedId } = this.resolveAdditionalWorkBlockerContext(srcAw, srcMeta);
+            sourceHasActiveBlocker = effectiveHinderedId
+              ? await this.isBlockerIdActive(effectiveHinderedId, tx)
+              : false;
+          }
+        }
+
         const [priorOut, blockerBase] = await Promise.all([
-          this.getPriorApprovedChainOutput(report.userId, chainRootId, report.id, tx),
+          this.getPriorApprovedChainOutput(report.userId, chainRootId, report.id, tx, false),
           report.linkedBlockerId
-            ? this.getBlockerBasePointsEarnedByUser(report.userId, report.linkedBlockerId, tx)
+            ? this.getBlockerBasePointsEarnedByUser(report.userId, report.linkedBlockerId, tx, {
+                excludeEntityId: report.id,
+                crossDivBonus: Number(pointCfg.blockerCrossDivisionBonus ?? 5),
+              })
             : Promise.resolve(0),
         ]);
 
@@ -2623,9 +2930,9 @@ export class PointLedgerEngineService {
           outcome: mappedOutcome,
           finalWeight,
           priorityLevel: report.priorityLevel || TaskPriorityLevel.NORMAL,
-          carryOverDaysCount: 0,
+          carryOverDaysCount: sourceCarryOverDays,
           reason: null,
-          hasActiveBlockerForPriorityGrace: false,
+          hasActiveBlockerForPriorityGrace: sourceHasActiveBlocker,
           priorApprovedChainBasePoints: priorOut.priorBasePoints,
           priorPartialCountOnChain: priorOut.priorPartialCount,
           blockerBaseAlreadyEarned: blockerBase,
@@ -2654,7 +2961,7 @@ export class PointLedgerEngineService {
             params.weightDecision === 'REVISE'
               ? 'OVERTIME_TASK_WEIGHT_REVISED'
               : 'OVERTIME_TASK_OUTPUT_APPROVED',
-          reasonNote: `Hasil Laporan Lembur (${report.startTime}–${report.endTime} WIB · Bobot ${finalWeight}): "${String(report.taskText).slice(0, 120)}"${params.weightReviewNote ? ` — ${params.weightReviewNote}` : ''}`,
+          reasonNote: `Hasil Laporan Lembur (${report.startTime}–${report.endTime} WIB · Bobot ${getWorkWeightLabel(finalWeight)}): "${String(report.taskText).slice(0, 120)}"${params.weightReviewNote ? ` — ${params.weightReviewNote}` : ''}`,
           now,
         });
 
@@ -2670,7 +2977,7 @@ export class PointLedgerEngineService {
           reviewerUserId: params.reviewerUserId,
           projectCode: report.projectCode || null,
           reasonCategory: 'PRIORITY_HIGH_BONUS',
-          reasonNote: `Bonus Prioritas Tinggi Laporan Lembur (${finalWeight}): "${String(report.taskText).slice(0, 120)}"`,
+          reasonNote: `Bonus Prioritas Tinggi Laporan Lembur (${getWorkWeightLabel(finalWeight)}): "${String(report.taskText).slice(0, 120)}"`,
           now,
         });
 

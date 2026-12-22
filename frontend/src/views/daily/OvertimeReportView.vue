@@ -7,7 +7,13 @@ import EvidenceUploader from '../../components/EvidenceUploader.vue';
 import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
 import DivisionWeightExamplesPanel from '../../components/DivisionWeightExamplesPanel.vue';
 import { apiClient } from '../../api/client';
+import { useAuthStore } from '../../stores/auth';
+import { canAccessRoute } from '../../router/navigation';
 import { formatDateWib } from '../../utils/dateTime';
+import {
+  filterAndSortResolvingBlockers,
+  formatResolvingBlockerOptionLabel,
+} from '../../utils/blockerOptionLabels';
 import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
 import {
   DEFAULT_POINT_SYSTEM_SUMMARY,
@@ -92,8 +98,13 @@ interface ActiveBlockerOption {
   status: string;
   description: string;
   projectCodeReference?: string | null;
+  raisedByUserId?: string | null;
+  assignedOwnerId?: string | null;
+  isReporter?: boolean;
+  isAssignedOwner?: boolean;
 }
 
+const authStore = useAuthStore();
 const loading = ref(true);
 const loadFailed = ref(false);
 const submitting = ref(false);
@@ -108,6 +119,8 @@ const continuableTasks = ref<ContinuableTask[]>([]);
 const submittedReports = ref<SubmittedOvertimeReport[]>([]);
 const availableProjects = ref<ProjectOption[]>([]);
 const activeBlockers = ref<ActiveBlockerOption[]>([]);
+const selfHighPriorityUsed = ref(0);
+const usedResolvingBlockerIds = ref<string[]>([]);
 const divisionExamples = ref<DivisionExamplesSummary | null>(null);
 const examplesPanelRef = ref<InstanceType<typeof DivisionWeightExamplesPanel> | null>(null);
 
@@ -229,12 +242,39 @@ function getApprovalClass(status?: string | null): string {
   }
 }
 
-function formatBlockerOptionTitle(description?: string | null): string {
-  const clean = (description || '').trim();
-  if (!clean) return 'Tanpa judul';
-  const bracketMatch = clean.match(/^\[([^\]]+)\]/);
-  const title = bracketMatch ? bracketMatch[1].trim() : clean;
-  return title.length > 75 ? `${title.slice(0, 72)}...` : title;
+function isCriticalBlockerId(blockerId?: string | null): boolean {
+  if (!blockerId) return false;
+  return activeBlockers.value.some((b) => b.id === blockerId && b.severity === 'CRITICAL');
+}
+
+const maxSelfHighPriority = computed(
+  () => pointSystem.value.maxSelfHighPriorityPerDay || 2,
+);
+
+const isSelfHighQuotaBlocked = computed(
+  () =>
+    !formIsOperationalIncident.value &&
+    !isCriticalBlockerId(formLinkedBlockerId.value) &&
+    selfHighPriorityUsed.value >= maxSelfHighPriority.value,
+);
+
+const canOpenBlockerQueue = computed(() =>
+  canAccessRoute('/blockers', authStore.user),
+);
+
+const resolvingBlockerOptions = computed(() => {
+  const base = filterAndSortResolvingBlockers(activeBlockers.value, authStore.user?.id);
+  const usedSet = new Set(usedResolvingBlockerIds.value);
+  return base.map((blk) => ({
+    ...blk,
+    label: formatResolvingBlockerOptionLabel(blk, authStore.user?.id),
+    disabled: blk.id !== formLinkedBlockerId.value && usedSet.has(blk.id),
+  }));
+});
+
+function isBlockerStillActive(blockerId?: string | null): boolean {
+  if (!blockerId) return false;
+  return activeBlockers.value.some((b) => b.id === blockerId);
 }
 
 function handleLinkedBlockerChange() {
@@ -295,6 +335,10 @@ async function loadContext(targetDate?: string) {
     submittedReports.value = Array.isArray(data.submittedReports) ? data.submittedReports : [];
     availableProjects.value = Array.isArray(data.availableProjects) ? data.availableProjects : [];
     activeBlockers.value = Array.isArray(data.activeBlockers) ? data.activeBlockers : [];
+    selfHighPriorityUsed.value = Number(data.selfHighPriorityUsed ?? 0);
+    usedResolvingBlockerIds.value = Array.isArray(data.usedResolvingBlockerIds)
+      ? data.usedResolvingBlockerIds
+      : [];
     if (data.pointSystem) {
       pointSystem.value = {
         ...DEFAULT_POINT_SYSTEM_SUMMARY,
@@ -696,7 +740,7 @@ onMounted(() => {
                 </div>
 
                 <div class="form-group">
-                  <label for="select-overtime-blocker" class="form-label">Tiket Blocker Aktif (Opsional)</label>
+                  <label for="select-overtime-blocker" class="form-label">Blocker yang Dikerjakan (Opsional)</label>
                   <select
                     id="select-overtime-blocker"
                     v-model="formLinkedBlockerId"
@@ -704,13 +748,14 @@ onMounted(() => {
                     data-testid="select-overtime-blocker"
                     @change="handleLinkedBlockerChange"
                   >
-                    <option value="">-- Tidak Terkait Blocker --</option>
+                    <option value="">-- Tidak Mengerjakan Blocker --</option>
                     <option
-                      v-for="blk in activeBlockers"
+                      v-for="blk in resolvingBlockerOptions"
                       :key="blk.id"
                       :value="blk.id"
+                      :disabled="blk.disabled"
                     >
-                      [{{ blk.code }} · {{ blk.severity }}] {{ formatBlockerOptionTitle(blk.description) }}
+                      {{ blk.label }}{{ blk.disabled ? ' (Sudah dipakai hari ini)' : '' }}
                     </option>
                     <option
                       v-if="formLinkedBlockerId && !activeBlockers.some((b) => b.id === formLinkedBlockerId)"
@@ -722,7 +767,7 @@ onMounted(() => {
                 </div>
               </div>
               <p class="field-hint" data-testid="ot-blocker-link-helper" style="margin-top: -6px;">
-                Tautkan Blocker hanya jika perbaikan Blocker ini menjadi pekerjaan utama lembur Anda. Penanganan Blocker biasa dan Beri Bantuan cukup dilakukan di Antrean Blocker.
+                Pilih Blocker di sini hanya jika perbaikan Blocker tersebut menjadi pekerjaan utama lembur Anda. Penanganan Blocker biasa dan Beri Bantuan cukup dilakukan di Antrean Blocker.
               </p>
 
               <div class="weight-priority-grid" data-testid="ot-weight-priority-grid">
@@ -762,6 +807,9 @@ onMounted(() => {
                     <span v-if="formIsOperationalIncident" class="priority-hint-inline">
                       Otomatis Prioritas Tinggi
                     </span>
+                    <span v-else class="priority-hint-inline">
+                      Kuota Mandiri: {{ selfHighPriorityUsed }}/{{ maxSelfHighPriority }}
+                    </span>
                   </div>
                   <div class="priority-options">
                     <label
@@ -784,7 +832,10 @@ onMounted(() => {
                     </label>
                     <label
                       class="priority-option-card high"
-                      :class="{ selected: formPriorityLevel === 'HIGH' }"
+                      :class="{
+                        selected: formPriorityLevel === 'HIGH',
+                        disabled: formPriorityLevel !== 'HIGH' && isSelfHighQuotaBlocked,
+                      }"
                       data-testid="ot-priority-HIGH"
                     >
                       <input
@@ -792,6 +843,7 @@ onMounted(() => {
                         type="radio"
                         name="ot-priority"
                         value="HIGH"
+                        :disabled="formPriorityLevel !== 'HIGH' && isSelfHighQuotaBlocked"
                       />
                       <span class="priority-opt-title">Prioritas Tinggi</span>
                       <span class="priority-opt-sub">Pekerjaan mendesak · +{{ getPriorityBonusPoints(formWeight, 'HIGH', pointSystem) }} poin jika tuntas</span>
@@ -984,6 +1036,21 @@ onMounted(() => {
                 :no-before-evidence-declared="Boolean(r.noBeforeEvidenceDeclared)"
                 compact
               />
+              <div
+                v-if="r.outcome === 'COMPLETED' && r.linkedBlockerId && isBlockerStillActive(r.linkedBlockerId)"
+                class="ot-blocker-reminder"
+                data-testid="ot-resolving-blocker-reminder"
+              >
+                <span v-if="canOpenBlockerQueue">
+                  Laporan lembur ditandai tuntas, namun tiket Blocker terkait masih terbuka.
+                  <AccessLink :to="`/blockers?ticketId=${r.linkedBlockerId}`" class="link-inline">
+                    Buka Tiket di Antrean Blocker &rarr;
+                  </AccessLink>
+                </span>
+                <span v-else>
+                  Laporan lembur ditandai tuntas. Beri tahu PIC tiket Blocker terkait agar solusi resmi dikirim melalui Antrean Blocker.
+                </span>
+              </div>
             </article>
           </div>
         </div>
@@ -1762,6 +1829,22 @@ onMounted(() => {
   font-size: 13px;
   color: var(--color-text-secondary);
   line-height: 1.45;
+}
+
+.ot-blocker-reminder {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border-strong);
+  font-size: 12.5px;
+  color: var(--color-text-primary);
+}
+
+.ot-blocker-reminder .link-inline {
+  color: var(--color-brand-primary);
+  font-weight: 700;
+  margin-left: 4px;
 }
 
 .btn-del {
