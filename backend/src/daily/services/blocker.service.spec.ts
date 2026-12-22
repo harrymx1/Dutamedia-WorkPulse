@@ -7,6 +7,7 @@ import {
   BlockerStatus,
   BlockerType,
   CanonicalFunction,
+  CanonicalRole,
   SlaClockMode,
 } from '@prisma/client';
 import { AppException } from '../../common/exceptions/app.exception';
@@ -2343,6 +2344,166 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
       });
       expect(changed.slaClockMode).toBe(SlaClockMode.EMERGENCY_24_7);
       expect(new Date(changed.targetResolutionAt!).toISOString()).toBe('2026-11-27T11:30:00.000Z');
+    });
+  });
+
+  describe('Perbaikan #4 — Alihkan PIC pada Tiket Blocker Aktif', () => {
+    const baseTicket = {
+      id: 'blk-xfer-1',
+      status: BlockerStatus.IN_PROGRESS,
+      severity: BlockerSeverity.HIGH,
+      slaClockMode: SlaClockMode.BUSINESS_HOURS,
+      raisedAt: new Date('2026-11-27T02:00:00.000Z'),
+      targetResolutionAt: new Date('2026-11-30T08:00:00.000Z'),
+      raisedByUserId: 'emp-reporter',
+      assignedOwnerId: 'head-eng',
+      description: '[API Auth] Token kedaluwarsa lebih cepat',
+      raisedBy: { id: 'emp-reporter', fullName: 'Siti Pelapor' },
+      assignedOwner: { id: 'head-eng', fullName: 'Arif Budiman' },
+      pauseLogs: [],
+    };
+
+    beforeEach(() => {
+      mockClock.now.mockReturnValue(new Date('2026-11-27T04:00:00.000Z'));
+      mockPrisma.companyHoliday = { findMany: vi.fn().mockResolvedValue([]) };
+      mockPrisma.leaveRequest = { findFirst: vi.fn().mockResolvedValue(null) };
+      mockPrisma.temporaryReviewerAssignment = { findMany: vi.fn().mockResolvedValue([]) };
+      mockPrisma.supportContribution = {
+        findMany: vi.fn().mockResolvedValue([]),
+        findUnique: vi.fn(),
+        create: vi.fn().mockResolvedValue({ id: 'sc-xfer-1' }),
+        update: vi.fn().mockResolvedValue({ id: 'sc-xfer-1' }),
+      };
+      mockPrisma.auditLog = { create: vi.fn().mockResolvedValue({ id: 'al-xfer' }) };
+      mockPrisma.notification = { createMany: vi.fn().mockResolvedValue({ count: 2 }) };
+      mockPrisma.organizationalAssignment = {
+        findMany: vi.fn().mockResolvedValue([
+          { userId: 'head-eng', role: CanonicalRole.HEAD, function: 'Engineering', directManagerId: 'ceo-1' },
+          { userId: 'emp-sub', role: CanonicalRole.EMPLOYEE, function: 'Engineering', directManagerId: 'head-eng' },
+          { userId: 'emp-ops', role: CanonicalRole.EMPLOYEE, function: 'Operations', directManagerId: 'head-ops' },
+          { userId: 'emp-intern', role: CanonicalRole.EMPLOYEE, function: 'Engineering', directManagerId: 'head-eng' },
+        ]),
+        findFirst: vi.fn().mockImplementation(async ({ where }: any) => {
+          if (where?.userId === 'emp-intern') {
+            return { employmentStatus: 'INTERN', role: CanonicalRole.EMPLOYEE };
+          }
+          return { employmentStatus: 'PERMANENT', role: CanonicalRole.EMPLOYEE };
+        }),
+      };
+    });
+
+    it('mengalihkan PIC langsung tanpa persetujuan saat target adalah bawahan sendiri', async () => {
+      mockPrisma.blockerTicket.findUnique.mockResolvedValue({ ...baseTicket });
+      mockPrisma.user.findUnique.mockImplementation(async ({ where }: any) => ({
+        id: where.id,
+        fullName: where.id === 'emp-sub' ? 'Aditya Bawahan' : 'Arif Budiman',
+        status: 'ACTIVE',
+      }));
+      mockPrisma.blockerTicket.update.mockResolvedValue({
+        ...baseTicket,
+        assignedOwnerId: 'emp-sub',
+      });
+
+      const res = await service.requestOrExecutePicTransfer('head-eng', 'blk-xfer-1', {
+        targetUserId: 'emp-sub',
+        reason: 'Modul autentikasi berada di bawah tanggung jawab harian Aditya.',
+      });
+
+      expect(res.mode).toBe('DIRECT');
+      expect(mockPrisma.blockerTicket.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'blk-xfer-1' },
+          data: { assignedOwnerId: 'emp-sub' },
+        }),
+      );
+      expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            actionCode: 'BLOCKER_PIC_TRANSFERRED',
+          }),
+        }),
+      );
+    });
+
+    it('membuat usulan pending saat target bukan bawahan, lalu mendukung ACCEPT dan REJECT', async () => {
+      mockPrisma.blockerTicket.findUnique.mockResolvedValue({ ...baseTicket });
+      mockPrisma.user.findUnique.mockImplementation(async ({ where }: any) => ({
+        id: where.id,
+        fullName: where.id === 'emp-ops' ? 'Reza Ops' : 'Arif Budiman',
+        status: 'ACTIVE',
+      }));
+
+      const reqRes = await service.requestOrExecutePicTransfer('head-eng', 'blk-xfer-1', {
+        targetUserId: 'emp-ops',
+        reason: 'Akar kendala ternyata ada pada konfigurasi firewall tim Ops.',
+      });
+      expect(reqRes.mode).toBe('PENDING_APPROVAL');
+      expect(mockPrisma.blockerTicket.update).not.toHaveBeenCalled();
+
+      // REJECT oleh calon PIC baru mempertahankan PIC lama
+      mockPrisma.supportContribution.findUnique.mockResolvedValue({
+        id: 'sc-xfer-1',
+        blockerId: 'blk-xfer-1',
+        supporterUserId: 'head-eng',
+        actionTaken: '[PIC_TRANSFER_REQUEST:emp-ops:Reza Ops] Usulan pengalihan PIC',
+        resultNote: 'Alasan: Firewall',
+      });
+      const rejRes = await service.respondToPicTransfer('emp-ops', 'blk-xfer-1', 'sc-xfer-1', {
+        decision: 'REJECT',
+        note: 'Firewall tim Ops tidak bermasalah, silakan cek layanan Auth.',
+      });
+      expect(rejRes.decision).toBe('REJECT');
+      expect(mockPrisma.blockerTicket.update).not.toHaveBeenCalled();
+
+      // ACCEPT oleh calon PIC baru memindahkan assignedOwnerId
+      mockPrisma.blockerTicket.update.mockResolvedValue({
+        ...baseTicket,
+        assignedOwnerId: 'emp-ops',
+      });
+      const accRes = await service.respondToPicTransfer('emp-ops', 'blk-xfer-1', 'sc-xfer-1', {
+        decision: 'ACCEPT',
+      });
+      expect(accRes.decision).toBe('ACCEPT');
+      expect(mockPrisma.blockerTicket.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'blk-xfer-1' },
+          data: { assignedOwnerId: 'emp-ops' },
+        }),
+      );
+    });
+
+    it('menolak pengalihan PIC ke pelapor tiket sendiri, karyawan magang, atau pengguna sedang cuti', async () => {
+      mockPrisma.blockerTicket.findUnique.mockResolvedValue({ ...baseTicket });
+      mockPrisma.user.findUnique.mockImplementation(async ({ where }: any) => ({
+        id: where.id,
+        fullName: where.id,
+        status: 'ACTIVE',
+      }));
+
+      // 1. Ke pelapor sendiri
+      await expect(
+        service.requestOrExecutePicTransfer('head-eng', 'blk-xfer-1', {
+          targetUserId: 'emp-reporter',
+          reason: 'Mencoba kembalikan tiket kepada pelapor tiket sendiri.',
+        }),
+      ).rejects.toThrow(/pelapor tiket sendiri/i);
+
+      // 2. Ke karyawan magang
+      await expect(
+        service.requestOrExecutePicTransfer('head-eng', 'blk-xfer-1', {
+          targetUserId: 'emp-intern',
+          reason: 'Mencoba menunjuk karyawan magang sebagai PIC tiket.',
+        }),
+      ).rejects.toThrow(/Intern/i);
+
+      // 3. Ke pengguna sedang cuti resmi
+      mockPrisma.leaveRequest.findFirst.mockResolvedValue({ id: 'lv-1' });
+      await expect(
+        service.requestOrExecutePicTransfer('head-eng', 'blk-xfer-1', {
+          targetUserId: 'emp-sub',
+          reason: 'Mencoba menunjuk karyawan yang sedang cuti resmi.',
+        }),
+      ).rejects.toThrow(/cuti resmi/i);
     });
   });
 });

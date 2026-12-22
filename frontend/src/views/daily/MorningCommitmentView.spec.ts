@@ -1777,17 +1777,15 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     expect(resolvingOptionValues).not.toContain('blk-self-1');
     // Saat GREEN, dropdown Tiket Blocker Penyebab Hambatan (bawah) belum tampil
     expect(wrapper.findAll('[data-testid="hindered-blocker-select-0"]')).toHaveLength(0);
-    // Helper teks harus berada di luar baris 3 kolom (langsung setelah context row)
+    // Helper teks harus berada di luar baris 2 kolom (langsung setelah context row)
     expect(contextRow.find('[data-testid="morning-blocker-link-helper-0"]').exists()).toBe(false);
+    // Input duplikat Tautan Referensi (Opsional) sudah dihapus dari context row
+    expect(wrapper.find('[data-testid="input-ref-link-0"]').exists()).toBe(false);
 
-    // Pilih Blocker yang Dikerjakan saat risiko GREEN -> tidak menimpa referenceLink dan tidak mengubah risiko menjadi AMBER
-    await wrapper.find('[data-testid="input-ref-link-0"]').setValue('https://github.com/dutamedia/workpulse/pull/310');
+    // Pilih Blocker yang Dikerjakan saat risiko GREEN -> tidak mengubah risiko menjadi AMBER
     await wrapper.find('[data-testid="resolving-blocker-select-0"]').setValue('blk-oom-1');
 
     expect((wrapper.find('[data-testid="select-project-0"]').element as HTMLSelectElement).value).toBe('WP-CORE');
-    expect((wrapper.find('[data-testid="input-ref-link-0"]').element as HTMLInputElement).value).toBe(
-      'https://github.com/dutamedia/workpulse/pull/310',
-    );
     expect((wrapper.find('input[type="radio"][value="GREEN"]').element as HTMLInputElement).checked).toBe(true);
 
     // Saat pindah ke YELLOW/RED, dropdown Tiket Blocker Penyebab Hambatan tampil terpisah di bawah

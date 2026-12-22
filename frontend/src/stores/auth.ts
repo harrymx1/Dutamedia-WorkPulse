@@ -21,6 +21,7 @@ export interface UserProfile {
   ownedPolicyCategories?: string[];
   isCategoryOwner?: boolean;
   ownedBlockerCategories?: string[];
+  hasAssignedBlockers?: boolean;
   activeExemption?: {
     type: 'BOUNDED' | 'PERMANENT' | 'ROLE_INDEFINITE';
     category: string;

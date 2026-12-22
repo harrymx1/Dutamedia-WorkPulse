@@ -67,6 +67,11 @@ export class SubmitAdditionalWorkDto {
   priorityLevel?: TaskPriorityLevel;
 
   @IsOptional()
+  @IsString({ message: 'Alasan mendesak melebihi kuota harus berupa teks' })
+  @MaxLength(500, { message: 'Alasan mendesak melebihi kuota maksimal 500 karakter' })
+  highPriorityReason?: string;
+
+  @IsOptional()
   @IsBoolean({ message: 'Penanda klaim lembur harus berupa boolean' })
   isOvertimeClaim?: boolean;
 

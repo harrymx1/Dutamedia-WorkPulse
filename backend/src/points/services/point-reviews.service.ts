@@ -560,6 +560,7 @@ export class PointReviewsService {
       const snap = (rec.orgContextSnapshot as any) || {};
       const cmtMeta = snap.commitmentMeta || {};
       const awMeta = snap.additionalWorkMeta || {};
+      const otMeta = snap.overtimeReportMeta || {};
       const employeeDivision = snap.function || 'Engineering';
       const employeeDivisionLabel = formatCanonicalDivisionLabel(employeeDivision);
       const employeeName = rec.user?.fullName || 'Anggota Tim';
@@ -586,7 +587,7 @@ export class PointReviewsService {
             ? awMeta[String(item.id)] || {}
             : entityType === 'commitments'
               ? cmtMeta[String(item.sequenceNo)] || {}
-              : {};
+              : otMeta[String(item.id)] || {};
         const legacyRef =
           entityType === 'commitments'
             ? item.referenceLink
@@ -635,7 +636,7 @@ export class PointReviewsService {
           sequenceNo: item.sequenceNo || null,
           taskText: item.taskText,
           reason: item.reason || null,
-          assignedByName: item.assignedByUser?.fullName || null,
+          assignedByName: item.assignedByUser?.fullName || meta.assignedByName || null,
           outcome: item.outcome,
           outcomeReason: item.outcomeReason || null,
           isCarryOver: Boolean(item.isCarryOver),
@@ -660,6 +661,13 @@ export class PointReviewsService {
             : null,
           linkedBlockerId: resolvingBlockerId,
           hasLinkedBlocker: Boolean(resolvingBlockerId),
+          exceededSelfHighQuota: Boolean(
+            entityType === 'additional_works' &&
+              item.priorityLevel === TaskPriorityLevel.HIGH &&
+              meta.exceededSelfHighQuota,
+          ),
+          highPriorityReason: meta.highPriorityReason || null,
+          priorityDowngradedToNormal: Boolean(meta.priorityDowngradedToNormal),
           projectCode: meta.projectCode || item.projectCode || null,
           estimatedPoints: {
             base: Number(baseEntry?.pointsDelta || 0),
@@ -686,7 +694,12 @@ export class PointReviewsService {
           overtimeWorkDate: toIsoDate(new Date(ot.workDate)),
           isHolidayWorkClaim: false,
           projectCode: ot.projectCode || null,
-          reason: ot.isOperationalIncident ? 'OPERATIONAL_INCIDENT' : null,
+          reason: ot.isOperationalIncident
+            ? 'OPERATIONAL_INCIDENT'
+            : otMeta[String(ot.id)]?.isManagerAssigned
+              ? 'NEWLY_ASSIGNED'
+              : null,
+          isManagerAssigned: Boolean(otMeta[String(ot.id)]?.isManagerAssigned),
         })),
       ];
 
@@ -698,6 +711,22 @@ export class PointReviewsService {
           i.overtimeApprovalStatus === PointApprovalStatus.PENDING ||
           i.holidayApprovalStatus === PointApprovalStatus.PENDING,
       ).length;
+
+      const hasQualifyingUrgentAw = (rec.additionalWorks || []).some((aw: any) => {
+        const validReason =
+          (aw?.reason === 'NEWLY_ASSIGNED' && Boolean(aw?.assignedByUserId || aw?.assignedByUser?.id)) ||
+          aw?.reason === 'OPERATIONAL_INCIDENT';
+        const validOutcome =
+          aw?.outcome === 'COMPLETED' || aw?.outcome === 'PARTIALLY_COMPLETED';
+        const hasAfterEvidence =
+          Array.isArray(aw?.evidences) &&
+          aw.evidences.some((ev: any) => String(ev?.stage || '') === 'AFTER');
+        return validReason && validOutcome && hasAfterEvidence;
+      });
+      const hasIncompleteCommitment = (rec.commitments || []).some(
+        (c: any) => c?.outcome === 'PARTIALLY_COMPLETED' || c?.outcome === 'NOT_COMPLETED',
+      );
+      const hasDisplacedCommitmentNotice = hasQualifyingUrgentAw && hasIncompleteCommitment;
 
       cards.push({
         dailyRecordId: rec.id,
@@ -715,6 +744,10 @@ export class PointReviewsService {
         pendingTimeClaimCount,
         totalPendingItems: items.length,
         hasAnyRecurringOvertimeWarning: items.some((i) => i.hasRecurringOvertimeWarning),
+        hasDisplacedCommitmentNotice,
+        displacedCommitmentNoticeText: hasDisplacedCommitmentNotice
+          ? 'Konteks harian: Terdapat komitmen pagi yang belum selesai penuh bersamaan dengan pengerjaan tugas darurat / penugasan atasan berbukti hari ini (bebas potongan keterlambatan -5 hari ini & kelonggaran +1 hari Bonus Prioritas).'
+          : null,
         items,
       });
     }
@@ -750,10 +783,10 @@ export class PointReviewsService {
       });
     }
 
-    if (!dto.weightDecision && !dto.timeBonusDecision) {
+    if (!dto.weightDecision && !dto.timeBonusDecision && !dto.priorityDecision) {
       throw new AppException({
         code: ErrorCode.VALIDATION_FAILED,
-        message: 'Pilih minimal satu keputusan: persetujuan/revisi bobot atau persetujuan/penolakan klaim waktu.',
+        message: 'Pilih minimal satu keputusan: persetujuan/revisi bobot, penyesuaian prioritas, atau persetujuan/penolakan klaim waktu.',
         statusCode: HttpStatus.BAD_REQUEST,
       });
     }
@@ -844,6 +877,7 @@ export class PointReviewsService {
             weightReviewNote: dto.weightReviewNote?.trim(),
             timeBonusDecision: dto.timeBonusDecision,
             timeBonusReviewNote: dto.timeBonusReviewNote?.trim(),
+            priorityDecision: dto.priorityDecision,
           });
 
     const snap = (task.dailyRecord.orgContextSnapshot as any) || {};
@@ -906,6 +940,7 @@ export class PointReviewsService {
             weightDecision: dto.weightDecision || null,
             finalWeight: settled?.finalWeight || task.weight,
             timeBonusDecision: dto.timeBonusDecision || null,
+            priorityDecision: dto.priorityDecision || null,
             savedExampleId,
           },
           ipAddress: auditMeta?.ipAddress || null,
@@ -914,15 +949,22 @@ export class PointReviewsService {
       });
     }
 
-    // Kirim notifikasi ke karyawan bila ada revisi bobot atau penolakan klaim waktu
+    // Kirim notifikasi ke karyawan bila ada revisi bobot, penurunan prioritas, atau penolakan klaim waktu
     if (
-      (dto.weightDecision === 'REVISE' || dto.timeBonusDecision === 'REJECT') &&
+      (dto.weightDecision === 'REVISE' ||
+        dto.timeBonusDecision === 'REJECT' ||
+        dto.priorityDecision === 'DOWNGRADE_TO_NORMAL') &&
       (this.prisma as any).notification?.create
     ) {
       const parts: string[] = [];
       if (dto.weightDecision === 'REVISE' && dto.revisedWeight) {
         parts.push(
           `Bobot tugas "${String(task.taskText).slice(0, 80)}" direvisi dari ${getWorkWeightLabel(task.weight)} menjadi ${getWorkWeightLabel(dto.revisedWeight)} (Catatan: ${dto.weightReviewNote?.trim()}).`,
+        );
+      }
+      if (dto.priorityDecision === 'DOWNGRADE_TO_NORMAL') {
+        parts.push(
+          `Tingkat prioritas pada tugas "${String(task.taskText).slice(0, 80)}" disesuaikan menjadi Normal oleh atasan pemeriksa (poin dasar hasil kerja tetap utuh).`,
         );
       }
       if (dto.timeBonusDecision === 'REJECT') {

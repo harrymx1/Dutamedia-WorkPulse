@@ -282,4 +282,124 @@ describe('PointReviewsView.vue (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
     expect(wrapper.find('[data-testid="tab-alerts"]').classes()).toContain('active');
     expect(apiClientMock.mock.calls.some((c) => String(c[0]).startsWith('/points/reviews/alerts'))).toBe(true);
   });
+
+  it('menampilkan info komitmen tergeser (#2), peringatan kuota & tombol Turunkan ke Normal (#3), serta badge Ditugaskan oleh (#7)', async () => {
+    apiClientMock.mockImplementation(async (url: string, opts?: any) => {
+      if (url === '/points/reviews/summary') {
+        return {
+          data: {
+            pendingCardsCount: 1,
+            pendingTasksCount: 1,
+            openAlertsCount: 0,
+            directorPendingCount: 0,
+            openDisputesCount: 0,
+            totalActionableCount: 1,
+            capabilities: {
+              canReviewDaily: true,
+              canViewAlerts: true,
+              canActionAlerts: true,
+              canDecideDirectorQueue: false,
+              canReviewDisputes: true,
+            },
+          },
+        };
+      }
+      if (url.startsWith('/points/reviews/pending')) {
+        return {
+          data: {
+            cards: [
+              {
+                dailyRecordId: 'rec-237',
+                workDate: '2026-12-22',
+                eodSubmittedAt: '2026-12-22T10:30:00.000Z',
+                employee: {
+                  userId: 'emp-1',
+                  fullName: 'Budi Santoso',
+                  email: 'budi@dutamedia.com',
+                  jobTitle: 'Backend Developer',
+                  division: 'Engineering',
+                  divisionLabel: 'Engineering',
+                },
+                pendingWeightCount: 1,
+                pendingTimeClaimCount: 0,
+                totalPendingItems: 1,
+                hasAnyRecurringOvertimeWarning: false,
+                hasDisplacedCommitmentNotice: true,
+                displacedCommitmentNoticeText:
+                  'Komitmen pagi yang belum tuntas hari ini terlindungi otomatis karena ada tugas darurat / penugasan atasan berbukti.',
+                items: [
+                  {
+                    entityType: 'additional_works',
+                    entityId: 'aw-q3',
+                    sequenceNo: null,
+                    taskText: 'Penyesuaian cepat kebutuhan demo klien',
+                    reason: 'PRIORITY_CHANGE',
+                    assignedByName: 'Arif Budiman',
+                    outcome: 'COMPLETED',
+                    outcomeReason: 'Selesai tepat waktu',
+                    isCarryOver: false,
+                    carryOverDaysCount: 0,
+                    weight: 'MEDIUM',
+                    approvedWeight: null,
+                    weightApprovalStatus: 'PENDING',
+                    weightReviewNote: null,
+                    priorityLevel: 'HIGH',
+                    exceededSelfHighQuota: true,
+                    highPriorityReason: 'Demo klien dipercepat sore ini',
+                    priorityDowngradedToNormal: false,
+                    isOvertimeClaim: false,
+                    overtimeNote: null,
+                    overtimeWorkDate: null,
+                    overtimeApprovalStatus: null,
+                    isHolidayWorkClaim: false,
+                    holidayWorkNote: null,
+                    holidayApprovalStatus: null,
+                    timeBonusReviewNote: null,
+                    hasRecurringOvertimeWarning: false,
+                    recurringOvertimeCount: 0,
+                    recurringOvertimeWarningText: null,
+                    linkedBlockerId: null,
+                    hasLinkedBlocker: false,
+                    projectCode: 'PRJ-01',
+                    estimatedPoints: { base: 10, priority: 5, timeBonus: 0 },
+                    noBeforeEvidenceDeclared: true,
+                    beforeEvidences: [],
+                    afterEvidences: [],
+                  },
+                ],
+              },
+            ],
+          },
+        };
+      }
+      if (url === '/points/reviews/tasks/additional_works/aw-q3/decision' && opts?.method === 'POST') {
+        return { data: { message: 'Prioritas diturunkan ke Normal.' } };
+      }
+      return { data: {} };
+    });
+
+    const wrapper = mount(PointReviewsView, {
+      global: {
+        stubs: {
+          TopBar: true,
+          ToastPopup: true,
+          EvidenceBeforeAfterCard: true,
+        },
+      },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="displaced-commitment-info"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="exceeded-high-quota-warning"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="review-assigned-by-pill"]').text()).toContain('Arif Budiman');
+
+    await wrapper.find('[data-testid="downgrade-priority-btn-aw-q3"]').trigger('click');
+    await flushPromises();
+
+    const call = apiClientMock.mock.calls.find(
+      (c) => c[0] === '/points/reviews/tasks/additional_works/aw-q3/decision',
+    );
+    expect(call).toBeDefined();
+    expect(JSON.parse(call![1].body)).toEqual({ priorityDecision: 'DOWNGRADE_TO_NORMAL' });
+  });
 });

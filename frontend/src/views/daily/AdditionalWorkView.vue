@@ -71,6 +71,8 @@ interface AdditionalWorkItem {
   weight?: WorkWeightKey;
   approvedWeight?: WorkWeightKey | null;
   priorityLevel?: TaskPriorityKey;
+  exceededSelfHighQuota?: boolean;
+  highPriorityReason?: string | null;
   isOvertimeClaim?: boolean;
   overtimeNote?: string | null;
   overtimeWorkDate?: string | null;
@@ -187,6 +189,7 @@ const formReferenceLink = ref('');
 const formLinkedBlockerId = ref('');
 const formWeight = ref<WorkWeightKey>('MEDIUM');
 const formPriorityLevel = ref<TaskPriorityKey>('NORMAL');
+const formHighPriorityOverrideReason = ref('');
 const formTimeClaimType = ref<'NONE' | 'HOLIDAY_WORK'>('NONE');
 const formTimeClaimNote = ref('');
 const formBeforeFiles = ref<WorkEvidenceItem[]>([]);
@@ -251,6 +254,13 @@ const isSelfHighQuotaBlocked = computed(
     formReason.value !== 'NEWLY_ASSIGNED' &&
     !isCriticalBlockerId(formLinkedBlockerId.value) &&
     existingSelfHighUsed.value >= maxSelfHighPriority.value,
+);
+
+const isExceedingSelfHighQuota = computed(
+  () =>
+    formPriorityLevel.value === 'HIGH' &&
+    !isMissedMorningReasonSelected.value &&
+    isSelfHighQuotaBlocked.value,
 );
 
 watch(formReason, (nextReason) => {
@@ -429,6 +439,7 @@ function resetForm() {
   formLinkedBlockerId.value = '';
   formWeight.value = 'MEDIUM';
   formPriorityLevel.value = 'NORMAL';
+  formHighPriorityOverrideReason.value = '';
   formTimeClaimType.value = 'NONE';
   formTimeClaimNote.value = '';
   formBeforeFiles.value = [];
@@ -459,13 +470,15 @@ function startEdit(item: AdditionalWorkItem) {
   formReason.value = item.reason;
   formAssignedBy.value = item.assignedByUser?.id || '';
   formProjectCode.value = item.projectCode || '';
-  formReferenceLink.value = item.referenceLink || '';
+  formReferenceLink.value = '';
   formLinkedBlockerId.value = item.linkedBlockerId || '';
   formWeight.value = normalizeWorkWeight(item.approvedWeight || item.weight);
   formPriorityLevel.value =
     item.reason === 'OPERATIONAL_INCIDENT'
       ? 'HIGH'
       : normalizePriorityLevel(item.priorityLevel);
+  formHighPriorityOverrideReason.value =
+    item.reason === 'OTHER' ? '' : item.highPriorityReason || '';
   if (item.isHolidayWorkClaim) {
     formTimeClaimType.value = 'HOLIDAY_WORK';
     formTimeClaimNote.value = item.holidayWorkNote || '';
@@ -474,9 +487,13 @@ function startEdit(item: AdditionalWorkItem) {
     formTimeClaimNote.value = '';
   }
   formBeforeFiles.value = (item.beforeEvidences || []).filter((e) => e.evidenceType === 'FILE');
-  formBeforeLinks.value = (item.beforeEvidences || [])
-    .filter((e) => e.evidenceType === 'LINK' && e.externalUrl && e.externalUrl !== item.referenceLink)
+  const existingBeforeLinks = (item.beforeEvidences || [])
+    .filter((e) => e.evidenceType === 'LINK' && e.externalUrl)
     .map((e) => e.externalUrl as string);
+  if (item.referenceLink && !existingBeforeLinks.includes(item.referenceLink)) {
+    existingBeforeLinks.unshift(item.referenceLink);
+  }
+  formBeforeLinks.value = existingBeforeLinks;
   formNoBeforeEvidenceDeclared.value = Boolean(item.noBeforeEvidenceDeclared);
 
   if (formSectionRef.value && typeof formSectionRef.value.scrollIntoView === 'function') {
@@ -568,6 +585,20 @@ async function addAdditionalWork() {
     return;
   }
 
+  if (isExceedingSelfHighQuota.value) {
+    const urgencyNote =
+      formReason.value === 'OTHER'
+        ? formOtherReason.value.trim()
+        : formHighPriorityOverrideReason.value.trim();
+    if (urgencyNote.length < 5) {
+      showToast(
+        `Prioritas Tinggi melebihi kuota ${maxSelfHighPriority.value} tugas mandiri per hari wajib menyertakan alasan mendesak minimal 5 karakter.`,
+        true,
+      );
+      return;
+    }
+  }
+
   if (!isMissedMorningReasonSelected.value && formTimeClaimType.value === 'HOLIDAY_WORK') {
     if (formTimeClaimNote.value.trim().length < 5) {
       showToast('Keterangan kerja tanggal merah wajib diisi minimal 5 karakter.', true);
@@ -616,6 +647,11 @@ async function addAdditionalWork() {
     linkedBlockerId: formLinkedBlockerId.value.trim() ? formLinkedBlockerId.value.trim() : undefined,
     weight: formWeight.value,
     priorityLevel: effectivePriority,
+    highPriorityReason: isExceedingSelfHighQuota.value
+      ? (formReason.value === 'OTHER'
+          ? formOtherReason.value.trim()
+          : formHighPriorityOverrideReason.value.trim()) || undefined
+      : undefined,
     isHolidayWorkClaim,
     holidayWorkNote: isHolidayWorkClaim && cleanTimeNote ? cleanTimeNote : undefined,
   };
@@ -892,6 +928,15 @@ onMounted(() => {
                 />
               </div>
             </div>
+            <p
+              v-if="!isEntireFormLocked"
+              class="reason-guidance-hint"
+              :class="{ emphasized: formReason === 'PRIORITY_CHANGE' }"
+              data-testid="aw-reason-guidance-hint"
+            >
+              Jika pekerjaan atau pengalihan prioritas berasal dari arahan atasan, Lead, atau PM, pilih
+              <strong>Penugasan Baru dari Atasan</strong> agar tercatat nama pemberi arahan dan tidak memotong kuota mandiri.
+            </p>
 
             <div class="form-row context-three-col" data-testid="form-row-context">
               <div class="form-group">
@@ -940,18 +985,6 @@ onMounted(() => {
                     Tiket Blocker Tertaut (#BLK-{{ formLinkedBlockerId.slice(0, 6).toUpperCase() }})
                   </option>
                 </select>
-              </div>
-
-              <div class="form-group">
-                <label for="input-ref-link" class="form-label">Tautan Referensi (Opsional)</label>
-                <input
-                  id="input-ref-link"
-                  v-model="formReferenceLink"
-                  type="text"
-                  class="input-control"
-                  placeholder="https://... (dokumen/tiket)"
-                  :disabled="isFormDisabled"
-                />
               </div>
             </div>
             <p
@@ -1009,6 +1042,9 @@ onMounted(() => {
                   <span v-else-if="isMissedMorningReasonSelected" class="priority-hint-inline">
                     Terkunci Normal
                   </span>
+                  <span v-else-if="isExceedingSelfHighQuota" class="priority-hint-inline warn">
+                    Melebihi kuota mandiri ({{ existingSelfHighUsed }}/{{ maxSelfHighPriority }}) · Masuk sorotan pemeriksaan atasan
+                  </span>
                   <span v-else class="priority-hint-inline">
                     Kuota Mandiri: {{ existingSelfHighUsed }}/{{ maxSelfHighPriority }}
                   </span>
@@ -1036,9 +1072,7 @@ onMounted(() => {
                     class="priority-option-card high"
                     :class="{
                       selected: formPriorityLevel === 'HIGH',
-                      disabled:
-                        isMissedMorningReasonSelected ||
-                        (formPriorityLevel !== 'HIGH' && isSelfHighQuotaBlocked),
+                      disabled: isMissedMorningReasonSelected,
                     }"
                     data-testid="aw-priority-HIGH"
                   >
@@ -1047,15 +1081,38 @@ onMounted(() => {
                       name="aw-priority"
                       value="HIGH"
                       v-model="formPriorityLevel"
-                      :disabled="
-                        isFormDisabled ||
-                        isMissedMorningReasonSelected ||
-                        (formPriorityLevel !== 'HIGH' && isSelfHighQuotaBlocked)
-                      "
+                      :disabled="isFormDisabled || isMissedMorningReasonSelected"
                     />
                     <span class="priority-opt-title">Prioritas Tinggi</span>
                     <span class="priority-opt-sub">Pekerjaan mendesak · +{{ getPriorityBonusPoints(formWeight, 'HIGH', pointSystem) }} poin jika tuntas</span>
                   </label>
+                </div>
+
+                <div
+                  v-if="isExceedingSelfHighQuota"
+                  class="exceed-quota-box"
+                  data-testid="aw-exceed-quota-box"
+                >
+                  <p class="exceed-quota-title">
+                    Kuota {{ maxSelfHighPriority }} Prioritas Tinggi mandiri hari ini sudah terpakai. Anda tetap dapat memilih <strong>Prioritas Tinggi</strong> agar pekerjaan mendesak tidak tertunda — pengajuan ini akan diberi tanda sorotan agar diperiksa atasan.
+                  </p>
+                  <div v-if="formReason !== 'OTHER'" class="form-group">
+                    <label for="input-high-priority-override-reason" class="form-label">
+                      Alasan Mendesak Melebihi Kuota * (min. 5 karakter)
+                    </label>
+                    <input
+                      id="input-high-priority-override-reason"
+                      v-model="formHighPriorityOverrideReason"
+                      type="text"
+                      class="input-control"
+                      placeholder="Contoh: Permintaan mendadak klien untuk demo sore ini..."
+                      :disabled="isFormDisabled"
+                      data-testid="input-high-priority-override-reason"
+                    />
+                  </div>
+                  <p v-else class="exceed-quota-note">
+                    Isi <strong>Keterangan Alasan Lainnya *</strong> di atas (minimal 5 karakter) sebagai alasan mendesak yang akan diperiksa atasan.
+                  </p>
                 </div>
               </div>
             </div>
@@ -1236,11 +1293,28 @@ onMounted(() => {
                   </div>
                 </div>
                 <div class="work-title">{{ item.taskText }}</div>
-                <div v-if="item.assignedByUser || item.referenceLink" class="work-meta-line">
+                <div
+                  v-if="
+                    item.assignedByUser ||
+                    (item.referenceLink &&
+                      !(item.beforeEvidences || []).some(
+                        (e) => e.evidenceType === 'LINK' && e.externalUrl === item.referenceLink,
+                      ))
+                  "
+                  class="work-meta-line"
+                >
                   <span v-if="item.assignedByUser" class="assigned-by">
                     Ditugaskan oleh: <strong>{{ item.assignedByUser.fullName }}</strong>
                   </span>
-                  <span v-if="item.referenceLink" class="work-ref-line">
+                  <span
+                    v-if="
+                      item.referenceLink &&
+                      !(item.beforeEvidences || []).some(
+                        (e) => e.evidenceType === 'LINK' && e.externalUrl === item.referenceLink,
+                      )
+                    "
+                    class="work-ref-line"
+                  >
                     Referensi: {{ item.referenceLink }}
                   </span>
                 </div>
@@ -1581,7 +1655,7 @@ onMounted(() => {
 }
 
 .form-row.context-three-col {
-  grid-template-columns: 1fr 1.25fr 1fr;
+  grid-template-columns: 1fr 1fr;
 }
 
 @media (max-width: 900px) {
@@ -2197,6 +2271,15 @@ select.input-control {
   background: var(--color-surface-subtle);
 }
 
+.priority-option-card.high:hover:not(.selected):not(.disabled) {
+  border-color: #fb923c;
+  background: #fff7ed;
+}
+
+.priority-option-card.high:hover:not(.selected):not(.disabled) .priority-opt-title {
+  color: #c2410c;
+}
+
 .weight-option-card input,
 .priority-option-card input {
   position: absolute;
@@ -2243,6 +2326,46 @@ select.input-control {
 .priority-option-card.disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.reason-guidance-hint {
+  margin: -6px 0 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+}
+
+.reason-guidance-hint.emphasized {
+  margin: -2px 0 6px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+}
+
+.priority-hint-inline.warn {
+  color: #c2410c;
+  font-weight: 700;
+}
+
+.exceed-quota-box {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.exceed-quota-title,
+.exceed-quota-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #9a3412;
 }
 
 .weight-opt-label,

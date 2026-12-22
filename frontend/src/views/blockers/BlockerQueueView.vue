@@ -52,8 +52,10 @@ import {
   Trash2,
   PauseCircle,
   PlayCircle,
+  UserCog,
   X,
 } from 'lucide-vue-next';
+import { isInternStatus } from '../../utils/employmentStatus';
 
 export type { BlockerTicketStatus };
 
@@ -120,6 +122,18 @@ interface BlockerTicketItem {
   dependents?: DependencyEdgeItem[];
   pauseLogs?: BlockerPauseLogItem[];
   slaMetrics?: BlockerSlaMetrics;
+  pendingPicTransfer?: {
+    requestId: string;
+    targetUserId: string;
+    targetUserName: string;
+    fromPicUserId: string;
+    requestedByUserId: string | null;
+    requestedByName: string;
+    reason: string;
+    createdAt: string;
+  } | null;
+  viewerCanInitiatePicTransfer?: boolean;
+  viewerCanDecidePicTransfer?: boolean;
   raisedBy: { id: string; fullName: string; email: string };
   assignedOwner?: { id: string; fullName: string; email: string };
   supportContributions?: Array<{
@@ -212,6 +226,66 @@ const isSlaModeModalOpen = ref(false);
 const targetSlaClockMode = ref<'BUSINESS_HOURS' | 'EMERGENCY_24_7'>('BUSINESS_HOURS');
 const slaModeChangeReason = ref('');
 const submittingSlaModeChange = ref(false);
+
+// Modal Alihkan PIC (Perbaikan #4)
+interface TransferCandidateUser {
+  id: string;
+  fullName: string;
+  email: string;
+  jobTitle?: string | null;
+  role?: string | null;
+  function?: string | null;
+  employmentStatus?: string | null;
+  directManagerId?: string | null;
+}
+const isTransferPicModalOpen = ref(false);
+const transferCandidates = ref<TransferCandidateUser[]>([]);
+const transferTargetUserId = ref('');
+const transferReason = ref('');
+const submittingTransferPic = ref(false);
+const loadingTransferCandidates = ref(false);
+
+const isRejectTransferModalOpen = ref(false);
+const rejectTransferNote = ref('');
+const submittingTransferDecision = ref(false);
+
+const eligibleTransferCandidates = computed(() => {
+  const t = selectedTicket.value;
+  if (!t) return [];
+  return transferCandidates.value.filter(
+    (u) =>
+      u.id !== t.raisedBy?.id &&
+      u.id !== t.assignedOwner?.id &&
+      !isInternStatus(u.employmentStatus),
+  );
+});
+
+const selectedTransferTargetIsSubordinate = computed(() => {
+  const targetId = transferTargetUserId.value;
+  const actorId = authStore.user?.id;
+  if (!targetId || !actorId) return false;
+  if (authStore.user?.role === 'CEO_MANAGEMENT') return true;
+  const mapById = new Map(transferCandidates.value.map((u) => [u.id, u]));
+  let cursor = mapById.get(targetId);
+  const visited = new Set<string>([targetId]);
+  while (cursor?.directManagerId) {
+    if (cursor.directManagerId === actorId) return true;
+    if (visited.has(cursor.directManagerId)) break;
+    visited.add(cursor.directManagerId);
+    cursor = mapById.get(cursor.directManagerId);
+  }
+  const target = mapById.get(targetId);
+  if (
+    authStore.user?.role === 'HEAD' &&
+    authStore.user?.function &&
+    target?.function === authStore.user.function &&
+    target?.role !== 'HEAD' &&
+    target?.role !== 'CEO_MANAGEMENT'
+  ) {
+    return true;
+  }
+  return false;
+});
 
 const submittingClose = ref(false);
 const isCloseConfirmModalOpen = ref(false);
@@ -977,6 +1051,113 @@ async function handleResumeTicket() {
   }
 }
 
+async function openTransferPicModal() {
+  if (!selectedTicket.value) return;
+  modalError.value = null;
+  transferTargetUserId.value = '';
+  transferReason.value = '';
+  isTransferPicModalOpen.value = true;
+  if (transferCandidates.value.length === 0) {
+    loadingTransferCandidates.value = true;
+    try {
+      const res = await apiClient<TransferCandidateUser[]>('/v1/organization/users');
+      transferCandidates.value = res.data || [];
+    } catch (err: any) {
+      setModalValidationError(err?.message || 'Gagal memuat daftar kandidat PIC.');
+    } finally {
+      loadingTransferCandidates.value = false;
+    }
+  }
+}
+
+async function submitTransferPic() {
+  if (!selectedTicket.value) return;
+  modalError.value = null;
+  if (!transferTargetUserId.value) {
+    setModalValidationError('Pilih calon PIC baru terlebih dahulu.');
+    return;
+  }
+  if (transferReason.value.trim().length < 10) {
+    setModalValidationError('Alasan pengalihan PIC wajib diisi minimal 10 karakter.');
+    return;
+  }
+  submittingTransferPic.value = true;
+  try {
+    const res = await apiClient<{ message?: string }>(
+      `/blockers/${selectedTicket.value.id}/transfer-pic`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          targetUserId: transferTargetUserId.value,
+          reason: transferReason.value.trim(),
+        }),
+      },
+    );
+    isTransferPicModalOpen.value = false;
+    await loadBlockers();
+    showToast(res?.data?.message || 'Permintaan pengalihan PIC berhasil diproses.');
+  } catch (err: any) {
+    setModalValidationError(err?.message || 'Gagal memproses pengalihan PIC.');
+  } finally {
+    submittingTransferPic.value = false;
+  }
+}
+
+async function handleAcceptPicTransfer() {
+  if (!selectedTicket.value?.pendingPicTransfer) return;
+  submittingTransferDecision.value = true;
+  try {
+    const res = await apiClient<{ message?: string }>(
+      `/blockers/${selectedTicket.value.id}/transfer-pic/${selectedTicket.value.pendingPicTransfer.requestId}/respond`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ decision: 'ACCEPT' }),
+      },
+    );
+    await loadBlockers();
+    showToast(res?.data?.message || 'Pengalihan PIC berhasil disetujui.');
+  } catch (err: any) {
+    showToast(err?.message || 'Gagal menyetujui pengalihan PIC.', true);
+  } finally {
+    submittingTransferDecision.value = false;
+  }
+}
+
+function openRejectPicTransferModal() {
+  modalError.value = null;
+  rejectTransferNote.value = '';
+  isRejectTransferModalOpen.value = true;
+}
+
+async function submitRejectPicTransfer() {
+  if (!selectedTicket.value?.pendingPicTransfer) return;
+  modalError.value = null;
+  if (rejectTransferNote.value.trim().length < 10) {
+    setModalValidationError('Alasan penolakan pengalihan PIC wajib diisi minimal 10 karakter.');
+    return;
+  }
+  submittingTransferDecision.value = true;
+  try {
+    const res = await apiClient<{ message?: string }>(
+      `/blockers/${selectedTicket.value.id}/transfer-pic/${selectedTicket.value.pendingPicTransfer.requestId}/respond`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          decision: 'REJECT',
+          note: rejectTransferNote.value.trim(),
+        }),
+      },
+    );
+    isRejectTransferModalOpen.value = false;
+    await loadBlockers();
+    showToast(res?.data?.message || 'Usulan pengalihan PIC ditolak.');
+  } catch (err: any) {
+    setModalValidationError(err?.message || 'Gagal menolak pengalihan PIC.');
+  } finally {
+    submittingTransferDecision.value = false;
+  }
+}
+
 async function selectTicketById(ticketId: string) {
   const existing = filteredBlockers.value.find((b) => b.id === ticketId);
   if (existing) {
@@ -1348,6 +1529,20 @@ onMounted(() => {
 
                 <button
                   v-if="
+                    selectedTicket.viewerCanInitiatePicTransfer &&
+                    !selectedTicket.pendingPicTransfer
+                  "
+                  type="button"
+                  class="btn-action edit"
+                  data-testid="btn-transfer-pic"
+                  @click="openTransferPicModal"
+                >
+                  <UserCog :size="15" />
+                  <span>Alihkan PIC</span>
+                </button>
+
+                <button
+                  v-if="
                     isSelectedTicketReporter &&
                     isActiveTicket(selectedTicket.status)
                   "
@@ -1408,6 +1603,48 @@ onMounted(() => {
 
             <!-- Body Detail -->
             <div class="detail-body">
+              <div
+                v-if="selectedTicket.pendingPicTransfer"
+                class="pending-pic-transfer-banner"
+                data-testid="pending-pic-transfer-banner"
+              >
+                <div class="pic-transfer-banner-copy">
+                  <strong>
+                    Menunggu Persetujuan Pengalihan PIC ke {{ selectedTicket.pendingPicTransfer.targetUserName }}
+                  </strong>
+                  <p>
+                    Diajukan oleh <strong>{{ selectedTicket.pendingPicTransfer.requestedByName }}</strong>.
+                    Alasan: "{{ selectedTicket.pendingPicTransfer.reason }}".
+                    Selama belum disetujui, PIC saat ini (<strong>{{ selectedTicket.assignedOwner?.fullName || '-' }}</strong>) tetap bertanggung jawab penuh atas tiket dan batas waktunya.
+                  </p>
+                </div>
+                <div
+                  v-if="selectedTicket.viewerCanDecidePicTransfer"
+                  class="pic-transfer-banner-actions"
+                >
+                  <button
+                    type="button"
+                    class="btn-action resolve"
+                    :disabled="submittingTransferDecision"
+                    data-testid="btn-accept-pic-transfer"
+                    @click="handleAcceptPicTransfer"
+                  >
+                    <Check :size="14" />
+                    <span>{{ submittingTransferDecision ? 'Memproses...' : 'Terima Pengalihan' }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-action delete"
+                    :disabled="submittingTransferDecision"
+                    data-testid="btn-reject-pic-transfer"
+                    @click="openRejectPicTransferModal"
+                  >
+                    <X :size="14" />
+                    <span>Tolak Pengalihan</span>
+                  </button>
+                </div>
+              </div>
+
               <div class="info-block">
                 <label>Fakta &amp; Deskripsi Kendala</label>
                 <div class="desc-content">
@@ -2308,6 +2545,172 @@ onMounted(() => {
       @paused="handlePausedSuccess"
     />
 
+    <!-- Modal Alihkan PIC Tiket (Perbaikan #4) -->
+    <div
+      v-if="isTransferPicModalOpen && selectedTicket"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      data-testid="transfer-pic-modal"
+      @click.self="isTransferPicModalOpen = false"
+    >
+      <div class="modal-card modal-card-sm">
+        <div class="modal-head">
+          <h3>Alihkan Penanggung Jawab (PIC) Tiket</h3>
+          <button
+            type="button"
+            class="btn-close"
+            @click="isTransferPicModalOpen = false"
+          >
+            <X :size="18" />
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-desc">
+            Tiket: <strong>"{{ parsedSelectedTicket.title }}"</strong>.
+            Pengalihan tidak diperbolehkan ke pelapor tiket sendiri, karyawan magang, atau pengguna yang sedang cuti resmi.
+          </p>
+          <div class="form-group">
+            <label for="transferPicTargetSelect">Calon PIC Baru <span class="req">*</span></label>
+            <select
+              id="transferPicTargetSelect"
+              v-model="transferTargetUserId"
+              :disabled="loadingTransferCandidates || submittingTransferPic"
+              data-testid="transfer-pic-target-select"
+            >
+              <option value="">
+                {{ loadingTransferCandidates ? 'Memuat daftar pengguna...' : '-- Pilih Calon PIC Baru --' }}
+              </option>
+              <option
+                v-for="cand in eligibleTransferCandidates"
+                :key="cand.id"
+                :value="cand.id"
+              >
+                {{ cand.fullName }}{{ cand.jobTitle ? ` — ${cand.jobTitle}` : '' }}
+              </option>
+            </select>
+          </div>
+          <div
+            v-if="transferTargetUserId"
+            class="transfer-mode-hint"
+            :class="selectedTransferTargetIsSubordinate ? 'direct' : 'approval'"
+            data-testid="transfer-pic-mode-hint"
+          >
+            <template v-if="selectedTransferTargetIsSubordinate">
+              <strong>Langsung Berlaku:</strong> Calon PIC berada dalam garis bawahan Anda sehingga tanggung jawab tiket langsung berpindah setelah disimpan.
+            </template>
+            <template v-else>
+              <strong>Menunggu Persetujuan:</strong> Calon PIC bukan bawahan Anda. Usulan akan menunggu persetujuan calon PIC / atasannya, dan PIC lama tetap bertanggung jawab hingga disetujui.
+            </template>
+          </div>
+          <div class="form-group">
+            <div class="label-row">
+              <label for="transferPicReason">Alasan Pengalihan PIC <span class="req">*</span></label>
+              <span class="char-count" :class="{ ok: transferReason.trim().length >= 10 }">
+                {{ transferReason.trim().length }} / 10 min
+              </span>
+            </div>
+            <textarea
+              id="transferPicReason"
+              v-model="transferReason"
+              rows="3"
+              placeholder="Jelaskan alasan pengalihan tanggung jawab tiket ini (minimal 10 karakter)..."
+              data-testid="transfer-pic-reason-input"
+            ></textarea>
+          </div>
+          <div v-if="modalError" class="modal-inline-error" role="alert" data-testid="modal-inline-error">
+            <AlertCircle :size="15" />
+            <span>{{ modalError }}</span>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button
+            type="button"
+            class="btn-secondary"
+            :disabled="submittingTransferPic"
+            @click="isTransferPicModalOpen = false"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            class="btn-primary"
+            :disabled="submittingTransferPic"
+            data-testid="submit-transfer-pic-btn"
+            @click="submitTransferPic"
+          >
+            {{ submittingTransferPic ? 'Memproses...' : 'Kirim Pengalihan PIC' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Tolak Pengalihan PIC -->
+    <div
+      v-if="isRejectTransferModalOpen && selectedTicket?.pendingPicTransfer"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      data-testid="reject-pic-transfer-modal"
+      @click.self="isRejectTransferModalOpen = false"
+    >
+      <div class="modal-card modal-card-sm">
+        <div class="modal-head">
+          <h3>Tolak Usulan Pengalihan PIC</h3>
+          <button
+            type="button"
+            class="btn-close"
+            @click="isRejectTransferModalOpen = false"
+          >
+            <X :size="18" />
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-desc">
+            Jika ditolak, tiket tetap berada dalam tanggung jawab <strong>{{ selectedTicket.assignedOwner?.fullName || '-' }}</strong>.
+          </p>
+          <div class="form-group">
+            <div class="label-row">
+              <label for="rejectPicTransferNote">Alasan Penolakan <span class="req">*</span></label>
+              <span class="char-count" :class="{ ok: rejectTransferNote.trim().length >= 10 }">
+                {{ rejectTransferNote.trim().length }} / 10 min
+              </span>
+            </div>
+            <textarea
+              id="rejectPicTransferNote"
+              v-model="rejectTransferNote"
+              rows="3"
+              placeholder="Jelaskan alasan mengapa pengalihan PIC belum dapat diterima (min. 10 karakter)..."
+              data-testid="reject-pic-transfer-note-input"
+            ></textarea>
+          </div>
+          <div v-if="modalError" class="modal-inline-error" role="alert" data-testid="modal-inline-error">
+            <AlertCircle :size="15" />
+            <span>{{ modalError }}</span>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button
+            type="button"
+            class="btn-secondary"
+            :disabled="submittingTransferDecision"
+            @click="isRejectTransferModalOpen = false"
+          >
+            Batal
+          </button>
+          <button
+            type="button"
+            class="btn-primary"
+            :disabled="submittingTransferDecision"
+            data-testid="confirm-reject-pic-transfer-btn"
+            @click="submitRejectPicTransfer"
+          >
+            {{ submittingTransferDecision ? 'Menyimpan...' : 'Tolak Pengalihan' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- Modal Ubah Mode Waktu SLA (Jam Kerja <-> Darurat 24/7) -->
     <div
       v-if="isSlaModeModalOpen && selectedTicket"
@@ -2548,6 +2951,57 @@ h1 {
 .metric-sub {
   font-size: 11.5px;
   color: #66736E;
+}
+
+.pending-pic-transfer-banner {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pic-transfer-banner-copy strong {
+  display: block;
+  font-size: 13px;
+  color: #92400e;
+  margin-bottom: 4px;
+}
+
+.pic-transfer-banner-copy p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #78350f;
+  line-height: 1.45;
+}
+
+.pic-transfer-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.transfer-mode-hint {
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 8px 10px;
+  border-radius: 8px;
+  margin-bottom: 12px;
+}
+
+.transfer-mode-hint.direct {
+  background: #e6f4ee;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+}
+
+.transfer-mode-hint.approval {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
 }
 
 .toolbar {

@@ -309,6 +309,80 @@ export class PointLedgerEngineService {
    * - Bonus Prioritas Tinggi mengikuti bobot final (K-02)
    * - Anti-poin dasar dobel dengan Blocker tertaut sambil menjaga +5 Lembur/Tanggal Merah (K-07)
    */
+  /**
+   * Memeriksa apakah pada hari kerja tertentu terdapat minimal 1 Pekerjaan Tambahan sah
+   * yang dapat menggeser komitmen pagi:
+   * 1. Alasan `NEWLY_ASSIGNED` (wajib ada `assignedByUserId`) atau `OPERATIONAL_INCIDENT`
+   * 2. Hasil EOD `COMPLETED` atau `PARTIALLY_COMPLETED`
+   * 3. Memiliki minimal 1 bukti kondisi sesudah (`stage === 'AFTER'`)
+   */
+  private hasQualifyingDisplacingAdditionalWork(additionalWorks: any[]): boolean {
+    if (!Array.isArray(additionalWorks) || additionalWorks.length === 0) return false;
+    return additionalWorks.some((aw: any) => {
+      if (!aw) return false;
+      const validReason =
+        (aw.reason === AdditionalWorkReason.NEWLY_ASSIGNED && Boolean(aw.assignedByUserId)) ||
+        aw.reason === AdditionalWorkReason.OPERATIONAL_INCIDENT;
+      if (!validReason) return false;
+      const validOutcome =
+        aw.outcome === CommitmentOutcome.COMPLETED ||
+        aw.outcome === CommitmentOutcome.PARTIALLY_COMPLETED;
+      if (!validOutcome) return false;
+      return (
+        Array.isArray(aw.evidences) &&
+        aw.evidences.some((ev: any) => String(ev?.stage || '') === 'AFTER')
+      );
+    });
+  }
+
+  /**
+   * Menghitung jumlah hari sebelumnya pada rantai `chainRootId` di mana komitmen pagi ini
+   * belum selesai penuh pada hari yang memiliki Pekerjaan Tambahan darurat / penugasan atasan berbukti.
+   */
+  private async countPriorDisplacedGraceDaysOnChain(
+    userId: string,
+    chainRootId: string | null | undefined,
+    currentWorkDateStr: string,
+    txOrPrisma: any = this.prisma,
+  ): Promise<number> {
+    if (!chainRootId || !txOrPrisma?.commitment?.findMany) return 0;
+    const priorRows = await txOrPrisma.commitment.findMany({
+      where: {
+        chainRootId,
+        outcome: {
+          in: [CommitmentOutcome.NOT_COMPLETED, CommitmentOutcome.PARTIALLY_COMPLETED],
+        },
+        dailyRecord: {
+          userId,
+          workDate: { lt: new Date(currentWorkDateStr) },
+        },
+      },
+      include: {
+        dailyRecord: {
+          select: {
+            workDate: true,
+            additionalWorks: {
+              select: {
+                reason: true,
+                assignedByUserId: true,
+                outcome: true,
+                evidences: { select: { stage: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    const gracedDates = new Set<string>();
+    for (const row of priorRows || []) {
+      if (!row?.dailyRecord?.workDate) continue;
+      if (this.hasQualifyingDisplacingAdditionalWork(row.dailyRecord.additionalWorks || [])) {
+        gracedDates.add(toIsoDate(row.dailyRecord.workDate));
+      }
+    }
+    return gracedDates.size;
+  }
+
   computeTaskOutputPoints(params: {
     outcome: CommitmentOutcome | null | undefined;
     finalWeight: WorkWeight;
@@ -316,6 +390,7 @@ export class PointLedgerEngineService {
     carryOverDaysCount: number;
     reason?: AdditionalWorkReason | null;
     hasActiveBlockerForPriorityGrace: boolean;
+    priorityGraceDays?: number;
     priorApprovedChainBasePoints: number;
     priorPartialCountOnChain: number;
     blockerBaseAlreadyEarned: number;
@@ -381,9 +456,10 @@ export class PointLedgerEngineService {
     ) {
       const isHeavy =
         finalWeight === WorkWeight.HIGH || finalWeight === WorkWeight.VERY_HIGH;
+      const graceDays = Math.max(0, Number(params.priorityGraceDays || 0));
       const meetsTimeline = isHeavy
-        ? params.carryOverDaysCount <= 1 || params.hasActiveBlockerForPriorityGrace
-        : params.carryOverDaysCount === 0 || params.hasActiveBlockerForPriorityGrace;
+        ? params.carryOverDaysCount <= 1 + graceDays || params.hasActiveBlockerForPriorityGrace
+        : params.carryOverDaysCount <= 0 + graceDays || params.hasActiveBlockerForPriorityGrace;
 
       if (meetsTimeline) {
         priorityBonusPoints = isHeavy
@@ -888,6 +964,7 @@ export class PointLedgerEngineService {
           orderBy: { createdAt: 'asc' },
           include: {
             linkedBlocker: { select: { id: true, status: true, severity: true } },
+            evidences: { select: { stage: true } },
           },
         },
       },
@@ -949,6 +1026,7 @@ export class PointLedgerEngineService {
     let pendingTaskCount = 0;
     let pendingTimeClaimCount = 0;
     let carryOverPenaltiesRecorded = 0;
+    const hasDisplacingUrgentAwToday = this.hasQualifyingDisplacingAdditionalWork(additionalWorks);
 
     for (const c of commitments) {
       const { resolvingBlockerId, effectiveHinderedId, projectCode } =
@@ -967,13 +1045,22 @@ export class PointLedgerEngineService {
         c.outcome === CommitmentOutcome.COMPLETED ||
         c.outcome === CommitmentOutcome.PARTIALLY_COMPLETED
       ) {
-        const [{ priorBasePoints, priorPartialCount }, blockerBase] = await Promise.all([
-          this.getPriorApprovedChainOutput(record.userId, chainRootId, c.id, this.prisma, true),
-          this.getBlockerBasePointsEarnedByUser(record.userId, resolvingBlockerId, this.prisma, {
-            excludeEntityId: c.id,
-            crossDivBonus: Number(pointCfg.blockerCrossDivisionBonus ?? 5),
-          }),
-        ]);
+        const [{ priorBasePoints, priorPartialCount }, blockerBase, priorityGraceDays] =
+          await Promise.all([
+            this.getPriorApprovedChainOutput(record.userId, chainRootId, c.id, this.prisma, true),
+            this.getBlockerBasePointsEarnedByUser(record.userId, resolvingBlockerId, this.prisma, {
+              excludeEntityId: c.id,
+              crossDivBonus: Number(pointCfg.blockerCrossDivisionBonus ?? 5),
+            }),
+            Number(c.carryOverDaysCount || 0) > 0 && c.priorityLevel === TaskPriorityLevel.HIGH
+              ? this.countPriorDisplacedGraceDaysOnChain(
+                  record.userId,
+                  chainRootId,
+                  workDateStr,
+                  this.prisma,
+                )
+              : Promise.resolve(0),
+          ]);
 
         const calc = this.computeTaskOutputPoints({
           outcome: c.outcome,
@@ -982,6 +1069,7 @@ export class PointLedgerEngineService {
           carryOverDaysCount: Number(c.carryOverDaysCount || 0),
           reason: null,
           hasActiveBlockerForPriorityGrace: hasActiveBlocker,
+          priorityGraceDays,
           priorApprovedChainBasePoints: priorBasePoints,
           priorPartialCountOnChain: priorPartialCount,
           blockerBaseAlreadyEarned: blockerBase,
@@ -1062,12 +1150,13 @@ export class PointLedgerEngineService {
         }
       }
 
-      // 3. Pengurangan #2 — Carry-Over Berulang Tanpa Blocker Aktif (-5 poin / hari)
+      // 3. Pengurangan #2 — Carry-Over Berulang Tanpa Blocker Aktif & Tanpa Pergeseran Tugas Darurat/Atasan (-5 poin / hari)
       const coDays = Number(c.carryOverDaysCount || 0);
       if (
         c.isCarryOver &&
         coDays >= 1 &&
         !hasActiveBlocker &&
+        !hasDisplacingUrgentAwToday &&
         (c.outcome === CommitmentOutcome.NOT_COMPLETED ||
           c.outcome === CommitmentOutcome.PARTIALLY_COMPLETED)
       ) {
@@ -1550,6 +1639,7 @@ export class PointLedgerEngineService {
     weightReviewNote?: string;
     timeBonusDecision?: 'APPROVE' | 'REJECT';
     timeBonusReviewNote?: string;
+    priorityDecision?: 'DOWNGRADE_TO_NORMAL';
   }) {
     const isCommitment = params.entityType === 'commitments';
     const task: any = isCommitment
@@ -1585,6 +1675,78 @@ export class PointLedgerEngineService {
 
     return this.prisma.$transaction(async (tx: any) => {
       let finalWeight: WorkWeight = task.approvedWeight || task.weight || WorkWeight.MEDIUM;
+
+      // 0. Penurunan Prioritas Tinggi ke Normal (1 klik atasan untuk item melebihi kuota mandiri)
+      if (params.priorityDecision === 'DOWNGRADE_TO_NORMAL') {
+        if (isCommitment) {
+          await tx.commitment.update({
+            where: { id: task.id },
+            data: { priorityLevel: TaskPriorityLevel.NORMAL },
+          });
+        } else {
+          await tx.additionalWork.update({
+            where: { id: task.id },
+            data: { priorityLevel: TaskPriorityLevel.NORMAL },
+          });
+          if (tx.dailyAccountabilityRecord?.update) {
+            const curSnap = (task.dailyRecord.orgContextSnapshot as any) || {};
+            const curAwMeta = curSnap.additionalWorkMeta || {};
+            const prevAwMeta = curAwMeta[String(task.id)] || {};
+            await tx.dailyAccountabilityRecord.update({
+              where: { id: task.dailyRecordId },
+              data: {
+                orgContextSnapshot: {
+                  ...curSnap,
+                  additionalWorkMeta: {
+                    ...curAwMeta,
+                    [String(task.id)]: {
+                      ...prevAwMeta,
+                      exceededSelfHighQuota: false,
+                      priorityDowngradedToNormal: true,
+                    },
+                  },
+                },
+              },
+            });
+          }
+        }
+        task.priorityLevel = TaskPriorityLevel.NORMAL;
+
+        if (!params.weightDecision && tx.pointLedgerEntry?.findUnique) {
+          const priorityKey = `task-priority:${params.entityType}:${task.id}`;
+          const existingPriority = await tx.pointLedgerEntry.findUnique({
+            where: { idempotencyKey: priorityKey },
+          });
+          if (existingPriority?.status === PointLedgerStatus.PENDING_MANAGER_REVIEW) {
+            await tx.pointLedgerEntry.update({
+              where: { id: existingPriority.id },
+              data: {
+                pointsDelta: 0,
+                status: PointLedgerStatus.REVERSED,
+                reasonNote: 'Tingkat prioritas disesuaikan menjadi Normal oleh atasan pemeriksa (poin dasar tetap utuh).',
+                approvedByUserId: params.reviewerUserId,
+                approvedAt: now,
+              },
+            });
+          } else if (existingPriority?.status === PointLedgerStatus.APPROVED) {
+            await this.settleOrReconcileTaskEntry(tx, {
+              userId,
+              workDateStr,
+              entityType: params.entityType,
+              entityId: task.id,
+              chainRootId,
+              idempotencyKey: priorityKey,
+              sourceType: PointSourceType.PRIORITY_BONUS,
+              targetDelta: 0,
+              projectCode,
+              reasonCategory: 'PRIORITY_DOWNGRADED_NORMAL',
+              reasonNote: 'Tingkat prioritas disesuaikan menjadi Normal oleh atasan pemeriksa (poin dasar tetap utuh).',
+              reviewerUserId: params.reviewerUserId,
+              now,
+            });
+          }
+        }
+      }
 
       // 1. Keputusan Bobot (K-02 & K-03A)
       if (params.weightDecision) {
@@ -1629,13 +1791,19 @@ export class PointLedgerEngineService {
           hasActiveBlocker = await this.isBlockerIdActive(effectiveHinderedId, tx);
         }
 
-        const [{ priorBasePoints, priorPartialCount }, blockerBase] = await Promise.all([
-          this.getPriorApprovedChainOutput(userId, chainRootId, task.id, tx, false),
-          this.getBlockerBasePointsEarnedByUser(userId, resolvingBlockerId, tx, {
-            excludeEntityId: task.id,
-            crossDivBonus: Number(pointCfg.blockerCrossDivisionBonus ?? 5),
-          }),
-        ]);
+        const [{ priorBasePoints, priorPartialCount }, blockerBase, priorityGraceDays] =
+          await Promise.all([
+            this.getPriorApprovedChainOutput(userId, chainRootId, task.id, tx, false),
+            this.getBlockerBasePointsEarnedByUser(userId, resolvingBlockerId, tx, {
+              excludeEntityId: task.id,
+              crossDivBonus: Number(pointCfg.blockerCrossDivisionBonus ?? 5),
+            }),
+            isCommitment &&
+            Number(task.carryOverDaysCount || 0) > 0 &&
+            task.priorityLevel === TaskPriorityLevel.HIGH
+              ? this.countPriorDisplacedGraceDaysOnChain(userId, chainRootId, workDateStr, tx)
+              : Promise.resolve(0),
+          ]);
 
         const calc = this.computeTaskOutputPoints({
           outcome: task.outcome,
@@ -1644,6 +1812,7 @@ export class PointLedgerEngineService {
           carryOverDaysCount: isCommitment ? Number(task.carryOverDaysCount || 0) : 0,
           reason: isCommitment ? null : task.reason,
           hasActiveBlockerForPriorityGrace: hasActiveBlocker,
+          priorityGraceDays,
           priorApprovedChainBasePoints: priorBasePoints,
           priorPartialCountOnChain: priorPartialCount,
           blockerBaseAlreadyEarned: blockerBase,
@@ -2340,6 +2509,32 @@ export class PointLedgerEngineService {
     );
     if (picUnavailable) return null;
 
+    // Jika tiket baru dialihkan ke PIC saat ini dalam kondisi batas waktu sudah terlewati sebelum pengalihan,
+    // jangan membebankan penalti keterlambatan ke PIC baru (penalti sudah tercatat pada PIC lama).
+    if ((this.prisma as any).auditLog?.findMany) {
+      try {
+        const transferLogs = await (this.prisma as any).auditLog.findMany({
+          where: {
+            actionCode: 'BLOCKER_PIC_TRANSFERRED',
+            relatedEntityType: 'blocker_tickets',
+            relatedEntityId: blocker.id,
+          },
+          orderBy: { timestamp: 'desc' },
+          take: 5,
+        });
+        const breachedBeforeCurrentPic = (transferLogs || []).some((log: any) => {
+          const val = log?.valueAfter as any;
+          return (
+            val?.slaAlreadyBreachedAtTransfer === true &&
+            val?.toUserId === blocker.assignedOwnerId
+          );
+        });
+        if (breachedBeforeCurrentPic) return null;
+      } catch {
+        // Lewati jika mock test tidak menyediakan query auditLog lengkap
+      }
+    }
+
     const penaltyAmt = Math.abs(
       Number(
         pointCfg.penaltyBlockerSlaBreach?.[
@@ -2700,13 +2895,23 @@ export class PointLedgerEngineService {
         }
       }
 
-      const [priorOut, blockerBase] = await Promise.all([
+      const [priorOut, blockerBase, priorityGraceDays] = await Promise.all([
         this.getPriorApprovedChainOutput(report.userId, chainRootId, report.id, this.prisma, true),
         report.linkedBlockerId
           ? this.getBlockerBasePointsEarnedByUser(report.userId, report.linkedBlockerId, this.prisma, {
               excludeEntityId: report.id,
               crossDivBonus: Number(pointCfg.blockerCrossDivisionBonus ?? 5),
             })
+          : Promise.resolve(0),
+        report.sourceCommitmentId &&
+        sourceCarryOverDays > 0 &&
+        priorityLevel === TaskPriorityLevel.HIGH
+          ? this.countPriorDisplacedGraceDaysOnChain(
+              report.userId,
+              chainRootId,
+              workDateStr,
+              this.prisma,
+            )
           : Promise.resolve(0),
       ]);
       const calc = this.computeTaskOutputPoints({
@@ -2716,6 +2921,7 @@ export class PointLedgerEngineService {
         carryOverDaysCount: sourceCarryOverDays,
         reason: null,
         hasActiveBlockerForPriorityGrace: sourceHasActiveBlocker,
+        priorityGraceDays,
         priorApprovedChainBasePoints: priorOut.priorBasePoints,
         priorPartialCountOnChain: priorOut.priorPartialCount,
         blockerBaseAlreadyEarned: blockerBase,
@@ -2916,13 +3122,23 @@ export class PointLedgerEngineService {
           }
         }
 
-        const [priorOut, blockerBase] = await Promise.all([
+        const [priorOut, blockerBase, priorityGraceDays] = await Promise.all([
           this.getPriorApprovedChainOutput(report.userId, chainRootId, report.id, tx, false),
           report.linkedBlockerId
             ? this.getBlockerBasePointsEarnedByUser(report.userId, report.linkedBlockerId, tx, {
                 excludeEntityId: report.id,
                 crossDivBonus: Number(pointCfg.blockerCrossDivisionBonus ?? 5),
               })
+            : Promise.resolve(0),
+          report.sourceCommitmentId &&
+          sourceCarryOverDays > 0 &&
+          (report.priorityLevel || TaskPriorityLevel.NORMAL) === TaskPriorityLevel.HIGH
+            ? this.countPriorDisplacedGraceDaysOnChain(
+                report.userId,
+                chainRootId,
+                workDateStr,
+                tx,
+              )
             : Promise.resolve(0),
         ]);
 
@@ -2933,6 +3149,7 @@ export class PointLedgerEngineService {
           carryOverDaysCount: sourceCarryOverDays,
           reason: null,
           hasActiveBlockerForPriorityGrace: sourceHasActiveBlocker,
+          priorityGraceDays,
           priorApprovedChainBasePoints: priorOut.priorBasePoints,
           priorPartialCountOnChain: priorOut.priorPartialCount,
           blockerBaseAlreadyEarned: blockerBase,

@@ -289,4 +289,118 @@ describe('OvertimeReportView.vue (Laporan Lembur Terpisah)', () => {
     expect(wrapper.find('[data-testid="overtime-form-panel"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="overtime-date-panel"]').exists()).toBe(false);
   });
+
+  it('menyediakan opsi Penugasan Baru dari Atasan di mode Tugas Lembur Baru yang membuka kuota Prioritas Tinggi (#7)', async () => {
+    const router = createTestRouter();
+    await router.push('/daily/overtime');
+    await router.isReady();
+
+    const fetchMock = vi.fn().mockImplementation((url: string, opts?: any) => {
+      if (String(url).includes('/v1/organization/users')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: [
+              { id: 'mgr-2', fullName: 'Arif Budiman', jobTitle: 'Head Engineering', employmentStatus: 'PERMANENT' },
+              { id: 'int-1', fullName: 'Anak Magang', jobTitle: 'Intern', employmentStatus: 'INTERN' },
+            ],
+          }),
+        });
+      }
+      if (String(url).includes('/daily/overtime/context')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: {
+              selectedWorkDate: '2026-12-22',
+              availableDates: [
+                {
+                  workDate: '2026-12-22',
+                  dayCategory: 'REGULAR_WORKDAY',
+                  holidayName: null,
+                  isRegularWorkday: true,
+                  hasEodSubmitted: true,
+                  hasApprovedZeroCommitment: false,
+                  exemptionReason: null,
+                  isEligible: true,
+                  ineligibleReason: null,
+                  submittedCount: 0,
+                },
+              ],
+              selectedDateStatus: {
+                workDate: '2026-12-22',
+                dayCategory: 'REGULAR_WORKDAY',
+                holidayName: null,
+                isRegularWorkday: true,
+                hasEodSubmitted: true,
+                hasApprovedZeroCommitment: false,
+                exemptionReason: null,
+                isEligible: true,
+                ineligibleReason: null,
+                submittedCount: 0,
+              },
+              continuableTasks: [],
+              submittedReports: [],
+              availableProjects: [],
+              activeBlockers: [],
+              selfHighPriorityUsed: 2,
+              pointSystem: { maxSelfHighPriorityPerDay: 2 },
+            },
+          }),
+        });
+      }
+      if (String(url).endsWith('/daily/overtime') && opts?.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ success: true, data: { message: 'Terkirim' } }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ success: true, data: null }) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(OvertimeReportView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((r) => setTimeout(r, 35));
+
+    // Saat kuota 2/2 penuh dan belum dicentang -> Prioritas Tinggi terkunci
+    expect(wrapper.find('[data-testid="ot-priority-HIGH"] input').attributes('disabled')).toBeDefined();
+
+    // Centang Penugasan Baru dari Atasan -> dropdown muncul & Prioritas Tinggi terbuka
+    await wrapper.find('[data-testid="ot-manager-assigned-checkbox"]').setValue(true);
+    const mgrSelect = wrapper.find('[data-testid="ot-assigned-by-select"]');
+    expect(mgrSelect.exists()).toBe(true);
+    expect(mgrSelect.text()).toContain('Arif Budiman');
+    expect(mgrSelect.text()).not.toContain('Anak Magang');
+    expect(wrapper.find('[data-testid="ot-priority-HIGH"] input').attributes('disabled')).toBeUndefined();
+
+    await mgrSelect.setValue('mgr-2');
+    await wrapper.find('[data-testid="ot-task-text"]').setValue('Rilis darurat diminta atasan malam ini');
+    await wrapper.find('[data-testid="ot-priority-HIGH"] input').setValue(true);
+    await wrapper.find('#ot-note').setValue('Menuntaskan rilis malam sesuai arahan langsung atasan.');
+
+    // Lampirkan 1 link Before & 1 link After lewat EvidenceUploader
+    const linkInputs = wrapper.findAll('.eu-link-input');
+    const addBtns = wrapper.findAll('.eu-add-link-btn');
+    expect(linkInputs.length).toBeGreaterThanOrEqual(2);
+    await linkInputs[0].setValue('https://docs.dutamedia.internal/before-99');
+    await addBtns[0].trigger('click');
+    await linkInputs[1].setValue('https://github.com/dutamedia/workpulse/pull/99');
+    await addBtns[1].trigger('click');
+
+    await wrapper.find('form').trigger('submit.prevent');
+    await new Promise((r) => setTimeout(r, 35));
+
+    const postCall = fetchMock.mock.calls.find(
+      ([u, opts]: any) => String(u).endsWith('/daily/overtime') && opts?.method === 'POST',
+    );
+    expect(postCall).toBeTruthy();
+    const sent = JSON.parse(postCall![1].body);
+    expect(sent.isManagerAssigned).toBe(true);
+    expect(sent.assignedByUserId).toBe('mgr-2');
+    expect(sent.priorityLevel).toBe('HIGH');
+  });
 });

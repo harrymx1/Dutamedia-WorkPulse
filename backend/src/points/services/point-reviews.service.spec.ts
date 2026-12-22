@@ -423,4 +423,127 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
     expect(res.pointsAdjustmentDelta).toBe(10);
     expect(engineMock.reverseLedgerEntrySafely).toHaveBeenCalledTimes(1);
   });
+
+  it('menurunkan Prioritas Tinggi ke Normal (DOWNGRADE_TO_NORMAL) lewat submitTaskDecision (#3)', async () => {
+    prismaMock.additionalWork.findUnique.mockResolvedValue({
+      id: 'aw-q3',
+      dailyRecordId: 'rec-q3',
+      taskText: 'Penyesuaian tampilan cepat',
+      priorityLevel: TaskPriorityLevel.HIGH,
+      dailyRecord: {
+        userId: 'emp-1',
+        workDate: new Date('2026-12-22'),
+        orgContextSnapshot: {
+          function: CanonicalFunction.Engineering,
+          additionalWorkMeta: {
+            'aw-q3': { exceededSelfHighQuota: true, highPriorityReason: 'Butuh cepat' },
+          },
+        },
+        user: { id: 'emp-1', fullName: 'Budi Santoso' },
+      },
+    });
+
+    const res = await service.submitTaskDecision('head-eng', 'additional_works', 'aw-q3', {
+      priorityDecision: 'DOWNGRADE_TO_NORMAL',
+    });
+
+    expect(res.message).toBeDefined();
+    expect(engineMock.settleTaskReviewDecision).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entityType: 'additional_works',
+        entityId: 'aw-q3',
+        priorityDecision: 'DOWNGRADE_TO_NORMAL',
+      }),
+    );
+    expect(prismaMock._auditLogs.length).toBeGreaterThan(0);
+    expect(prismaMock._notifications.length).toBeGreaterThan(0);
+  });
+
+  it('menampilkan penanda displaced commitment (#2), exceededSelfHighQuota (#3), dan assignedByName pada overtime_reports (#7)', async () => {
+    prismaMock.dailyAccountabilityRecord.findMany.mockResolvedValue([
+      {
+        id: 'rec-mix',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-22'),
+        eodSubmittedAt: new Date('2026-12-22T10:30:00.000Z'),
+        orgContextSnapshot: {
+          function: CanonicalFunction.Engineering,
+          jobTitle: 'Backend Developer',
+          additionalWorkMeta: {
+            'aw-over': {
+              exceededSelfHighQuota: true,
+              highPriorityReason: 'Demo klien dipercepat sore ini',
+            },
+          },
+          overtimeReportMeta: {
+            'ot-mgr': {
+              isManagerAssigned: true,
+              assignedByUserId: 'head-eng',
+              assignedByName: 'Arif Budiman',
+            },
+          },
+        },
+        user: { id: 'emp-1', fullName: 'Budi Santoso', email: 'budi@dutamedia.com' },
+        commitments: [
+          {
+            id: 'c-disp',
+            sequenceNo: 1,
+            taskText: 'Integrasi modul laporan',
+            outcome: CommitmentOutcome.PARTIALLY_COMPLETED,
+            weight: WorkWeight.MEDIUM,
+            weightApprovalStatus: PointApprovalStatus.NOT_REQUIRED,
+            priorityLevel: TaskPriorityLevel.HIGH,
+            evidences: [],
+          },
+        ],
+        additionalWorks: [
+          {
+            id: 'aw-over',
+            taskText: 'Perbaikan bug kritis dari atasan',
+            reason: 'NEWLY_ASSIGNED',
+            assignedByUserId: 'head-eng',
+            assignedByUser: { id: 'head-eng', fullName: 'Arif Budiman' },
+            outcome: CommitmentOutcome.COMPLETED,
+            weight: WorkWeight.MEDIUM,
+            weightApprovalStatus: PointApprovalStatus.PENDING,
+            priorityLevel: TaskPriorityLevel.HIGH,
+            evidences: [{ stage: 'AFTER', evidenceType: 'LINK', externalUrl: 'https://pr/1' }],
+          },
+        ],
+        overtimeReports: [
+          {
+            id: 'ot-mgr',
+            reportType: 'NEW_OVERTIME_TASK',
+            taskText: 'Rilis patch keamanan malam',
+            workDate: new Date('2026-12-22'),
+            startTime: '18:00',
+            endTime: '20:00',
+            durationMinutes: 120,
+            outcome: 'COMPLETED',
+            isOperationalIncident: false,
+            weight: WorkWeight.HIGH,
+            weightApprovalStatus: PointApprovalStatus.PENDING,
+            overtimeApprovalStatus: PointApprovalStatus.PENDING,
+            priorityLevel: TaskPriorityLevel.HIGH,
+            overtimeNote: 'Menjalankan rilis patch sesuai arahan atasan.',
+            evidences: [],
+          },
+        ],
+      },
+    ]);
+
+    const res = await service.getPendingDailyReviewCards('head-eng');
+    expect(res.cards).toHaveLength(1);
+    const card = res.cards[0];
+    expect(card.hasDisplacedCommitmentNotice).toBe(true);
+
+    const awItem = card.items.find((i: any) => i.entityId === 'aw-over');
+    expect(awItem.exceededSelfHighQuota).toBe(true);
+    expect(awItem.highPriorityReason).toBe('Demo klien dipercepat sore ini');
+
+    const otItem = card.items.find((i: any) => i.entityId === 'ot-mgr');
+    expect(otItem.reason).toBe('NEWLY_ASSIGNED');
+    expect(otItem.isManagerAssigned).toBe(true);
+    expect(otItem.assignedByName).toBe('Arif Budiman');
+  });
 });

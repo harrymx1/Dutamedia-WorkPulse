@@ -2411,4 +2411,94 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
       );
     });
   });
+
+  describe('Perbaikan #3 & #7 — Kuota Prioritas Tinggi Fleksibel AW & Lembur Penugasan Atasan', () => {
+    it('mengizinkan Prioritas Tinggi ke-3+ pada Additional Work (PRIORITY_CHANGE) bila alasan >= 5 karakter dan menolak bila kurang dari 5 karakter', async () => {
+      mockClock.todayString = vi.fn(() => '2026-12-22');
+      mockClock.now = vi.fn(() => new Date('2026-12-22T06:00:00.000Z'));
+      mockPrisma.companyHoliday = { findFirst: vi.fn().mockResolvedValue(null) };
+      mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+        id: 'rec-aw-q',
+        userId: 'usr-1',
+        workDate: new Date('2026-12-22'),
+        morningSubmittedAt: new Date('2026-12-22T01:00:00.000Z'),
+        eodSubmittedAt: null,
+        eodCutoffLockedAt: null,
+        orgContextSnapshot: { commitmentMeta: {}, additionalWorkMeta: {} },
+      });
+      mockPrisma.additionalWork.count.mockResolvedValue(1);
+      mockPrisma.additionalWork.findMany = vi.fn().mockResolvedValue([
+        { id: 'aw-self-1', reason: 'PRIORITY_CHANGE', priorityLevel: 'HIGH', linkedBlockerId: null },
+      ]);
+      mockPrisma.commitment.findMany = vi.fn().mockResolvedValue([
+        { id: 'c-self-1', sequenceNo: 1, priorityLevel: 'HIGH', blockers: [] },
+      ]);
+      mockPrisma.dailyAccountabilityRecord.update = vi.fn().mockResolvedValue({});
+
+      // Tanpa alasan mendesak -> ditolak
+      await expect(
+        service.submitAdditionalWork('usr-1', 'rec-aw-q', {
+          taskText: 'Perubahan prioritas mendadak dari klien',
+          reason: 'PRIORITY_CHANGE' as any,
+          priorityLevel: 'HIGH' as any,
+          highPriorityReason: 'abc',
+          noBeforeEvidenceDeclared: true,
+        }),
+      ).rejects.toThrow(/minimal 5 karakter/i);
+
+      // Dengan alasan mendesak >= 5 karakter -> diterima & dicatat exceededSelfHighQuota: true
+      mockPrisma.additionalWork.create.mockResolvedValue({
+        id: 'aw-q-3',
+        dailyRecordId: 'rec-aw-q',
+        taskText: 'Perubahan prioritas mendadak dari klien',
+        reason: 'PRIORITY_CHANGE',
+        weight: 'MEDIUM',
+        priorityLevel: 'HIGH',
+        assignedByUser: null,
+        evidences: [],
+      });
+
+      const created = await service.submitAdditionalWork('usr-1', 'rec-aw-q', {
+        taskText: 'Perubahan prioritas mendadak dari klien',
+        reason: 'PRIORITY_CHANGE' as any,
+        priorityLevel: 'HIGH' as any,
+        highPriorityReason: 'Permintaan demo klien dipercepat ke sore ini',
+        noBeforeEvidenceDeclared: true,
+      });
+
+      expect(created.id).toBe('aw-q-3');
+      expect(mockPrisma.dailyAccountabilityRecord.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'rec-aw-q' },
+          data: expect.objectContaining({
+            orgContextSnapshot: expect.objectContaining({
+              additionalWorkMeta: expect.objectContaining({
+                'aw-q-3': expect.objectContaining({
+                  exceededSelfHighQuota: true,
+                  highPriorityReason: 'Permintaan demo klien dipercepat ke sore ini',
+                }),
+              }),
+            }),
+          }),
+        }),
+      );
+    });
+
+    it('countSelfHighNewOvertimeTasks mengecualikan tugas lembur baru dengan penanda isManagerAssigned', async () => {
+      mockPrisma.overtimeReport = {
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'ot-mgr', isOperationalIncident: false, linkedBlocker: null },
+          { id: 'ot-self', isOperationalIncident: false, linkedBlocker: null },
+          { id: 'ot-inc', isOperationalIncident: true, linkedBlocker: null },
+        ]),
+      };
+
+      const count = await (service as any).countSelfHighNewOvertimeTasks('rec-1', {
+        overtimeReportMeta: {
+          'ot-mgr': { isManagerAssigned: true, assignedByUserId: 'mgr-1', assignedByName: 'Arif' },
+        },
+      });
+      expect(count).toBe(1);
+    });
+  });
 });

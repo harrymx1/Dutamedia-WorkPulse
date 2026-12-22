@@ -1554,7 +1554,10 @@ onUnmounted(() => {
                   </span>
                 </div>
 
-                <div v-if="slot.referenceLink" class="meta-field">
+                <div
+                  v-if="slot.referenceLink && !slot.beforeEvidences.some((e) => e.evidenceType === 'LINK' && e.externalUrl === slot.referenceLink)"
+                  class="meta-field"
+                >
                   <span class="meta-label">Tautan / PR / Tiket:</span>
                   <a
                     v-if="slot.referenceLink.startsWith('http')"
@@ -1839,7 +1842,7 @@ onUnmounted(() => {
               ></textarea>
             </div>
 
-            <!-- Proyek Terkait, Blocker yang Dikerjakan, & Tautan Referensi (3 Kolom Sejajar) -->
+            <!-- Proyek Terkait & Blocker yang Dikerjakan (2 Kolom Sejajar) -->
             <div class="form-row-meta" :data-testid="`morning-context-row-${idx}`">
               <div class="form-group">
                 <label class="form-label">Proyek Terkait (Opsional)</label>
@@ -1885,18 +1888,6 @@ onUnmounted(() => {
                     Tiket Blocker Tertaut (#BLK-{{ slot.resolvingBlockerId.slice(0, 6).toUpperCase() }})
                   </option>
                 </select>
-              </div>
-
-              <div class="form-group">
-                <label class="form-label">Tautan Referensi (Opsional)</label>
-                <input
-                  v-model="slot.referenceLink"
-                  type="text"
-                  class="input-control"
-                  placeholder="https://... (dokumen/tiket)"
-                  :disabled="isFormLocked"
-                  :data-testid="`input-ref-link-${idx}`"
-                />
               </div>
             </div>
             <p
@@ -3545,7 +3536,7 @@ select.input-control {
 
 .form-row-meta {
   display: grid;
-  grid-template-columns: 1fr 1.25fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   width: 100%;
   max-width: 100%;
@@ -3924,6 +3915,15 @@ select.input-control {
 .priority-option-card:hover:not(.selected):not(.disabled) {
   border-color: var(--color-border-strong);
   background: var(--color-surface-subtle);
+}
+
+.priority-option-card.high:hover:not(.selected):not(.disabled) {
+  border-color: #fb923c;
+  background: #fff7ed;
+}
+
+.priority-option-card.high:hover:not(.selected):not(.disabled) .priority-opt-title {
+  color: #c2410c;
 }
 
 .priority-option-card input {

@@ -10,6 +10,7 @@ import { apiClient } from '../../api/client';
 import { useAuthStore } from '../../stores/auth';
 import { canAccessRoute } from '../../router/navigation';
 import { formatDateWib } from '../../utils/dateTime';
+import { isInternStatus } from '../../utils/employmentStatus';
 import {
   filterAndSortResolvingBlockers,
   formatResolvingBlockerOptionLabel,
@@ -70,6 +71,9 @@ interface SubmittedOvertimeReport {
   projectCode: string | null;
   linkedBlockerId: string | null;
   isOperationalIncident: boolean;
+  isManagerAssigned?: boolean;
+  assignedByUserId?: string | null;
+  assignedByName?: string | null;
   startTime: string;
   endTime: string;
   durationMinutes: number;
@@ -89,6 +93,13 @@ interface SubmittedOvertimeReport {
 interface ProjectOption {
   projectCode: string;
   projectName: string;
+}
+
+interface SimpleManagerOption {
+  id: string;
+  fullName: string;
+  jobTitle?: string | null;
+  employmentStatus?: string | null;
 }
 
 interface ActiveBlockerOption {
@@ -118,6 +129,7 @@ const selectedDateStatus = ref<DateStatusItem | null>(null);
 const continuableTasks = ref<ContinuableTask[]>([]);
 const submittedReports = ref<SubmittedOvertimeReport[]>([]);
 const availableProjects = ref<ProjectOption[]>([]);
+const availableManagers = ref<SimpleManagerOption[]>([]);
 const activeBlockers = ref<ActiveBlockerOption[]>([]);
 const selfHighPriorityUsed = ref(0);
 const usedResolvingBlockerIds = ref<string[]>([]);
@@ -134,6 +146,8 @@ const mode = ref<'CONTINUE' | 'NEW'>('CONTINUE');
 const selectedSourceKey = ref('');
 const formTaskText = ref('');
 const formIsOperationalIncident = ref(false);
+const formIsManagerAssigned = ref(false);
+const formAssignedByUserId = ref('');
 const formProjectCode = ref('');
 const formLinkedBlockerId = ref('');
 const formWeight = ref<WorkWeightKey>('MEDIUM');
@@ -254,6 +268,7 @@ const maxSelfHighPriority = computed(
 const isSelfHighQuotaBlocked = computed(
   () =>
     !formIsOperationalIncident.value &&
+    !formIsManagerAssigned.value &&
     !isCriticalBlockerId(formLinkedBlockerId.value) &&
     selfHighPriorityUsed.value >= maxSelfHighPriority.value,
 );
@@ -296,9 +311,21 @@ function toggleOperationalIncident() {
   }
 }
 
+function toggleManagerAssigned() {
+  formIsManagerAssigned.value = !formIsManagerAssigned.value;
+  if (!formIsManagerAssigned.value) {
+    formAssignedByUserId.value = '';
+    if (formPriorityLevel.value === 'HIGH' && isSelfHighQuotaBlocked.value) {
+      formPriorityLevel.value = 'NORMAL';
+    }
+  }
+}
+
 function resetForm() {
   formTaskText.value = '';
   formIsOperationalIncident.value = false;
+  formIsManagerAssigned.value = false;
+  formAssignedByUserId.value = '';
   formProjectCode.value = '';
   formLinkedBlockerId.value = '';
   formWeight.value = 'MEDIUM';
@@ -366,6 +393,17 @@ async function loadDivisionExamples() {
   }
 }
 
+async function loadAvailableManagers() {
+  try {
+    const res = await apiClient<SimpleManagerOption[]>('/v1/organization/users');
+    availableManagers.value = (res?.data || []).filter(
+      (u) => u.id !== authStore.user?.id && !isInternStatus(u.employmentStatus),
+    );
+  } catch {
+    availableManagers.value = [];
+  }
+}
+
 async function selectDate(ds: string) {
   if (ds === selectedWorkDate.value) return;
   await loadContext(ds);
@@ -389,6 +427,11 @@ async function handleSubmit() {
 
   if (mode.value === 'NEW' && formTaskText.value.trim().length < 5) {
     errorMessage.value = 'Deskripsi tugas lembur baru wajib diisi minimal 5 karakter.';
+    return;
+  }
+
+  if (mode.value === 'NEW' && formIsManagerAssigned.value && !formAssignedByUserId.value) {
+    errorMessage.value = 'Pilih nama atasan, Lead, atau PM yang menugaskan pekerjaan lembur baru ini.';
     return;
   }
 
@@ -439,6 +482,10 @@ async function handleSubmit() {
       payload.weight = formWeight.value;
       payload.priorityLevel = formIsOperationalIncident.value ? 'HIGH' : formPriorityLevel.value;
       payload.isOperationalIncident = formIsOperationalIncident.value;
+      payload.isManagerAssigned = formIsManagerAssigned.value;
+      if (formIsManagerAssigned.value && formAssignedByUserId.value) {
+        payload.assignedByUserId = formAssignedByUserId.value;
+      }
       if (formProjectCode.value) payload.projectCode = formProjectCode.value;
       if (formLinkedBlockerId.value) payload.linkedBlockerId = formLinkedBlockerId.value;
       payload.noBeforeEvidenceDeclared = formNoBeforeEvidenceDeclared.value;
@@ -479,6 +526,7 @@ async function handleDelete(report: SubmittedOvertimeReport) {
 onMounted(() => {
   void loadContext();
   void loadDivisionExamples();
+  void loadAvailableManagers();
 });
 </script>
 
@@ -712,17 +760,53 @@ onMounted(() => {
                 ></textarea>
               </div>
 
-              <label class="incident-toggle">
-                <input
-                  type="checkbox"
-                  :checked="formIsOperationalIncident"
-                  data-testid="ot-incident-checkbox"
-                  @change="toggleOperationalIncident"
-                />
-                <span>
-                  <strong>Perbaikan Error / Bug Kritis</strong> — otomatis berstatus Prioritas Tinggi
-                </span>
-              </label>
+              <div class="special-context-grid">
+                <label class="incident-toggle">
+                  <input
+                    type="checkbox"
+                    :checked="formIsOperationalIncident"
+                    data-testid="ot-incident-checkbox"
+                    @change="toggleOperationalIncident"
+                  />
+                  <span>
+                    <strong>Perbaikan Error / Bug Kritis</strong> — otomatis berstatus Prioritas Tinggi
+                  </span>
+                </label>
+
+                <label class="incident-toggle">
+                  <input
+                    type="checkbox"
+                    :checked="formIsManagerAssigned"
+                    data-testid="ot-manager-assigned-checkbox"
+                    @change="toggleManagerAssigned"
+                  />
+                  <span>
+                    <strong>Penugasan Baru dari Atasan</strong> — bebas kuota Prioritas Tinggi mandiri
+                  </span>
+                </label>
+              </div>
+
+              <div v-if="formIsManagerAssigned" class="form-group">
+                <label for="ot-assigned-by-select" class="form-label">
+                  Ditugaskan Oleh (Atasan Langsung / Lead / PM) *
+                </label>
+                <select
+                  id="ot-assigned-by-select"
+                  v-model="formAssignedByUserId"
+                  class="input-control"
+                  data-testid="ot-assigned-by-select"
+                  required
+                >
+                  <option value="">-- Pilih Atasan Pemberi Tugas --</option>
+                  <option
+                    v-for="mgr in availableManagers"
+                    :key="mgr.id"
+                    :value="mgr.id"
+                  >
+                    {{ mgr.fullName }}{{ mgr.jobTitle ? ` · ${mgr.jobTitle}` : '' }}
+                  </option>
+                </select>
+              </div>
 
               <div class="two-col">
                 <div class="form-group">
@@ -806,6 +890,9 @@ onMounted(() => {
                     <label class="form-label">Tingkat Prioritas *</label>
                     <span v-if="formIsOperationalIncident" class="priority-hint-inline">
                       Otomatis Prioritas Tinggi
+                    </span>
+                    <span v-else-if="formIsManagerAssigned" class="priority-hint-inline">
+                      Penugasan Atasan (Bebas Kuota Mandiri)
                     </span>
                     <span v-else class="priority-hint-inline">
                       Kuota Mandiri: {{ selfHighPriorityUsed }}/{{ maxSelfHighPriority }}
@@ -1015,6 +1102,13 @@ onMounted(() => {
                   </span>
                   <span class="badge" :class="getApprovalClass(r.overtimeApprovalStatus)">
                     Lembur: {{ formatApprovalLabel(r.overtimeApprovalStatus) }}
+                  </span>
+                  <span
+                    v-if="r.isManagerAssigned && r.assignedByName"
+                    class="badge badge-info"
+                    data-testid="ot-submitted-assigned-by"
+                  >
+                    Penugasan Atasan: {{ r.assignedByName }}
                   </span>
                 </div>
                 <button
@@ -1543,6 +1637,18 @@ onMounted(() => {
   cursor: pointer;
 }
 
+.special-context-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 768px) {
+  .special-context-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .weight-priority-grid {
   display: flex;
   flex-direction: column;
@@ -1641,6 +1747,15 @@ onMounted(() => {
 .priority-option-card:hover:not(.selected):not(.disabled) {
   border-color: var(--color-border-strong);
   background: var(--color-surface-subtle);
+}
+
+.priority-option-card.high:hover:not(.selected):not(.disabled) {
+  border-color: #fb923c;
+  background: #fff7ed;
+}
+
+.priority-option-card.high:hover:not(.selected):not(.disabled) .priority-opt-title {
+  color: #c2410c;
 }
 
 .weight-option-card input,

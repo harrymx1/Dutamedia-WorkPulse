@@ -1145,4 +1145,112 @@ describe('BlockerQueueView.vue (WP-EP06 / Prototipe 09 - Antrean Eskalasi Blocke
 
     vi.unstubAllGlobals();
   });
+
+  it('menampilkan tombol Alihkan PIC, modal pengalihan, dan banner persetujuan Terima/Tolak Pengalihan (#4)', async () => {
+    const authStore = useAuthStore();
+    authStore.user = {
+      id: 'u-ops',
+      email: 'ops@dutamedia.com',
+      fullName: 'Reza Ops',
+      role: 'EMPLOYEE',
+      status: 'ACTIVE',
+      hasAssignedBlockers: true,
+    } as any;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.includes('/v1/organization/users')) {
+          return Promise.resolve({
+            ok: true,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            json: async () => ({
+              success: true,
+              data: [
+                { id: 'u-target', fullName: 'Gilang Infra', jobTitle: 'Infra Engineer', employmentStatus: 'PERMANENT' },
+              ],
+            }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: [
+              {
+                id: 'blk-xfer-pending',
+                description: '[VPN Kantor] Gagal tersambung dari luar',
+                type: 'NETWORK',
+                severity: 'HIGH',
+                impact: 'COMPANY_OPS',
+                impacts: ['COMPANY_OPS'],
+                status: 'IN_PROGRESS',
+                raisedAt: '2026-12-22T02:00:00.000Z',
+                ownerNeededType: 'ORGANIZATIONAL_AUTHORITY',
+                raisedBy: { id: 'u-rep', fullName: 'Siti', email: 'siti@dutamedia.com' },
+                assignedOwner: { id: 'u-old', fullName: 'Arif', email: 'arif@dutamedia.com' },
+                supportContributions: [],
+                viewerCanInitiatePicTransfer: true,
+                viewerCanDecidePicTransfer: true,
+                pendingPicTransfer: {
+                  requestId: 'sc-req-1',
+                  requestedByUserId: 'u-old',
+                  requestedByName: 'Arif',
+                  targetUserId: 'u-ops',
+                  targetUserName: 'Reza Ops',
+                  reason: 'Konfigurasi VPN dikelola oleh tim Ops.',
+                  requestedAt: '2026-12-22T03:00:00.000Z',
+                },
+              },
+              {
+                id: 'blk-xfer-open',
+                description: '[Firewall Staging] Port 8443 belum terbuka',
+                type: 'INFRA',
+                severity: 'MEDIUM',
+                impact: 'TEAM',
+                impacts: ['TEAM'],
+                status: 'IN_PROGRESS',
+                raisedAt: '2026-12-22T01:30:00.000Z',
+                ownerNeededType: 'ORGANIZATIONAL_AUTHORITY',
+                raisedBy: { id: 'u-rep', fullName: 'Siti', email: 'siti@dutamedia.com' },
+                assignedOwner: { id: 'u-ops', fullName: 'Reza Ops', email: 'ops@dutamedia.com' },
+                supportContributions: [],
+                viewerCanInitiatePicTransfer: true,
+                viewerCanDecidePicTransfer: false,
+                pendingPicTransfer: null,
+              },
+            ],
+          }),
+        });
+      }),
+    );
+
+    await router.push('/blockers');
+    await router.isReady();
+    const wrapper = mount(BlockerQueueView, {
+      global: { plugins: [router] },
+    });
+    await flushPromises();
+
+    // Tiket pertama memiliki usulan pending -> banner tampil & tombol Alihkan PIC disembunyikan
+    expect(wrapper.find('[data-testid="pending-pic-transfer-banner"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="btn-accept-pic-transfer"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="btn-reject-pic-transfer"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="btn-transfer-pic"]').exists()).toBe(false);
+
+    // Pindah ke tiket kedua tanpa usulan pending -> tombol Alihkan PIC tampil & membuka modal
+    const cards = wrapper.findAll('.ticket-card');
+    await cards[1].trigger('click');
+    await flushPromises();
+
+    const transferBtn = wrapper.find('[data-testid="btn-transfer-pic"]');
+    expect(transferBtn.exists()).toBe(true);
+    await transferBtn.trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="transfer-pic-modal"]').exists()).toBe(true);
+
+    vi.unstubAllGlobals();
+  });
 });

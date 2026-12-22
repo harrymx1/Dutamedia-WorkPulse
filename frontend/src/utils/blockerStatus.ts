@@ -528,7 +528,11 @@ export type BlockerHistoryEntryType =
   | 'PIC_ACCEPTED_RISK'
   | 'REPORTER_CLOSED'
   | 'TICKET_PAUSED'
-  | 'TICKET_RESUMED';
+  | 'TICKET_RESUMED'
+  | 'PIC_TRANSFERRED'
+  | 'PIC_TRANSFER_PENDING'
+  | 'PIC_TRANSFER_ACCEPTED'
+  | 'PIC_TRANSFER_REJECTED';
 
 export interface BlockerHistoryEntryLike {
   id?: string;
@@ -570,6 +574,10 @@ export const REPORTER_CLOSED_DEFAULT_NOTE =
   'Pelapor telah mengonfirmasi penyelesaian dan menutup tiket kendala secara permanen.';
 export const TICKET_PAUSED_ACTION_PREFIX = '[TICKET_PAUSED]';
 export const TICKET_RESUMED_ACTION_PREFIX = '[TICKET_RESUMED]';
+export const PIC_TRANSFERRED_DIRECT_PREFIX = '[PIC_TRANSFERRED]';
+export const PIC_TRANSFER_REQUEST_PREFIX = '[PIC_TRANSFER_REQUEST:';
+export const PIC_TRANSFER_ACCEPTED_PREFIX = '[PIC_TRANSFER_ACCEPTED:';
+export const PIC_TRANSFER_REJECTED_PREFIX = '[PIC_TRANSFER_REJECTED:';
 
 export const SUPPORT_RESOLVED_CLOSED_PREFIX = '[SUPPORT_RESOLVED_CLOSED]';
 export const SUPPORT_ACCEPTED_PROGRESS_PREFIX = '[SUPPORT_ACCEPTED_PROGRESS]';
@@ -667,6 +675,34 @@ const BLOCKER_HISTORY_ENTRY_CONFIG: Record<
     primaryLabel: 'Status Lanjutan',
     secondaryLabel: 'Ringkasan Jeda & SLA',
   },
+  PIC_TRANSFERRED: {
+    variant: 'resumed',
+    badgeLabel: 'Pengalihan PIC Langsung',
+    includePrimaryLine: true,
+    primaryLabel: 'Tindakan',
+    secondaryLabel: 'Rincian Pengalihan',
+  },
+  PIC_TRANSFER_PENDING: {
+    variant: 'paused',
+    badgeLabel: 'Usulan Pengalihan PIC (Menunggu)',
+    includePrimaryLine: true,
+    primaryLabel: 'Usulan',
+    secondaryLabel: 'Rincian Usulan',
+  },
+  PIC_TRANSFER_ACCEPTED: {
+    variant: 'closed',
+    badgeLabel: 'Pengalihan PIC Disetujui',
+    includePrimaryLine: true,
+    primaryLabel: 'Status',
+    secondaryLabel: 'Rincian Persetujuan',
+  },
+  PIC_TRANSFER_REJECTED: {
+    variant: 'reopen',
+    badgeLabel: 'Pengalihan PIC Ditolak',
+    includePrimaryLine: true,
+    primaryLabel: 'Status',
+    secondaryLabel: 'Rincian Penolakan',
+  },
 };
 
 const KNOWN_HISTORY_ENTRY_TYPES: ReadonlySet<string> = new Set<BlockerHistoryEntryType>([
@@ -677,6 +713,10 @@ const KNOWN_HISTORY_ENTRY_TYPES: ReadonlySet<string> = new Set<BlockerHistoryEnt
   'REPORTER_CLOSED',
   'TICKET_PAUSED',
   'TICKET_RESUMED',
+  'PIC_TRANSFERRED',
+  'PIC_TRANSFER_PENDING',
+  'PIC_TRANSFER_ACCEPTED',
+  'PIC_TRANSFER_REJECTED',
 ]);
 
 export function resolveBlockerHistoryEntryType(
@@ -692,6 +732,10 @@ export function resolveBlockerHistoryEntryType(
   if (normalized === REPORTER_CLOSED_ACTION_LABEL) return 'REPORTER_CLOSED';
   if (normalized?.startsWith(TICKET_PAUSED_ACTION_PREFIX)) return 'TICKET_PAUSED';
   if (normalized?.startsWith(TICKET_RESUMED_ACTION_PREFIX)) return 'TICKET_RESUMED';
+  if (normalized?.startsWith(PIC_TRANSFERRED_DIRECT_PREFIX)) return 'PIC_TRANSFERRED';
+  if (normalized?.startsWith(PIC_TRANSFER_REQUEST_PREFIX)) return 'PIC_TRANSFER_PENDING';
+  if (normalized?.startsWith(PIC_TRANSFER_ACCEPTED_PREFIX)) return 'PIC_TRANSFER_ACCEPTED';
+  if (normalized?.startsWith(PIC_TRANSFER_REJECTED_PREFIX)) return 'PIC_TRANSFER_REJECTED';
   return 'PEER_SUPPORT';
 }
 
@@ -846,6 +890,22 @@ export function formatBlockerHistoryEntry(
         .replace(TICKET_RESUMED_ACTION_PREFIX, '')
         .trim();
       primaryText = stripped || 'Dilanjutkan kembali';
+    } else if (entryType === 'PIC_TRANSFERRED') {
+      primaryText =
+        entry.actionTaken
+          ?.trim()
+          .replace(PIC_TRANSFERRED_DIRECT_PREFIX, '')
+          .trim() || 'PIC dialihkan';
+    } else if (
+      entryType === 'PIC_TRANSFER_PENDING' ||
+      entryType === 'PIC_TRANSFER_ACCEPTED' ||
+      entryType === 'PIC_TRANSFER_REJECTED'
+    ) {
+      primaryText =
+        entry.actionTaken
+          ?.trim()
+          .replace(/^\[PIC_TRANSFER_[^\]]+\]\s*/, '')
+          .trim() || 'Pengalihan PIC';
     } else {
       primaryText = entry.actionTaken || '-';
     }

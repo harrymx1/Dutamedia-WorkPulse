@@ -19,7 +19,9 @@ import {
   DeleteBlockerDto,
   RaiseBlockerDto,
   ReopenBlockerDto,
+  RequestPicTransferDto,
   ResolveBlockerDto,
+  RespondPicTransferDto,
   RespondSupportContributionDto,
   UpdateBlockerDto,
   UpdateBlockerSlaModeDto,
@@ -199,6 +201,25 @@ export class BlockerController {
       supportId,
       dto,
     );
+  }
+
+  @Post(':id/transfer-pic')
+  async requestOrExecutePicTransfer(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: RequestPicTransferDto,
+  ) {
+    return this.blockerService.requestOrExecutePicTransfer(req.user.id, id, dto);
+  }
+
+  @Post(':id/transfer-pic/:requestId/respond')
+  async respondToPicTransfer(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Param('requestId') requestId: string,
+    @Body() dto: RespondPicTransferDto,
+  ) {
+    return this.blockerService.respondToPicTransfer(req.user.id, id, requestId, dto);
   }
 
   @Post(':id/update')

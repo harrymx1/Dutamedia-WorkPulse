@@ -54,6 +54,14 @@ export class CreateOvertimeReportDto {
   @IsBoolean({ message: 'Penanda perbaikan error/bug kritis tidak valid.' })
   isOperationalIncident?: boolean;
 
+  @IsOptional()
+  @IsBoolean({ message: 'Penanda penugasan baru dari atasan tidak valid.' })
+  isManagerAssigned?: boolean;
+
+  @IsOptional()
+  @IsUUID('4', { message: 'ID atasan pemberi tugas tidak valid.' })
+  assignedByUserId?: string;
+
   @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, {
     message: 'Jam mulai lembur wajib berformat HH:mm (contoh: 17:30).',
   })

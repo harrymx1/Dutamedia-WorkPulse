@@ -35,6 +35,7 @@ import {
   MAX_EVIDENCES_PER_STAGE,
 } from './work-evidence.service';
 import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
+import { assertUserIsNotIntern } from '../../organization/utils/employment-status.util';
 import { CreateOvertimeReportDto } from '../dto/overtime-report.dto';
 
 const ACTIVE_BLOCKER_STATUSES: BlockerStatus[] = [
@@ -111,6 +112,18 @@ function assertOvertimeAfterEvidence(params: {
       statusCode: HttpStatus.BAD_REQUEST,
     });
   }
+}
+
+function enrichOvertimeReportWithMeta(report: any, orgContextSnapshot: any) {
+  const otMeta = orgContextSnapshot?.overtimeReportMeta?.[String(report?.id)] || {};
+  const { dailyRecord: _dailyRecord, ...rest } = report || {};
+  return {
+    ...enrichWorkItemWithEvidences(rest, null),
+    workDate: toIsoDate(new Date(report.workDate)),
+    isManagerAssigned: Boolean(otMeta.isManagerAssigned),
+    assignedByUserId: otMeta.assignedByUserId || null,
+    assignedByName: otMeta.assignedByName || null,
+  };
 }
 
 @Injectable()
@@ -521,10 +534,9 @@ export class OvertimeReportService {
           }
         }
 
-        submittedReports = (rec.overtimeReports || []).map((r: any) => ({
-          ...enrichWorkItemWithEvidences(r, null),
-          workDate: toIsoDate(new Date(r.workDate)),
-        }));
+        submittedReports = (rec.overtimeReports || []).map((r: any) =>
+          enrichOvertimeReportWithMeta(r, rec.orgContextSnapshot),
+        );
       }
     }
 
@@ -539,13 +551,15 @@ export class OvertimeReportService {
               select: WORK_EVIDENCE_METADATA_SELECT,
               orderBy: { createdAt: 'asc' },
             },
+            dailyRecord: {
+              select: { orgContextSnapshot: true },
+            },
           },
         })
       : [];
-    const recentReports = (recentRaw || []).map((r: any) => ({
-      ...enrichWorkItemWithEvidences(r, null),
-      workDate: toIsoDate(new Date(r.workDate)),
-    }));
+    const recentReports = (recentRaw || []).map((r: any) =>
+      enrichOvertimeReportWithMeta(r, r.dailyRecord?.orgContextSnapshot),
+    );
 
     // Proyek aktif & Blocker aktif
     const [mappings, blockers] = await Promise.all([
@@ -613,6 +627,7 @@ export class OvertimeReportService {
           },
           overtimeReports: {
             select: {
+              id: true,
               reportType: true,
               priorityLevel: true,
               isOperationalIncident: true,
@@ -625,6 +640,7 @@ export class OvertimeReportService {
       if (selectedRec) {
         const sSnap = (selectedRec.orgContextSnapshot as any) || {};
         const cMetaMap = sSnap.commitmentMeta || {};
+        const otMetaMap = sSnap.overtimeReportMeta || {};
         for (const c of selectedRec.commitments || []) {
           const cm = cMetaMap[String(c.sequenceNo)] || {};
           if (cm.resolvingBlockerId) usedResolvingBlockerIds.push(cm.resolvingBlockerId);
@@ -651,6 +667,7 @@ export class OvertimeReportService {
           if (ot.reportType !== OvertimeReportType.NEW_OVERTIME_TASK) continue;
           if (ot.priorityLevel !== TaskPriorityLevel.HIGH) continue;
           if (ot.isOperationalIncident) continue;
+          if (otMetaMap[String(ot.id)]?.isManagerAssigned) continue;
           if (ot.linkedBlocker?.severity === 'CRITICAL') continue;
           selfHighPriorityUsed += 1;
         }
@@ -831,6 +848,8 @@ export class OvertimeReportService {
     let projectCode: string | null = null;
     let linkedBlockerId: string | null = null;
     let isOperationalIncident = false;
+    let isManagerAssigned = false;
+    let assignedManagerUser: { id: string; fullName: string } | null = null;
     let weight: WorkWeight = dto.weight || WorkWeight.MEDIUM;
     let priorityLevel: TaskPriorityLevel = dto.priorityLevel || TaskPriorityLevel.NORMAL;
     let weightApprovalStatus: PointApprovalStatus = PointApprovalStatus.NOT_REQUIRED;
@@ -991,6 +1010,43 @@ export class OvertimeReportService {
         priorityLevel = TaskPriorityLevel.HIGH;
       }
 
+      isManagerAssigned = Boolean(dto.isManagerAssigned);
+      const cleanAssignedByUserId = isManagerAssigned ? (dto.assignedByUserId || '').trim() : '';
+      if (isManagerAssigned) {
+        if (!cleanAssignedByUserId) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Pilih nama atasan, Lead, atau PM yang menugaskan pekerjaan lembur baru ini.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        if (cleanAssignedByUserId === userId) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Anda tidak dapat memilih diri sendiri sebagai atasan pemberi tugas lembur.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        const managerUser = (this.prisma as any).user?.findUnique
+          ? await (this.prisma as any).user.findUnique({
+              where: { id: cleanAssignedByUserId },
+              select: { id: true, fullName: true, status: true },
+            })
+          : null;
+        if (!managerUser || (managerUser.status && managerUser.status !== 'ACTIVE')) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Atasan pemberi tugas lembur tidak ditemukan atau sudah tidak aktif.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        await assertUserIsNotIntern(this.prisma, cleanAssignedByUserId, 'atasan penugas');
+        assignedManagerUser = {
+          id: managerUser.id,
+          fullName: managerUser.fullName || 'Atasan',
+        };
+      }
+
       let isCriticalBlocker = false;
       if (linkedBlockerId) {
         if ((this.prisma as any).blockerTicket?.findUnique) {
@@ -1052,10 +1108,12 @@ export class OvertimeReportService {
       if (
         priorityLevel === TaskPriorityLevel.HIGH &&
         !isOperationalIncident &&
+        !isManagerAssigned &&
         !isCriticalBlocker
       ) {
         const maxSelfHigh = Number(pointCfg.maxSelfHighPriorityPerDay ?? 2);
         const cMetaMap = snap.commitmentMeta || {};
+        const otMetaMap = snap.overtimeReportMeta || {};
         let usedSelfHigh = 0;
 
         for (const c of record.commitments || []) {
@@ -1089,6 +1147,7 @@ export class OvertimeReportService {
           if (ot.reportType !== OvertimeReportType.NEW_OVERTIME_TASK) continue;
           if (ot.priorityLevel !== TaskPriorityLevel.HIGH) continue;
           if (ot.isOperationalIncident) continue;
+          if (otMetaMap[String(ot.id)]?.isManagerAssigned) continue;
           let crit = false;
           if (ot.linkedBlockerId && (this.prisma as any).blockerTicket?.findUnique) {
             const blk = await (this.prisma as any).blockerTicket.findUnique({
@@ -1103,7 +1162,7 @@ export class OvertimeReportService {
         if (usedSelfHigh + 1 > maxSelfHigh) {
           throw new AppException({
             code: ErrorCode.VALIDATION_FAILED,
-            message: `Maksimal ${maxSelfHigh} tugas Prioritas Tinggi pilihan sendiri per hari telah tercapai (Perbaikan Error / Bug Kritis dan Blocker Critical dikecualikan).`,
+            message: `Maksimal ${maxSelfHigh} tugas Prioritas Tinggi pilihan sendiri per hari telah tercapai (Penugasan Baru dari Atasan, Perbaikan Error / Bug Kritis, dan Blocker Critical dikecualikan).`,
             statusCode: HttpStatus.BAD_REQUEST,
           });
         }
@@ -1161,6 +1220,30 @@ export class OvertimeReportService {
         });
       }
 
+      if (
+        dto.reportType === OvertimeReportType.NEW_OVERTIME_TASK &&
+        isManagerAssigned &&
+        assignedManagerUser &&
+        tx.dailyAccountabilityRecord?.update
+      ) {
+        await tx.dailyAccountabilityRecord.update({
+          where: { id: record.id },
+          data: {
+            orgContextSnapshot: {
+              ...snap,
+              overtimeReportMeta: {
+                ...(snap.overtimeReportMeta || {}),
+                [row.id]: {
+                  isManagerAssigned: true,
+                  assignedByUserId: assignedManagerUser.id,
+                  assignedByName: assignedManagerUser.fullName,
+                },
+              },
+            },
+          },
+        });
+      }
+
       await this.workEvidenceService.attachEvidencesInTx(tx, {
         userId,
         stage: EvidenceStage.AFTER,
@@ -1192,19 +1275,37 @@ export class OvertimeReportService {
             })
           : null;
         const actorName = actor?.fullName || 'Anggota Tim';
-        if (recipients.length > 0) {
+        const notifItems = recipients.map((recipientUserId) => ({
+          recipientUserId,
+          triggerType: 'OVERTIME_REPORT_SUBMITTED',
+          channel: NotificationChannel.IN_APP_CENTER,
+          title: `Laporan Lembur Baru: ${actorName}`,
+          message: `${actorName} mengirim Laporan Lembur tanggal ${workDateStr} (${dto.startTime}–${dto.endTime} WIB) untuk "${taskText.slice(0, 120)}". Silakan periksa di halaman Pemeriksaan Poin Tim.`,
+          actionUrl: '/points/reviews',
+          relatedEntityType: 'overtime_reports',
+          relatedEntityId: created.id,
+          status: NotificationStatus.SENT,
+        }));
+        if (
+          isManagerAssigned &&
+          assignedManagerUser &&
+          !recipients.includes(assignedManagerUser.id)
+        ) {
+          notifItems.push({
+            recipientUserId: assignedManagerUser.id,
+            triggerType: 'OVERTIME_REPORT_SUBMITTED',
+            channel: NotificationChannel.IN_APP_CENTER,
+            title: `Penugasan Lembur Dicatat: ${actorName}`,
+            message: `${actorName} mencatat Anda sebagai pemberi tugas pada Laporan Lembur baru tanggal ${workDateStr} (${dto.startTime}–${dto.endTime} WIB): "${taskText.slice(0, 120)}".`,
+            actionUrl: '/points/reviews',
+            relatedEntityType: 'overtime_reports',
+            relatedEntityId: created.id,
+            status: NotificationStatus.SENT,
+          });
+        }
+        if (notifItems.length > 0) {
           await (this.prisma as any).notification.createMany({
-            data: recipients.map((recipientUserId) => ({
-              recipientUserId,
-              triggerType: 'OVERTIME_REPORT_SUBMITTED',
-              channel: NotificationChannel.IN_APP_CENTER,
-              title: `Laporan Lembur Baru: ${actorName}`,
-              message: `${actorName} mengirim Laporan Lembur tanggal ${workDateStr} (${dto.startTime}–${dto.endTime} WIB) untuk "${taskText.slice(0, 120)}". Silakan periksa di halaman Pemeriksaan Poin Tim.`,
-              actionUrl: '/points/reviews',
-              relatedEntityType: 'overtime_reports',
-              relatedEntityId: created.id,
-              status: NotificationStatus.SENT,
-            })),
+            data: notifItems,
           });
         }
       } catch {
@@ -1215,6 +1316,9 @@ export class OvertimeReportService {
     return {
       ...created,
       workDate: workDateStr,
+      isManagerAssigned,
+      assignedByUserId: assignedManagerUser?.id || null,
+      assignedByName: assignedManagerUser?.fullName || null,
       message: 'Laporan Lembur berhasil dikirim dan menunggu pemeriksaan atasan.',
     };
   }
@@ -1256,6 +1360,30 @@ export class OvertimeReportService {
         });
       }
       await tx.overtimeReport.delete({ where: { id: reportId } });
+      if (
+        existing.dailyRecordId &&
+        tx.dailyAccountabilityRecord?.findUnique &&
+        tx.dailyAccountabilityRecord?.update
+      ) {
+        const rec = await tx.dailyAccountabilityRecord.findUnique({
+          where: { id: existing.dailyRecordId },
+          select: { orgContextSnapshot: true },
+        });
+        const snap = (rec?.orgContextSnapshot as any) || null;
+        if (snap?.overtimeReportMeta?.[String(reportId)]) {
+          const nextOtMeta = { ...snap.overtimeReportMeta };
+          delete nextOtMeta[String(reportId)];
+          await tx.dailyAccountabilityRecord.update({
+            where: { id: existing.dailyRecordId },
+            data: {
+              orgContextSnapshot: {
+                ...snap,
+                overtimeReportMeta: nextOtMeta,
+              },
+            },
+          });
+        }
+      }
     });
 
     return {

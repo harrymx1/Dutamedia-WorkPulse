@@ -362,7 +362,7 @@ describe('MorningCorrectionRequestView.vue (WP-EP09 / Prototipe 16a - Koreksi Ko
     expect(wrapper.find('.in-flight-banner').exists()).toBe(false);
     expect(wrapper.find('.post-objection-banner').exists()).toBe(true);
     expect((wrapper.find('#newTaskInput').element as HTMLTextAreaElement).value).toBe('Tugas Kedua Revisi');
-    expect((wrapper.find('#newLinkInput').element as HTMLInputElement).value).toBe('https://github.com/pr/55');
+    expect(wrapper.find('#newLinkInput').exists()).toBe(false);
 
     // Tombol duplikat berganti menjadi status konfirmasi bahwa draf sudah dimuat
     expect(wrapper.find('[data-testid="banner-prefill-rejected-btn"]').exists()).toBe(false);

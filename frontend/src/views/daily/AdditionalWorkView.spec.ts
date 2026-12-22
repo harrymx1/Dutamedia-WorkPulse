@@ -794,7 +794,9 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
     await wrapper.find('#input-task-text').setValue('Perbaikan timeout gateway dari malam Natal');
     await wrapper.find('[data-testid="select-additional-blocker"]').setValue('blk-202');
     expect(wrapper.find('[data-testid="aw-linked-blocker-chip"]').exists()).toBe(false);
-    await wrapper.find('#input-ref-link').setValue('https://docs.dutamedia.internal/incident-202');
+    expect(wrapper.find('#input-ref-link').exists()).toBe(false);
+    await wrapper.find('.eu-link-input').setValue('https://docs.dutamedia.internal/incident-202');
+    await wrapper.find('.eu-add-link-btn').trigger('click');
 
     // Submit pada hari kerja biasa/weekend tanpa field isOvertimeClaim maupun overtimeWorkDate
     await wrapper.find('form').trigger('submit.prevent');
@@ -810,10 +812,84 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
       weight: 'HIGH',
       priorityLevel: 'HIGH',
       linkedBlockerId: 'blk-202',
-      referenceLink: 'https://docs.dutamedia.internal/incident-202',
+      beforeEvidenceLinks: ['https://docs.dutamedia.internal/incident-202'],
       isHolidayWorkClaim: false,
     });
     expect(sent.isOvertimeClaim).toBeUndefined();
     expect(sent.overtimeWorkDate).toBeUndefined();
+  });
+
+  it('menampilkan petunjuk pemisah alasan (#1) dan mengizinkan Prioritas Tinggi ke-3+ dengan alasan mendesak (#3)', async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string, opts?: any) => {
+      if (String(url).includes('/additional-work') && opts?.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ success: true, data: { id: 'aw-q3' } }),
+        });
+      }
+      if (String(url).includes('/v1/organization/users')) {
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: [] }) });
+      }
+      if (String(url).includes('/daily/today')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: {
+              workDate: '2026-12-22',
+              record: {
+                id: 'rec-aw-q',
+                morningSubmittedAt: '2026-12-22T01:00:00.000Z',
+                eodSubmittedAt: null,
+                commitments: [
+                  { id: 'c1', priorityLevel: 'HIGH' },
+                  { id: 'c2', priorityLevel: 'HIGH' },
+                ],
+                additionalWorks: [],
+              },
+              selfHighPriorityUsed: 2,
+              pointSystem: { maxSelfHighPriorityPerDay: 2 },
+              additionalWorks: [],
+            },
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ success: true, data: null }) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(AdditionalWorkView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(wrapper.find('[data-testid="aw-reason-guidance-hint"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="aw-reason-guidance-hint"]').text()).toContain(
+      'Penugasan Baru dari Atasan',
+    );
+
+    // Pilih PRIORITY_CHANGE saat kuota 2/2 penuh -> kartu HIGH tetap tidak disabled
+    await wrapper.find('[data-testid="select-reason"]').setValue('PRIORITY_CHANGE');
+    expect(wrapper.find('[data-testid="aw-priority-HIGH"] input').attributes('disabled')).toBeUndefined();
+    await wrapper.find('[data-testid="aw-priority-HIGH"] input').setValue(true);
+
+    expect(wrapper.find('[data-testid="aw-exceed-quota-box"]').exists()).toBe(true);
+    await wrapper.find('#input-task-text').setValue('Siapkan materi demo klien sore');
+    await wrapper
+      .find('[data-testid="input-high-priority-override-reason"]')
+      .setValue('Jadwal demo klien dimajukan ke pukul 15:00 WIB');
+    await wrapper.find('.eu-link-input').setValue('https://docs.dutamedia.internal/demo-brief');
+    await wrapper.find('.eu-add-link-btn').trigger('click');
+
+    await wrapper.find('form').trigger('submit.prevent');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    const postCall = fetchMock.mock.calls.find(
+      ([url, opts]: any) => String(url).includes('/additional-work') && opts?.method === 'POST',
+    );
+    expect(postCall).toBeTruthy();
+    const sent = JSON.parse(postCall![1].body);
+    expect(sent.priorityLevel).toBe('HIGH');
+    expect(sent.highPriorityReason).toBe('Jadwal demo klien dimajukan ke pukul 15:00 WIB');
   });
 });

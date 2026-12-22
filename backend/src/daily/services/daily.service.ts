@@ -348,7 +348,10 @@ export class DailyService {
     }
   }
 
-  private async countSelfHighNewOvertimeTasks(dailyRecordId: string | undefined): Promise<number> {
+  private async countSelfHighNewOvertimeTasks(
+    dailyRecordId: string | undefined,
+    orgContextSnapshot?: any,
+  ): Promise<number> {
     if (!dailyRecordId || !(this.prisma as any).overtimeReport?.findMany) return 0;
     try {
       const rows = await (this.prisma as any).overtimeReport.findMany({
@@ -358,13 +361,25 @@ export class DailyService {
           priorityLevel: TaskPriorityLevel.HIGH,
         },
         select: {
+          id: true,
           isOperationalIncident: true,
           linkedBlocker: { select: { severity: true } },
         },
       });
+      if (!rows || rows.length === 0) return 0;
+      let snap = orgContextSnapshot;
+      if (snap === undefined && (this.prisma as any).dailyAccountabilityRecord?.findUnique) {
+        const rec = await (this.prisma as any).dailyAccountabilityRecord.findUnique({
+          where: { id: dailyRecordId },
+          select: { orgContextSnapshot: true },
+        });
+        snap = rec?.orgContextSnapshot;
+      }
+      const otMetaMap = (snap as any)?.overtimeReportMeta || {};
       let count = 0;
-      for (const row of rows || []) {
+      for (const row of rows) {
         if (row.isOperationalIncident) continue;
+        if (otMetaMap[String(row.id)]?.isManagerAssigned) continue;
         if (row.linkedBlocker?.severity === BlockerSeverity.CRITICAL) continue;
         count += 1;
       }
@@ -1087,6 +1102,8 @@ export class DailyService {
               linkedBlockerId: aw.linkedBlockerId || meta.linkedBlockerId || null,
               eodHinderedByBlockerId: meta.eodHinderedByBlockerId || null,
               eodHindranceUpdated: Boolean(meta.eodHindranceUpdated),
+              exceededSelfHighQuota: Boolean(meta.exceededSelfHighQuota),
+              highPriorityReason: meta.highPriorityReason || null,
               referenceLink: legacyRef,
             },
             legacyRef,
@@ -1384,7 +1401,7 @@ export class DailyService {
     const seenResolvingIds = new Set<string>();
     let selfHighPriorityCount = existing?.id
       ? (await this.countSelfHighAdditionalWorks(existing.id)) +
-        (await this.countSelfHighNewOvertimeTasks(existing.id))
+        (await this.countSelfHighNewOvertimeTasks(existing.id, (existing as any).orgContextSnapshot))
       : 0;
 
     for (let i = 0; i < dto.commitments.length; i++) {
@@ -3022,19 +3039,30 @@ export class DailyService {
       dto.reason !== AdditionalWorkReason.NEWLY_ASSIGNED &&
       dto.reason !== AdditionalWorkReason.OPERATIONAL_INCIDENT &&
       !isCriticalBlocker;
+    let exceededSelfHighQuota = false;
+    let highPriorityReason: string | null = null;
     if (isSelfCreatedPriority) {
       const [cmtHigh, awHigh, otHigh] = await Promise.all([
         this.countSelfHighCommitments(record.id, record.orgContextSnapshot),
         this.countSelfHighAdditionalWorks(record.id),
-        this.countSelfHighNewOvertimeTasks(record.id),
+        this.countSelfHighNewOvertimeTasks(record.id, record.orgContextSnapshot),
       ]);
       const maxSelfHigh = Number(pointCfg.maxSelfHighPriorityPerDay ?? 2);
       if (cmtHigh + awHigh + otHigh + 1 > maxSelfHigh) {
-        throw new AppException({
-          code: ErrorCode.VALIDATION_FAILED,
-          message: `Maksimal ${maxSelfHigh} tugas Prioritas Tinggi pilihan sendiri per hari telah tercapai (tugas Penugasan Atasan, Error / Bug Kritis, atau Blocker Critical dikecualikan).`,
-          statusCode: HttpStatus.BAD_REQUEST,
-        });
+        exceededSelfHighQuota = true;
+        const explicitReason = (dto.highPriorityReason || '').trim();
+        const otherMatch =
+          dto.reason === AdditionalWorkReason.OTHER
+            ? dto.taskText.match(/\(Alasan:\s*(.+)\)\s*$/)
+            : null;
+        highPriorityReason = explicitReason || (otherMatch ? otherMatch[1].trim() : '');
+        if (!highPriorityReason || highPriorityReason.length < 5) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: `Pekerjaan tambahan Prioritas Tinggi yang melebihi kuota ${maxSelfHigh} tugas mandiri per hari wajib menyertakan alasan mendesak minimal 5 karakter.`,
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
       }
     }
 
@@ -3120,11 +3148,22 @@ export class DailyService {
     const projectCode = dto.projectCode && dto.projectCode.trim() ? dto.projectCode.trim() : null;
     const referenceLink = dto.referenceLink && dto.referenceLink.trim() ? dto.referenceLink.trim() : null;
 
-    if ((projectCode || linkedBlockerId || referenceLink) && createdAw?.id && this.prisma.dailyAccountabilityRecord.update) {
+    if (
+      (projectCode || linkedBlockerId || referenceLink || exceededSelfHighQuota) &&
+      createdAw?.id &&
+      this.prisma.dailyAccountabilityRecord.update
+    ) {
       const currentSnap = (record.orgContextSnapshot as any) || {};
       const additionalWorkMeta = {
         ...(currentSnap.additionalWorkMeta || {}),
-        [String(createdAw.id)]: { projectCode, linkedBlockerId, referenceLink },
+        [String(createdAw.id)]: {
+          projectCode,
+          linkedBlockerId,
+          referenceLink,
+          ...(exceededSelfHighQuota
+            ? { exceededSelfHighQuota: true, highPriorityReason }
+            : {}),
+        },
       };
       await this.prisma.dailyAccountabilityRecord.update({
         where: { id: record.id },
@@ -3311,19 +3350,33 @@ export class DailyService {
       dto.reason !== AdditionalWorkReason.NEWLY_ASSIGNED &&
       dto.reason !== AdditionalWorkReason.OPERATIONAL_INCIDENT &&
       !isCriticalBlocker;
+    let exceededSelfHighQuota = false;
+    let highPriorityReason: string | null = null;
     if (isSelfCreatedPriority) {
       const [cmtHigh, awHigh, otHigh] = await Promise.all([
         this.countSelfHighCommitments(existing.dailyRecordId, existing.dailyRecord?.orgContextSnapshot),
         this.countSelfHighAdditionalWorks(existing.dailyRecordId, workId),
-        this.countSelfHighNewOvertimeTasks(existing.dailyRecordId),
+        this.countSelfHighNewOvertimeTasks(
+          existing.dailyRecordId,
+          existing.dailyRecord?.orgContextSnapshot,
+        ),
       ]);
       const maxSelfHigh = Number(pointCfg.maxSelfHighPriorityPerDay ?? 2);
       if (cmtHigh + awHigh + otHigh + 1 > maxSelfHigh) {
-        throw new AppException({
-          code: ErrorCode.VALIDATION_FAILED,
-          message: `Maksimal ${maxSelfHigh} tugas Prioritas Tinggi pilihan sendiri per hari telah tercapai (tugas Penugasan Atasan, Error / Bug Kritis, atau Blocker Critical dikecualikan).`,
-          statusCode: HttpStatus.BAD_REQUEST,
-        });
+        exceededSelfHighQuota = true;
+        const explicitReason = (dto.highPriorityReason || '').trim();
+        const otherMatch =
+          dto.reason === AdditionalWorkReason.OTHER
+            ? dto.taskText.match(/\(Alasan:\s*(.+)\)\s*$/)
+            : null;
+        highPriorityReason = explicitReason || (otherMatch ? otherMatch[1].trim() : '');
+        if (!highPriorityReason || highPriorityReason.length < 5) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: `Pekerjaan tambahan Prioritas Tinggi yang melebihi kuota ${maxSelfHigh} tugas mandiri per hari wajib menyertakan alasan mendesak minimal 5 karakter.`,
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
       }
     }
 
@@ -3432,12 +3485,21 @@ export class DailyService {
 
     if (this.prisma.dailyAccountabilityRecord.update) {
       const nextMetaMap = { ...(currentSnap.additionalWorkMeta || {}) };
-      if (projectCode || linkedBlockerId || referenceLink || prevMeta.eodHinderedByBlockerId) {
+      if (
+        projectCode ||
+        linkedBlockerId ||
+        referenceLink ||
+        prevMeta.eodHinderedByBlockerId ||
+        exceededSelfHighQuota
+      ) {
         nextMetaMap[String(workId)] = {
           ...prevMeta,
           projectCode,
           linkedBlockerId,
           referenceLink,
+          exceededSelfHighQuota,
+          highPriorityReason: exceededSelfHighQuota ? highPriorityReason : null,
+          priorityDowngradedToNormal: false,
         };
       } else {
         delete nextMetaMap[String(workId)];
@@ -4273,6 +4335,8 @@ export class DailyService {
               linkedBlockerId: aw.linkedBlockerId || meta.linkedBlockerId || null,
               eodHinderedByBlockerId: meta.eodHinderedByBlockerId || null,
               eodHindranceUpdated: Boolean(meta.eodHindranceUpdated),
+              exceededSelfHighQuota: Boolean(meta.exceededSelfHighQuota),
+              highPriorityReason: meta.highPriorityReason || null,
               referenceLink: legacyRef,
             },
             legacyRef,

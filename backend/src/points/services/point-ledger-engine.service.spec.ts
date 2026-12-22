@@ -1127,4 +1127,124 @@ describe('PointLedgerEngineService (Fase 3.3)', () => {
       expect(otBonus?.pointsDelta).toBe(5);
     });
   });
+
+  describe('Perbaikan #2 — Perlindungan Komitmen Pagi yang Tergeser Tugas Darurat / Penugasan Atasan Berbukti', () => {
+    it('membebaskan Carry-Over -5 saat ada Penugasan Baru dari Atasan / Perbaikan Error Kritis berbukti AFTER, tetapi tetap memotong jika tidak berbukti atau alasan mandiri', async () => {
+      const baseRecord = {
+        id: 'rec-disp-1',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-22'),
+        morningSubmittedAt: new Date('2026-12-22T01:30:00.000Z'),
+        eodSubmittedAt: new Date('2026-12-22T10:00:00.000Z'),
+        morningTiming: TimingStatus.ON_TIME,
+        eodTiming: TimingStatus.ON_TIME,
+        orgContextSnapshot: { commitmentMeta: {}, additionalWorkMeta: {} },
+        commitments: [
+          {
+            id: 'c-disp-1',
+            sequenceNo: 1,
+            taskText: 'Selesaikan integrasi ekspor PDF',
+            weight: WorkWeight.MEDIUM,
+            approvedWeight: null,
+            priorityLevel: TaskPriorityLevel.HIGH,
+            isCarryOver: true,
+            carryOverDaysCount: 1,
+            chainRootId: 'c-disp-root',
+            outcome: CommitmentOutcome.NOT_COMPLETED,
+            continuation: ContinuationStatus.CONTINUE,
+            blockers: [],
+          },
+        ],
+      };
+
+      // Kasus A: Ada OPERATIONAL_INCIDENT selesai berbukti AFTER -> bebas penalti -5
+      prismaMock.dailyAccountabilityRecord = {
+        findUnique: vi.fn().mockResolvedValue({
+          ...baseRecord,
+          additionalWorks: [
+            {
+              id: 'aw-crit-1',
+              taskText: 'Hotfix error pembayaran produksi',
+              reason: AdditionalWorkReason.OPERATIONAL_INCIDENT,
+              assignedByUserId: null,
+              weight: WorkWeight.HIGH,
+              approvedWeight: null,
+              priorityLevel: TaskPriorityLevel.HIGH,
+              outcome: CommitmentOutcome.COMPLETED,
+              evidences: [{ stage: 'AFTER' }],
+            },
+          ],
+        }),
+      };
+      prismaMock.commitment = { findMany: vi.fn().mockResolvedValue([]) };
+      await service.processEodSubmissionPoints('rec-disp-1');
+      expect(
+        prismaMock._ledgerStore.filter((e: any) => e.sourceType === PointSourceType.PENALTY_CARRYOVER),
+      ).toHaveLength(0);
+
+      // Kasus B: Ada OPERATIONAL_INCIDENT tetapi TANPA bukti AFTER -> tetap kena penalti -5
+      prismaMock._ledgerStore.length = 0;
+      prismaMock.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+        ...baseRecord,
+        additionalWorks: [
+          {
+            id: 'aw-crit-no-ev',
+            taskText: 'Hotfix tanpa bukti',
+            reason: AdditionalWorkReason.OPERATIONAL_INCIDENT,
+            assignedByUserId: null,
+            weight: WorkWeight.HIGH,
+            approvedWeight: null,
+            priorityLevel: TaskPriorityLevel.HIGH,
+            outcome: CommitmentOutcome.COMPLETED,
+            evidences: [],
+          },
+        ],
+      });
+      await service.processEodSubmissionPoints('rec-disp-1');
+      expect(
+        prismaMock._ledgerStore.filter((e: any) => e.sourceType === PointSourceType.PENALTY_CARRYOVER),
+      ).toHaveLength(1);
+
+      // Kasus C: Alasan mandiri OTHER berbukti AFTER -> tetap kena penalti -5
+      prismaMock._ledgerStore.length = 0;
+      prismaMock.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+        ...baseRecord,
+        additionalWorks: [
+          {
+            id: 'aw-other',
+            taskText: 'Kerjaan mandiri lain',
+            reason: AdditionalWorkReason.OTHER,
+            assignedByUserId: null,
+            weight: WorkWeight.MEDIUM,
+            approvedWeight: null,
+            priorityLevel: TaskPriorityLevel.NORMAL,
+            outcome: CommitmentOutcome.COMPLETED,
+            evidences: [{ stage: 'AFTER' }],
+          },
+        ],
+      });
+      await service.processEodSubmissionPoints('rec-disp-1');
+      expect(
+        prismaMock._ledgerStore.filter((e: any) => e.sourceType === PointSourceType.PENALTY_CARRYOVER),
+      ).toHaveLength(1);
+    });
+
+    it('memberikan kelonggaran +1 hari Bonus Prioritas Tinggi (Medium) jika hari sebelumnya tergeser Penugasan Baru dari Atasan berbukti', async () => {
+      const calc = service.computeTaskOutputPoints({
+        outcome: CommitmentOutcome.COMPLETED,
+        finalWeight: WorkWeight.MEDIUM,
+        priorityLevel: TaskPriorityLevel.HIGH,
+        carryOverDaysCount: 1,
+        hasActiveBlockerForPriorityGrace: false,
+        priorityGraceDays: 1,
+        priorApprovedChainBasePoints: 0,
+        priorPartialCountOnChain: 0,
+        blockerBaseAlreadyEarned: 0,
+        isOvertimeClaim: false,
+        isHolidayWorkClaim: false,
+        pointCfg,
+      });
+      expect(calc.priorityBonusPoints).toBe(5);
+    });
+  });
 });

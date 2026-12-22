@@ -462,4 +462,106 @@ describe('OvertimeReportService (Pemisahan Laporan Lembur — DEC-020)', () => {
       } as any),
     ).rejects.toThrow(/Maksimal 2 tugas Prioritas Tinggi pilihan sendiri/);
   });
+
+  it('NEW_OVERTIME_TASK dengan isManagerAssigned valid melewati kuota Prioritas Tinggi dan menyimpan overtimeReportMeta (#7)', async () => {
+    mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+      id: 'rec-1',
+      eodSubmittedAt: new Date('2026-12-21T10:30:00.000Z'),
+      orgContextSnapshot: { commitmentMeta: {} },
+      commitments: [
+        { id: 'c-h1', sequenceNo: 1, priorityLevel: TaskPriorityLevel.HIGH },
+      ],
+      additionalWorks: [
+        { id: 'aw-h1', priorityLevel: TaskPriorityLevel.HIGH, reason: 'URGENT_REQUEST', linkedBlockerId: null },
+      ],
+      overtimeReports: [],
+    });
+    mockPrisma.dailyAccountabilityRecord.update = vi.fn().mockResolvedValue({});
+    mockPrisma.user.findUnique.mockImplementation(async ({ where }: any) => {
+      if (where?.id === 'mgr-2') {
+        return { id: 'mgr-2', fullName: 'Dimas Lead', status: 'ACTIVE' };
+      }
+      return { id: 'usr-1', fullName: 'Budi Santoso', status: 'ACTIVE' };
+    });
+    mockPrisma.organizationalAssignment.findFirst.mockImplementation(async ({ where }: any) => {
+      if (where?.userId === 'mgr-2') {
+        return { employmentStatus: 'PERMANENT', role: 'HEAD' };
+      }
+      return { function: 'Engineering', directManagerId: 'mgr-1' };
+    });
+
+    // Tanpa assignedByUserId -> ditolak
+    await expect(
+      service.createOvertimeReport('usr-1', {
+        workDate: '2026-12-21',
+        reportType: OvertimeReportType.NEW_OVERTIME_TASK,
+        taskText: 'Rilis patch keamanan malam atas arahan atasan',
+        isManagerAssigned: true,
+        priorityLevel: TaskPriorityLevel.HIGH,
+        weight: WorkWeight.HIGH,
+        startTime: '18:00',
+        endTime: '20:00',
+        outcome: OvertimeOutcome.COMPLETED,
+        overtimeNote: 'Menjalankan rilis patch keamanan malam sesuai arahan.',
+        noBeforeEvidenceDeclared: true,
+        afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/91'],
+      } as any),
+    ).rejects.toThrow(/Pilih nama atasan/i);
+
+    // Memilih diri sendiri -> ditolak
+    await expect(
+      service.createOvertimeReport('usr-1', {
+        workDate: '2026-12-21',
+        reportType: OvertimeReportType.NEW_OVERTIME_TASK,
+        taskText: 'Rilis patch keamanan malam atas arahan atasan',
+        isManagerAssigned: true,
+        assignedByUserId: 'usr-1',
+        priorityLevel: TaskPriorityLevel.HIGH,
+        weight: WorkWeight.HIGH,
+        startTime: '18:00',
+        endTime: '20:00',
+        outcome: OvertimeOutcome.COMPLETED,
+        overtimeNote: 'Menjalankan rilis patch keamanan malam sesuai arahan.',
+        noBeforeEvidenceDeclared: true,
+        afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/91'],
+      } as any),
+    ).rejects.toThrow(/diri sendiri/i);
+
+    // Dengan atasan valid -> lolos kuota 2/2, simpan metadata, & kirim notifikasi
+    const created = await service.createOvertimeReport('usr-1', {
+      workDate: '2026-12-21',
+      reportType: OvertimeReportType.NEW_OVERTIME_TASK,
+      taskText: 'Rilis patch keamanan malam atas arahan atasan',
+      isManagerAssigned: true,
+      assignedByUserId: 'mgr-2',
+      priorityLevel: TaskPriorityLevel.HIGH,
+      weight: WorkWeight.HIGH,
+      startTime: '18:00',
+      endTime: '20:00',
+      outcome: OvertimeOutcome.COMPLETED,
+      overtimeNote: 'Menjalankan rilis patch keamanan malam sesuai arahan.',
+      noBeforeEvidenceDeclared: true,
+      afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/91'],
+    } as any);
+
+    expect(created.isManagerAssigned).toBe(true);
+    expect(created.assignedByUserId).toBe('mgr-2');
+    expect(created.assignedByName).toBe('Dimas Lead');
+    expect(mockPrisma.dailyAccountabilityRecord.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'rec-1' },
+        data: expect.objectContaining({
+          orgContextSnapshot: expect.objectContaining({
+            overtimeReportMeta: {
+              'ot-1': {
+                isManagerAssigned: true,
+                assignedByUserId: 'mgr-2',
+                assignedByName: 'Dimas Lead',
+              },
+            },
+          }),
+        }),
+      }),
+    );
+  });
 });

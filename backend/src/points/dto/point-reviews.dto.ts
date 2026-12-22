@@ -40,6 +40,12 @@ export class TaskPointDecisionDto {
   @IsOptional()
   @IsString({ message: 'Catatan pemeriksaan klaim waktu harus berupa teks.' })
   timeBonusReviewNote?: string;
+
+  @IsOptional()
+  @IsEnum(['DOWNGRADE_TO_NORMAL'], {
+    message: 'Keputusan prioritas harus DOWNGRADE_TO_NORMAL.',
+  })
+  priorityDecision?: 'DOWNGRADE_TO_NORMAL';
 }
 
 export class ResolveIntegrityAlertDto {

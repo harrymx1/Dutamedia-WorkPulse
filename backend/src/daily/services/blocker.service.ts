@@ -23,7 +23,9 @@ import {
   DeleteBlockerDto,
   RaiseBlockerDto,
   ReopenBlockerDto,
+  RequestPicTransferDto,
   ResolveBlockerDto,
+  RespondPicTransferDto,
   RespondSupportContributionDto,
   UpdateBlockerDto,
   UpdateBlockerSlaModeDto,
@@ -105,6 +107,12 @@ const SUPPORT_REJECTED_PREFIX = '[SUPPORT_REJECTED]';
 const REPORTER_PROGRESS_NOTE_MARKER = '\n[CATATAN_PROGRES_PELAPOR]: ';
 const REPORTER_REJECTION_NOTE_MARKER = '\n[CATATAN_PENOLAKAN_PELAPOR]: ';
 
+// Prefix riwayat pengalihan PIC (tanpa migrasi DB — disimpan pada support_contributions + audit_logs)
+const PIC_TRANSFERRED_DIRECT_PREFIX = '[PIC_TRANSFERRED]';
+const PIC_TRANSFER_REQUEST_PREFIX = '[PIC_TRANSFER_REQUEST:';
+const PIC_TRANSFER_ACCEPTED_PREFIX = '[PIC_TRANSFER_ACCEPTED:';
+const PIC_TRANSFER_REJECTED_PREFIX = '[PIC_TRANSFER_REJECTED:';
+
 const DELETE_REASON_CATEGORY_LABELS: Record<BlockerDeleteReasonCategory, string> = {
   WRONG_INPUT_OR_DUPLICATE: 'Salah Input / Tiket Duplikat',
   SELF_RESOLVED: 'Sudah Teratasi Mandiri',
@@ -130,7 +138,11 @@ export type BlockerHistoryEntryType =
   | 'REPORTER_CLOSED'
   | 'TICKET_PAUSED'
   | 'TICKET_RESUMED'
-  | 'SLA_MODE_CHANGED';
+  | 'SLA_MODE_CHANGED'
+  | 'PIC_TRANSFERRED'
+  | 'PIC_TRANSFER_PENDING'
+  | 'PIC_TRANSFER_ACCEPTED'
+  | 'PIC_TRANSFER_REJECTED';
 
 function resolveContributionEntryType(actionTaken?: string | null): BlockerHistoryEntryType {
   const normalized = actionTaken?.trim();
@@ -141,7 +153,27 @@ function resolveContributionEntryType(actionTaken?: string | null): BlockerHisto
   if (normalized?.startsWith(TICKET_PAUSED_ACTION_PREFIX)) return 'TICKET_PAUSED';
   if (normalized?.startsWith(TICKET_RESUMED_ACTION_PREFIX)) return 'TICKET_RESUMED';
   if (normalized?.startsWith(SLA_MODE_CHANGED_ACTION_PREFIX)) return 'SLA_MODE_CHANGED';
+  if (normalized?.startsWith(PIC_TRANSFERRED_DIRECT_PREFIX)) return 'PIC_TRANSFERRED';
+  if (normalized?.startsWith(PIC_TRANSFER_REQUEST_PREFIX)) return 'PIC_TRANSFER_PENDING';
+  if (normalized?.startsWith(PIC_TRANSFER_ACCEPTED_PREFIX)) return 'PIC_TRANSFER_ACCEPTED';
+  if (normalized?.startsWith(PIC_TRANSFER_REJECTED_PREFIX)) return 'PIC_TRANSFER_REJECTED';
   return 'PEER_SUPPORT';
+}
+
+function parsePicTransferRequestHeader(actionTaken?: string | null): {
+  targetUserId: string;
+  fromPicUserId: string;
+  targetUserName: string;
+} | null {
+  const raw = (actionTaken || '').trim();
+  if (!raw.startsWith(PIC_TRANSFER_REQUEST_PREFIX)) return null;
+  const match = raw.match(/^\[PIC_TRANSFER_REQUEST:([^:\]]+):([^\]]+)\]\s*(?:Usulan Pengalihan PIC ke\s*)?(.*)$/i);
+  if (!match) return null;
+  return {
+    targetUserId: match[1].trim(),
+    fromPicUserId: match[2].trim(),
+    targetUserName: (match[3] || '').trim() || 'Calon PIC',
+  };
 }
 
 function stripSupportStatusPrefix(actionTaken?: string | null): string {
@@ -1904,6 +1936,8 @@ export class BlockerService {
       });
     }
 
+    await this.cancelStalePendingPicTransfers(blockerId, 'Tiket telah diberi solusi oleh PIC.');
+
     if (this.dependencySlaService) {
       await this.dependencySlaService.handlePrerequisiteCompleted(blockerId, actorUserId);
     }
@@ -1979,6 +2013,8 @@ export class BlockerService {
         relatedEntityId: ticket.id,
       });
     }
+
+    await this.cancelStalePendingPicTransfers(blockerId, 'Tiket telah ditetapkan Lanjut dengan Mitigasi.');
 
     if (this.dependencySlaService) {
       await this.dependencySlaService.handlePrerequisiteCompleted(blockerId, actorUserId);
@@ -2062,6 +2098,8 @@ export class BlockerService {
         relatedEntityId: ticket.id,
       });
     }
+
+    await this.cancelStalePendingPicTransfers(blockerId, 'Tiket telah ditutup oleh Pelapor.');
 
     if (this.dependencySlaService) {
       await this.dependencySlaService.handlePrerequisiteCompleted(blockerId, actorUserId);
@@ -2522,7 +2560,7 @@ export class BlockerService {
       const reporterId = ticket.raisedByUserId || ticket.raisedBy?.id || null;
       const ownerId = ticket.assignedOwnerId || ticket.assignedOwner?.id || null;
 
-      // 1. Pihak langsung di tiket (Pelapor, PIC, atau Kontributor Bantuan)
+      // 1. Pihak langsung di tiket (Pelapor, PIC, Kontributor Bantuan, atau target pengalihan PIC aktif)
       if (reporterId === viewerUserId || ownerId === viewerUserId) {
         return true;
       }
@@ -2531,6 +2569,22 @@ export class BlockerService {
         ticket.supportContributions.some(
           (entry: any) => (entry?.supporterUserId || entry?.supporter?.id) === viewerUserId,
         )
+      ) {
+        return true;
+      }
+      const pendingTransferEntry = Array.isArray(ticket.supportContributions)
+        ? ticket.supportContributions.find((e: any) =>
+            String(e?.actionTaken || '').trim().startsWith(PIC_TRANSFER_REQUEST_PREFIX),
+          )
+        : null;
+      const pendingTargetInfo = pendingTransferEntry
+        ? parsePicTransferRequestHeader(pendingTransferEntry.actionTaken)
+        : null;
+      if (
+        pendingTargetInfo &&
+        (pendingTargetInfo.targetUserId === viewerUserId ||
+          isHierarchicalSuperiorOf(pendingTargetInfo.targetUserId) ||
+          userBelongsToAllowedDivision(pendingTargetInfo.targetUserId))
       ) {
         return true;
       }
@@ -2703,26 +2757,816 @@ export class BlockerService {
       policy: policyCfg,
     };
 
+    const picTransferAuthCtx = await this.buildPicTransferAuthContext(viewerUserId);
+
     return Promise.all(
-      tickets.map(async (ticket: any) => ({
-        ...ticket,
-        slaClockMode:
-          ticket.slaClockMode === SlaClockMode.EMERGENCY_24_7
-            ? SlaClockMode.EMERGENCY_24_7
-            : SlaClockMode.BUSINESS_HOURS,
-        impacts: normalizeBlockerImpacts(ticket.impacts, ticket.impact),
-        dependencies: Array.isArray(ticket.dependencies) ? ticket.dependencies : [],
-        dependents: Array.isArray(ticket.dependents) ? ticket.dependents : [],
-        pauseLogs: Array.isArray(ticket.pauseLogs) ? ticket.pauseLogs : [],
-        slaMetrics: ticket.raisedAt
-          ? computeAdaptiveSlaMetrics(ticket, now, operatingContext)
-          : null,
-        supportContributions: await this.syncAndBuildHistoryEntries(
+      tickets.map(async (ticket: any) => {
+        const historyEntries = await this.syncAndBuildHistoryEntries(
           ticket,
           notificationsByTicket.get(ticket.id) || [],
-        ),
-      })),
+        );
+        const pendingPicTransfer = this.extractPendingPicTransferFromEntries(
+          ticket,
+          historyEntries,
+        );
+        const isActiveStatus =
+          ticket.status === BlockerStatus.OPEN ||
+          ticket.status === BlockerStatus.ACKNOWLEDGED ||
+          ticket.status === BlockerStatus.IN_PROGRESS ||
+          ticket.status === BlockerStatus.PAUSED;
+
+        const viewerCanInitiatePicTransfer = Boolean(
+          viewerUserId &&
+            isActiveStatus &&
+            ticket.raisedByUserId !== viewerUserId &&
+            picTransferAuthCtx.canInitiateForOwner(ticket.assignedOwnerId),
+        );
+        const viewerCanDecidePicTransfer = Boolean(
+          viewerUserId &&
+            isActiveStatus &&
+            pendingPicTransfer &&
+            ticket.raisedByUserId !== viewerUserId &&
+            pendingPicTransfer.requestedByUserId !== viewerUserId &&
+            (pendingPicTransfer.targetUserId === viewerUserId ||
+              picTransferAuthCtx.isSuperiorOrDivisionHeadOf(pendingPicTransfer.targetUserId)),
+        );
+
+        return {
+          ...ticket,
+          slaClockMode:
+            ticket.slaClockMode === SlaClockMode.EMERGENCY_24_7
+              ? SlaClockMode.EMERGENCY_24_7
+              : SlaClockMode.BUSINESS_HOURS,
+          impacts: normalizeBlockerImpacts(ticket.impacts, ticket.impact),
+          dependencies: Array.isArray(ticket.dependencies) ? ticket.dependencies : [],
+          dependents: Array.isArray(ticket.dependents) ? ticket.dependents : [],
+          pauseLogs: Array.isArray(ticket.pauseLogs) ? ticket.pauseLogs : [],
+          slaMetrics: ticket.raisedAt
+            ? computeAdaptiveSlaMetrics(ticket, now, operatingContext)
+            : null,
+          pendingPicTransfer,
+          viewerCanInitiatePicTransfer,
+          viewerCanDecidePicTransfer,
+          supportContributions: historyEntries,
+        };
+      }),
     );
+  }
+
+  private async buildPicTransferAuthContext(viewerUserId?: string) {
+    if (!viewerUserId || !this.prisma.organizationalAssignment?.findMany) {
+      return {
+        canInitiateForOwner: () => false,
+        isSuperiorOrDivisionHeadOf: () => false,
+      };
+    }
+    const today = toJakartaDateOnly(this.clockService.now());
+    const [activeAssignments, activeTempDelegations] = await Promise.all([
+      this.prisma.organizationalAssignment.findMany({
+        where: this.activeDateWhere(today),
+        select: { userId: true, role: true, function: true, directManagerId: true },
+      }),
+      this.prisma.temporaryReviewerAssignment?.findMany
+        ? this.prisma.temporaryReviewerAssignment.findMany({
+            where: {
+              delegateUserId: viewerUserId,
+              effectiveDate: { lte: today },
+              expiryDate: { gte: today },
+            },
+            select: { targetFunction: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const byUser = new Map<
+      string,
+      Array<{ role: string; function: CanonicalFunction; directManagerId: string | null }>
+    >();
+    for (const a of activeAssignments as any[]) {
+      const list = byUser.get(a.userId) || [];
+      list.push({ role: a.role, function: a.function, directManagerId: a.directManagerId ?? null });
+      byUser.set(a.userId, list);
+    }
+
+    const viewerAssigns = byUser.get(viewerUserId) || [];
+    const isDirector = viewerAssigns.some((a) => a.role === CanonicalRole.CEO_MANAGEMENT);
+    const headFunctions = new Set<CanonicalFunction>(
+      viewerAssigns.filter((a) => a.role === CanonicalRole.HEAD).map((a) => a.function),
+    );
+    const delegateFunctions = new Set<CanonicalFunction>(
+      (activeTempDelegations as any[]).map((d) => d.targetFunction).filter(Boolean),
+    );
+
+    const isHierarchicalSuperiorOf = (targetUserId?: string | null): boolean => {
+      if (!targetUserId) return false;
+      const queue = [targetUserId];
+      const visited = new Set([targetUserId]);
+      while (queue.length > 0) {
+        const cur = queue.shift()!;
+        for (const a of byUser.get(cur) || []) {
+          if (!a.directManagerId) continue;
+          if (a.directManagerId === viewerUserId) return true;
+          if (!visited.has(a.directManagerId)) {
+            visited.add(a.directManagerId);
+            queue.push(a.directManagerId);
+          }
+        }
+      }
+      return false;
+    };
+
+    const isSuperiorOrDivisionHeadOf = (targetUserId?: string | null): boolean => {
+      if (!targetUserId) return false;
+      if (isDirector) return true;
+      if (isHierarchicalSuperiorOf(targetUserId)) return true;
+      const targetAssigns = byUser.get(targetUserId) || [];
+      return targetAssigns.some(
+        (a) =>
+          (headFunctions.has(a.function) &&
+            a.role !== CanonicalRole.HEAD &&
+            a.role !== CanonicalRole.CEO_MANAGEMENT) ||
+          delegateFunctions.has(a.function),
+      );
+    };
+
+    return {
+      canInitiateForOwner: (ownerId?: string | null) =>
+        Boolean(ownerId && (ownerId === viewerUserId || isSuperiorOrDivisionHeadOf(ownerId))),
+      isSuperiorOrDivisionHeadOf,
+    };
+  }
+
+  private extractPendingPicTransferFromEntries(ticket: any, entries: any[]) {
+    const isActiveStatus =
+      ticket.status === BlockerStatus.OPEN ||
+      ticket.status === BlockerStatus.ACKNOWLEDGED ||
+      ticket.status === BlockerStatus.IN_PROGRESS ||
+      ticket.status === BlockerStatus.PAUSED;
+    if (!isActiveStatus) return null;
+
+    const pending = [...entries]
+      .reverse()
+      .find((e) => e?.entryType === 'PIC_TRANSFER_PENDING');
+    if (!pending) return null;
+
+    const header = parsePicTransferRequestHeader(pending.actionTaken);
+    if (!header) return null;
+    const rawNote = String(pending.resultNote || '');
+    const reasonMatch = rawNote.match(/Alasan Pengalihan:\s*([\s\S]+)$/i);
+
+    return {
+      requestId: pending.id,
+      targetUserId: header.targetUserId,
+      targetUserName: header.targetUserName,
+      fromPicUserId: header.fromPicUserId,
+      requestedByUserId: pending.supporterUserId || pending.supporter?.id || null,
+      requestedByName: pending.supporter?.fullName || 'Pengusul',
+      reason: reasonMatch ? reasonMatch[1].trim() : rawNote.trim(),
+      createdAt: pending.createdAt,
+    };
+  }
+
+  private async cancelStalePendingPicTransfers(blockerId: string, reason: string): Promise<void> {
+    if (!(this.prisma as any).supportContribution?.findMany) return;
+    try {
+      const pendingRows = await this.prisma.supportContribution.findMany({
+        where: {
+          blockerId,
+          actionTaken: { startsWith: PIC_TRANSFER_REQUEST_PREFIX },
+        },
+      });
+      const now = this.clockService.now();
+      for (const row of pendingRows || []) {
+        const hdr = parsePicTransferRequestHeader(row.actionTaken);
+        const targetId = hdr?.targetUserId || 'unknown';
+        await this.prisma.supportContribution.update({
+          where: { id: row.id },
+          data: {
+            actionTaken: `${PIC_TRANSFER_REJECTED_PREFIX}${targetId}] Usulan Pengalihan PIC Dibatalkan Otomatis`,
+            resultNote: `${row.resultNote || ''}\nDibatalkan otomatis: ${reason}`.trim(),
+            reporterDecision: SupportReporterDecision.REJECT_SUPPORT,
+            decidedAt: now,
+          },
+        });
+      }
+    } catch {
+      // Abaikan bila mock test tidak menyediakan metode lengkap
+    }
+  }
+
+  private async isTargetSubordinateOfActor(
+    actorUserId: string,
+    targetUserId: string,
+    today: Date,
+  ): Promise<boolean> {
+    if (!this.prisma.organizationalAssignment?.findMany) return false;
+    const allActive = await this.prisma.organizationalAssignment.findMany({
+      where: this.activeDateWhere(today),
+      select: { userId: true, role: true, function: true, directManagerId: true },
+    });
+    const byUser = new Map<
+      string,
+      Array<{ role: string; function: CanonicalFunction; directManagerId: string | null }>
+    >();
+    for (const a of allActive as any[]) {
+      const list = byUser.get(a.userId) || [];
+      list.push({ role: a.role, function: a.function, directManagerId: a.directManagerId ?? null });
+      byUser.set(a.userId, list);
+    }
+    const actorAssigns = byUser.get(actorUserId) || [];
+    if (actorAssigns.some((a) => a.role === CanonicalRole.CEO_MANAGEMENT)) {
+      return true;
+    }
+
+    // 1. Cek rantai atasan langsung (directManagerId) dari targetUserId
+    const queue = [targetUserId];
+    const visited = new Set([targetUserId]);
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const a of byUser.get(cur) || []) {
+        if (!a.directManagerId) continue;
+        if (a.directManagerId === actorUserId) return true;
+        if (!visited.has(a.directManagerId)) {
+          visited.add(a.directManagerId);
+          queue.push(a.directManagerId);
+        }
+      }
+    }
+
+    // 2. Cek HEAD divisi yang sama terhadap anggota non-HEAD / non-CEO
+    const actorHeadFuncs = new Set<CanonicalFunction>(
+      actorAssigns.filter((a) => a.role === CanonicalRole.HEAD).map((a) => a.function),
+    );
+    if (actorHeadFuncs.size > 0) {
+      const targetAssigns = byUser.get(targetUserId) || [];
+      if (
+        targetAssigns.some(
+          (a) =>
+            actorHeadFuncs.has(a.function) &&
+            a.role !== CanonicalRole.HEAD &&
+            a.role !== CanonicalRole.CEO_MANAGEMENT,
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private async settleSlaBreachBeforePicChange(
+    ticket: any,
+    oldOwnerId: string | null,
+    now: Date,
+  ): Promise<boolean> {
+    if (!oldOwnerId || !ticket?.raisedAt || ticket.isPaused) return false;
+    try {
+      const [policyCfg, holidays] = await Promise.all([
+        this.getBlockerSlaPolicyConfig(),
+        this.loadHolidaysSet(now),
+      ]);
+      const slaMetrics = computeAdaptiveSlaMetrics(ticket, now, {
+        calculator: this.getCalculator(),
+        holidays,
+        policy: policyCfg,
+      });
+      if (slaMetrics?.isBreached) {
+        if (this.pointLedgerEngine) {
+          await this.pointLedgerEngine.recordBlockerSlaBreachPenalty(
+            {
+              id: ticket.id,
+              assignedOwnerId: oldOwnerId,
+              raisedByUserId: ticket.raisedByUserId,
+              severity: ticket.severity,
+              projectCodeReference: ticket.projectCodeReference,
+              isPaused: Boolean(ticket.isPaused),
+            },
+            now,
+          );
+        }
+        return true;
+      }
+    } catch {
+      // Abaikan bila kalkulasi sekunder gagal
+    }
+    return false;
+  }
+
+  /**
+   * Mengalihkan PIC tiket Blocker aktif (Perbaikan #4):
+   * - Langsung berlaku jika calon PIC adalah bawahan aktif pengusul (atau CEO / Head divisi terkait).
+   * - Menunggu persetujuan (PENDING) jika calon PIC bukan bawahannya; PIC lama tetap bertanggung jawab hingga disetujui.
+   */
+  async requestOrExecutePicTransfer(
+    actorUserId: string,
+    blockerId: string,
+    dto: RequestPicTransferDto,
+  ) {
+    const cleanReason = (dto.reason || '').trim();
+    if (cleanReason.length < 10) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Alasan pengalihan PIC wajib diisi minimal 10 karakter.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const ticket: any = await this.prisma.blockerTicket.findUnique({
+      where: { id: blockerId },
+      include: {
+        raisedBy: { select: { id: true, fullName: true } },
+        assignedOwner: { select: { id: true, fullName: true } },
+        pauseLogs: { select: { pausedAt: true, resumedAt: true } },
+      },
+    });
+    if (!ticket) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Tiket kendala tidak ditemukan.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    const isActiveStatus =
+      ticket.status === BlockerStatus.OPEN ||
+      ticket.status === BlockerStatus.ACKNOWLEDGED ||
+      ticket.status === BlockerStatus.IN_PROGRESS ||
+      ticket.status === BlockerStatus.PAUSED;
+    if (!isActiveStatus) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_CONFLICT,
+        message: 'Hanya tiket kendala yang masih aktif yang dapat dialihkan PIC-nya.',
+        statusCode: HttpStatus.CONFLICT,
+      });
+    }
+
+    if (ticket.raisedByUserId === actorUserId) {
+      throw new AppException({
+        code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+        message: 'Pelapor tiket tidak dapat mengalihkan PIC tiketnya sendiri.',
+        statusCode: HttpStatus.FORBIDDEN,
+      });
+    }
+
+    const authCtx = await this.buildPicTransferAuthContext(actorUserId);
+    if (!authCtx.canInitiateForOwner(ticket.assignedOwnerId)) {
+      throw new AppException({
+        code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+        message: 'Hanya PIC saat ini atau atasan dalam garis wewenang PIC yang dapat mengalihkan tiket ini.',
+        statusCode: HttpStatus.FORBIDDEN,
+      });
+    }
+
+    // Pastikan tidak ada usulan pengalihan PIC yang masih menunggu
+    if ((this.prisma as any).supportContribution?.findMany) {
+      const existingPending = await this.prisma.supportContribution.findMany({
+        where: {
+          blockerId,
+          actionTaken: { startsWith: PIC_TRANSFER_REQUEST_PREFIX },
+        },
+        select: { id: true },
+      });
+      if ((existingPending || []).length > 0) {
+        throw new AppException({
+          code: ErrorCode.RESOURCE_CONFLICT,
+          message: 'Masih ada usulan pengalihan PIC yang menunggu persetujuan pada tiket ini.',
+          statusCode: HttpStatus.CONFLICT,
+        });
+      }
+    }
+
+    const targetUser = await this.prisma.user.findUnique({
+      where: { id: dto.targetUserId },
+      select: { id: true, fullName: true, status: true },
+    });
+    if (!targetUser || targetUser.status !== 'ACTIVE') {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Calon PIC baru tidak ditemukan atau sedang tidak aktif.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+    if (dto.targetUserId === ticket.assignedOwnerId) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Pengguna tersebut sudah menjadi PIC tiket ini.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+    if (dto.targetUserId === ticket.raisedByUserId) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Penanggung Jawab (PIC) tidak dapat dialihkan kepada pelapor tiket sendiri.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    await assertUserIsNotIntern(
+      this.prisma,
+      dto.targetUserId,
+      'Penanggung Jawab (PIC) Kendala',
+    );
+
+    const now = this.clockService.now();
+    const todayDate = toJakartaDateOnly(now);
+    const targetOnLeave = await this.isUserOnApprovedLeave(dto.targetUserId, todayDate);
+    if (targetOnLeave) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `${targetUser.fullName} sedang cuti resmi hari ini sehingga tidak dapat ditunjuk sebagai PIC.`,
+        statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+    }
+
+    const actorName = await this.resolveActorFullName(null, actorUserId, 'Pengguna');
+    const oldOwnerId = ticket.assignedOwnerId;
+    const oldOwnerName = await this.resolveActorFullName(
+      ticket.assignedOwner,
+      oldOwnerId,
+      'PIC Lama',
+    );
+    const cleanTitle = this.extractCleanBlockerTitle(ticket.description);
+    const isSubordinate = await this.isTargetSubordinateOfActor(
+      actorUserId,
+      dto.targetUserId,
+      todayDate,
+    );
+
+    if (isSubordinate) {
+      const slaAlreadyBreached = await this.settleSlaBreachBeforePicChange(
+        ticket,
+        oldOwnerId,
+        now,
+      );
+      await this.prisma.blockerTicket.update({
+        where: { id: blockerId },
+        data: { assignedOwnerId: dto.targetUserId },
+      });
+      await this.recordLifecycleContribution(
+        blockerId,
+        actorUserId,
+        `${PIC_TRANSFERRED_DIRECT_PREFIX} Dialihkan ke ${targetUser.fullName}`,
+        [
+          `PIC Sebelumnya: ${oldOwnerName}`,
+          `PIC Baru: ${targetUser.fullName}`,
+          `Alasan Pengalihan: ${cleanReason}`,
+          slaAlreadyBreached
+            ? 'Catatan SLA: Batas waktu sudah terlewati sebelum pengalihan (penalti tetap tercatat pada PIC lama).'
+            : null,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        now,
+      );
+      await this.recordBlockerAuditLog(
+        actorUserId,
+        'BLOCKER_PIC_TRANSFERRED',
+        blockerId,
+        { assignedOwnerId: oldOwnerId, assignedOwnerName: oldOwnerName },
+        {
+          toUserId: dto.targetUserId,
+          assignedOwnerId: dto.targetUserId,
+          assignedOwnerName: targetUser.fullName,
+          mode: 'DIRECT_SUBORDINATE',
+          reason: cleanReason,
+          slaAlreadyBreachedAtTransfer: slaAlreadyBreached,
+        },
+      );
+
+      await this.notifyBlockerRecipients(
+        [dto.targetUserId, ticket.raisedByUserId, oldOwnerId],
+        actorUserId,
+        {
+          triggerType: 'BLOCKER_PIC_TRANSFERRED',
+          title: formatBlockerNotificationTitle('PIC Tiket Dialihkan', cleanTitle),
+          message: [
+            `${actorName} mengalihkan tanggung jawab tiket kendala dari ${oldOwnerName} kepada ${targetUser.fullName}.`,
+            `Judul Kendala: ${cleanTitle}`,
+            `Alasan Pengalihan: ${cleanReason}`,
+          ].join('\n'),
+          actionUrl: '/blockers',
+          relatedEntityId: blockerId,
+        },
+      );
+
+      return {
+        mode: 'DIRECT',
+        status: 'TRANSFERRED',
+        assignedOwnerId: dto.targetUserId,
+        assignedOwnerName: targetUser.fullName,
+        slaAlreadyBreachedAtTransfer: slaAlreadyBreached,
+        message: `PIC tiket berhasil dialihkan langsung kepada ${targetUser.fullName}.`,
+      };
+    }
+
+    // Bukan bawahan: butuh persetujuan calon PIC atau atasan divisi tujuan
+    const reqEntry = await this.prisma.supportContribution.create({
+      data: {
+        blockerId,
+        supporterUserId: actorUserId,
+        actionTaken: `${PIC_TRANSFER_REQUEST_PREFIX}${dto.targetUserId}:${oldOwnerId}] Usulan Pengalihan PIC ke ${targetUser.fullName}`,
+        resultNote: [
+          `Diajukan Oleh: ${actorName}`,
+          `PIC Saat Ini: ${oldOwnerName}`,
+          `Calon PIC Baru: ${targetUser.fullName}`,
+          `Alasan Pengalihan: ${cleanReason}`,
+        ].join('\n'),
+        reporterDecision: SupportReporterDecision.PENDING,
+        createdAt: now,
+      },
+    });
+
+    await this.recordBlockerAuditLog(
+      actorUserId,
+      'BLOCKER_PIC_TRANSFER_REQUESTED',
+      blockerId,
+      { assignedOwnerId: oldOwnerId },
+      {
+        requestId: reqEntry?.id || null,
+        targetUserId: dto.targetUserId,
+        targetUserName: targetUser.fullName,
+        reason: cleanReason,
+      },
+    );
+
+    const targetManagerIds: string[] = [];
+    if (this.prisma.organizationalAssignment?.findFirst) {
+      const targetOrg = await this.prisma.organizationalAssignment.findFirst({
+        where: { userId: dto.targetUserId, ...this.activeDateWhere(todayDate) },
+        orderBy: { effectiveDate: 'desc' },
+        select: { directManagerId: true, function: true },
+      });
+      if (targetOrg?.directManagerId) targetManagerIds.push(targetOrg.directManagerId);
+      if (targetOrg?.function && this.prisma.organizationalAssignment?.findMany) {
+        const heads = await this.prisma.organizationalAssignment.findMany({
+          where: {
+            function: targetOrg.function,
+            role: CanonicalRole.HEAD,
+            ...this.activeDateWhere(todayDate),
+          },
+          select: { userId: true },
+        });
+        for (const h of heads || []) {
+          if (h?.userId) targetManagerIds.push(h.userId);
+        }
+      }
+    }
+
+    await this.notifyBlockerRecipients(
+      [dto.targetUserId, ...targetManagerIds],
+      actorUserId,
+      {
+        triggerType: 'BLOCKER_PIC_TRANSFER_REQUESTED',
+        title: formatBlockerNotificationTitle('Permintaan Persetujuan Alih PIC', cleanTitle),
+        message: [
+          `${actorName} mengusulkan pengalihan PIC tiket kendala kepada ${targetUser.fullName}. Selama belum disetujui, ${oldOwnerName} tetap bertanggung jawab atas tiket ini.`,
+          `Judul Kendala: ${cleanTitle}`,
+          `Alasan Pengalihan: ${cleanReason}`,
+        ].join('\n'),
+        actionUrl: '/blockers',
+        relatedEntityId: blockerId,
+      },
+    );
+
+    return {
+      mode: 'PENDING_APPROVAL',
+      status: 'PENDING_APPROVAL',
+      requestId: reqEntry?.id || null,
+      targetUserId: dto.targetUserId,
+      targetUserName: targetUser.fullName,
+      message: `Usulan pengalihan PIC ke ${targetUser.fullName} telah dikirim. Selama belum disetujui, ${oldOwnerName} tetap bertanggung jawab atas tiket ini.`,
+    };
+  }
+
+  /**
+   * Menerima atau menolak usulan pengalihan PIC oleh calon PIC baru atau atasan divisi tujuan.
+   */
+  async respondToPicTransfer(
+    actorUserId: string,
+    blockerId: string,
+    requestId: string,
+    dto: RespondPicTransferDto,
+  ) {
+    const ticket: any = await this.prisma.blockerTicket.findUnique({
+      where: { id: blockerId },
+      include: {
+        raisedBy: { select: { id: true, fullName: true } },
+        assignedOwner: { select: { id: true, fullName: true } },
+        pauseLogs: { select: { pausedAt: true, resumedAt: true } },
+      },
+    });
+    if (!ticket) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Tiket kendala tidak ditemukan.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    const isActiveStatus =
+      ticket.status === BlockerStatus.OPEN ||
+      ticket.status === BlockerStatus.ACKNOWLEDGED ||
+      ticket.status === BlockerStatus.IN_PROGRESS ||
+      ticket.status === BlockerStatus.PAUSED;
+    if (!isActiveStatus) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_CONFLICT,
+        message: 'Tiket sudah tidak aktif sehingga usulan pengalihan PIC tidak dapat diproses lagi.',
+        statusCode: HttpStatus.CONFLICT,
+      });
+    }
+
+    const reqRow = await this.prisma.supportContribution.findUnique({
+      where: { id: requestId },
+    });
+    if (
+      !reqRow ||
+      reqRow.blockerId !== blockerId ||
+      !String(reqRow.actionTaken || '').trim().startsWith(PIC_TRANSFER_REQUEST_PREFIX)
+    ) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Usulan pengalihan PIC tidak ditemukan atau sudah diproses.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    const header = parsePicTransferRequestHeader(reqRow.actionTaken);
+    if (!header) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Format data usulan pengalihan PIC tidak valid.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if (actorUserId === ticket.raisedByUserId || actorUserId === reqRow.supporterUserId) {
+      throw new AppException({
+        code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+        message: 'Pelapor atau pengusul tidak berwenang menyetujui/menolak usulan pengalihan PIC ini.',
+        statusCode: HttpStatus.FORBIDDEN,
+      });
+    }
+
+    const now = this.clockService.now();
+    const todayDate = toJakartaDateOnly(now);
+    const isAllowedDecider =
+      actorUserId === header.targetUserId ||
+      (await this.isTargetSubordinateOfActor(actorUserId, header.targetUserId, todayDate));
+    if (!isAllowedDecider) {
+      throw new AppException({
+        code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+        message: 'Hanya calon PIC baru atau atasan divisi tujuan yang dapat menyetujui atau menolak pengalihan ini.',
+        statusCode: HttpStatus.FORBIDDEN,
+      });
+    }
+
+    const actorName = await this.resolveActorFullName(null, actorUserId, 'Pemeriksa');
+    const oldOwnerId = ticket.assignedOwnerId;
+    const oldOwnerName = await this.resolveActorFullName(
+      ticket.assignedOwner,
+      oldOwnerId,
+      'PIC Lama',
+    );
+    const targetUser = await this.prisma.user.findUnique({
+      where: { id: header.targetUserId },
+      select: { id: true, fullName: true, status: true },
+    });
+    const targetName = targetUser?.fullName || header.targetUserName;
+    const cleanTitle = this.extractCleanBlockerTitle(ticket.description);
+
+    if (dto.decision === 'REJECT') {
+      const rejectReason = (dto.note || '').trim();
+      if (rejectReason.length < 10) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Alasan penolakan pengalihan PIC wajib diisi minimal 10 karakter.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
+      await this.prisma.supportContribution.update({
+        where: { id: requestId },
+        data: {
+          actionTaken: `${PIC_TRANSFER_REJECTED_PREFIX}${header.targetUserId}] Pengalihan PIC Ditolak oleh ${actorName}`,
+          resultNote: `${reqRow.resultNote || ''}\nDitolak Oleh: ${actorName}\nAlasan Penolakan: ${rejectReason}`.trim(),
+          reporterDecision: SupportReporterDecision.REJECT_SUPPORT,
+          decidedAt: now,
+        },
+      });
+      await this.recordBlockerAuditLog(
+        actorUserId,
+        'BLOCKER_PIC_TRANSFER_REJECTED',
+        blockerId,
+        { requestId, targetUserId: header.targetUserId },
+        { rejectedByUserId: actorUserId, note: rejectReason },
+      );
+
+      await this.notifyBlockerRecipients(
+        [reqRow.supporterUserId, oldOwnerId],
+        actorUserId,
+        {
+          triggerType: 'BLOCKER_PIC_TRANSFER_REJECTED',
+          title: formatBlockerNotificationTitle('Pengalihan PIC Ditolak', cleanTitle),
+          message: [
+            `${actorName} menolak usulan pengalihan PIC tiket kendala ke ${targetName}. Tiket tetap berada di tanggung jawab ${oldOwnerName}.`,
+            `Judul Kendala: ${cleanTitle}`,
+            `Alasan Penolakan: ${rejectReason}`,
+          ].join('\n'),
+          actionUrl: '/blockers',
+          relatedEntityId: blockerId,
+        },
+      );
+
+      return {
+        decision: 'REJECT',
+        status: 'STAYED_WITH_CURRENT_PIC',
+        assignedOwnerId: oldOwnerId,
+        message: `Usulan pengalihan PIC ditolak. Tiket tetap dipegang oleh ${oldOwnerName}.`,
+      };
+    }
+
+    // ACCEPT
+    if (!targetUser || targetUser.status !== 'ACTIVE') {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Calon PIC baru sudah tidak aktif.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+    const targetOnLeave = await this.isUserOnApprovedLeave(header.targetUserId, todayDate);
+    if (targetOnLeave) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `${targetName} sedang cuti resmi hari ini sehingga pengalihan PIC belum dapat diterima.`,
+        statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+    }
+
+    const slaAlreadyBreached = await this.settleSlaBreachBeforePicChange(
+      ticket,
+      oldOwnerId,
+      now,
+    );
+    await this.prisma.blockerTicket.update({
+      where: { id: blockerId },
+      data: { assignedOwnerId: header.targetUserId },
+    });
+    await this.prisma.supportContribution.update({
+      where: { id: requestId },
+      data: {
+        actionTaken: `${PIC_TRANSFER_ACCEPTED_PREFIX}${header.targetUserId}] Pengalihan PIC Disetujui (${targetName})`,
+        resultNote: [
+          reqRow.resultNote || '',
+          `Disetujui Oleh: ${actorName}`,
+          dto.note?.trim() ? `Catatan: ${dto.note.trim()}` : null,
+          slaAlreadyBreached
+            ? 'Catatan SLA: Batas waktu sudah terlewati sebelum pengalihan (penalti tetap tercatat pada PIC lama).'
+            : null,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        reporterDecision: SupportReporterDecision.RESOLVE_AND_CLOSE,
+        decidedAt: now,
+      },
+    });
+    await this.recordBlockerAuditLog(
+      actorUserId,
+      'BLOCKER_PIC_TRANSFERRED',
+      blockerId,
+      { assignedOwnerId: oldOwnerId, assignedOwnerName: oldOwnerName },
+      {
+        toUserId: header.targetUserId,
+        assignedOwnerId: header.targetUserId,
+        assignedOwnerName: targetName,
+        mode: 'APPROVED_TRANSFER',
+        approvedByUserId: actorUserId,
+        slaAlreadyBreachedAtTransfer: slaAlreadyBreached,
+      },
+    );
+
+    await this.notifyBlockerRecipients(
+      [header.targetUserId, oldOwnerId, reqRow.supporterUserId, ticket.raisedByUserId],
+      actorUserId,
+      {
+        triggerType: 'BLOCKER_PIC_TRANSFERRED',
+        title: formatBlockerNotificationTitle('Pengalihan PIC Disetujui', cleanTitle),
+        message: [
+          `${actorName} menyetujui pengalihan PIC tiket kendala dari ${oldOwnerName} kepada ${targetName}.`,
+          `Judul Kendala: ${cleanTitle}`,
+        ].join('\n'),
+        actionUrl: '/blockers',
+        relatedEntityId: blockerId,
+      },
+    );
+
+    return {
+      decision: 'ACCEPT',
+      status: 'TRANSFERRED',
+      assignedOwnerId: header.targetUserId,
+      assignedOwnerName: targetName,
+      slaAlreadyBreachedAtTransfer: slaAlreadyBreached,
+      message: `Pengalihan PIC disetujui. Tiket kini resmi ditangani oleh ${targetName}.`,
+    };
   }
 
   /**

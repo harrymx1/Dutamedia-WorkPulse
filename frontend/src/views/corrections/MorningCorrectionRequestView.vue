@@ -597,7 +597,7 @@ onMounted(() => {
                     <ShieldCheck :size="16" />
                     <strong>Perubahan Minor</strong>
                   </div>
-                  <p>Koreksi salah ketik (typo) atau perbaikan tautan referensi. Diterapkan langsung secara otomatis dan tercatat di riwayat audit.</p>
+                  <p>Koreksi salah ketik (typo) atau penyesuaian minor tanpa mengubah target. Diterapkan langsung secara otomatis dan tercatat di riwayat audit.</p>
                 </label>
 
                 <label class="class-card" :class="{ selected: classification === 'MATERIAL' }">
@@ -637,17 +637,6 @@ onMounted(() => {
                   [{{ prj.projectCode }}] {{ truncateOptionText(prj.projectName, 40) }}
                 </option>
               </select>
-            </div>
-
-            <!-- Link Referensi Baru -->
-            <div class="form-group">
-              <label for="newLinkInput">Tautan Referensi Baru <span class="opt">(opsional)</span></label>
-              <input
-                id="newLinkInput"
-                v-model="newReferenceLink"
-                type="text"
-                placeholder="https://github.com/... atau tautan tiket tugas"
-              />
             </div>
 
             <!-- Risiko Baru -->

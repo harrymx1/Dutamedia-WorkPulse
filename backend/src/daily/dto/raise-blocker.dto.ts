@@ -9,6 +9,7 @@ import {
   IsString,
   IsUUID,
   Matches,
+  MaxLength,
   MinLength,
   ValidateNested,
 } from 'class-validator';
@@ -191,5 +192,27 @@ export class DeleteBlockerDto {
   @IsOptional()
   @IsString({ message: 'Detail alasan penghapusan harus berupa teks' })
   reason?: string;
+}
+
+export class RequestPicTransferDto {
+  @IsUUID('4', { message: 'ID calon PIC baru tidak valid.' })
+  targetUserId!: string;
+
+  @IsString({ message: 'Alasan pengalihan PIC wajib diisi.' })
+  @MinLength(10, { message: 'Alasan pengalihan PIC wajib diisi minimal 10 karakter.' })
+  @MaxLength(1000, { message: 'Alasan pengalihan PIC maksimal 1000 karakter.' })
+  reason!: string;
+}
+
+export class RespondPicTransferDto {
+  @IsIn(['ACCEPT', 'REJECT'], {
+    message: 'Keputusan pengalihan PIC harus ACCEPT atau REJECT.',
+  })
+  decision!: 'ACCEPT' | 'REJECT';
+
+  @IsOptional()
+  @IsString({ message: 'Catatan keputusan pengalihan PIC harus berupa teks.' })
+  @MaxLength(1000, { message: 'Catatan keputusan maksimal 1000 karakter.' })
+  note?: string;
 }
 

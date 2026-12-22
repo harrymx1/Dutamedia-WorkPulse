@@ -11,7 +11,10 @@ import { ErrorCode } from '../common/constants/error-codes';
 import { CanonicalRole } from '@prisma/client';
 import { toJakartaDateOnly } from '../common/time/date-only.util';
 import { ensurePolicyOwnersBaselineSynced } from '../policy/policy-owner-sync.util';
-import { resolveOwnedBlockerCategories } from './utils/category-owner.util';
+import {
+  hasActiveBlockerAssignment,
+  resolveOwnedBlockerCategories,
+} from './utils/category-owner.util';
 import {
   ActiveExemptionInfo,
   ReminderScheduleInfo,
@@ -80,6 +83,7 @@ export interface LoginResult {
     ownedPolicyCategories?: string[];
     isCategoryOwner?: boolean;
     ownedBlockerCategories?: string[];
+    hasAssignedBlockers?: boolean;
     activeExemption?: ActiveExemptionInfo | null;
     reminderSchedule?: ReminderScheduleInfo | null;
   };
@@ -235,6 +239,7 @@ export class AuthService {
     );
 
     const ownedBlockerCategories = await resolveOwnedBlockerCategories(this.prisma, user.id, today);
+    const hasAssignedBlockers = await hasActiveBlockerAssignment(this.prisma, user.id);
     const { activeExemption, reminderSchedule } = await resolveUserProfileExtras(
       this.prisma,
       user.id,
@@ -291,6 +296,7 @@ export class AuthService {
         ownedPolicyCategories,
         isCategoryOwner: ownedBlockerCategories.length > 0,
         ownedBlockerCategories,
+        hasAssignedBlockers,
         activeExemption,
         reminderSchedule,
       },

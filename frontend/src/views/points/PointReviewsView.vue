@@ -72,6 +72,9 @@ interface PendingTaskItem {
   recurringOvertimeWarningText: string | null;
   linkedBlockerId: string | null;
   hasLinkedBlocker: boolean;
+  exceededSelfHighQuota?: boolean;
+  highPriorityReason?: string | null;
+  priorityDowngradedToNormal?: boolean;
   projectCode: string | null;
   estimatedPoints: {
     base: number;
@@ -99,6 +102,8 @@ interface DailyReviewCard {
   pendingTimeClaimCount: number;
   totalPendingItems: number;
   hasAnyRecurringOvertimeWarning: boolean;
+  hasDisplacedCommitmentNotice?: boolean;
+  displacedCommitmentNoticeText?: string | null;
   items: PendingTaskItem[];
 }
 
@@ -528,6 +533,25 @@ async function submitReviseWeight() {
   }
 }
 
+async function handleDowngradePriority(item: PendingTaskItem) {
+  busyKey.value = `downgrade:${item.entityId}`;
+  try {
+    const res = await apiClient<{ message?: string }>(
+      `/points/reviews/tasks/${item.entityType}/${item.entityId}/decision`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ priorityDecision: 'DOWNGRADE_TO_NORMAL' }),
+      },
+    );
+    showToast(res?.data?.message || 'Tingkat prioritas berhasil diturunkan menjadi Normal.');
+    await refreshAll();
+  } catch (err: any) {
+    showToast(err?.message || 'Gagal menurunkan tingkat prioritas.', true);
+  } finally {
+    busyKey.value = null;
+  }
+}
+
 async function handleApproveTimeBonus(item: PendingTaskItem) {
   busyKey.value = `time:${item.entityId}`;
   try {
@@ -944,6 +968,15 @@ onMounted(async () => {
               </button>
             </div>
 
+            <div
+              v-if="card.hasDisplacedCommitmentNotice && card.displacedCommitmentNoticeText"
+              class="inline-info-banner card-context-banner"
+              data-testid="displaced-commitment-info"
+            >
+              <AlertTriangle :size="14" />
+              <span>{{ card.displacedCommitmentNoticeText }}</span>
+            </div>
+
             <div class="rc-items">
               <div
                 v-for="item in card.items"
@@ -984,6 +1017,13 @@ onMounted(async () => {
                       <span v-if="item.projectCode" class="pill neutral">
                         Proyek {{ item.projectCode }}
                       </span>
+                      <span
+                        v-if="item.assignedByName"
+                        class="pill neutral"
+                        data-testid="review-assigned-by-pill"
+                      >
+                        Ditugaskan oleh: {{ item.assignedByName }}
+                      </span>
                     </div>
                     <h4 class="task-text">{{ item.taskText }}</h4>
                     <p v-if="item.outcomeReason" class="task-note">
@@ -1008,6 +1048,32 @@ onMounted(async () => {
                 >
                   <AlertTriangle :size="15" />
                   <span>{{ item.recurringOvertimeWarningText }}</span>
+                </div>
+
+                <!-- Sorotan Prioritas Tinggi melebihi kuota 2/hari di Additional Work + tombol 1 klik Turunkan ke Normal -->
+                <div
+                  v-if="item.exceededSelfHighQuota && item.priorityLevel === 'HIGH'"
+                  class="inline-warn-banner quota-override-banner"
+                  data-testid="exceeded-high-quota-warning"
+                >
+                  <div class="quota-override-copy">
+                    <AlertTriangle :size="15" />
+                    <span>
+                      <strong>Melebihi kuota 2 Prioritas Tinggi mandiri — cek kewajaran alasan mendesak.</strong>
+                      <template v-if="item.highPriorityReason">
+                        Alasan karyawan: "{{ item.highPriorityReason }}"
+                      </template>
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-xs"
+                    :disabled="busyKey === `downgrade:${item.entityId}`"
+                    :data-testid="`downgrade-priority-btn-${item.entityId}`"
+                    @click="handleDowngradePriority(item)"
+                  >
+                    {{ busyKey === `downgrade:${item.entityId}` ? 'Menurunkan...' : 'Turunkan ke Normal' }}
+                  </button>
                 </div>
 
                 <!-- Bukti Before-After -->
@@ -2008,6 +2074,25 @@ onMounted(async () => {
   color: var(--color-status-amber-fg, #92400E);
   font-size: 12.5px;
   font-weight: 600;
+}
+
+.card-context-banner {
+  margin: 12px 18px 0;
+}
+
+.quota-override-banner {
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.quota-override-copy {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex: 1 1 280px;
+  min-width: 0;
 }
 
 .decision-grid {

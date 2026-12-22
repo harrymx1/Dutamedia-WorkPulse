@@ -12,7 +12,10 @@ import { ErrorCode } from '../../common/constants/error-codes';
 import { PrismaService } from '../../prisma/prisma.service';
 import { toJakartaDateOnly } from '../../common/time/date-only.util';
 import { ensurePolicyOwnersBaselineSynced } from '../../policy/policy-owner-sync.util';
-import { resolveOwnedBlockerCategories } from '../utils/category-owner.util';
+import {
+  hasActiveBlockerAssignment,
+  resolveOwnedBlockerCategories,
+} from '../utils/category-owner.util';
 import { resolveUserProfileExtras } from '../utils/profile-context.util';
 
 @Injectable()
@@ -146,6 +149,7 @@ export class AuthGuard implements CanActivate {
     );
 
     const ownedBlockerCategories = await resolveOwnedBlockerCategories(this.prisma, session.user.id, today);
+    const hasAssignedBlockers = await hasActiveBlockerAssignment(this.prisma, session.user.id);
     const resolvedRole = activeOrg?.role || payload.role || 'EMPLOYEE';
     const { activeExemption, reminderSchedule } = await resolveUserProfileExtras(
       this.prisma,
@@ -178,6 +182,7 @@ export class AuthGuard implements CanActivate {
       ownedPolicyCategories,
       isCategoryOwner: ownedBlockerCategories.length > 0,
       ownedBlockerCategories,
+      hasAssignedBlockers,
       activeExemption,
       reminderSchedule,
     };
