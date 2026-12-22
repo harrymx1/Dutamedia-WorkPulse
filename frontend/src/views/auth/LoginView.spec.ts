@@ -266,4 +266,87 @@ describe('LoginView.vue (WP-EP02-TK005 / Prototipe 01)', () => {
       'budi@dutamedia.com',
     );
   });
+
+  it('menampilkan pesan asli UPSTREAM_RATE_LIMIT tanpa mengunci form atau menebak mode hening', async () => {
+    const wrapper = mount(LoginView, {
+      global: {
+        plugins: [router],
+      },
+    });
+
+    const authStore = useAuthStore();
+    vi.spyOn(authStore, 'login').mockRejectedValueOnce({
+      statusCode: 429,
+      code: 'UPSTREAM_RATE_LIMIT',
+      message:
+        'Permintaan sementara dibatasi oleh layanan penghubung/hosting (kode 429). Silakan tunggu sebentar lalu coba kembali.',
+    });
+
+    await wrapper.find('#login-email').setValue('user@dutamedia.com');
+    await wrapper.find('#login-password').setValue('ValidPassword123!');
+    await wrapper.find('form').trigger('submit.prevent');
+
+    expect(wrapper.find('[data-testid="login-lockout-banner"]').exists()).toBe(false);
+    expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeUndefined();
+    const errBanner = wrapper.find('.alert-banner.error');
+    expect(errBanner.exists()).toBe(true);
+    expect(errBanner.text()).toContain(
+      'Permintaan sementara dibatasi oleh layanan penghubung/hosting (kode 429).',
+    );
+    expect(wrapper.text().toLowerCase()).not.toContain('mode hening');
+    expect(wrapper.text().toLowerCase()).not.toContain('cold-start');
+  });
+
+  it('menampilkan pesan asli untuk error server 500 tanpa menimpanya dengan kalimat mode hening/cold-start Render', async () => {
+    const wrapper = mount(LoginView, {
+      global: {
+        plugins: [router],
+      },
+    });
+
+    const authStore = useAuthStore();
+    vi.spyOn(authStore, 'login').mockRejectedValueOnce({
+      statusCode: 500,
+      code: 'INTERNAL_ERROR',
+      message: 'Terjadi kesalahan internal pada sistem.',
+    });
+
+    await wrapper.find('#login-email').setValue('user@dutamedia.com');
+    await wrapper.find('#login-password').setValue('ValidPassword123!');
+    await wrapper.find('form').trigger('submit.prevent');
+
+    expect(wrapper.find('[data-testid="login-lockout-banner"]').exists()).toBe(false);
+    const errBanner = wrapper.find('.alert-banner.error');
+    expect(errBanner.exists()).toBe(true);
+    expect(errBanner.text()).toContain('Terjadi kesalahan internal pada sistem.');
+    expect(wrapper.text().toLowerCase()).not.toContain('mode hening');
+    expect(wrapper.text().toLowerCase()).not.toContain('cold-start');
+  });
+
+  it('menampilkan pesan tidak dapat terhubung ke server saat NETWORK_ERROR tanpa mengunci form', async () => {
+    const wrapper = mount(LoginView, {
+      global: {
+        plugins: [router],
+      },
+    });
+
+    const authStore = useAuthStore();
+    vi.spyOn(authStore, 'login').mockRejectedValueOnce({
+      statusCode: 0,
+      code: 'NETWORK_ERROR',
+      message: 'Failed to fetch',
+    });
+
+    await wrapper.find('#login-email').setValue('user@dutamedia.com');
+    await wrapper.find('#login-password').setValue('ValidPassword123!');
+    await wrapper.find('form').trigger('submit.prevent');
+
+    expect(wrapper.find('[data-testid="login-lockout-banner"]').exists()).toBe(false);
+    expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeUndefined();
+    const errBanner = wrapper.find('.alert-banner.error');
+    expect(errBanner.exists()).toBe(true);
+    expect(errBanner.text()).toContain(
+      'Tidak dapat terhubung ke server. Periksa koneksi internet Anda atau coba kembali beberapa saat lagi.',
+    );
+  });
 });

@@ -136,11 +136,11 @@ async function handleLogin() {
     const landing = getLandingRouteForRole(authStore.user);
     router.push(safeRedirect || landing);
   } catch (err: any) {
-    if (err?.code === 'SERVER_HIBERNATING') {
-      // JANGAN lock form! Render sedang bangun dari mode tidur/hibernasi
+    if (err?.code === 'UPSTREAM_RATE_LIMIT') {
+      // JANGAN kunci form: pembatasan sementara berasal dari penghubung/hosting (429 non-backend)
       errorMessage.value =
         err.message ||
-        'Server backend sedang bangun dari mode hening (Render hibernasi). Silakan beri jeda sekitar 20-30 detik sebelum mencoba kembali.';
+        'Permintaan sementara dibatasi oleh layanan penghubung/hosting (kode 429). Silakan tunggu sebentar lalu coba kembali.';
     } else if (
       err?.code === 'AUTH_RATE_LIMIT_EXCEEDED' ||
       (typeof err?.message === 'string' && err.message.includes('ThrottlerException'))
@@ -157,10 +157,15 @@ async function handleLogin() {
       } else {
         errorMessage.value = err.message || 'Alamat email atau kata sandi tidak valid.';
       }
-    } else {
-      // Kesalahan jaringan / cold-start Render / timeout: JANGAN dihitung sebagai kegagalan login
+    } else if (err?.code === 'NETWORK_ERROR' || err?.statusCode === 0 || !err?.statusCode) {
+      // Tidak ada balasan sama sekali dari server (jaringan terputus): JANGAN dihitung salah kata sandi
       errorMessage.value =
-        'Server sedang memproses atau bangun dari mode hening (cold-start Render). Silakan tunggu sekitar 15-20 detik lalu coba klik masuk kembali.';
+        'Tidak dapat terhubung ke server. Periksa koneksi internet Anda atau coba kembali beberapa saat lagi.';
+    } else {
+      // Tampilkan pesan asli untuk error HTTP lainnya (400, 403, 500, 502, 503, 504)
+      errorMessage.value =
+        (typeof err?.message === 'string' && err.message.trim()) ||
+        'Terjadi kesalahan saat memproses permintaan masuk. Silakan coba kembali.';
     }
   }
 }

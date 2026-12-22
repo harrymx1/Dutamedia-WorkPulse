@@ -49,12 +49,23 @@ export async function apiClient<T = any>(
     }
   }
 
-  const response = await fetch(url, {
-    ...options,
-    method,
-    headers,
-    credentials: 'include', // Kirim HttpOnly access_token & csrf_token
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      method,
+      headers,
+      credentials: 'include', // Kirim HttpOnly access_token & csrf_token
+    });
+  } catch {
+    throw new ApiError({
+      code: 'NETWORK_ERROR',
+      message:
+        'Tidak dapat terhubung ke server. Periksa koneksi internet Anda atau coba kembali beberapa saat lagi.',
+      details: [],
+      statusCode: 0,
+    });
+  }
 
   let responseBody: any = null;
   const contentType = response.headers?.get?.('content-type') || '';
@@ -113,11 +124,25 @@ export async function apiClient<T = any>(
         });
       }
 
-      // Status 429 tanpa format JSON resmi backend (mis. HTML/kosong dari Render saat baru deploy atau bangun tidur)
+      // Status 429 tanpa format JSON resmi backend (dari layanan hosting / penghubung jaringan)
+      const retryAfterHeader = response.headers?.get?.('retry-after')?.trim() || '';
+      const parsedRetry = /^\d+$/.test(retryAfterHeader) ? Number(retryAfterHeader) : 0;
+      const retrySeconds = parsedRetry >= 1 && parsedRetry <= 300 ? parsedRetry : 0;
+      const waitHint = retrySeconds ? `sekitar ${retrySeconds} detik` : 'sebentar';
+
+      const normalizedRaw = typeof rawMessage === 'string' ? rawMessage.trim() : '';
+      const cleanDetail =
+        normalizedRaw &&
+        normalizedRaw.length <= 180 &&
+        normalizedRaw.toLowerCase() !== 'too many requests'
+          ? normalizedRaw
+          : '';
+
       throw new ApiError({
-        code: 'SERVER_HIBERNATING',
-        message:
-          'Server backend sedang bangun dari mode hening atau baru selesai memuat ulang. Silakan tunggu sekitar 15-20 detik lalu coba kembali.',
+        code: 'UPSTREAM_RATE_LIMIT',
+        message: cleanDetail
+          ? `Permintaan sementara dibatasi oleh layanan penghubung/hosting (kode 429: ${cleanDetail}). Silakan tunggu ${waitHint} lalu coba kembali.`
+          : `Permintaan sementara dibatasi oleh layanan penghubung/hosting (kode 429). Silakan tunggu ${waitHint} lalu coba kembali.`,
         details: [],
         statusCode: 429,
       });
@@ -126,8 +151,7 @@ export async function apiClient<T = any>(
     if (response.status === 502 || response.status === 503 || response.status === 504) {
       throw new ApiError({
         code: 'SERVER_UNAVAILABLE',
-        message:
-          'Server sedang memuat ulang atau sementara tidak dapat dijangkau. Tunggu beberapa detik lalu coba klik lagi.',
+        message: `Layanan server sementara tidak tersedia (kode ${response.status}). Silakan tunggu beberapa saat lalu coba kembali.`,
         details: [],
         statusCode: response.status,
       });
@@ -136,7 +160,10 @@ export async function apiClient<T = any>(
     const errObj = responseBody?.error || {};
     throw new ApiError({
       code: errObj.code || 'UNKNOWN_ERROR',
-      message: errObj.message || responseBody?.message || 'Terjadi kesalahan jaringan atau server.',
+      message:
+        errObj.message ||
+        responseBody?.message ||
+        `Terjadi kesalahan pada server (kode ${response.status}).`,
       details: errObj.details || [],
       statusCode: response.status,
     });
