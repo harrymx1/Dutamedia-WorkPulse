@@ -1907,12 +1907,20 @@ onMounted(() => {
                 data-testid="pending-pic-transfer-banner"
               >
                 <div class="pic-transfer-banner-copy">
-                  <strong>
+                  <div class="pic-transfer-banner-title">
                     Menunggu Persetujuan Pengalihan PIC ke {{ selectedTicket.pendingPicTransfer.targetUserName }}
-                  </strong>
-                  <p>
-                    Diajukan oleh <strong>{{ selectedTicket.pendingPicTransfer.requestedByName }}</strong>.
-                    Alasan: "{{ selectedTicket.pendingPicTransfer.reason }}".
+                  </div>
+                  <div class="pic-transfer-meta-list">
+                    <div class="pic-transfer-meta-row">
+                      <span class="pic-transfer-meta-label">Diajukan oleh:</span>
+                      <span class="pic-transfer-meta-value">{{ selectedTicket.pendingPicTransfer.requestedByName }}</span>
+                    </div>
+                    <div class="pic-transfer-meta-row">
+                      <span class="pic-transfer-meta-label">Alasan:</span>
+                      <span class="pic-transfer-meta-value">"{{ selectedTicket.pendingPicTransfer.reason }}"</span>
+                    </div>
+                  </div>
+                  <p class="pic-transfer-banner-note">
                     Selama belum disetujui, PIC saat ini (<strong>{{ selectedTicket.assignedOwner?.fullName || '-' }}</strong>) tetap bertanggung jawab penuh atas tiket dan batas waktunya.
                   </p>
                 </div>
@@ -3492,25 +3500,67 @@ h1 {
   background: #fffbeb;
   border: 1px solid #fcd34d;
   border-radius: 10px;
-  padding: 12px 14px;
+  padding: 14px 16px;
   margin-bottom: 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
-.pic-transfer-banner-copy strong {
-  display: block;
-  font-size: 13px;
+.pic-transfer-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pic-transfer-banner-title {
+  font-size: 13.5px;
+  font-weight: 700;
   color: #92400e;
-  margin-bottom: 4px;
+  line-height: 1.4;
 }
 
-.pic-transfer-banner-copy p {
-  margin: 0;
+.pic-transfer-meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid #fde68a;
+}
+
+.pic-transfer-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   font-size: 12.5px;
-  color: #78350f;
   line-height: 1.45;
+  color: #78350f;
+}
+
+.pic-transfer-meta-label {
+  font-weight: 600;
+  color: #92400e;
+  flex-shrink: 0;
+}
+
+.pic-transfer-meta-value {
+  color: #451a03;
+  word-break: break-word;
+}
+
+.pic-transfer-banner-note {
+  margin: 0;
+  font-size: 12px;
+  color: #92400e;
+  line-height: 1.5;
+}
+
+.pic-transfer-banner-note strong {
+  display: inline;
+  font-weight: 700;
+  color: #78350f;
 }
 
 .pic-transfer-banner-actions {
