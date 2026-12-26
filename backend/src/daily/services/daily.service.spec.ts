@@ -2500,5 +2500,35 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
       });
       expect(count).toBe(1);
     });
+
+    it('Butir 2.1: menolak penautan tiket Blocker kategori Sensitif (FINANCE/LEGAL/RESOURCE/APPROVAL) oleh karyawan di luar cakupan wewenang', async () => {
+      mockPrisma.organizationalAssignment.findMany = vi.fn().mockResolvedValue([
+        { userId: 'usr-1', role: 'EMPLOYEE', function: 'Engineering', directManagerId: 'mgr-eng' },
+        { userId: 'head-fin', role: 'HEAD', function: 'Finance', directManagerId: 'ceo-1' },
+      ]);
+      mockPrisma.blockerTicket = {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'blk-sens-1',
+          type: 'FINANCE',
+          description: '[Invoice Rahasia] Kontrak pembayaran vendor',
+          status: 'OPEN',
+          severity: 'HIGH',
+          raisedByUserId: 'head-fin',
+          assignedOwnerId: 'head-fin',
+        }),
+      };
+
+      await expect(
+        (service as any).validateResolvingBlocker({
+          userId: 'usr-1',
+          blockerId: 'blk-sens-1',
+          itemLabel: 'Komitmen #1',
+        }),
+      ).rejects.toThrow(/kategori sensitif/i);
+
+      await expect(
+        (service as any).validateHinderingBlocker('blk-sens-1', 'Komitmen #1', 'usr-1'),
+      ).rejects.toThrow(/kategori sensitif/i);
+    });
   });
 });

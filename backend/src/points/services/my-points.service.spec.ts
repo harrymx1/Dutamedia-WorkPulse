@@ -205,7 +205,7 @@ describe('MyPointsService (Fase 3.5 — Rapor Poin Saya & Klarifikasi/Banding 2 
     expect(prismaMock._notifications[0].recipientUserId).toBe('mgr-1');
     expect(prismaMock._notifications[0].actionUrl).toBe('/points/reviews?tab=disputes');
 
-    // Transaksi terlalu lama (> 2 hari kerja) -> ditolak 422
+    // Catatan poin terlalu lama (> 2 hari kerja) -> ditolak 422
     prismaMock.pointLedgerEntry.findUnique.mockResolvedValueOnce({
       id: 'le-old',
       userId: 'emp-1',
@@ -247,5 +247,49 @@ describe('MyPointsService (Fase 3.5 — Rapor Poin Saya & Klarifikasi/Banding 2 
     const recipients = prismaMock._notifications.map((n: any) => n.recipientUserId);
     expect(recipients).toContain('head-eng');
     expect(recipients).toContain('hrga-1');
+  });
+
+  it('Butir 2.14: PROJECT_CONTRIBUTION dan CORRECTION_REVERSAL dapat diklarifikasi 2 hari kerja serta menyertakan objectContextLabel', async () => {
+    prismaMock.pointLedgerEntry.findMany.mockResolvedValue([
+      {
+        id: 'le-proj-1',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-17'),
+        periodMonth: '2026-12',
+        sourceType: PointSourceType.PROJECT_CONTRIBUTION,
+        sourceEntityType: 'projects',
+        sourceEntityId: 'emp-1',
+        projectCode: 'PRJ-01',
+        pointsDelta: 15,
+        status: PointLedgerStatus.APPROVED,
+        reasonCategory: 'PROJECT_CONTRIBUTION',
+        reasonNote: 'Apresiasi percepatan integrasi pembayaran.',
+        approvedAt: new Date('2026-12-17T08:00:00.000Z'),
+        createdAt: new Date('2026-12-17T08:00:00.000Z'),
+      },
+      {
+        id: 'le-rev-1',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-17'),
+        periodMonth: '2026-12',
+        sourceType: PointSourceType.CORRECTION_REVERSAL,
+        sourceEntityType: 'point_ledger_entries',
+        sourceEntityId: 'le-old',
+        pointsDelta: 10,
+        status: PointLedgerStatus.APPROVED,
+        reasonCategory: 'REVERSAL_WRONG_ENTRY',
+        reasonNote: 'Pembatalan pengurangan No Submission yang keliru.',
+        approvedAt: new Date('2026-12-17T09:00:00.000Z'),
+        createdAt: new Date('2026-12-17T09:00:00.000Z'),
+      },
+    ]);
+
+    const res = await service.getMyPointReport('emp-1', '2026-12');
+    const txProj = res.transactions.find((t: any) => t.id === 'le-proj-1');
+    const txRev = res.transactions.find((t: any) => t.id === 'le-rev-1');
+    expect(txProj?.canDispute).toBe(true);
+    expect(txProj?.objectContextLabel).toBe('Proyek PRJ-01');
+    expect(txRev?.canDispute).toBe(true);
+    expect(txRev?.objectContextLabel).toBe('Koreksi / Pembatalan Catatan Poin');
   });
 });

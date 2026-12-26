@@ -396,6 +396,9 @@ export interface PointSystemPolicyConfig {
   minWeeklyTasksForHeavyRatio: number;
   managerManualAdjustmentLimit: number;
   pmProjectAdjustmentLimit: number;
+  monthlySupervisorBonusCap?: number;
+  monthlyHeadBonusCap?: number;
+  monthlyPmBonusCap?: number;
   disputeWindowWorkdays: number;
   overtimeReportWindowWorkdays: number;
 }
@@ -514,6 +517,9 @@ export const CANONICAL_POLICY_FALLBACKS: Record<PolicyCategory, any> = {
     minWeeklyTasksForHeavyRatio: 5,
     managerManualAdjustmentLimit: 30,
     pmProjectAdjustmentLimit: 20,
+    monthlySupervisorBonusCap: 40,
+    monthlyHeadBonusCap: 50,
+    monthlyPmBonusCap: 30,
     disputeWindowWorkdays: 2,
     overtimeReportWindowWorkdays: 1,
   } as PointSystemPolicyConfig,

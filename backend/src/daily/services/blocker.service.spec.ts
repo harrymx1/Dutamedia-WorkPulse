@@ -1615,9 +1615,27 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
         supportContributions: [],
       };
 
+      const sensitiveFinanceTicket = {
+        id: 'blk-fin-sens',
+        type: BlockerType.FINANCE,
+        severity: BlockerSeverity.HIGH,
+        impact: BlockerImpact.FINANCIAL,
+        status: BlockerStatus.OPEN,
+        description: '[Tagihan Vendor] Pencairan invoice server tertahan',
+        raisedByUserId: 'pm-dimas',
+        assignedOwnerId: 'head-fin',
+        projectCodeReference: 'PRJ-PORTAL',
+        raisedAt: new Date('2026-11-17T03:00:00.000Z'),
+        targetResolutionAt: new Date('2026-11-17T07:00:00.000Z'),
+        raisedBy: { id: 'pm-dimas', fullName: 'Dimas PM', email: 'pm@dutamedia.com' },
+        assignedOwner: { id: 'head-fin', fullName: 'Rina Finance', email: 'finance@dutamedia.com' },
+        supportContributions: [],
+      };
+
       mockPrisma.organizationalAssignment = {
         findMany: vi.fn().mockResolvedValue([
           { userId: 'emp-adit', role: 'EMPLOYEE', function: 'Engineering', directManagerId: 'lead-bambang' },
+          { userId: 'emp-qa', role: 'EMPLOYEE', function: 'Quality', directManagerId: 'head-dharma' },
           { userId: 'lead-bambang', role: 'SUPERVISOR', function: 'Engineering', directManagerId: 'head-arif' },
           { userId: 'head-arif', role: 'HEAD', function: 'Engineering', directManagerId: 'ceo-hendra' },
           { userId: 'ceo-hendra', role: 'CEO_MANAGEMENT', function: 'Management', directManagerId: null },
@@ -1625,6 +1643,7 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
           { userId: 'pm-dimas', role: 'PROJECT_MANAGER', function: 'Delivery', directManagerId: 'head-dharma' },
           { userId: 'head-dharma', role: 'HEAD', function: 'Delivery', directManagerId: 'ceo-hendra' },
           { userId: 'head-ops', role: 'HEAD', function: 'OperationsInfrastructure', directManagerId: 'ceo-hendra' },
+          { userId: 'head-fin', role: 'HEAD', function: 'Finance', directManagerId: 'ceo-hendra' },
         ]),
       };
       mockPrisma.projectAuthorityMapping = {
@@ -1646,32 +1665,45 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
       mockPrisma.temporaryReviewerAssignment = {
         findMany: vi.fn().mockResolvedValue([]),
       };
-      mockPrisma.blockerTicket.findMany.mockResolvedValue([engProjectTicket, infraTicket]);
+      mockPrisma.blockerTicket.findMany.mockResolvedValue([
+        engProjectTicket,
+        infraTicket,
+        sensitiveFinanceTicket,
+      ]);
 
-      // Head of Sales, PM proyek lain, & Head Delivery tidak melihat tiket Engineering maupun INFRA
-      expect(await service.getBlockerQueue({}, 'head-lukman')).toEqual([]);
-      expect(await service.getBlockerQueue({}, 'pm-dimas')).toEqual([]);
-      expect(await service.getBlockerQueue({}, 'head-dharma')).toEqual([]);
-
-      // Head of Ops hanya melihat tiket INFRA (bukan WP-CORE TECHNICAL)
-      const opsQueue = await service.getBlockerQueue({}, 'head-ops');
-      expect(opsQueue.map((t: any) => t.id)).toEqual(['blk-infra-1']);
-
-      // PIC (Bambang), Head of Eng / Reviewer WP-CORE (Arif), & CEO melihat seluruhnya
-      expect((await service.getBlockerQueue({}, 'lead-bambang')).map((t: any) => t.id)).toEqual([
+      // Butir 2.1 (COLLABORATION_QUEUE): Tiket Non-Sensitif (TECHNICAL & INFRA) terbuka lintas tim termasuk EMPLOYEE,
+      // sedangkan tiket Sensitif (FINANCE) tersembunyi dari pihak luar cakupan (emp-qa, head-lukman, head-ops, head-arif).
+      expect((await service.getBlockerQueue({}, 'emp-qa')).map((t: any) => t.id)).toEqual([
         'blk-wp-core',
         'blk-infra-1',
       ]);
-      expect((await service.getBlockerQueue({}, 'head-arif')).map((t: any) => t.id)).toEqual([
+      expect((await service.getBlockerQueue({}, 'head-lukman')).map((t: any) => t.id)).toEqual([
         'blk-wp-core',
         'blk-infra-1',
+      ]);
+      expect((await service.getBlockerQueue({}, 'head-ops')).map((t: any) => t.id)).toEqual([
+        'blk-wp-core',
+        'blk-infra-1',
+      ]);
+
+      // Pelapor/PM PRJ-PORTAL (pm-dimas), Head Delivery (head-dharma), Head Finance (head-fin), & CEO melihat tiket FINANCE juga
+      expect((await service.getBlockerQueue({}, 'pm-dimas')).map((t: any) => t.id)).toEqual([
+        'blk-wp-core',
+        'blk-infra-1',
+        'blk-fin-sens',
+      ]);
+      expect((await service.getBlockerQueue({}, 'head-dharma')).map((t: any) => t.id)).toEqual([
+        'blk-wp-core',
+        'blk-infra-1',
+        'blk-fin-sens',
       ]);
       expect((await service.getBlockerQueue({}, 'ceo-hendra')).map((t: any) => t.id)).toEqual([
         'blk-wp-core',
         'blk-infra-1',
+        'blk-fin-sens',
       ]);
 
-      // Radar penuaan /blockers/aging juga mengikuti cakupan wewenang pemirsa
+      // Radar penuaan /blockers/aging tetap memakai STRICT_MANAGEMENT_AGING untuk SEMUA kategori
       const salesAging = await service.getEscalationAgingMetrics('head-lukman');
       expect(salesAging.summary.totalOpen).toBe(0);
       expect(salesAging.blockers).toEqual([]);
@@ -1680,24 +1712,44 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
       expect(opsAging.summary.totalOpen).toBe(1);
       expect(opsAging.blockers[0].id).toBe('blk-infra-1');
 
-      // Aksi Beri Bantuan oleh manajer di luar cakupan (Head of Sales / Ops Head pada tiket WP-CORE) ditolak 403
-      mockPrisma.blockerTicket.findUnique.mockResolvedValue(engProjectTicket);
+      // Aksi Beri Bantuan pada tiket SENSITIF (FINANCE) oleh pihak luar cakupan (emp-qa / head-lukman) ditolak 403
+      mockPrisma.blockerTicket.findUnique.mockResolvedValue(sensitiveFinanceTicket);
+      await expect(
+        service.addSupportContribution(
+          'emp-qa',
+          'blk-fin-sens',
+          'Mencoba intervensi tiket sensitif keuangan tanpa wewenang',
+          'Catatan tidak sah',
+        ),
+      ).rejects.toThrowError(AppException);
       await expect(
         service.addSupportContribution(
           'head-lukman',
-          'blk-wp-core',
-          'Mencoba intervensi lintas divisi tanpa wewenang',
+          'blk-fin-sens',
+          'Mencoba intervensi tiket sensitif keuangan lintas divisi',
           'Catatan tidak sah',
         ),
       ).rejects.toThrowError(AppException);
-      await expect(
-        service.addSupportContribution(
-          'head-ops',
-          'blk-wp-core',
-          'Mencoba intervensi tiket TECHNICAL WP-CORE',
-          'Catatan tidak sah',
-        ),
-      ).rejects.toThrowError(AppException);
+
+      // Sebaliknya, calon PIC tujuan pada pendingPicTransfer (Tahap 1 #4) tetap diizinkan melihat tiket Sensitif
+      const legalTransferTicket = {
+        ...sensitiveFinanceTicket,
+        id: 'blk-legal-xfer',
+        type: BlockerType.LEGAL,
+        projectCodeReference: null,
+        raisedByUserId: 'head-fin',
+        assignedOwnerId: 'head-dharma',
+        supportContributions: [
+          {
+            supporterUserId: 'head-dharma',
+            actionTaken: '[PIC_TRANSFER_REQUEST:emp-qa:Nadia QA] Usulan pengalihan PIC',
+          },
+        ],
+      };
+      mockPrisma.blockerTicket.findMany.mockResolvedValueOnce([legalTransferTicket]);
+      expect((await service.getBlockerQueue({}, 'emp-qa')).map((t: any) => t.id)).toEqual([
+        'blk-legal-xfer',
+      ]);
     });
   });
 
@@ -2455,7 +2507,7 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
       expect(rejRes.decision).toBe('REJECT');
       expect(mockPrisma.blockerTicket.update).not.toHaveBeenCalled();
 
-      // ACCEPT oleh calon PIC baru memindahkan assignedOwnerId
+      // ACCEPT oleh calon PIC baru memindahkan assignedOwnerId dan menjaga reporterDecision tetap PENDING
       mockPrisma.blockerTicket.update.mockResolvedValue({
         ...baseTicket,
         assignedOwnerId: 'emp-ops',
@@ -2468,6 +2520,14 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
         expect.objectContaining({
           where: { id: 'blk-xfer-1' },
           data: { assignedOwnerId: 'emp-ops' },
+        }),
+      );
+      expect(mockPrisma.supportContribution.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: { id: 'sc-xfer-1' },
+          data: expect.objectContaining({
+            reporterDecision: 'PENDING',
+          }),
         }),
       );
     });
@@ -2504,6 +2564,215 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
           reason: 'Mencoba menunjuk karyawan yang sedang cuti resmi.',
         }),
       ).rejects.toThrow(/cuti resmi/i);
+    });
+  });
+
+  describe('Butir 2.3 & 2.4.2 — Undang Rekan Membantu (Non-Sensitif, maks. 3 rekan)', () => {
+    beforeEach(() => {
+      mockClock.now.mockReturnValue(new Date('2026-12-26T04:00:00.000Z'));
+      mockPrisma.companyHoliday = { findMany: vi.fn().mockResolvedValue([]) };
+      mockPrisma.leaveRequest = { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) };
+      mockPrisma.temporaryReviewerAssignment = { findMany: vi.fn().mockResolvedValue([]) };
+      mockPrisma.supportContribution = {
+        findMany: vi.fn().mockResolvedValue([]),
+        findUnique: vi.fn(),
+        create: vi.fn().mockResolvedValue({ id: 'sc-help-inv' }),
+        update: vi.fn().mockResolvedValue({ id: 'sc-help-inv' }),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      };
+      mockPrisma.auditLog = { create: vi.fn().mockResolvedValue({ id: 'aud-help-inv' }) };
+      mockPrisma.notification = {
+        create: vi.fn().mockResolvedValue({ id: 'notif-help-inv' }),
+        createMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findMany: vi.fn().mockResolvedValue([]),
+      };
+      mockPrisma.user.findMany = vi.fn().mockResolvedValue([]);
+      mockPrisma.organizationalAssignment = {
+        findMany: vi.fn().mockResolvedValue([]),
+        findFirst: vi.fn().mockResolvedValue(null),
+      };
+    });
+
+    it('mengizinkan undangan rekan membantu pada tiket Non-Sensitif, mencatat PENDING + notifikasi + audit, dan menolak >3 rekan / kategori Sensitif / cuti / pihak tidak berwenang', async () => {
+      const baseTicket: any = {
+        id: 'blk-help-1',
+        type: BlockerType.TECHNICAL,
+        severity: BlockerSeverity.HIGH,
+        impact: BlockerImpact.TASK,
+        status: BlockerStatus.OPEN,
+        description: '[Bug Payment] Gagal proses webhook staging',
+        raisedByUserId: 'emp-rep',
+        assignedOwnerId: 'lead-pic',
+        raisedBy: { id: 'emp-rep', fullName: 'Aditya' },
+        assignedOwner: { id: 'lead-pic', fullName: 'Bambang' },
+        supportContributions: [],
+      };
+
+      mockPrisma.blockerTicket.findUnique.mockResolvedValue(baseTicket);
+      mockPrisma.organizationalAssignment.findMany.mockResolvedValue([
+        { userId: 'emp-rep', role: CanonicalRole.EMPLOYEE, function: CanonicalFunction.Engineering, directManagerId: 'head-eng' },
+        { userId: 'lead-pic', role: CanonicalRole.SUPERVISOR, function: CanonicalFunction.Engineering, directManagerId: 'head-eng' },
+        { userId: 'emp-helper-1', role: CanonicalRole.EMPLOYEE, function: CanonicalFunction.Engineering, directManagerId: 'head-eng' },
+        { userId: 'emp-helper-2', role: CanonicalRole.EMPLOYEE, function: CanonicalFunction.Engineering, directManagerId: 'head-eng' },
+      ]);
+      mockPrisma.user.findMany.mockResolvedValue([
+        { id: 'emp-helper-1', fullName: 'Siti Rahma', orgAssignments: [{ role: CanonicalRole.EMPLOYEE }] },
+        { id: 'emp-helper-2', fullName: 'Reza Mahendra', orgAssignments: [{ role: CanonicalRole.EMPLOYEE }] },
+      ]);
+      mockPrisma.leaveRequest.findFirst.mockResolvedValue(null);
+
+      // 1. Pelapor mengundang 2 rekan -> sukses
+      const res = await service.inviteBlockerHelpers('emp-rep', 'blk-help-1', {
+        helperUserIds: ['emp-helper-1', 'emp-helper-2'],
+        note: 'Mohon bantu cek payload webhook di modul billing.',
+      });
+      expect(res.totalInvitedCount).toBe(2);
+      expect(mockPrisma.supportContribution.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            actionTaken: expect.stringContaining('[HELP_INVITED:emp-helper-1:Siti Rahma]'),
+            reporterDecision: 'PENDING',
+          }),
+        }),
+      );
+      expect(mockPrisma.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            recipientUserId: 'emp-helper-1',
+            triggerType: 'BLOCKER_HELP_INVITED',
+            actionUrl: '/blockers?ticketId=blk-help-1',
+          }),
+        }),
+      );
+      expect(mockPrisma.auditLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            actionCode: 'BLOCKER_HELP_INVITED',
+          }),
+        }),
+      );
+
+      // 2. Penonton biasa (bukan Pelapor/PIC/atasan PIC) ditolak 403
+      await expect(
+        service.inviteBlockerHelpers('emp-helper-1', 'blk-help-1', {
+          helperUserIds: ['emp-helper-2'],
+        }),
+      ).rejects.toThrow(/Pelapor, PIC tiket saat ini/i);
+
+      // 3. Kategori Sensitif (FINANCE) ditolak
+      mockPrisma.blockerTicket.findUnique.mockResolvedValue({
+        ...baseTicket,
+        type: BlockerType.FINANCE,
+      });
+      await expect(
+        service.inviteBlockerHelpers('emp-rep', 'blk-help-1', {
+          helperUserIds: ['emp-helper-1'],
+        }),
+      ).rejects.toThrow(/sensitif/i);
+
+      // 4. Melebihi batas total 3 rekan per tiket ditolak
+      mockPrisma.blockerTicket.findUnique.mockResolvedValue({
+        ...baseTicket,
+        supportContributions: [
+          { actionTaken: '[HELP_INVITED:u-a:Rekan A] Diundang membantu oleh Aditya' },
+          { actionTaken: '[HELP_INVITED:u-b:Rekan B] Diundang membantu oleh Aditya' },
+        ],
+      });
+      await expect(
+        service.inviteBlockerHelpers('emp-rep', 'blk-help-1', {
+          helperUserIds: ['emp-helper-1', 'emp-helper-2'],
+        }),
+      ).rejects.toThrow(/Maksimal 3 rekan/i);
+
+      // 5. Rekan sedang cuti resmi ditolak
+      mockPrisma.blockerTicket.findUnique.mockResolvedValue({ ...baseTicket });
+      mockPrisma.leaveRequest.findFirst.mockResolvedValue({ id: 'lv-today' });
+      await expect(
+        service.inviteBlockerHelpers('emp-rep', 'blk-help-1', {
+          helperUserIds: ['emp-helper-1'],
+        }),
+      ).rejects.toThrow(/cuti resmi/i);
+    });
+
+    it('menghapus undangan rekan membantu saat kategori tiket diubah ke Sensitif dan menonaktifkan isViewerInvitedHelper jika rekan menjadi PIC (Butir 2.4.2)', async () => {
+      mockPrisma.blockerTicket.findUnique.mockResolvedValue({
+        id: 'blk-sens-edit',
+        type: BlockerType.TECHNICAL,
+        severity: BlockerSeverity.HIGH,
+        impact: BlockerImpact.TASK,
+        impacts: [BlockerImpact.TASK],
+        status: BlockerStatus.OPEN,
+        ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY,
+        description: '[Bug Kontrak] Kendala awal teknis',
+        raisedByUserId: 'emp-rep',
+        assignedOwnerId: 'lead-pic',
+        raisedAt: new Date('2026-12-26T02:00:00.000Z'),
+        raisedBy: { id: 'emp-rep', fullName: 'Aditya', email: 'aditya@dutamedia.com' },
+        assignedOwner: { id: 'lead-pic', fullName: 'Bambang', email: 'bambang@dutamedia.com' },
+        supportContributions: [],
+      });
+      mockPrisma.blockerTicket.update.mockResolvedValue({
+        id: 'blk-sens-edit',
+        type: BlockerType.LEGAL,
+        severity: BlockerSeverity.HIGH,
+        impact: BlockerImpact.COMPLIANCE,
+        impacts: [BlockerImpact.COMPLIANCE],
+        status: BlockerStatus.OPEN,
+        description: '[Revisi Kontrak NDA] Berubah menjadi kategori legal sensitif',
+        raisedByUserId: 'emp-rep',
+        assignedOwnerId: 'hrga-1',
+        raisedBy: { id: 'emp-rep', fullName: 'Aditya', email: 'aditya@dutamedia.com' },
+        assignedOwner: { id: 'hrga-1', fullName: 'Dewi HRGA', email: 'hrga@dutamedia.com' },
+      });
+
+      await service.updateBlocker('emp-rep', 'blk-sens-edit', {
+        type: BlockerType.LEGAL,
+        severity: BlockerSeverity.HIGH,
+        impacts: [BlockerImpact.COMPLIANCE],
+        description: '[Revisi Kontrak NDA] Berubah menjadi kategori legal sensitif',
+      });
+
+      expect(mockPrisma.supportContribution.deleteMany).toHaveBeenCalledWith({
+        where: {
+          blockerId: 'blk-sens-edit',
+          actionTaken: { startsWith: '[HELP_INVITED:' },
+        },
+      });
+
+      // Cek getBlockerQueue: jika emp-helper sudah naik menjadi assignedOwnerId, isViewerInvitedHelper = false
+      mockPrisma.blockerTicket.findMany.mockResolvedValue([
+        {
+          id: 'blk-promoted-pic',
+          type: BlockerType.TECHNICAL,
+          severity: BlockerSeverity.MEDIUM,
+          impact: BlockerImpact.TASK,
+          impacts: [BlockerImpact.TASK],
+          status: BlockerStatus.IN_PROGRESS,
+          description: '[Fix Redis] Kendala cache',
+          raisedByUserId: 'emp-rep',
+          assignedOwnerId: 'emp-helper',
+          raisedAt: new Date('2026-12-26T02:00:00.000Z'),
+          raisedBy: { id: 'emp-rep', fullName: 'Aditya', email: 'aditya@dutamedia.com' },
+          assignedOwner: { id: 'emp-helper', fullName: 'Siti', email: 'siti@dutamedia.com' },
+          supportContributions: [
+            {
+              id: 'sc-inv-1',
+              actionTaken: '[HELP_INVITED:emp-helper:Siti] Diundang membantu oleh Aditya',
+              resultNote: 'Mohon bantu cek',
+              createdAt: new Date('2026-12-26T02:05:00.000Z'),
+              supporter: { id: 'emp-rep', fullName: 'Aditya', email: 'aditya@dutamedia.com' },
+            },
+          ],
+          dependencies: [],
+          dependents: [],
+          pauseLogs: [],
+        },
+      ]);
+      mockPrisma.organizationalAssignment.findMany.mockResolvedValue([
+        { userId: 'emp-helper', role: CanonicalRole.EMPLOYEE, function: CanonicalFunction.Engineering, directManagerId: 'head-eng' },
+      ]);
+      const queueAsNewPic = await service.getBlockerQueue({}, 'emp-helper');
+      expect(queueAsNewPic[0].isViewerInvitedHelper).toBe(false);
     });
   });
 });

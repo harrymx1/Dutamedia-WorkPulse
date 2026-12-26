@@ -24,7 +24,20 @@ import { PointDailySchedulerService } from './point-daily-scheduler.service';
 import {
   CloseMonthlyPointsDto,
   CreateManualPointAdjustmentDto,
+  PointAdjustmentMode,
 } from '../dto/team-points-recap.dto';
+
+const MANUAL_BONUS_REASON_CATEGORIES = new Set<string>([
+  'PERFORMANCE_SCALE_BONUS',
+  'BLOCKER_IMPACT_COMPENSATION',
+  'SPECIAL_CONTRIBUTION',
+  'PROJECT_CONTRIBUTION',
+  'PROJECT_DELIVERY_BONUS',
+]);
+
+function toIsoDateOnly(d: Date | string): string {
+  return (d instanceof Date ? d : new Date(d)).toISOString().split('T')[0];
+}
 
 function getMonthDateBounds(periodMonth: string): { firstDate: Date; lastDate: Date } {
   const [yStr, mStr] = periodMonth.split('-');
@@ -72,7 +85,9 @@ export interface TeamRecapActorScope {
   maxManualLimit: number | null; // null = tidak dibatasi (Direktur)
   canProjectAdjust: boolean;
   maxProjectLimit: number;
+  canHrgaReversal: boolean;
   canClosePeriod: boolean;
+  delegatedFunctions: Set<CanonicalFunction>;
   ledProjects: Array<{
     projectCode: string;
     projectName: string;
@@ -118,7 +133,7 @@ export class TeamPointsRecapService {
 
   async resolveActorScope(actorUserId: string): Promise<TeamRecapActorScope> {
     const today = new Date(this.clockService.todayString('Asia/Jakarta'));
-    const [activeOrg, subordinates, ledProjectRows, pointCfg] = await Promise.all([
+    const [activeOrg, subordinates, ledProjectRows, tempDelegations, pointCfg] = await Promise.all([
       (this.prisma as any).organizationalAssignment?.findFirst
         ? (this.prisma as any).organizationalAssignment.findFirst({
             where: {
@@ -155,6 +170,16 @@ export class TeamPointsRecapService {
             },
           })
         : Promise.resolve([]),
+      (this.prisma as any).temporaryReviewerAssignment?.findMany
+        ? (this.prisma as any).temporaryReviewerAssignment.findMany({
+            where: {
+              delegateUserId: actorUserId,
+              effectiveDate: { lte: today },
+              expiryDate: { gte: today },
+            },
+            select: { targetFunction: true },
+          })
+        : Promise.resolve([]),
       this.targetCalculator.resolvePointPolicy(today),
     ]);
 
@@ -170,6 +195,11 @@ export class TeamPointsRecapService {
       (subordinates || [])
         .map((s: any) => s?.userId)
         .filter((id: any): id is string => Boolean(id) && id !== actorUserId),
+    );
+    const delegatedFunctions = new Set<CanonicalFunction>(
+      (tempDelegations || [])
+        .map((d: any) => d?.targetFunction)
+        .filter(Boolean),
     );
 
     const ledProjects = (ledProjectRows || []).map((p: any) => {
@@ -188,13 +218,18 @@ export class TeamPointsRecapService {
 
     const canViewAllDivisions = isDirector || isHrga || isSystemAdmin;
     const canManualAdjust =
-      isDirector || isHead || isSupervisor || directSubordinateIds.size > 0;
+      isDirector ||
+      isHead ||
+      isSupervisor ||
+      directSubordinateIds.size > 0 ||
+      delegatedFunctions.size > 0;
     const maxManualLimit = isDirector
       ? null
       : Math.abs(Number(pointCfg.managerManualAdjustmentLimit ?? 30));
     const canProjectAdjust =
       ledProjects.length > 0 || role === CanonicalRole.PROJECT_MANAGER || isDirector;
     const maxProjectLimit = Math.abs(Number(pointCfg.pmProjectAdjustmentLimit ?? 20));
+    const canHrgaReversal = isHrga && !isDirector;
     const canClosePeriod = isDirector || isHrga || isSystemAdmin;
 
     return {
@@ -211,7 +246,9 @@ export class TeamPointsRecapService {
       maxManualLimit,
       canProjectAdjust,
       maxProjectLimit,
+      canHrgaReversal,
       canClosePeriod,
+      delegatedFunctions,
       ledProjects,
       directSubordinateIds,
     };
@@ -503,8 +540,10 @@ export class TeamPointsRecapService {
         ((scope.canManualAdjust &&
           (scope.isDirector ||
             (scope.isHead && scope.functionName === division) ||
-            scope.directSubordinateIds.has(uid))) ||
-          scope.canProjectAdjust);
+            scope.directSubordinateIds.has(uid) ||
+            scope.delegatedFunctions.has(division as CanonicalFunction))) ||
+          scope.canProjectAdjust ||
+          scope.canHrgaReversal);
 
       if (canAdjustThisUser) {
         adjustableEmployees.push({
@@ -690,6 +729,7 @@ export class TeamPointsRecapService {
         maxManualLimit: scope.maxManualLimit,
         canProjectAdjust: scope.canProjectAdjust,
         maxProjectLimit: scope.maxProjectLimit,
+        canHrgaReversal: scope.canHrgaReversal,
         canClosePeriod: scope.canClosePeriod,
         canClosePeriodNow,
       },
@@ -697,9 +737,508 @@ export class TeamPointsRecapService {
     };
   }
 
+  private isTargetInManagerScope(
+    scope: TeamRecapActorScope,
+    targetUserId: string,
+    targetFunction?: CanonicalFunction | null,
+  ): boolean {
+    if (scope.isDirector) return true;
+    if (scope.isHead && targetFunction && scope.functionName === targetFunction) return true;
+    if (scope.directSubordinateIds.has(targetUserId)) return true;
+    if (targetFunction && scope.delegatedFunctions.has(targetFunction)) return true;
+    return false;
+  }
+
+  private resolveAllowedAdjustmentModes(
+    scope: TeamRecapActorScope,
+    targetUserId: string,
+    targetFunction?: CanonicalFunction | null,
+  ): PointAdjustmentMode[] {
+    if (targetUserId === scope.actorUserId) return [];
+    if (scope.isDirector) {
+      return [
+        'TASK_WEIGHT_OR_CLAIM_REVISION',
+        'TASK_QUALITY_ADJUSTMENT',
+        'PERFORMANCE_SCALE_BONUS',
+        'PROJECT_CONTRIBUTION',
+        'BLOCKER_IMPACT_COMPENSATION',
+        'REVERSAL_WRONG_ENTRY',
+      ];
+    }
+    if (scope.isHrga) {
+      return ['REVERSAL_WRONG_ENTRY'];
+    }
+    const modes: PointAdjustmentMode[] = [];
+    const inMgrScope = this.isTargetInManagerScope(scope, targetUserId, targetFunction);
+    if (scope.canManualAdjust && inMgrScope) {
+      modes.push(
+        'TASK_WEIGHT_OR_CLAIM_REVISION',
+        'TASK_QUALITY_ADJUSTMENT',
+        'PERFORMANCE_SCALE_BONUS',
+        'BLOCKER_IMPACT_COMPENSATION',
+      );
+      if (scope.isHead && scope.functionName === targetFunction) {
+        modes.push('REVERSAL_WRONG_ENTRY');
+      }
+    }
+    if (scope.canProjectAdjust && scope.ledProjects.length > 0) {
+      modes.push('PROJECT_CONTRIBUTION');
+    }
+    return modes;
+  }
+
+  private resolveSingleBonusCap(scope: TeamRecapActorScope, mode: PointAdjustmentMode): number | null {
+    if (scope.isDirector) return null;
+    if (mode === 'PROJECT_CONTRIBUTION') return scope.maxProjectLimit;
+    if (scope.isHead) return scope.maxManualLimit ?? 30;
+    return Math.min(20, scope.maxManualLimit ?? 20);
+  }
+
+  private resolveMonthlyBonusCap(scope: TeamRecapActorScope, pointCfg: any): number | null {
+    if (scope.isDirector) return null;
+    if (scope.isHead) return Math.max(10, Number(pointCfg?.monthlyHeadBonusCap ?? 50));
+    if (scope.canManualAdjust) return Math.max(10, Number(pointCfg?.monthlySupervisorBonusCap ?? 40));
+    if (scope.canProjectAdjust) return Math.max(10, Number(pointCfg?.monthlyPmBonusCap ?? 30));
+    return 0;
+  }
+
+  private async computeMonthlyBonusBudget(
+    scope: TeamRecapActorScope,
+    targetUserId: string,
+    periodMonth: string,
+    pointCfg: any,
+  ): Promise<{ usedThisMonth: number; cap: number | null; remaining: number | null }> {
+    const cap = this.resolveMonthlyBonusCap(scope, pointCfg);
+    let usedThisMonth = 0;
+    if ((this.prisma as any).pointLedgerEntry?.findMany) {
+      const entries = await (this.prisma as any).pointLedgerEntry.findMany({
+        where: {
+          userId: targetUserId,
+          periodMonth,
+          actorUserId: scope.actorUserId,
+          status: PointLedgerStatus.APPROVED,
+          sourceType: {
+            in: [PointSourceType.MANUAL_ADJUSTMENT, PointSourceType.PROJECT_CONTRIBUTION],
+          },
+        },
+        select: { sourceType: true, reasonCategory: true, pointsDelta: true },
+      });
+      for (const e of entries || []) {
+        const delta = Number(e?.pointsDelta || 0);
+        if (delta <= 0) continue;
+        const cat = String(e?.reasonCategory || '').toUpperCase();
+        if (
+          e.sourceType === PointSourceType.PROJECT_CONTRIBUTION ||
+          MANUAL_BONUS_REASON_CATEGORIES.has(cat)
+        ) {
+          usedThisMonth += delta;
+        }
+      }
+    }
+    return {
+      usedThisMonth,
+      cap,
+      remaining: cap === null ? null : Math.max(0, cap - usedThisMonth),
+    };
+  }
+
+  private async loadHinderingBlockersForUserMonth(
+    targetUserId: string,
+    periodMonth: string,
+  ): Promise<
+    Array<{
+      blockerId: string;
+      blockerCode: string;
+      title: string;
+      severity: string;
+      status: string;
+      impactedTasksCount: number;
+      alreadyCompensated: boolean;
+    }>
+  > {
+    const { firstDate, lastDate } = getMonthDateBounds(periodMonth);
+    const records: any[] = (this.prisma as any).dailyAccountabilityRecord?.findMany
+      ? await (this.prisma as any).dailyAccountabilityRecord.findMany({
+          where: {
+            userId: targetUserId,
+            workDate: { gte: firstDate, lte: lastDate },
+          },
+          include: {
+            commitments: { include: { blockers: { select: { id: true } } } },
+            additionalWorks: true,
+          },
+        })
+      : [];
+
+    const countByBlockerId = new Map<string, number>();
+    const bump = (id?: string | null) => {
+      const clean = String(id || '').trim();
+      if (!clean) return;
+      countByBlockerId.set(clean, (countByBlockerId.get(clean) || 0) + 1);
+    };
+
+    for (const rec of records || []) {
+      const snap = (rec.orgContextSnapshot as any) || {};
+      const cMeta = snap.commitmentMeta || {};
+      const awMeta = snap.additionalWorkMeta || {};
+      for (const c of rec.commitments || []) {
+        const meta = cMeta[String(c.sequenceNo)] || {};
+        const ids = new Set<string>();
+        if (meta.eodHinderedByBlockerId) ids.add(meta.eodHinderedByBlockerId);
+        if (meta.linkedBlockerId) ids.add(meta.linkedBlockerId);
+        for (const b of c.blockers || []) {
+          if (b?.id) ids.add(b.id);
+        }
+        ids.forEach((id) => bump(id));
+      }
+      for (const aw of rec.additionalWorks || []) {
+        const meta = awMeta[String(aw.id)] || {};
+        if (meta.eodHinderedByBlockerId) bump(meta.eodHinderedByBlockerId);
+      }
+    }
+
+    const blockerIds = Array.from(countByBlockerId.keys());
+    if (blockerIds.length === 0) return [];
+
+    const [blockers, existingCompEntries] = await Promise.all([
+      (this.prisma as any).blockerTicket?.findMany
+        ? (this.prisma as any).blockerTicket.findMany({
+            where: { id: { in: blockerIds } },
+            select: { id: true, description: true, severity: true, status: true },
+          })
+        : Promise.resolve([]),
+      (this.prisma as any).pointLedgerEntry?.findMany
+        ? (this.prisma as any).pointLedgerEntry.findMany({
+            where: {
+              userId: targetUserId,
+              periodMonth,
+              sourceEntityType: 'blocker_tickets',
+              sourceEntityId: { in: blockerIds },
+              reasonCategory: 'BLOCKER_IMPACT_COMPENSATION',
+              status: PointLedgerStatus.APPROVED,
+            },
+            select: { sourceEntityId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const compensatedSet = new Set<string>(
+      (existingCompEntries || []).map((e: any) => e?.sourceEntityId).filter(Boolean),
+    );
+
+    return (blockers || []).map((b: any) => {
+      const rawDesc = String(b.description || '').trim();
+      const bracketMatch = rawDesc.match(/^\[([^\]]+)\]/);
+      const title = bracketMatch ? bracketMatch[1].trim() : rawDesc.slice(0, 90) || 'Tiket Blocker';
+      return {
+        blockerId: b.id,
+        blockerCode: `#BLK-${String(b.id).slice(0, 6).toUpperCase()}`,
+        title,
+        severity: String(b.severity || 'MEDIUM'),
+        status: String(b.status || 'OPEN'),
+        impactedTasksCount: countByBlockerId.get(b.id) || 1,
+        alreadyCompensated: compensatedSet.has(b.id),
+      };
+    });
+  }
+
   /**
-   * Penyesuaian Poin Manual oleh Atasan/Head (±30), PM Kontribusi Proyek (±20), atau Direktur (lintas divisi, boleh > ±30).
-   * Mematuhi 4 pengaman: anti-self-adjustment, larangan HRGA/rekan/bawahan, wajib catatan min. 15 karakter, & notifikasi + hak klarifikasi 2 hari kerja.
+   * Butir 2.14: Mengambil konteks lengkap objek nyata untuk modal `Sesuaikan Poin`
+   * (Tugas disetujui, Tiket Blocker penghambat, Catatan Poin bulan terpilih, Proyek Aktif, & Sisa Kuota Bulanan).
+   */
+  async getAdjustmentContext(
+    actorUserId: string,
+    targetUserId: string,
+    periodMonthParam?: string,
+  ) {
+    if (!targetUserId || targetUserId === actorUserId) {
+      throw new AppException({
+        code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+        message: 'Tidak dapat memuat konteks penyesuaian poin untuk diri sendiri atau karyawan tidak valid.',
+        statusCode: HttpStatus.FORBIDDEN,
+      });
+    }
+
+    const todayStr = this.clockService.todayString('Asia/Jakarta');
+    const currentOpenPeriodMonth = todayStr.slice(0, 7);
+    const periodMonth = (periodMonthParam || currentOpenPeriodMonth).trim();
+    if (!/^\d{4}-\d{2}$/.test(periodMonth)) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Format bulan periode harus YYYY-MM.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const scope = await this.resolveActorScope(actorUserId);
+    const { firstDate, lastDate } = getMonthDateBounds(periodMonth);
+    const [targetOrg, pointCfg, closingCount] = await Promise.all([
+      (this.prisma as any).organizationalAssignment?.findFirst
+        ? (this.prisma as any).organizationalAssignment.findFirst({
+            where: {
+              userId: targetUserId,
+              effectiveDate: { lte: lastDate },
+              OR: [{ endDate: null }, { endDate: { gte: firstDate } }],
+            },
+            orderBy: { effectiveDate: 'desc' },
+            include: { user: { select: { id: true, fullName: true, email: true } } },
+          })
+        : Promise.resolve(null),
+      this.targetCalculator.resolvePointPolicy(firstDate),
+      (this.prisma as any).monthlyPointClosing?.count
+        ? (this.prisma as any).monthlyPointClosing.count({ where: { periodMonth } })
+        : Promise.resolve(0),
+    ]);
+
+    if (!targetOrg) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Karyawan target penyesuaian poin tidak ditemukan.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    const allowedModes = this.resolveAllowedAdjustmentModes(
+      scope,
+      targetUserId,
+      targetOrg.function,
+    );
+    if (allowedModes.length === 0) {
+      throw new AppException({
+        code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+        message: 'Anda tidak memiliki wewenang menyesuaikan poin untuk karyawan ini.',
+        statusCode: HttpStatus.FORBIDDEN,
+      });
+    }
+
+    const isPeriodClosed = Number(closingCount || 0) > 0;
+    const [monthlyBonusBudget, hinderingBlockers, monthLedgerEntries, records, allProjects] =
+      await Promise.all([
+        this.computeMonthlyBonusBudget(scope, targetUserId, periodMonth, pointCfg),
+        allowedModes.includes('BLOCKER_IMPACT_COMPENSATION')
+          ? this.loadHinderingBlockersForUserMonth(targetUserId, periodMonth)
+          : Promise.resolve([]),
+        (this.prisma as any).pointLedgerEntry?.findMany
+          ? (this.prisma as any).pointLedgerEntry.findMany({
+              where: { userId: targetUserId, periodMonth },
+              orderBy: [{ workDate: 'desc' }, { createdAt: 'desc' }],
+            })
+          : Promise.resolve([]),
+        allowedModes.includes('TASK_WEIGHT_OR_CLAIM_REVISION') ||
+        allowedModes.includes('TASK_QUALITY_ADJUSTMENT')
+          ? (this.prisma as any).dailyAccountabilityRecord?.findMany
+            ? (this.prisma as any).dailyAccountabilityRecord.findMany({
+                where: {
+                  userId: targetUserId,
+                  workDate: { gte: firstDate, lte: lastDate },
+                },
+                include: {
+                  commitments: {
+                    orderBy: { sequenceNo: 'asc' },
+                    include: { evidences: { select: { id: true } } },
+                  },
+                  additionalWorks: {
+                    orderBy: { createdAt: 'asc' },
+                    include: { evidences: { select: { id: true } } },
+                  },
+                  overtimeReports: {
+                    orderBy: { createdAt: 'asc' },
+                    include: { evidences: { select: { id: true } } },
+                  },
+                },
+                orderBy: { workDate: 'desc' },
+              })
+            : Promise.resolve([])
+          : Promise.resolve([]),
+        scope.isDirector && (this.prisma as any).projectAuthorityMapping?.findMany
+          ? (this.prisma as any).projectAuthorityMapping.findMany({
+              where: {
+                effectiveDate: { lte: lastDate },
+                OR: [{ endDate: null }, { endDate: { gte: firstDate } }],
+              },
+              select: { projectCode: true, projectName: true },
+            })
+          : Promise.resolve([]),
+      ]);
+
+    const earnedPointsByTaskKey = new Map<string, number>();
+    const reversedEntryIds = new Set<string>();
+    for (const le of monthLedgerEntries || []) {
+      if (le.reversedEntryId && le.status === PointLedgerStatus.APPROVED) {
+        reversedEntryIds.add(le.reversedEntryId);
+      }
+      if (le.status === PointLedgerStatus.APPROVED && le.sourceEntityType && le.sourceEntityId) {
+        const key = `${le.sourceEntityType}:${le.sourceEntityId}`;
+        earnedPointsByTaskKey.set(
+          key,
+          (earnedPointsByTaskKey.get(key) || 0) + Number(le.pointsDelta || 0),
+        );
+      }
+    }
+
+    const approvedTasks: Array<{
+      entityType: 'commitments' | 'additional_works' | 'overtime_reports';
+      entityId: string;
+      workDate: string;
+      title: string;
+      outcome: string | null;
+      currentWeight: WorkWeight;
+      priorityLevel: string;
+      hasTimeBonusClaim: boolean;
+      timeBonusType: 'OVERTIME' | 'HOLIDAY' | null;
+      timeBonusApprovalStatus: string | null;
+      totalEarnedPointsForTask: number;
+      evidencesCount: number;
+    }> = [];
+
+    const isSettledStatus = (s?: string | null) =>
+      s === 'APPROVED' || s === 'REVISED' || s === 'REJECTED';
+
+    for (const rec of records || []) {
+      const wd = toIsoDateOnly(rec.workDate);
+      for (const c of rec.commitments || []) {
+        if (!isSettledStatus(c.weightApprovalStatus) && !isSettledStatus(c.holidayApprovalStatus)) {
+          continue;
+        }
+        approvedTasks.push({
+          entityType: 'commitments',
+          entityId: c.id,
+          workDate: wd,
+          title: c.taskText,
+          outcome: c.outcome || null,
+          currentWeight: (c.approvedWeight || c.weight || WorkWeight.MEDIUM) as WorkWeight,
+          priorityLevel: c.priorityLevel || 'NORMAL',
+          hasTimeBonusClaim: Boolean(c.isHolidayWorkClaim || c.isOvertimeClaim),
+          timeBonusType: c.isHolidayWorkClaim ? 'HOLIDAY' : c.isOvertimeClaim ? 'OVERTIME' : null,
+          timeBonusApprovalStatus: c.isHolidayWorkClaim
+            ? c.holidayApprovalStatus || null
+            : c.overtimeApprovalStatus || null,
+          totalEarnedPointsForTask: Math.max(
+            0,
+            earnedPointsByTaskKey.get(`commitments:${c.id}`) || 0,
+          ),
+          evidencesCount: Array.isArray(c.evidences) ? c.evidences.length : 0,
+        });
+      }
+      for (const aw of rec.additionalWorks || []) {
+        if (!isSettledStatus(aw.weightApprovalStatus) && !isSettledStatus(aw.holidayApprovalStatus)) {
+          continue;
+        }
+        approvedTasks.push({
+          entityType: 'additional_works',
+          entityId: aw.id,
+          workDate: wd,
+          title: aw.taskText,
+          outcome: aw.outcome || null,
+          currentWeight: (aw.approvedWeight || aw.weight || WorkWeight.MEDIUM) as WorkWeight,
+          priorityLevel: aw.priorityLevel || 'NORMAL',
+          hasTimeBonusClaim: Boolean(aw.isHolidayWorkClaim || aw.isOvertimeClaim),
+          timeBonusType: aw.isHolidayWorkClaim ? 'HOLIDAY' : aw.isOvertimeClaim ? 'OVERTIME' : null,
+          timeBonusApprovalStatus: aw.isHolidayWorkClaim
+            ? aw.holidayApprovalStatus || null
+            : aw.overtimeApprovalStatus || null,
+          totalEarnedPointsForTask: Math.max(
+            0,
+            earnedPointsByTaskKey.get(`additional_works:${aw.id}`) || 0,
+          ),
+          evidencesCount: Array.isArray(aw.evidences) ? aw.evidences.length : 0,
+        });
+      }
+      for (const ot of rec.overtimeReports || []) {
+        if (!isSettledStatus(ot.weightApprovalStatus) && !isSettledStatus(ot.overtimeApprovalStatus)) {
+          continue;
+        }
+        approvedTasks.push({
+          entityType: 'overtime_reports',
+          entityId: ot.id,
+          workDate: wd,
+          title: ot.taskText,
+          outcome: ot.outcome || null,
+          currentWeight: (ot.approvedWeight || ot.weight || WorkWeight.MEDIUM) as WorkWeight,
+          priorityLevel: ot.priorityLevel || 'NORMAL',
+          hasTimeBonusClaim: ot.overtimeApprovalStatus !== 'NOT_REQUIRED',
+          timeBonusType: ot.overtimeApprovalStatus !== 'NOT_REQUIRED' ? 'OVERTIME' : null,
+          timeBonusApprovalStatus: ot.overtimeApprovalStatus || null,
+          totalEarnedPointsForTask: Math.max(
+            0,
+            earnedPointsByTaskKey.get(`overtime_reports:${ot.id}`) || 0,
+          ),
+          evidencesCount: Array.isArray(ot.evidences) ? ot.evidences.length : 0,
+        });
+      }
+    }
+
+    const reversibleEntries = allowedModes.includes('REVERSAL_WRONG_ENTRY')
+      ? (monthLedgerEntries || [])
+          .filter((le: any) => {
+            if (le.status !== PointLedgerStatus.APPROVED) return false;
+            if (le.sourceType === PointSourceType.CORRECTION_REVERSAL) return false;
+            if (reversedEntryIds.has(le.id)) return false;
+            if (scope.isHrga && !scope.isDirector) {
+              return le.sourceType === PointSourceType.PENALTY_NOSUB;
+            }
+            return true;
+          })
+          .map((le: any) => ({
+            entryId: le.id,
+            workDate: toIsoDateOnly(le.workDate),
+            sourceType: le.sourceType,
+            pointsDelta: Number(le.pointsDelta || 0),
+            reasonCategory: le.reasonCategory,
+            reasonNote: le.reasonNote,
+            projectCode: le.projectCode || null,
+            alreadyReversed: false,
+          }))
+      : [];
+
+    const effectiveLedProjects = scope.isDirector
+      ? Array.from(
+          new Map(
+            [...scope.ledProjects, ...(allProjects || [])].map((p: any) => [
+              p.projectCode,
+              { projectCode: p.projectCode, projectName: p.projectName || p.projectCode },
+            ]),
+          ).values(),
+        )
+      : scope.ledProjects.map((p) => ({
+          projectCode: p.projectCode,
+          projectName: p.projectName,
+        }));
+
+    return {
+      targetUser: {
+        userId: targetUserId,
+        fullName: targetOrg.user?.fullName || 'Karyawan',
+        jobTitle: targetOrg.jobTitle || 'Karyawan',
+        division: targetOrg.function || 'Engineering',
+        divisionLabel: formatCanonicalDivisionLabel(targetOrg.function || 'Engineering'),
+      },
+      periodMonth,
+      isPeriodClosed,
+      currentOpenPeriodMonth,
+      allowedModes,
+      roleMaxSingleBonus: this.resolveSingleBonusCap(scope, 'PERFORMANCE_SCALE_BONUS'),
+      pmMaxSingleBonus: this.resolveSingleBonusCap(scope, 'PROJECT_CONTRIBUTION'),
+      monthlyBonusBudget,
+      basePoints: pointCfg.basePoints,
+      priorityBonusLowMedium: Number(pointCfg.priorityBonusLowMedium ?? 5),
+      priorityBonusHighVeryHigh: Number(pointCfg.priorityBonusHighVeryHigh ?? 10),
+      overtimeBonusPoints: Number(pointCfg.overtimeBonusPoints ?? 5),
+      holidayWorkBonusPoints: Number(pointCfg.holidayWorkBonusPoints ?? 5),
+      approvedTasks,
+      hinderingBlockers,
+      reversibleEntries,
+      ledProjects: effectiveLedProjects,
+    };
+  }
+
+  /**
+   * Butir 2.14: Penyesuaian Poin Terikat Objek Nyata & Skala Performa Baku (4 Jenis / 6 Mode).
+   * - Jenis 1A (`TASK_WEIGHT_OR_CLAIM_REVISION`): revisi bobot/klaim waktu tugas yang sudah disetujui (selisih otomatis).
+   * - Jenis 1B (`TASK_QUALITY_ADJUSTMENT`): penyesuaian kualitas hasil pada tugas tertentu (kelipatan 5, potongan <= total poin tugas).
+   * - Jenis 2A (`PERFORMANCE_SCALE_BONUS`) & 2B (`PROJECT_CONTRIBUTION`): terkunci positif (+), skala baku kelipatan 5, batas akumulasi bulanan.
+   * - Jenis 3 (`BLOCKER_IMPACT_COMPENSATION`): terkunci positif (+), wajib tiket Blocker penghambat nyata, anti-dobel 1x/tiket/bulan.
+   * - Jenis 4 (`REVERSAL_WRONG_ENTRY`): pembatalan catatan poin keliru otomatis 1:1 (HRGA khusus PENALTY_NOSUB).
    */
   async createManualPointAdjustment(
     actorUserId: string,
@@ -714,15 +1253,7 @@ export class TeamPointsRecapService {
       });
     }
 
-    if (dto.pointsDelta === 0) {
-      throw new AppException({
-        code: ErrorCode.VALIDATION_FAILED,
-        message: 'Nilai penyesuaian poin tidak boleh 0.',
-        statusCode: HttpStatus.BAD_REQUEST,
-      });
-    }
-
-    const trimmedNote = dto.reasonNote.trim();
+    const trimmedNote = (dto.reasonNote || '').trim();
     if (trimmedNote.length < 15) {
       throw new AppException({
         code: ErrorCode.VALIDATION_FAILED,
@@ -731,14 +1262,47 @@ export class TeamPointsRecapService {
       });
     }
 
-    const scope = await this.resolveActorScope(actorUserId);
-    const absDelta = Math.abs(dto.pointsDelta);
+    const mode: PointAdjustmentMode =
+      dto.adjustmentMode ||
+      (dto.adjustmentType === 'PROJECT_CONTRIBUTION'
+        ? 'PROJECT_CONTRIBUTION'
+        : 'PERFORMANCE_SCALE_BONUS');
 
-    // HRGA tidak mengatur poin teknis tugas
-    if (scope.isHrga && !scope.isDirector) {
+    const scope = await this.resolveActorScope(actorUserId);
+    const todayStr = this.clockService.todayString('Asia/Jakarta');
+    const todayDate = new Date(todayStr);
+    const pointCfg = await this.targetCalculator.resolvePointPolicy(todayDate);
+    const effectiveStartDate = String(pointCfg?.pointsEffectiveStartDate || '2026-12-16');
+
+    const requestedWorkDate = (dto.workDate || todayStr).trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(requestedWorkDate)) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Tanggal kejadian harus berformat YYYY-MM-DD.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+    if (requestedWorkDate > todayStr) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Tanggal kejadian penyesuaian poin tidak boleh melebihi hari ini (tanggal masa depan ditolak).',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+    if (requestedWorkDate < effectiveStartDate && mode !== 'REVERSAL_WRONG_ENTRY') {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `Tanggal kejadian tidak boleh lebih awal dari tanggal mulai berlaku Sistem Poin (${effectiveStartDate}).`,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    // HRGA non-Direktur hanya diizinkan melakukan Jenis 4 (REVERSAL_WRONG_ENTRY) khusus PENALTY_NOSUB
+    if (scope.isHrga && !scope.isDirector && mode !== 'REVERSAL_WRONG_ENTRY') {
       throw new AppException({
         code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
-        message: 'HRGA bertugas mengawasi pola lintas divisi dan menengahi banding, bukan memberi penyesuaian poin teknis tugas.',
+        message:
+          'HRGA hanya dapat melakukan Pembatalan Pengurangan Kepatuhan (No Submission), bukan mengatur poin teknis tugas atau bonus performa.',
         statusCode: HttpStatus.FORBIDDEN,
       });
     }
@@ -747,8 +1311,8 @@ export class TeamPointsRecapService {
       ? await (this.prisma as any).organizationalAssignment.findFirst({
           where: {
             userId: dto.targetUserId,
-            effectiveDate: { lte: new Date(dto.workDate) },
-            OR: [{ endDate: null }, { endDate: { gte: new Date(dto.workDate) } }],
+            effectiveDate: { lte: new Date(requestedWorkDate) },
+            OR: [{ endDate: null }, { endDate: { gte: new Date(requestedWorkDate) } }],
           },
           orderBy: { effectiveDate: 'desc' },
           include: { user: { select: { id: true, fullName: true } } },
@@ -763,157 +1327,676 @@ export class TeamPointsRecapService {
       });
     }
 
-    let resolvedProjectCode: string | null = null;
-    if (dto.adjustmentType === 'PROJECT_CONTRIBUTION') {
-      if (!scope.canProjectAdjust) {
+    const targetFullName = targetOrg.user?.fullName || 'karyawan';
+    const targetPeriodMonth = requestedWorkDate.slice(0, 7);
+    const currentOpenPeriodMonth = todayStr.slice(0, 7);
+    const isTargetPeriodClosed = (this.prisma as any).monthlyPointClosing?.count
+      ? (await (this.prisma as any).monthlyPointClosing.count({
+          where: { periodMonth: targetPeriodMonth },
+        })) > 0
+      : false;
+
+    const now = this.clockService.now();
+    const inManagerScope = this.isTargetInManagerScope(scope, dto.targetUserId, targetOrg.function);
+
+    const assertMultipleOfFive = (val: number) => {
+      if (!Number.isInteger(val) || val === 0 || val % 5 !== 0) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Nilai skala penyesuaian poin wajib berupa kelipatan 5 (bukan 0).',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+    };
+
+    const sendAdjustmentAuditAndNotif = async (params: {
+      actionCode: string;
+      relatedEntityId: string;
+      pointsDelta: number;
+      titleLabel: string;
+      objectDetail: string;
+      workDateUsed: string;
+      extraAudit?: Record<string, any>;
+    }) => {
+      if ((this.prisma as any).auditLog?.create) {
+        await (this.prisma as any).auditLog.create({
+          data: {
+            actorUserId,
+            actionCode: params.actionCode,
+            relatedEntityType: 'point_ledger_entries',
+            relatedEntityId: params.relatedEntityId,
+            valueAfter: {
+              targetUserId: dto.targetUserId,
+              adjustmentMode: mode,
+              workDate: params.workDateUsed,
+              pointsDelta: params.pointsDelta,
+              objectDetail: params.objectDetail,
+              reasonNote: trimmedNote,
+              ...(params.extraAudit || {}),
+            },
+            ipAddress: auditMeta?.ipAddress || null,
+            userAgent: auditMeta?.userAgent || null,
+          },
+        });
+      }
+      if ((this.prisma as any).notification?.create) {
+        try {
+          const sign =
+            params.pointsDelta > 0 ? `+${params.pointsDelta}` : `${params.pointsDelta}`;
+          await (this.prisma as any).notification.create({
+            data: {
+              recipientUserId: dto.targetUserId,
+              triggerType: 'POINT_MANUAL_ADJUSTMENT_RECORDED',
+              channel: NotificationChannel.IN_APP_CENTER,
+              title: `${params.titleLabel} (${sign} Poin)`,
+              message: `Tercatat ${params.titleLabel} sebesar ${sign} poin. Dasar objek: ${params.objectDetail}. Alasan: "${trimmedNote}". Anda memiliki hak klarifikasi dalam 2 hari kerja melalui halaman Rapor Poin Saya.`,
+              actionUrl: '/points/me',
+              relatedEntityType: 'point_ledger_entries',
+              relatedEntityId: params.relatedEntityId,
+              status: NotificationStatus.SENT,
+              sentAt: now,
+            },
+          });
+        } catch {
+          // Jangan gagalkan respons utama
+        }
+      }
+    };
+
+    // ===== JENIS 1A: REVISI BOBOT / KLAIM WAKTU PADA TUGAS YANG SUDAH DISETUJUI =====
+    if (mode === 'TASK_WEIGHT_OR_CLAIM_REVISION') {
+      if (!scope.canManualAdjust || !inManagerScope) {
         throw new AppException({
           code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
-          message: 'Hanya Project Manager proyek aktif atau Direktur yang dapat memberikan Penyesuaian Kontribusi Proyek.',
+          message: 'Anda hanya dapat merevisi bobot/klaim tugas milik bawahan atau anggota divisi Anda.',
           statusCode: HttpStatus.FORBIDDEN,
         });
       }
-      const reqProj = (dto.projectCode || '').trim();
-      if (!reqProj) {
+      if (!dto.sourceEntityType || !dto.sourceEntityId) {
         throw new AppException({
           code: ErrorCode.VALIDATION_FAILED,
-          message: 'Kode proyek wajib dipilih untuk Penyesuaian Kontribusi Proyek.',
+          message: 'Wajib memilih 1 tugas nyata yang akan direvisi bobot atau klaim waktunya.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      if (!dto.revisedWeight && !dto.timeBonusDecision) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Pilih minimal satu perubahan (Bobot Baru atau Keputusan Klaim Lembur/Tanggal Merah).',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
+      const taskObj = await this.loadOwnedTaskForAdjustment(
+        dto.targetUserId,
+        dto.sourceEntityType,
+        dto.sourceEntityId,
+      );
+
+      const recResult = await this.pointLedgerEngine.reconcilePostApprovalTaskRevision({
+        entityType: dto.sourceEntityType,
+        entityId: dto.sourceEntityId,
+        reviewerUserId: actorUserId,
+        revisedWeight: dto.revisedWeight,
+        timeBonusDecision: dto.timeBonusDecision,
+        reasonNote: trimmedNote,
+      });
+
+      await sendAdjustmentAuditAndNotif({
+        actionCode: 'POINT_TASK_REVISION_ADJUSTED',
+        relatedEntityId: dto.sourceEntityId,
+        pointsDelta: recResult.netDelta,
+        titleLabel: 'Revisi Bobot / Klaim Tugas',
+        objectDetail: `Tugas "${taskObj.title.slice(0, 100)}" (${taskObj.workDate})`,
+        workDateUsed: taskObj.workDate,
+        extraAudit: {
+          sourceEntityType: dto.sourceEntityType,
+          sourceEntityId: dto.sourceEntityId,
+          revisedWeight: dto.revisedWeight || null,
+          timeBonusDecision: dto.timeBonusDecision || null,
+          beforeNet: recResult.beforeNet,
+          afterNet: recResult.afterNet,
+        },
+      });
+
+      const sign = recResult.netDelta >= 0 ? `+${recResult.netDelta}` : `${recResult.netDelta}`;
+      return {
+        adjustmentMode: mode,
+        reconciliation: recResult,
+        message: `Revisi bobot/klaim tugas "${taskObj.title.slice(0, 80)}" untuk ${targetFullName} berhasil dicatat (selisih ${sign} poin).`,
+      };
+    }
+
+    // ===== JENIS 1B: PENYESUAIAN KUALITAS HASIL PADA TUGAS TERTENTU =====
+    if (mode === 'TASK_QUALITY_ADJUSTMENT') {
+      if (!scope.canManualAdjust || !inManagerScope) {
+        throw new AppException({
+          code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+          message: 'Anda hanya dapat menyesuaikan kualitas hasil tugas milik bawahan atau anggota divisi Anda.',
+          statusCode: HttpStatus.FORBIDDEN,
+        });
+      }
+      if (!dto.sourceEntityType || !dto.sourceEntityId) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Wajib memilih 1 tugas nyata yang akan disesuaikan kualitas hasilnya.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      const delta = Number(dto.pointsDelta ?? 0);
+      assertMultipleOfFive(delta);
+      if (delta > 15) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Penambahan kualitas hasil pada 1 tugas maksimal +15 poin (+5 / +10 / +15).',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
+      const taskObj = await this.loadOwnedTaskForAdjustment(
+        dto.targetUserId,
+        dto.sourceEntityType,
+        dto.sourceEntityId,
+      );
+
+      if (delta < 0) {
+        const taskEntries = (this.prisma as any).pointLedgerEntry?.findMany
+          ? await (this.prisma as any).pointLedgerEntry.findMany({
+              where: {
+                userId: dto.targetUserId,
+                sourceEntityType: dto.sourceEntityType,
+                sourceEntityId: dto.sourceEntityId,
+                status: PointLedgerStatus.APPROVED,
+              },
+              select: { pointsDelta: true },
+            })
+          : [];
+        const earnedForTask = Math.max(
+          0,
+          (taskEntries || []).reduce((acc: number, e: any) => acc + Number(e?.pointsDelta || 0), 0),
+        );
+        if (Math.abs(delta) > earnedForTask) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: `Pengurangan kualitas tugas (${delta} poin) tidak boleh melebihi total poin yang diterima dari tugas tersebut (${earnedForTask} poin).`,
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+      }
+
+      const taskMonth = taskObj.workDate.slice(0, 7);
+      const taskMonthClosed = (this.prisma as any).monthlyPointClosing?.count
+        ? (await (this.prisma as any).monthlyPointClosing.count({
+            where: { periodMonth: taskMonth },
+          })) > 0
+        : false;
+
+      const entry = await this.pointLedgerEngine.recordLedgerEntryIdempotent(this.prisma, {
+        userId: dto.targetUserId,
+        workDateStr: taskMonthClosed ? todayStr : taskObj.workDate,
+        ...(taskMonthClosed ? { periodMonthOverride: currentOpenPeriodMonth } : {}),
+        sourceType: PointSourceType.MANUAL_ADJUSTMENT,
+        sourceEntityType: dto.sourceEntityType,
+        sourceEntityId: dto.sourceEntityId,
+        idempotencyKey: `task-quality:${actorUserId}:${dto.sourceEntityId}:${now.getTime()}`,
+        pointsDelta: delta,
+        status: PointLedgerStatus.APPROVED,
+        projectCode: taskObj.projectCode || null,
+        reasonCategory: 'TASK_QUALITY_ADJUSTMENT',
+        reasonNote: `Penyesuaian Kualitas Tugas "${taskObj.title.slice(0, 100)}" (${taskObj.workDate}${taskMonthClosed ? ' · dicatat pada bulan berjalan pasca-Tutup Buku' : ''}): ${trimmedNote}`,
+        actorUserId,
+        approvedByUserId: actorUserId,
+        approvedAt: now,
+      });
+
+      await sendAdjustmentAuditAndNotif({
+        actionCode: 'POINT_TASK_QUALITY_ADJUSTED',
+        relatedEntityId: entry?.id || dto.sourceEntityId,
+        pointsDelta: delta,
+        titleLabel: 'Penyesuaian Kualitas Hasil Tugas',
+        objectDetail: `Tugas "${taskObj.title.slice(0, 100)}" (${taskObj.workDate})`,
+        workDateUsed: taskObj.workDate,
+        extraAudit: {
+          sourceEntityType: dto.sourceEntityType,
+          sourceEntityId: dto.sourceEntityId,
+        },
+      });
+
+      return {
+        adjustmentMode: mode,
+        entry,
+        message: `Penyesuaian kualitas tugas (${delta > 0 ? '+' : ''}${delta} poin) untuk ${targetFullName} berhasil dicatat permanen.`,
+      };
+    }
+
+    // ===== JENIS 2A & 2B: SKALA PERFORMA & KONTRIBUSI PROYEK (TERKUNCI POSITIF +) =====
+    if (mode === 'PERFORMANCE_SCALE_BONUS' || mode === 'PROJECT_CONTRIBUTION') {
+      if (isTargetPeriodClosed) {
+        throw new AppException({
+          code: ErrorCode.RESOURCE_CONFLICT,
+          message: `Periode ${targetPeriodMonth} sudah dikunci (Tutup Buku). Penambahan poin skala performa / kontribusi proyek tidak dapat ditambahkan mundur ke bulan terkunci.`,
+          statusCode: HttpStatus.CONFLICT,
+        });
+      }
+      const delta = Number(dto.pointsDelta ?? 0);
+      if (delta <= 0) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Penambahan poin Skala Performa dan Kontribusi Proyek terkunci bernilai positif (+). Pengurangan poin hanya melalui revisi kualitas tugas nyata, pembatalan catatan keliru, atau pelanggaran resmi.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      assertMultipleOfFive(delta);
+
+      let resolvedProjectCode: string | null = (dto.projectCode || '').trim() || null;
+      if (mode === 'PROJECT_CONTRIBUTION') {
+        if (!scope.canProjectAdjust) {
+          throw new AppException({
+            code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+            message:
+              'Hanya Project Manager proyek aktif atau Direktur yang dapat memberikan Apresiasi Kontribusi Proyek.',
+            statusCode: HttpStatus.FORBIDDEN,
+          });
+        }
+        if (!resolvedProjectCode) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Kode proyek aktif wajib dipilih untuk Apresiasi Kontribusi Proyek.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        if (
+          !scope.isDirector &&
+          !scope.ledProjects.some((p) => p.projectCode === resolvedProjectCode)
+        ) {
+          throw new AppException({
+            code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+            message:
+              'Anda hanya dapat memberikan apresiasi kontribusi untuk proyek aktif yang Anda pimpin.',
+            statusCode: HttpStatus.FORBIDDEN,
+          });
+        }
+      } else {
+        if (!scope.canManualAdjust || !inManagerScope) {
+          throw new AppException({
+            code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+            message:
+              'Anda hanya dapat memberikan penambahan poin skala performa kepada bawahan atau anggota divisi Anda sendiri.',
+            statusCode: HttpStatus.FORBIDDEN,
+          });
+        }
+      }
+
+      const singleCap = this.resolveSingleBonusCap(scope, mode);
+      if (singleCap !== null && delta > singleCap) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Batas maksimal 1 kali pemberian untuk peran Anda adalah +${singleCap} poin. Nilai di atas batas memerlukan wewenang lebih tinggi.`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
+      const budget = await this.computeMonthlyBonusBudget(
+        scope,
+        dto.targetUserId,
+        targetPeriodMonth,
+        pointCfg,
+      );
+      if (budget.cap !== null && budget.usedThisMonth + delta > budget.cap) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Melebihi batas akumulasi bulanan (+${budget.cap} poin/bulan untuk karyawan ini). Terpakai: +${budget.usedThisMonth} poin, tersisa: +${budget.remaining} poin.`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
+      const sourceType =
+        mode === 'PROJECT_CONTRIBUTION'
+          ? PointSourceType.PROJECT_CONTRIBUTION
+          : PointSourceType.MANUAL_ADJUSTMENT;
+      const sourceEntityType =
+        mode === 'PROJECT_CONTRIBUTION' || resolvedProjectCode
+          ? 'projects'
+          : 'performance_reviews';
+      const reasonCategory =
+        mode === 'PROJECT_CONTRIBUTION' ? 'PROJECT_CONTRIBUTION' : 'PERFORMANCE_SCALE_BONUS';
+
+      const entry = await this.pointLedgerEngine.recordLedgerEntryIdempotent(this.prisma, {
+        userId: dto.targetUserId,
+        workDateStr: requestedWorkDate,
+        sourceType,
+        sourceEntityType,
+        sourceEntityId: dto.targetUserId,
+        idempotencyKey: `scale-bonus:${mode}:${actorUserId}:${dto.targetUserId}:${now.getTime()}`,
+        pointsDelta: delta,
+        status: PointLedgerStatus.APPROVED,
+        projectCode: resolvedProjectCode,
+        reasonCategory,
+        reasonNote: trimmedNote,
+        actorUserId,
+        approvedByUserId: actorUserId,
+        approvedAt: now,
+      });
+
+      await sendAdjustmentAuditAndNotif({
+        actionCode:
+          mode === 'PROJECT_CONTRIBUTION'
+            ? 'POINT_PROJECT_CONTRIBUTION_ADJUSTED'
+            : 'POINT_PERFORMANCE_SCALE_ADJUSTED',
+        relatedEntityId: entry?.id || dto.targetUserId,
+        pointsDelta: delta,
+        titleLabel:
+          mode === 'PROJECT_CONTRIBUTION'
+            ? `Apresiasi Kontribusi Proyek ${resolvedProjectCode}`
+            : 'Penambahan Poin Skala Performa',
+        objectDetail:
+          mode === 'PROJECT_CONTRIBUTION'
+            ? `Proyek Aktif ${resolvedProjectCode}`
+            : resolvedProjectCode
+              ? `Evaluasi Performa (Proyek ${resolvedProjectCode})`
+              : `Evaluasi Performa Bulan ${targetPeriodMonth}`,
+        workDateUsed: requestedWorkDate,
+        extraAudit: { projectCode: resolvedProjectCode },
+      });
+
+      return {
+        adjustmentMode: mode,
+        entry,
+        message: `Penyesuaian poin (+${delta} poin) untuk ${targetFullName} berhasil dicatat permanen.`,
+      };
+    }
+
+    // ===== JENIS 3: KOMPENSASI HAMBATAN BLOCKER DI LUAR KENDALI (TERKUNCI +, ANTI-DOBEL) =====
+    if (mode === 'BLOCKER_IMPACT_COMPENSATION') {
+      if (!scope.canManualAdjust || !inManagerScope) {
+        throw new AppException({
+          code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+          message:
+            'Anda hanya dapat memberikan kompensasi hambatan Blocker kepada bawahan atau anggota divisi Anda sendiri.',
+          statusCode: HttpStatus.FORBIDDEN,
+        });
+      }
+      if (isTargetPeriodClosed) {
+        throw new AppException({
+          code: ErrorCode.RESOURCE_CONFLICT,
+          message: `Periode ${targetPeriodMonth} sudah dikunci (Tutup Buku). Kompensasi hambatan Blocker tidak dapat ditambahkan mundur ke bulan terkunci.`,
+          statusCode: HttpStatus.CONFLICT,
+        });
+      }
+      const delta = Number(dto.pointsDelta ?? 0);
+      if (delta <= 0) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Kompensasi hambatan Blocker terkunci bernilai positif (+).',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      assertMultipleOfFive(delta);
+
+      const singleCap = this.resolveSingleBonusCap(scope, mode);
+      if (singleCap !== null && delta > singleCap) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Batas maksimal 1 kali kompensasi Blocker untuk peran Anda adalah +${singleCap} poin.`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
+      const blockerId = (dto.blockerId || '').trim();
+      if (!blockerId) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Wajib memilih 1 tiket Blocker nyata yang menahan pekerjaan karyawan bulan ini.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
+      const hinderingList = await this.loadHinderingBlockersForUserMonth(
+        dto.targetUserId,
+        targetPeriodMonth,
+      );
+      const matchedBlocker = hinderingList.find((b) => b.blockerId === blockerId);
+      if (!matchedBlocker) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Tiket Blocker yang dipilih tidak tercatat sebagai penghambat tugas karyawan tersebut pada bulan ini.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      if (matchedBlocker.alreadyCompensated) {
+        throw new AppException({
+          code: ErrorCode.RESOURCE_CONFLICT,
+          message: `Tiket ${matchedBlocker.blockerCode} sudah pernah dikompensasi untuk ${targetFullName} pada bulan ${targetPeriodMonth} (maks. 1x per tiket per bulan).`,
+          statusCode: HttpStatus.CONFLICT,
+        });
+      }
+
+      const budget = await this.computeMonthlyBonusBudget(
+        scope,
+        dto.targetUserId,
+        targetPeriodMonth,
+        pointCfg,
+      );
+      if (budget.cap !== null && budget.usedThisMonth + delta > budget.cap) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `Melebihi batas akumulasi bulanan (+${budget.cap} poin/bulan untuk karyawan ini). Terpakai: +${budget.usedThisMonth} poin, tersisa: +${budget.remaining} poin.`,
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
+      const entry = await this.pointLedgerEngine.recordLedgerEntryIdempotent(this.prisma, {
+        userId: dto.targetUserId,
+        workDateStr: requestedWorkDate,
+        sourceType: PointSourceType.MANUAL_ADJUSTMENT,
+        sourceEntityType: 'blocker_tickets',
+        sourceEntityId: blockerId,
+        idempotencyKey: `blocker-comp:${dto.targetUserId}:${blockerId}:${targetPeriodMonth}`,
+        pointsDelta: delta,
+        status: PointLedgerStatus.APPROVED,
+        projectCode: null,
+        reasonCategory: 'BLOCKER_IMPACT_COMPENSATION',
+        reasonNote: `Kompensasi Hambatan ${matchedBlocker.blockerCode} ("${matchedBlocker.title.slice(0, 80)}"): ${trimmedNote}`,
+        actorUserId,
+        approvedByUserId: actorUserId,
+        approvedAt: now,
+      });
+
+      await sendAdjustmentAuditAndNotif({
+        actionCode: 'POINT_BLOCKER_COMPENSATION_ADJUSTED',
+        relatedEntityId: entry?.id || blockerId,
+        pointsDelta: delta,
+        titleLabel: `Kompensasi Hambatan ${matchedBlocker.blockerCode}`,
+        objectDetail: `Tiket Blocker ${matchedBlocker.blockerCode} — ${matchedBlocker.title}`,
+        workDateUsed: requestedWorkDate,
+        extraAudit: { blockerId, blockerCode: matchedBlocker.blockerCode },
+      });
+
+      return {
+        adjustmentMode: mode,
+        entry,
+        message: `Kompensasi hambatan ${matchedBlocker.blockerCode} (+${delta} poin) untuk ${targetFullName} berhasil dicatat permanen.`,
+      };
+    }
+
+    // ===== JENIS 4: PEMBATALAN CATATAN POIN / PENGURANGAN YANG KELIRU (OTOMATIS 1:1) =====
+    if (mode === 'REVERSAL_WRONG_ENTRY') {
+      const canReverseAny =
+        scope.isDirector || (scope.isHead && scope.functionName === targetOrg.function);
+      const canReverseComplianceOnly = scope.isHrga && !scope.isDirector;
+      if (!canReverseAny && !canReverseComplianceOnly) {
+        throw new AppException({
+          code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+          message:
+            'Pembatalan catatan poin hanya dapat dilakukan oleh Head Divisi, Direktur, atau HRGA (khusus pengurangan kepatuhan No Submission).',
+          statusCode: HttpStatus.FORBIDDEN,
+        });
+      }
+
+      const targetEntryId = (dto.targetLedgerEntryId || '').trim();
+      if (!targetEntryId) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Wajib memilih 1 catatan poin nyata yang akan dibatalkan.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+
+      const targetEntry = (this.prisma as any).pointLedgerEntry?.findUnique
+        ? await (this.prisma as any).pointLedgerEntry.findUnique({
+            where: { id: targetEntryId },
+          })
+        : null;
+      if (!targetEntry || targetEntry.userId !== dto.targetUserId) {
+        throw new AppException({
+          code: ErrorCode.RESOURCE_NOT_FOUND,
+          message: 'Catatan poin yang dipilih tidak ditemukan pada akun karyawan ini.',
+          statusCode: HttpStatus.NOT_FOUND,
+        });
+      }
+      if (targetEntry.status !== PointLedgerStatus.APPROVED) {
+        throw new AppException({
+          code: ErrorCode.RESOURCE_CONFLICT,
+          message: 'Catatan poin ini sudah tidak berstatus disetujui atau sudah pernah dibatalkan sebelumnya.',
+          statusCode: HttpStatus.CONFLICT,
+        });
+      }
+      if (targetEntry.sourceType === PointSourceType.CORRECTION_REVERSAL) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Entri pembatalan/koreksi tidak dapat dibatalkan ulang secara berantai.',
           statusCode: HttpStatus.BAD_REQUEST,
         });
       }
       if (
-        !scope.isDirector &&
-        !scope.ledProjects.some((p) => p.projectCode === reqProj)
+        canReverseComplianceOnly &&
+        targetEntry.sourceType !== PointSourceType.PENALTY_NOSUB
       ) {
         throw new AppException({
           code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
-          message: 'Anda hanya dapat memberikan penyesuaian kontribusi untuk proyek aktif yang Anda pimpin.',
+          message:
+            'HRGA hanya berwenang membatalkan pengurangan kepatuhan (No Submission / Tidak Mengisi Laporan), bukan catatan poin teknis tugas.',
           statusCode: HttpStatus.FORBIDDEN,
         });
       }
-      if (!scope.isDirector && absDelta > scope.maxProjectLimit) {
-        throw new AppException({
-          code: ErrorCode.VALIDATION_FAILED,
-          message: `Batas penyesuaian kontribusi proyek oleh Project Manager maksimal ±${scope.maxProjectLimit} poin.`,
-          statusCode: HttpStatus.BAD_REQUEST,
+
+      // Cek anti-pembatalan ganda (termasuk pasca-Tutup Buku)
+      if ((this.prisma as any).pointLedgerEntry?.findFirst) {
+        const dupRev = await (this.prisma as any).pointLedgerEntry.findFirst({
+          where: {
+            reversedEntryId: targetEntry.id,
+            status: PointLedgerStatus.APPROVED,
+          },
+          select: { id: true },
         });
+        if (dupRev) {
+          throw new AppException({
+            code: ErrorCode.RESOURCE_CONFLICT,
+            message: 'Catatan poin ini sudah pernah dibatalkan sebelumnya (anti-pembatalan ganda).',
+            statusCode: HttpStatus.CONFLICT,
+          });
+        }
       }
-      resolvedProjectCode = reqProj;
-    } else {
-      // MANUAL_ADJUSTMENT
-      if (!scope.canManualAdjust) {
-        throw new AppException({
-          code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
-          message: 'Anda tidak memiliki wewenang memberikan Penyesuaian Poin Manual.',
-          statusCode: HttpStatus.FORBIDDEN,
-        });
-      }
-      const inManagerScope =
-        scope.isDirector ||
-        (scope.isHead && scope.functionName === targetOrg.function) ||
-        scope.directSubordinateIds.has(dto.targetUserId);
-      if (!inManagerScope) {
-        throw new AppException({
-          code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
-          message: 'Anda hanya dapat memberi penyesuaian manual kepada bawahan atau anggota divisi Anda sendiri.',
-          statusCode: HttpStatus.FORBIDDEN,
-        });
-      }
-      if (scope.maxManualLimit !== null && absDelta > scope.maxManualLimit) {
-        throw new AppException({
-          code: ErrorCode.VALIDATION_FAILED,
-          message: `Batas penyesuaian manual atasan/Head maksimal ±${scope.maxManualLimit} poin. Nilai di atas batas memerlukan wewenang Direktur.`,
-          statusCode: HttpStatus.BAD_REQUEST,
-        });
-      }
+
+      const reversalDelta = -Number(targetEntry.pointsDelta || 0);
+      const revResult = await this.pointLedgerEngine.reverseLedgerEntrySafely(
+        this.prisma,
+        targetEntry,
+        actorUserId,
+        'REVERSAL_WRONG_ENTRY',
+        trimmedNote,
+      );
+
+      await sendAdjustmentAuditAndNotif({
+        actionCode: 'POINT_ENTRY_REVERSED',
+        relatedEntityId: revResult?.id || targetEntry.id,
+        pointsDelta: reversalDelta,
+        titleLabel: 'Pembatalan Catatan Poin Keliru',
+        objectDetail: `Catatan poin tanggal ${toIsoDateOnly(targetEntry.workDate)} (${targetEntry.pointsDelta > 0 ? '+' : ''}${targetEntry.pointsDelta} poin: "${String(targetEntry.reasonNote || '').slice(0, 90)}")`,
+        workDateUsed: toIsoDateOnly(targetEntry.workDate),
+        extraAudit: { reversedEntryId: targetEntry.id },
+      });
+
+      return {
+        adjustmentMode: mode,
+        entry: revResult,
+        reversalDelta,
+        message: `Catatan poin berhasil dibatalkan (selisih otomatis ${reversalDelta > 0 ? '+' : ''}${reversalDelta} poin) untuk ${targetFullName}.`,
+      };
     }
 
-    const now = this.clockService.now();
-    const sourceType =
-      dto.adjustmentType === 'PROJECT_CONTRIBUTION'
-        ? PointSourceType.PROJECT_CONTRIBUTION
-        : PointSourceType.MANUAL_ADJUSTMENT;
-
-    const entry = await this.pointLedgerEngine.recordLedgerEntryIdempotent(this.prisma, {
-      userId: dto.targetUserId,
-      workDateStr: dto.workDate,
-      sourceType,
-      sourceEntityType: 'users',
-      sourceEntityId: dto.targetUserId,
-      idempotencyKey: `manual-adj:${actorUserId}:${dto.targetUserId}:${now.getTime()}`,
-      pointsDelta: dto.pointsDelta,
-      status: PointLedgerStatus.APPROVED,
-      projectCode: resolvedProjectCode,
-      reasonCategory: dto.reasonCategory.trim().toUpperCase(),
-      reasonNote: trimmedNote,
-      actorUserId,
-      approvedByUserId: actorUserId,
-      approvedAt: now,
+    throw new AppException({
+      code: ErrorCode.VALIDATION_FAILED,
+      message: 'Jenis tujuan penyesuaian poin tidak dikenali.',
+      statusCode: HttpStatus.BAD_REQUEST,
     });
+  }
 
-    if ((this.prisma as any).auditLog?.create) {
-      await (this.prisma as any).auditLog.create({
-        data: {
-          actorUserId,
-          actionCode:
-            dto.adjustmentType === 'PROJECT_CONTRIBUTION'
-              ? 'POINT_PROJECT_CONTRIBUTION_ADJUSTED'
-              : 'POINT_MANUAL_ADJUSTED',
-          relatedEntityType: 'point_ledger_entries',
-          relatedEntityId: entry?.id || dto.targetUserId,
-          valueAfter: {
-            targetUserId: dto.targetUserId,
-            workDate: dto.workDate,
-            pointsDelta: dto.pointsDelta,
-            projectCode: resolvedProjectCode,
-            reasonCategory: dto.reasonCategory.trim(),
-            reasonNote: trimmedNote,
-          },
-          ipAddress: auditMeta?.ipAddress || null,
-          userAgent: auditMeta?.userAgent || null,
-        },
+  private async loadOwnedTaskForAdjustment(
+    targetUserId: string,
+    entityType: 'commitments' | 'additional_works' | 'overtime_reports',
+    entityId: string,
+  ): Promise<{ title: string; workDate: string; projectCode: string | null }> {
+    if (entityType === 'commitments') {
+      const c = (this.prisma as any).commitment?.findUnique
+        ? await (this.prisma as any).commitment.findUnique({
+            where: { id: entityId },
+            include: { dailyRecord: { select: { userId: true, workDate: true, orgContextSnapshot: true } } },
+          })
+        : null;
+      if (!c || c.dailyRecord?.userId !== targetUserId) {
+        throw new AppException({
+          code: ErrorCode.RESOURCE_NOT_FOUND,
+          message: 'Komitmen Pagi target tidak ditemukan pada akun karyawan ini.',
+          statusCode: HttpStatus.NOT_FOUND,
+        });
+      }
+      const cMeta = (c.dailyRecord?.orgContextSnapshot as any)?.commitmentMeta?.[String(c.sequenceNo)] || {};
+      return {
+        title: c.taskText || 'Komitmen Pagi',
+        workDate: toIsoDateOnly(c.dailyRecord.workDate),
+        projectCode: cMeta.projectCode || null,
+      };
+    }
+    if (entityType === 'additional_works') {
+      const aw = (this.prisma as any).additionalWork?.findUnique
+        ? await (this.prisma as any).additionalWork.findUnique({
+            where: { id: entityId },
+            include: { dailyRecord: { select: { userId: true, workDate: true, orgContextSnapshot: true } } },
+          })
+        : null;
+      if (!aw || aw.dailyRecord?.userId !== targetUserId) {
+        throw new AppException({
+          code: ErrorCode.RESOURCE_NOT_FOUND,
+          message: 'Pekerjaan Tambahan target tidak ditemukan pada akun karyawan ini.',
+          statusCode: HttpStatus.NOT_FOUND,
+        });
+      }
+      const awMeta = (aw.dailyRecord?.orgContextSnapshot as any)?.additionalWorkMeta?.[String(aw.id)] || {};
+      return {
+        title: aw.taskText || 'Pekerjaan Tambahan',
+        workDate: toIsoDateOnly(aw.dailyRecord.workDate),
+        projectCode: awMeta.projectCode || null,
+      };
+    }
+    const ot = (this.prisma as any).overtimeReport?.findUnique
+      ? await (this.prisma as any).overtimeReport.findUnique({
+          where: { id: entityId },
+        })
+      : null;
+    if (!ot || ot.userId !== targetUserId) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Laporan Lembur target tidak ditemukan pada akun karyawan ini.',
+        statusCode: HttpStatus.NOT_FOUND,
       });
     }
-
-    if ((this.prisma as any).notification?.create) {
-      try {
-        const sign = dto.pointsDelta > 0 ? `+${dto.pointsDelta}` : `${dto.pointsDelta}`;
-        const label =
-          dto.adjustmentType === 'PROJECT_CONTRIBUTION'
-            ? `Penyesuaian Kontribusi Proyek ${resolvedProjectCode}`
-            : 'Penyesuaian Poin Manual Atasan';
-        const MANUAL_ADJUSTMENT_CATEGORY_LABELS: Record<string, string> = {
-          SPECIAL_CONTRIBUTION: 'Kontribusi Khusus / Inisiatif Tambahan',
-          PROJECT_DELIVERY_BONUS: 'Kontribusi Penting Proyek',
-          QUALITY_REWORK_CORRECTION: 'Koreksi Kualitas Hasil Kerja',
-          BLOCKER_IMPACT_COMPENSATION: 'Kompensasi Hambatan Blocker di Luar Kendali',
-          DATA_CORRECTION: 'Penyesuaian Koreksi Data Poin',
-          OTHER_OFFICIAL_NOTE: 'Pertimbangan Resmi Pimpinan Lainnya',
-        };
-        const categoryKey = dto.reasonCategory.trim().toUpperCase();
-        const categoryLabel =
-          MANUAL_ADJUSTMENT_CATEGORY_LABELS[categoryKey] || dto.reasonCategory.trim();
-        await (this.prisma as any).notification.create({
-          data: {
-            recipientUserId: dto.targetUserId,
-            triggerType: 'POINT_MANUAL_ADJUSTMENT_RECORDED',
-            channel: NotificationChannel.IN_APP_CENTER,
-            title: `${label} (${sign} Poin)`,
-            message: `Tercatat ${label} sebesar ${sign} poin untuk tanggal ${dto.workDate}. Kategori: ${categoryLabel}. Alasan: "${trimmedNote}". Anda memiliki hak klarifikasi dalam 2 hari kerja melalui halaman Rapor Poin Saya.`,
-            actionUrl: '/points/me',
-            relatedEntityType: 'point_ledger_entries',
-            relatedEntityId: entry?.id || null,
-            status: NotificationStatus.SENT,
-            sentAt: now,
-          },
-        });
-      } catch {
-        // Jangan gagalkan respons utama
-      }
-    }
-
     return {
-      entry,
-      message: `Penyesuaian poin (${dto.pointsDelta > 0 ? '+' : ''}${dto.pointsDelta} poin) untuk ${targetOrg.user?.fullName || 'karyawan'} berhasil dicatat permanen.`,
+      title: ot.taskText || 'Laporan Lembur',
+      workDate: toIsoDateOnly(ot.workDate),
+      projectCode: ot.projectCode || null,
     };
   }
 

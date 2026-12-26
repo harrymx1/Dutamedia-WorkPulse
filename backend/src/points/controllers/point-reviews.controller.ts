@@ -43,6 +43,20 @@ export class PointReviewsController {
     });
   }
 
+  @Get(['points/reviews/reviewed', 'api/points/reviews/reviewed'])
+  async getReviewedDailyCards(
+    @Req() req: any,
+    @Query('periodMonth') periodMonth?: string,
+    @Query('division') division?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.reviewsService.getReviewedDailyCards(req.user.id, {
+      periodMonth,
+      division,
+      search,
+    });
+  }
+
   @Post([
     'points/reviews/tasks/:entityType/:entityId/decision',
     'api/points/reviews/tasks/:entityType/:entityId/decision',

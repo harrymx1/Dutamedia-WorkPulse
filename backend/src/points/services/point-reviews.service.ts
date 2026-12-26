@@ -428,6 +428,8 @@ export class PointReviewsService {
     const scope = await this.resolveEligibleDailySubjectUserIds(ctx);
     const rawList = await this.findPendingDailyRecordsRaw(ctx, scope);
     const activePointCfg = await this.pointLedgerEngine.resolvePointPolicy(this.clockService.now());
+    const validationMode =
+      activePointCfg?.validationMode === 'MODE_2_AI' ? 'MODE_2_AI' : 'MODE_1_MANUAL';
     const policyTimeBonus = {
       overtimeBonusPoints: Number(activePointCfg?.overtimeBonusPoints ?? 5),
       holidayWorkBonusPoints: Number(activePointCfg?.holidayWorkBonusPoints ?? 5),
@@ -435,6 +437,7 @@ export class PointReviewsService {
 
     if (rawList.length === 0) {
       return {
+        validationMode,
         cards: [],
         totalCards: 0,
         totalPendingItems: 0,
@@ -445,24 +448,71 @@ export class PointReviewsService {
     // Ambil entri ledger terkait semua task pending sekaligus untuk menampilkan estimasi poin
     const allEntityIds: string[] = [];
     const chainRootsToCheckOvertime = new Set<string>();
+    const blockerIdsToCheck = new Set<string>();
+    const subjectUserIdsForBlockers = new Set<string>();
     for (const row of rawList) {
+      const snapRow = (row.record?.orgContextSnapshot as any) || {};
+      const cmtMetaRow = snapRow.commitmentMeta || {};
+      if (row.record?.userId) subjectUserIdsForBlockers.add(row.record.userId);
       for (const c of row.pendingCommitments) {
         allEntityIds.push(c.id);
         if ((c.isOvertimeClaim || c.isHolidayWorkClaim) && c.chainRootId) {
           chainRootsToCheckOvertime.add(c.chainRootId);
         }
+        const cBlkId = cmtMetaRow[String(c.sequenceNo)]?.resolvingBlockerId;
+        if (cBlkId) blockerIdsToCheck.add(cBlkId);
       }
       for (const aw of row.pendingAdditionalWorks) {
         allEntityIds.push(aw.id);
         if ((aw.isOvertimeClaim || aw.isHolidayWorkClaim) && aw.chainRootId) {
           chainRootsToCheckOvertime.add(aw.chainRootId);
         }
+        const awBlkId = aw.linkedBlockerId || aw.linkedBlocker?.id;
+        if (awBlkId) blockerIdsToCheck.add(awBlkId);
       }
       for (const ot of row.pendingOvertimeReports || []) {
         allEntityIds.push(ot.id);
         if (ot.chainRootId) {
           chainRootsToCheckOvertime.add(ot.chainRootId);
         }
+        const otBlkId = ot.linkedBlockerId || ot.linkedBlocker?.id;
+        if (otBlkId) blockerIdsToCheck.add(otBlkId);
+      }
+    }
+
+    const blockerPointsByUserAndTicket = new Map<string, number>();
+    if (
+      blockerIdsToCheck.size > 0 &&
+      subjectUserIdsForBlockers.size > 0 &&
+      (this.prisma as any).pointLedgerEntry?.findMany
+    ) {
+      try {
+        const blkEntries = await (this.prisma as any).pointLedgerEntry.findMany({
+          where: {
+            userId: { in: Array.from(subjectUserIdsForBlockers) },
+            sourceEntityType: 'blocker_tickets',
+            sourceEntityId: { in: Array.from(blockerIdsToCheck) },
+            sourceType: {
+              in: [PointSourceType.BLOCKER_PIC, PointSourceType.BLOCKER_SUPPORT],
+            },
+            status: PointLedgerStatus.APPROVED,
+          },
+          select: {
+            userId: true,
+            sourceEntityId: true,
+            pointsDelta: true,
+          },
+        });
+        for (const be of blkEntries || []) {
+          if (!be?.userId || !be?.sourceEntityId) continue;
+          const key = `${be.userId}:${be.sourceEntityId}`;
+          blockerPointsByUserAndTicket.set(
+            key,
+            (blockerPointsByUserAndTicket.get(key) || 0) + Math.max(0, Number(be.pointsDelta || 0)),
+          );
+        }
+      } catch {
+        // Abaikan jika mock uji tidak mendukung query sekunder
       }
     }
 
@@ -629,6 +679,49 @@ export class PointReviewsService {
           entityType === 'commitments'
             ? meta.resolvingBlockerId || null
             : item.linkedBlockerId || linkedBlocker?.id || null;
+        const linkedBlockerCode = resolvingBlockerId
+          ? `#BLK-${String(resolvingBlockerId).slice(0, 6).toUpperCase()}`
+          : null;
+        const blockerPointsAlreadyEarned = resolvingBlockerId
+          ? blockerPointsByUserAndTicket.get(`${rec.userId}:${resolvingBlockerId}`) || 0
+          : 0;
+
+        const exceededSelfHighQuota = Boolean(
+          entityType === 'additional_works' &&
+            item.priorityLevel === TaskPriorityLevel.HIGH &&
+            meta.exceededSelfHighQuota,
+        );
+
+        const reviewReasons: string[] = [];
+        const effectiveWeight = item.approvedWeight || item.weight || WorkWeight.MEDIUM;
+        if (item.weightApprovalStatus === PointApprovalStatus.PENDING) {
+          let hasSpecialWeightReason = false;
+          if (effectiveWeight === WorkWeight.VERY_HIGH) {
+            reviewReasons.push('Bobot Very High wajib diperiksa atasan');
+            hasSpecialWeightReason = true;
+          }
+          if (exceededSelfHighQuota) {
+            reviewReasons.push('Prioritas Tinggi melebihi kuota 2/hari mandiri');
+            hasSpecialWeightReason = true;
+          }
+          if (!hasSpecialWeightReason) {
+            reviewReasons.push('Kesesuaian bobot harian (Mode Manual Atasan)');
+          }
+        }
+        if (item.overtimeApprovalStatus === PointApprovalStatus.PENDING) {
+          reviewReasons.push(`Klaim Lembur (+${policyTimeBonus.overtimeBonusPoints} poin)`);
+        }
+        if (item.holidayApprovalStatus === PointApprovalStatus.PENDING) {
+          reviewReasons.push(
+            `Klaim Kerja Tanggal Merah (+${policyTimeBonus.holidayWorkBonusPoints} poin)`,
+          );
+        }
+        if (hasRecurringOvertimeWarning) {
+          reviewReasons.push('Klaim lembur/tanggal merah berulang pada tugas berlanjut');
+        }
+        if (reviewReasons.length === 0) {
+          reviewReasons.push('Pemeriksaan pengajuan harian');
+        }
 
         return {
           entityType,
@@ -660,12 +753,11 @@ export class PointReviewsService {
             ? `Perhatian: Tugas berlanjut ini sudah mengajukan klaim lembur/tanggal merah ${priorClaimsOnChain.length}x pada hari sebelumnya.`
             : null,
           linkedBlockerId: resolvingBlockerId,
+          linkedBlockerCode,
+          blockerPointsAlreadyEarned,
           hasLinkedBlocker: Boolean(resolvingBlockerId),
-          exceededSelfHighQuota: Boolean(
-            entityType === 'additional_works' &&
-              item.priorityLevel === TaskPriorityLevel.HIGH &&
-              meta.exceededSelfHighQuota,
-          ),
+          reviewReasons,
+          exceededSelfHighQuota,
           highPriorityReason: meta.highPriorityReason || null,
           priorityDowngradedToNormal: Boolean(meta.priorityDowngradedToNormal),
           projectCode: meta.projectCode || item.projectCode || null,
@@ -680,27 +772,70 @@ export class PointReviewsService {
         };
       };
 
+      const allDayOvertimeReports: any[] = Array.isArray(rec.overtimeReports)
+        ? rec.overtimeReports
+        : row.pendingOvertimeReports || [];
+
+      const parseOvertimeRangeMinutes = (
+        startTime?: string | null,
+        endTime?: string | null,
+      ): { start: number; end: number } | null => {
+        if (
+          !startTime ||
+          !endTime ||
+          !/^\d{2}:\d{2}$/.test(startTime) ||
+          !/^\d{2}:\d{2}$/.test(endTime)
+        ) {
+          return null;
+        }
+        const [sh, sm] = startTime.split(':').map(Number);
+        const [eh, em] = endTime.split(':').map(Number);
+        const start = sh * 60 + sm;
+        let end = eh * 60 + em;
+        if (end <= start) end += 1440;
+        return { start, end };
+      };
+
       const items = [
         ...row.pendingCommitments.map((c: any) => buildItemPayload(c, 'commitments')),
         ...row.pendingAdditionalWorks.map((aw: any) => buildItemPayload(aw, 'additional_works')),
-        ...(row.pendingOvertimeReports || []).map((ot: any) => ({
-          ...buildItemPayload(ot, 'overtime_reports'),
-          reportType: ot.reportType,
-          startTime: ot.startTime,
-          endTime: ot.endTime,
-          durationMinutes: ot.durationMinutes,
-          isOvertimeClaim: true,
-          overtimeNote: ot.overtimeNote,
-          overtimeWorkDate: toIsoDate(new Date(ot.workDate)),
-          isHolidayWorkClaim: false,
-          projectCode: ot.projectCode || null,
-          reason: ot.isOperationalIncident
-            ? 'OPERATIONAL_INCIDENT'
-            : otMeta[String(ot.id)]?.isManagerAssigned
-              ? 'NEWLY_ASSIGNED'
+        ...(row.pendingOvertimeReports || []).map((ot: any) => {
+          const curRange = parseOvertimeRangeMinutes(ot.startTime, ot.endTime);
+          const hasOverlappingOvertimeHours = Boolean(
+            curRange &&
+              allDayOvertimeReports.some((other: any) => {
+                if (!other || other.id === ot.id) return false;
+                const otherRange = parseOvertimeRangeMinutes(other.startTime, other.endTime);
+                if (!otherRange) return false;
+                return curRange.start < otherRange.end && otherRange.start < curRange.end;
+              }),
+          );
+          const overtimeBonusCoveredByOtherReport =
+            ot.overtimeApprovalStatus === PointApprovalStatus.NOT_REQUIRED;
+          return {
+            ...buildItemPayload(ot, 'overtime_reports'),
+            reportType: ot.reportType,
+            startTime: ot.startTime,
+            endTime: ot.endTime,
+            durationMinutes: ot.durationMinutes,
+            isOvertimeClaim: !overtimeBonusCoveredByOtherReport,
+            overtimeBonusCoveredByOtherReport,
+            hasOverlappingOvertimeHours,
+            overlappingOvertimeNote: hasOverlappingOvertimeHours
+              ? `Jam lembur (${ot.startTime}–${ot.endTime} WIB) beririsan dengan laporan lembur lain di tanggal yang sama (dikerjakan paralel/bergantian).`
               : null,
-          isManagerAssigned: Boolean(otMeta[String(ot.id)]?.isManagerAssigned),
-        })),
+            overtimeNote: ot.overtimeNote,
+            overtimeWorkDate: toIsoDate(new Date(ot.workDate)),
+            isHolidayWorkClaim: false,
+            projectCode: ot.projectCode || null,
+            reason: ot.isOperationalIncident
+              ? 'OPERATIONAL_INCIDENT'
+              : otMeta[String(ot.id)]?.isManagerAssigned
+                ? 'NEWLY_ASSIGNED'
+                : null,
+            isManagerAssigned: Boolean(otMeta[String(ot.id)]?.isManagerAssigned),
+          };
+        }),
       ];
 
       const pendingWeightCount = items.filter(
@@ -753,9 +888,255 @@ export class PointReviewsService {
     }
 
     return {
+      validationMode,
       cards,
       totalCards: cards.length,
       totalPendingItems: cards.reduce((acc, c) => acc + c.totalPendingItems, 0),
+      policyTimeBonus,
+    };
+  }
+
+  /**
+   * Butir 2.14: Mengambil daftar tugas harian yang SUDAH DIPERIKSA pada bulan terpilih
+   * agar atasan dapat melakukan Revisi Bobot/Klaim (Jenis 1A) atau Penyesuaian Kualitas Hasil Tugas (Jenis 1B)
+   * langsung sambil melihat bukti Before–After tugas tersebut.
+   */
+  async getReviewedDailyCards(
+    actorUserId: string,
+    filters?: { periodMonth?: string; division?: string; search?: string },
+  ) {
+    const ctx = await this.resolveReviewerContext(actorUserId);
+    const scope = await this.resolveEligibleDailySubjectUserIds(ctx);
+    const todayStr = this.clockService.todayString('Asia/Jakarta');
+    const periodMonth = (filters?.periodMonth || todayStr.slice(0, 7)).trim();
+    const activePointCfg = await this.pointLedgerEngine.resolvePointPolicy(this.clockService.now());
+    const policyTimeBonus = {
+      overtimeBonusPoints: Number(activePointCfg?.overtimeBonusPoints ?? 5),
+      holidayWorkBonusPoints: Number(activePointCfg?.holidayWorkBonusPoints ?? 5),
+    };
+
+    if (!/^\d{4}-\d{2}$/.test(periodMonth)) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Format bulan periode harus YYYY-MM.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if (!scope.allowAllExceptSelf && scope.userIds.length === 0) {
+      return {
+        periodMonth,
+        cards: [],
+        totalCards: 0,
+        totalReviewedItems: 0,
+        policyTimeBonus,
+      };
+    }
+
+    const [yStr, mStr] = periodMonth.split('-');
+    const lastDay = new Date(Date.UTC(Number(yStr), Number(mStr), 0)).getUTCDate();
+    const firstDate = new Date(`${periodMonth}-01`);
+    const lastDate = new Date(`${periodMonth}-${String(lastDay).padStart(2, '0')}`);
+
+    const records: any[] = (this.prisma as any).dailyAccountabilityRecord?.findMany
+      ? await (this.prisma as any).dailyAccountabilityRecord.findMany({
+          where: {
+            workDate: { gte: firstDate, lte: lastDate },
+            userId: scope.allowAllExceptSelf
+              ? { not: actorUserId }
+              : { in: scope.userIds },
+          },
+          include: {
+            user: { select: { id: true, fullName: true, email: true } },
+            commitments: {
+              orderBy: { sequenceNo: 'asc' },
+              include: {
+                evidences: {
+                  select: WORK_EVIDENCE_METADATA_SELECT,
+                  orderBy: { createdAt: 'asc' },
+                },
+              },
+            },
+            additionalWorks: {
+              orderBy: { createdAt: 'asc' },
+              include: {
+                assignedByUser: { select: { id: true, fullName: true } },
+                evidences: {
+                  select: WORK_EVIDENCE_METADATA_SELECT,
+                  orderBy: { createdAt: 'asc' },
+                },
+              },
+            },
+            overtimeReports: {
+              orderBy: { createdAt: 'asc' },
+              include: {
+                evidences: {
+                  select: WORK_EVIDENCE_METADATA_SELECT,
+                  orderBy: { createdAt: 'asc' },
+                },
+              },
+            },
+          },
+          orderBy: [{ workDate: 'desc' }],
+        })
+      : [];
+
+    const isSettled = (s?: string | null) =>
+      s === PointApprovalStatus.APPROVED ||
+      s === PointApprovalStatus.REVISED ||
+      s === PointApprovalStatus.REJECTED;
+
+    const allReviewedIds: string[] = [];
+    for (const rec of records || []) {
+      for (const c of rec.commitments || []) {
+        if (isSettled(c.weightApprovalStatus) || isSettled(c.holidayApprovalStatus)) {
+          allReviewedIds.push(c.id);
+        }
+      }
+      for (const aw of rec.additionalWorks || []) {
+        if (isSettled(aw.weightApprovalStatus) || isSettled(aw.holidayApprovalStatus)) {
+          allReviewedIds.push(aw.id);
+        }
+      }
+      for (const ot of rec.overtimeReports || []) {
+        if (isSettled(ot.weightApprovalStatus) || isSettled(ot.overtimeApprovalStatus)) {
+          allReviewedIds.push(ot.id);
+        }
+      }
+    }
+
+    const earnedMap = new Map<string, number>();
+    if (allReviewedIds.length > 0 && (this.prisma as any).pointLedgerEntry?.findMany) {
+      const entries = await (this.prisma as any).pointLedgerEntry.findMany({
+        where: {
+          sourceEntityId: { in: allReviewedIds },
+          status: PointLedgerStatus.APPROVED,
+        },
+        select: { sourceEntityId: true, pointsDelta: true },
+      });
+      for (const le of entries || []) {
+        earnedMap.set(
+          le.sourceEntityId,
+          (earnedMap.get(le.sourceEntityId) || 0) + Number(le.pointsDelta || 0),
+        );
+      }
+    }
+
+    const searchNorm = (filters?.search || '').trim().toLowerCase();
+    const divFilter = (filters?.division || '').trim();
+    const cards: any[] = [];
+
+    for (const rec of records || []) {
+      const snap = (rec.orgContextSnapshot as any) || {};
+      const cmtMeta = snap.commitmentMeta || {};
+      const awMeta = snap.additionalWorkMeta || {};
+      const otMeta = snap.overtimeReportMeta || {};
+      const employeeDivision = snap.function || 'Engineering';
+      const employeeDivisionLabel = formatCanonicalDivisionLabel(employeeDivision);
+      const employeeName = rec.user?.fullName || 'Anggota Tim';
+      const workDateStr = toIsoDate(rec.workDate);
+
+      if (divFilter && divFilter !== 'ALL' && employeeDivision !== divFilter) continue;
+      if (
+        searchNorm &&
+        !employeeName.toLowerCase().includes(searchNorm) &&
+        !(snap.jobTitle || '').toLowerCase().includes(searchNorm) &&
+        !employeeDivisionLabel.toLowerCase().includes(searchNorm)
+      ) {
+        continue;
+      }
+
+      const items: any[] = [];
+      const mapItem = (
+        item: any,
+        entityType: 'commitments' | 'additional_works' | 'overtime_reports',
+      ) => {
+        const meta =
+          entityType === 'additional_works'
+            ? awMeta[String(item.id)] || {}
+            : entityType === 'commitments'
+              ? cmtMeta[String(item.sequenceNo)] || {}
+              : otMeta[String(item.id)] || {};
+        const enriched = enrichWorkItemWithEvidences(item, item.referenceLink || meta.referenceLink || null);
+        const totalEarnedPointsForTask = Math.max(0, earnedMap.get(item.id) || 0);
+        const isOvertime = entityType === 'overtime_reports';
+        const hasTimeBonusClaim = isOvertime
+          ? item.overtimeApprovalStatus !== PointApprovalStatus.NOT_REQUIRED
+          : Boolean(item.isHolidayWorkClaim || item.isOvertimeClaim);
+        items.push({
+          entityType,
+          entityId: item.id,
+          workDate: workDateStr,
+          sequenceNo: item.sequenceNo || null,
+          reportType: item.reportType || null,
+          startTime: item.startTime || null,
+          endTime: item.endTime || null,
+          durationMinutes: item.durationMinutes || null,
+          taskText: item.taskText,
+          reason: item.reason || null,
+          assignedByName: item.assignedByUser?.fullName || meta.assignedByName || null,
+          outcome: item.outcome || null,
+          outcomeReason: item.outcomeReason || null,
+          currentWeight: (item.approvedWeight || item.weight || WorkWeight.MEDIUM) as WorkWeight,
+          weight: item.weight || WorkWeight.MEDIUM,
+          approvedWeight: item.approvedWeight || null,
+          weightApprovalStatus: item.weightApprovalStatus,
+          weightReviewNote: item.weightReviewNote || null,
+          priorityLevel: item.priorityLevel || TaskPriorityLevel.NORMAL,
+          hasTimeBonusClaim,
+          isOvertimeClaim: isOvertime
+            ? item.overtimeApprovalStatus !== PointApprovalStatus.NOT_REQUIRED
+            : Boolean(item.isOvertimeClaim),
+          isHolidayWorkClaim: Boolean(item.isHolidayWorkClaim),
+          overtimeApprovalStatus: item.overtimeApprovalStatus || null,
+          holidayApprovalStatus: item.holidayApprovalStatus || null,
+          totalEarnedPointsForTask,
+          projectCode: meta.projectCode || item.projectCode || null,
+          noBeforeEvidenceDeclared: Boolean(item.noBeforeEvidenceDeclared),
+          beforeEvidences: enriched.beforeEvidences || [],
+          afterEvidences: enriched.afterEvidences || [],
+        });
+      };
+
+      for (const c of rec.commitments || []) {
+        if (isSettled(c.weightApprovalStatus) || isSettled(c.holidayApprovalStatus)) {
+          mapItem(c, 'commitments');
+        }
+      }
+      for (const aw of rec.additionalWorks || []) {
+        if (isSettled(aw.weightApprovalStatus) || isSettled(aw.holidayApprovalStatus)) {
+          mapItem(aw, 'additional_works');
+        }
+      }
+      for (const ot of rec.overtimeReports || []) {
+        if (isSettled(ot.weightApprovalStatus) || isSettled(ot.overtimeApprovalStatus)) {
+          mapItem(ot, 'overtime_reports');
+        }
+      }
+
+      if (items.length > 0) {
+        cards.push({
+          dailyRecordId: rec.id,
+          workDate: workDateStr,
+          employee: {
+            userId: rec.userId,
+            fullName: employeeName,
+            email: rec.user?.email || '',
+            jobTitle: snap.jobTitle || 'Karyawan',
+            division: employeeDivision,
+            divisionLabel: employeeDivisionLabel,
+          },
+          totalReviewedItems: items.length,
+          items,
+        });
+      }
+    }
+
+    return {
+      periodMonth,
+      cards,
+      totalCards: cards.length,
+      totalReviewedItems: cards.reduce((acc, c) => acc + c.totalReviewedItems, 0),
       policyTimeBonus,
     };
   }

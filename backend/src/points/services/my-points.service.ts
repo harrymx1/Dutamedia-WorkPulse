@@ -67,7 +67,7 @@ export class MyPointsService {
    * - 3 angka utama (`Poin Kinerja (+)`, `Pengurangan (-)`, `Skor Bersih & % Target`)
    * - Rincian target dinamis (Hari Kerja Kalender, Libur Kantor, Cuti, Dispensasi, Hari Kerja Aktif)
    * - Kotak `Menunggu Persetujuan Atasan` (Keputusan #6)
-   * - Riwayat transaksi lengkap dengan status tombol `Ajukan Klarifikasi (2 Hari Kerja)` & `Ajukan Banding`
+   * - Riwayat catatan poin lengkap dengan status tombol `Ajukan Klarifikasi (2 Hari Kerja)` & `Ajukan Banding`
    * - Daftar Klarifikasi & Banding milik karyawan pada bulan tersebut.
    */
   async getMyPointReport(userId: string, periodMonthParam?: string) {
@@ -202,10 +202,29 @@ export class MyPointsService {
         delta < 0 ||
         e.status === PointLedgerStatus.REJECTED ||
         e.sourceType === PointSourceType.MANUAL_ADJUSTMENT ||
+        e.sourceType === PointSourceType.PROJECT_CONTRIBUTION ||
+        e.sourceType === PointSourceType.CORRECTION_REVERSAL ||
         e.sourceType === PointSourceType.OUTPUT_BASE ||
         e.sourceType === PointSourceType.OUTPUT_PARTIAL ||
         e.sourceType === PointSourceType.OVERTIME_BONUS ||
         e.sourceType === PointSourceType.HOLIDAY_WORK_BONUS;
+
+      let objectContextLabel: string | null = null;
+      if (e.sourceEntityType === 'commitments') {
+        objectContextLabel = 'Komitmen Pagi';
+      } else if (e.sourceEntityType === 'additional_works') {
+        objectContextLabel = 'Pekerjaan Tambahan';
+      } else if (e.sourceEntityType === 'overtime_reports') {
+        objectContextLabel = 'Laporan Lembur';
+      } else if (e.sourceEntityType === 'blocker_tickets' && e.sourceEntityId) {
+        objectContextLabel = `Tiket Blocker #BLK-${String(e.sourceEntityId).slice(0, 6).toUpperCase()}`;
+      } else if (e.sourceEntityType === 'projects' && e.projectCode) {
+        objectContextLabel = `Proyek ${e.projectCode}`;
+      } else if (e.sourceEntityType === 'performance_reviews') {
+        objectContextLabel = `Evaluasi Performa (${e.periodMonth})`;
+      } else if (e.sourceType === PointSourceType.CORRECTION_REVERSAL) {
+        objectContextLabel = 'Koreksi / Pembatalan Catatan Poin';
+      }
 
       const canDispute =
         !existingDispute &&
@@ -233,6 +252,7 @@ export class MyPointsService {
         sourceType: e.sourceType,
         sourceEntityType: e.sourceEntityType,
         sourceEntityId: e.sourceEntityId,
+        objectContextLabel,
         pointsDelta: delta,
         status: e.status,
         projectCode: e.projectCode || null,
@@ -379,7 +399,7 @@ export class MyPointsService {
   }
 
   /**
-   * Karyawan mengajukan Klarifikasi atas 1 baris transaksi poin dalam batas 2 hari kerja.
+   * Karyawan mengajukan Klarifikasi atas 1 baris catatan poin dalam batas 2 hari kerja.
    */
   async createPointDispute(
     userId: string,
@@ -396,7 +416,7 @@ export class MyPointsService {
     if (!entry) {
       throw new AppException({
         code: ErrorCode.RESOURCE_NOT_FOUND,
-        message: 'Transaksi poin yang ingin diklarifikasi tidak ditemukan.',
+        message: 'Catatan poin yang ingin diklarifikasi tidak ditemukan.',
         statusCode: HttpStatus.NOT_FOUND,
       });
     }
@@ -404,7 +424,7 @@ export class MyPointsService {
     if (entry.userId !== userId) {
       throw new AppException({
         code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
-        message: 'Anda hanya dapat mengajukan klarifikasi untuk transaksi poin milik sendiri.',
+        message: 'Anda hanya dapat mengajukan klarifikasi untuk catatan poin milik sendiri.',
         statusCode: HttpStatus.FORBIDDEN,
       });
     }
@@ -415,7 +435,7 @@ export class MyPointsService {
     ) {
       throw new AppException({
         code: ErrorCode.RESOURCE_CONFLICT,
-        message: 'Klarifikasi hanya dapat diajukan untuk transaksi poin yang sudah diputuskan.',
+        message: 'Klarifikasi hanya dapat diajukan untuk catatan poin yang sudah diputuskan.',
         statusCode: HttpStatus.CONFLICT,
       });
     }
@@ -428,7 +448,7 @@ export class MyPointsService {
       if (existing) {
         throw new AppException({
           code: ErrorCode.RESOURCE_CONFLICT,
-          message: 'Transaksi poin ini sudah pernah diajukan klarifikasinya.',
+          message: 'Catatan poin ini sudah pernah diajukan klarifikasinya.',
           statusCode: HttpStatus.CONFLICT,
         });
       }
@@ -456,7 +476,7 @@ export class MyPointsService {
     if (workdaysElapsed > disputeWindowWorkdays) {
       throw new AppException({
         code: ErrorCode.BUSINESS_RULE_CUTOFF_LOCKED,
-        message: `Batas waktu pengajuan klarifikasi (${disputeWindowWorkdays} hari kerja sejak transaksi dicatat) telah berakhir.`,
+        message: `Batas waktu pengajuan klarifikasi (${disputeWindowWorkdays} hari kerja sejak catatan poin dibuat) telah berakhir.`,
         statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
       });
     }
@@ -515,7 +535,7 @@ export class MyPointsService {
               triggerType: 'POINT_DISPUTE_SUBMITTED',
               channel: NotificationChannel.IN_APP_CENTER,
               title: `Pengajuan Klarifikasi Poin: ${empName}`,
-              message: `${empName} mengajukan klarifikasi atas transaksi poin tanggal ${workDateStr} (${entry.pointsDelta > 0 ? '+' : ''}${entry.pointsDelta} poin). Alasan: "${trimmedReason}". Mohon tinjau di tab Klarifikasi & Banding Poin.`,
+              message: `${empName} mengajukan klarifikasi atas catatan poin tanggal ${workDateStr} (${entry.pointsDelta > 0 ? '+' : ''}${entry.pointsDelta} poin). Alasan: "${trimmedReason}". Mohon tinjau di tab Klarifikasi & Banding Poin.`,
               actionUrl: '/points/reviews?tab=disputes',
               relatedEntityType: 'point_disputes',
               relatedEntityId: created.id,

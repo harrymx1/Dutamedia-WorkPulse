@@ -97,6 +97,78 @@ describe('TeamPointsRecapView.vue (Fase 3.6 — Rekap Poin & Beban Kerja Tim)', 
           },
         };
       }
+      if (url.startsWith('/points/team-recap/adjustment-context?')) {
+        return {
+          data: {
+            targetUser: {
+              userId: 'emp-1',
+              fullName: 'Adi Pratama',
+              jobTitle: 'Backend Developer',
+              division: 'Engineering',
+              divisionLabel: 'Engineering',
+            },
+            periodMonth: '2026-12',
+            isPeriodClosed: false,
+            currentOpenPeriodMonth: '2026-12',
+            allowedModes: [
+              'TASK_WEIGHT_OR_CLAIM_REVISION',
+              'TASK_QUALITY_ADJUSTMENT',
+              'PERFORMANCE_SCALE_BONUS',
+              'PROJECT_CONTRIBUTION',
+              'BLOCKER_IMPACT_COMPENSATION',
+              'REVERSAL_WRONG_ENTRY',
+            ],
+            roleMaxSingleBonus: null,
+            pmMaxSingleBonus: null,
+            monthlyBonusBudget: { usedThisMonth: 0, cap: null, remaining: null },
+            basePoints: { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 },
+            priorityBonusLowMedium: 5,
+            priorityBonusHighVeryHigh: 10,
+            overtimeBonusPoints: 5,
+            holidayWorkBonusPoints: 5,
+            approvedTasks: [
+              {
+                entityType: 'commitments',
+                entityId: 'c-1',
+                workDate: '2026-12-17',
+                title: 'Integrasi modul pembayaran',
+                outcome: 'COMPLETED',
+                currentWeight: 'MEDIUM',
+                priorityLevel: 'NORMAL',
+                hasTimeBonusClaim: false,
+                timeBonusType: null,
+                timeBonusApprovalStatus: null,
+                totalEarnedPointsForTask: 10,
+                evidencesCount: 1,
+              },
+            ],
+            hinderingBlockers: [
+              {
+                blockerId: 'blk-1',
+                blockerCode: '#BLK-BLK001',
+                title: 'Server Staging Mati',
+                severity: 'HIGH',
+                status: 'OPEN',
+                impactedTasksCount: 2,
+                alreadyCompensated: false,
+              },
+            ],
+            reversibleEntries: [
+              {
+                entryId: 'le-nosub-1',
+                workDate: '2026-12-16',
+                sourceType: 'PENALTY_NOSUB',
+                pointsDelta: -10,
+                reasonCategory: 'NO_SUBMISSION_FULL_DAY',
+                reasonNote: 'Tidak mengisi laporan seharian',
+                projectCode: null,
+                alreadyReversed: false,
+              },
+            ],
+            ledProjects: [{ projectCode: 'PRJ-01', projectName: 'Portal Klien' }],
+          },
+        };
+      }
       if (url === '/points/team-recap/adjustments' && opts?.method === 'POST') {
         return { data: { message: 'Penyesuaian poin berhasil dicatat permanen.' } };
       }
@@ -226,5 +298,201 @@ describe('TeamPointsRecapView.vue (Fase 3.6 — Rekap Poin & Beban Kerja Tim)', 
     await wrapper.find('[data-testid="open-manual-adjust-btn"]').trigger('click');
     await flushPromises();
     expect(wrapper.find('#adj-user-select').text()).toContain('Adi Pratama');
+  });
+
+  it('Butir 2.12: menampilkan jumlah hari kerja terdampak saat blockedTasksCount=3 dan blockedWorkdaysCount=1', async () => {
+    apiClientMock.mockResolvedValue({
+      data: {
+        periodMonth: '2026-12',
+        isTrialPeriod: false,
+        isPeriodClosed: false,
+        availableDivisions: [{ value: 'Engineering', label: 'Engineering' }],
+        availableProjects: [],
+        adjustableUsers: [],
+        summary: {
+          totalEmployees: 1,
+          exemptCount: 0,
+          avgAchievementPercent: 50,
+          totalPositivePoints: 250,
+          totalPenaltyPoints: 0,
+          categoryCounts: { 'Sangat Baik': 0, Baik: 0, 'Perlu Pembinaan': 0, 'Di Bawah Standar': 1 },
+          totalWeightDistribution: { LOW: 1, MEDIUM: 2, HIGH: 1, VERY_HIGH: 0 },
+        },
+        pendingClosingBlocker: {
+          totalPending: 0,
+          pendingTasks: 0,
+          pendingAlerts: 0,
+          pendingDisputes: 0,
+        },
+        capabilities: {
+          canExport: false,
+          canManualAdjust: false,
+          maxManualLimit: 0,
+          canProjectAdjust: false,
+          maxProjectLimit: 0,
+          canClosePeriod: false,
+          canClosePeriodNow: false,
+        },
+        rows: [
+          {
+            userId: 'u-blk-1',
+            fullName: 'Aditya Nugroho',
+            jobTitle: 'Frontend Developer',
+            division: 'Engineering',
+            divisionLabel: 'Engineering',
+            activeWorkdays: 20,
+            monthlyTargetPoints: 500,
+            targetTierSummary: 'Staf (500)',
+            grossPositivePoints: 250,
+            totalPenaltyPoints: 0,
+            netPoints: 250,
+            achievementPercent: 50,
+            performanceCategory: 'Di Bawah Standar',
+            isExempt: false,
+            weightDistribution: { LOW: 1, MEDIUM: 2, HIGH: 1, VERY_HIGH: 0 },
+            pendingReviewCount: 0,
+            blockedTasksCount: 3,
+            blockedWorkdaysCount: 1,
+            canAdjustThisUser: false,
+          },
+        ],
+      },
+    });
+
+    const wrapper = mount(TeamPointsRecapView, {
+      global: { stubs: { TopBar: true, ToastPopup: true, AccessLink: true } },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="recap-blocked-tasks-note"]').text()).toContain(
+      '3 tugas tertahan Blocker (1 hari kerja terdampak) bulan ini',
+    );
+  });
+
+  it('Butir 2.14: modal 4 langkah mendukung Pembatalan Catatan Poin 1:1 untuk HRGA dan Kompensasi Blocker untuk Head', async () => {
+    apiClientMock.mockImplementation(async (url: string, opts?: any) => {
+      if (url.startsWith('/points/team-recap?')) {
+        return {
+          data: {
+            periodMonth: '2026-12',
+            isPeriodClosed: false,
+            lockedAt: null,
+            isTrialPeriod: false,
+            pendingClosingBlocker: { pendingManagerCount: 0, pendingDirectorCount: 0, totalPending: 0 },
+            summary: {
+              totalEmployees: 1,
+              categoryCounts: { 'Sangat Baik': 0, Baik: 1, 'Perlu Pembinaan': 0, 'Di Bawah Standar': 0, Dikecualikan: 0 },
+              totalWeightDistribution: { LOW: 0, MEDIUM: 2, HIGH: 1, VERY_HIGH: 0 },
+            },
+            availableDivisions: [{ value: 'Engineering', label: 'Engineering' }],
+            ledProjects: [],
+            capabilities: {
+              canViewAllDivisions: true,
+              canManualAdjust: false,
+              maxManualLimit: 30,
+              canProjectAdjust: false,
+              maxProjectLimit: 20,
+              canHrgaReversal: true,
+              canClosePeriod: true,
+              canClosePeriodNow: false,
+            },
+            rows: [
+              {
+                userId: 'emp-1',
+                fullName: 'Adi Pratama',
+                email: 'adi@dutamedia.com',
+                jobTitle: 'Backend Developer',
+                division: 'Engineering',
+                divisionLabel: 'Engineering',
+                targetTierSummary: 'Staf (500)',
+                activeWorkdays: 20,
+                monthlyTargetPoints: 500,
+                isExempt: false,
+                grossPositivePoints: 490,
+                totalPenaltyPoints: 10,
+                netPoints: 480,
+                achievementPercent: 96,
+                performanceCategory: 'Baik',
+                weightDistribution: { LOW: 0, MEDIUM: 2, HIGH: 1, VERY_HIGH: 0 },
+                pendingReviewCount: 0,
+                canAdjustThisUser: true,
+              },
+            ],
+          },
+        };
+      }
+      if (url.startsWith('/points/team-recap/adjustment-context?')) {
+        return {
+          data: {
+            targetUser: {
+              userId: 'emp-1',
+              fullName: 'Adi Pratama',
+              jobTitle: 'Backend Developer',
+              division: 'Engineering',
+              divisionLabel: 'Engineering',
+            },
+            periodMonth: '2026-12',
+            isPeriodClosed: false,
+            currentOpenPeriodMonth: '2026-12',
+            allowedModes: ['REVERSAL_WRONG_ENTRY'],
+            roleMaxSingleBonus: 0,
+            pmMaxSingleBonus: 0,
+            monthlyBonusBudget: { usedThisMonth: 0, cap: 0, remaining: 0 },
+            basePoints: { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 },
+            priorityBonusLowMedium: 5,
+            priorityBonusHighVeryHigh: 10,
+            overtimeBonusPoints: 5,
+            holidayWorkBonusPoints: 5,
+            approvedTasks: [],
+            hinderingBlockers: [],
+            reversibleEntries: [
+              {
+                entryId: 'le-nosub-99',
+                workDate: '2026-12-16',
+                sourceType: 'PENALTY_NOSUB',
+                pointsDelta: -10,
+                reasonCategory: 'NO_SUBMISSION_FULL_DAY',
+                reasonNote: 'Tidak mengisi laporan harian',
+                projectCode: null,
+                alreadyReversed: false,
+              },
+            ],
+            ledProjects: [],
+          },
+        };
+      }
+      if (url === '/points/team-recap/adjustments' && opts?.method === 'POST') {
+        return { data: { message: 'Catatan poin berhasil dibatalkan.' } };
+      }
+      return { data: {} };
+    });
+
+    const wrapper = mount(TeamPointsRecapView, {
+      global: { stubs: { TopBar: true, ToastPopup: true, AccessLink: true } },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="row-adjust-btn-emp-1"]').text()).toBe('Sesuaikan Poin');
+    await wrapper.find('[data-testid="row-adjust-btn-emp-1"]').trigger('click');
+    await flushPromises();
+
+    // HRGA hanya melihat mode REVERSAL_WRONG_ENTRY dan pratinjau otomatis +10
+    expect(wrapper.find('[data-testid="adj-mode-REVERSAL_WRONG_ENTRY"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="adj-mode-PERFORMANCE_SCALE_BONUS"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="adj-auto-preview"]').text()).toContain('+10 poin');
+
+    await wrapper
+      .find('#adj-note-textarea')
+      .setValue('Surat dokter resmi telah diverifikasi secara administratif oleh HRGA.');
+    await wrapper.find('[data-testid="submit-manual-adjust-btn"]').trigger('click');
+    await flushPromises();
+
+    const adjCall = apiClientMock.mock.calls.find(
+      (c) => c[0] === '/points/team-recap/adjustments',
+    );
+    expect(adjCall).toBeDefined();
+    const sent = JSON.parse(adjCall![1].body);
+    expect(sent.adjustmentMode).toBe('REVERSAL_WRONG_ENTRY');
+    expect(sent.targetLedgerEntryId).toBe('le-nosub-99');
   });
 });

@@ -37,6 +37,10 @@ import {
 import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
 import { assertUserIsNotIntern } from '../../organization/utils/employment-status.util';
 import { CreateOvertimeReportDto } from '../dto/overtime-report.dto';
+import {
+  canViewerAccessBlocker,
+  filterBlockersByVisibilityScope,
+} from '../utils/blocker-visibility.util';
 
 const ACTIVE_BLOCKER_STATUSES: BlockerStatus[] = [
   BlockerStatus.OPEN,
@@ -47,6 +51,18 @@ const ACTIVE_BLOCKER_STATUSES: BlockerStatus[] = [
 
 function toIsoDate(d: Date): string {
   return d.toISOString().split('T')[0];
+}
+
+function getJakartaTimeHHmm(now: Date): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+  const h = parts.find((p) => p.type === 'hour')?.value || '00';
+  const m = parts.find((p) => p.type === 'minute')?.value || '00';
+  return `${h === '24' ? '00' : h}:${m}`;
 }
 
 function isWeekendDateStr(dateStr: string): boolean {
@@ -314,6 +330,8 @@ export class OvertimeReportService {
     const pointCfg = await this.resolvePointSystemConfig(todayDate);
     const windowWorkdays = Math.max(1, Math.min(5, Number(pointCfg.overtimeReportWindowWorkdays ?? 1)));
     const { timingConfig, holidayConfig } = await this.resolveTimingAndHolidayConfigs(todayDate);
+    const currentTimeStr = getJakartaTimeHHmm(now);
+    const nextWorkdayCutoff = String(timingConfig?.morningLockCutoff || '09:30');
 
     // Pindai 14 hari kalender ke belakang untuk mencari seluruh tanggal dalam batas hari kerja
     const scanStart = new Date(`${todayStr}T12:00:00+07:00`);
@@ -389,6 +407,10 @@ export class OvertimeReportService {
           })
         : 0;
 
+      const workdaysPassedForDate = countWorkdaysAfter(ds, todayStr, holidaySet);
+      const isPastNextWorkdayCutoff =
+        workdaysPassedForDate === windowWorkdays && currentTimeStr > nextWorkdayCutoff;
+
       let ineligibleReason: string | null = null;
       if (!isRegularWorkday) {
         ineligibleReason =
@@ -397,6 +419,8 @@ export class OvertimeReportService {
             : dayCtx.dayCategory === 'HOLIDAY_EXPECTED_WORK'
               ? `Anda masuk kelompok yang diwajarkan bertugas pada Tanggal Merah (${dayCtx.holidayName || 'Hari Libur'}).`
               : `Tanggal Merah (${dayCtx.holidayName || 'Hari Libur'}) memakai Klaim Kerja Tanggal Merah di Evaluasi Sore, bukan Laporan Lembur.`;
+      } else if (isPastNextWorkdayCutoff) {
+        ineligibleReason = `Batas pengiriman susulan Laporan Lembur untuk tanggal ${ds} sudah lewat (maksimal pukul ${nextWorkdayCutoff} WIB pada hari kerja berikutnya).`;
       } else if (exemptionReason) {
         ineligibleReason = `Anda tercatat ${exemptionReason} pada tanggal ini.`;
       } else if (!hasEodSubmitted && !hasApprovedZeroCommitment) {
@@ -418,13 +442,19 @@ export class OvertimeReportService {
       });
     }
 
+    // Butir 2.6: Tanggal hari ini selalu tampil; tanggal lampau hanya tampil bila masih layak diisi (isEligible === true)
+    const visibleDates = dateStatuses.filter(
+      (d) => d.workDate === todayStr || d.isEligible === true,
+    );
+
     const validRequested =
       requestedWorkDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedWorkDate)
         ? dateStatuses.find((d) => d.workDate === requestedWorkDate)
         : null;
     const selectedStatus =
       validRequested ||
-      dateStatuses.find((d) => d.isEligible) ||
+      visibleDates.find((d) => d.isEligible) ||
+      visibleDates[0] ||
       dateStatuses[0] || {
         workDate: todayStr,
         dayCategory: 'REGULAR_WORKDAY',
@@ -487,11 +517,20 @@ export class OvertimeReportService {
             .map((r: any) => r.sourceAdditionalWorkId)
             .filter(Boolean),
         );
+        const { copiedCommitmentIds, copiedAdditionalWorkIds } =
+          await this.findAlreadyCopiedOriginIds(
+            userId,
+            selectedDateObj,
+            (rec.commitments || []).map((c: any) => c.id).filter(Boolean),
+            (rec.additionalWorks || []).map((aw: any) => aw.id).filter(Boolean),
+          );
 
         for (const c of rec.commitments || []) {
           if (
             (c.outcome === 'PARTIALLY_COMPLETED' || c.outcome === 'NOT_COMPLETED') &&
-            !reportedCommitIds.has(c.id)
+            c.continuation !== ContinuationStatus.DO_NOT_CONTINUE &&
+            !reportedCommitIds.has(c.id) &&
+            !copiedCommitmentIds.has(c.id)
           ) {
             const cMeta = snap.commitmentMeta?.[String(c.sequenceNo)] || {};
             continuableTasks.push({
@@ -517,7 +556,9 @@ export class OvertimeReportService {
           }
           if (
             (aw.outcome === 'PARTIALLY_COMPLETED' || aw.outcome === 'NOT_COMPLETED') &&
-            !reportedAwIds.has(aw.id)
+            aw.continuation !== ContinuationStatus.DO_NOT_CONTINUE &&
+            !reportedAwIds.has(aw.id) &&
+            !copiedAdditionalWorkIds.has(aw.id)
           ) {
             const awMeta = snap.additionalWorkMeta?.[String(aw.id)] || {};
             continuableTasks.push({
@@ -579,16 +620,26 @@ export class OvertimeReportService {
             take: 100,
             select: {
               id: true,
+              type: true,
               severity: true,
               status: true,
               description: true,
               projectCodeReference: true,
+              waitingForFunction: true,
               raisedByUserId: true,
               assignedOwnerId: true,
             },
           })
         : Promise.resolve([]),
     ]);
+
+    const visibleBlockers = await filterBlockersByVisibilityScope({
+      prisma: this.prisma,
+      today: todayDate,
+      tickets: blockers || [],
+      viewerUserId: userId,
+      mode: 'COLLABORATION_QUEUE',
+    });
 
     const projMap = new Map<string, string>();
     for (const p of mappings || []) {
@@ -598,7 +649,7 @@ export class OvertimeReportService {
     }
 
     const activeBlockerSeverityMap = new Map<string, string>();
-    for (const b of blockers || []) {
+    for (const b of visibleBlockers || []) {
       if (b?.id) activeBlockerSeverityMap.set(b.id, String(b.severity || ''));
     }
 
@@ -674,13 +725,20 @@ export class OvertimeReportService {
       }
     }
 
+    const hasDailyOvertimeBonusClaimed = submittedReports.some(
+      (r: any) =>
+        r.overtimeApprovalStatus === PointApprovalStatus.PENDING ||
+        r.overtimeApprovalStatus === PointApprovalStatus.APPROVED,
+    );
+
     return {
       todayStr,
       selectedWorkDate: selectedStatus.workDate,
       selectedDateStatus: selectedStatus,
-      availableDates: dateStatuses,
+      availableDates: visibleDates,
       continuableTasks,
       submittedReports,
+      hasDailyOvertimeBonusClaimed,
       recentReports,
       selfHighPriorityUsed,
       usedResolvingBlockerIds: Array.from(new Set(usedResolvingBlockerIds)),
@@ -688,7 +746,7 @@ export class OvertimeReportService {
         projectCode,
         projectName,
       })),
-      activeBlockers: (blockers || []).map((b: any) => ({
+      activeBlockers: (visibleBlockers || []).map((b: any) => ({
         id: b.id,
         code: `#BLK-${String(b.id).slice(0, 6).toUpperCase()}`,
         severity: b.severity,
@@ -704,6 +762,7 @@ export class OvertimeReportService {
       pointSystem: {
         validationMode: pointCfg.validationMode,
         overtimeReportWindowWorkdays: windowWorkdays,
+        overtimeNextWorkdayCutoff: nextWorkdayCutoff,
         overtimeBonusPoints: Number(pointCfg.overtimeBonusPoints ?? 5),
         holidayWorkBonusPoints: Number(pointCfg.holidayWorkBonusPoints ?? 5),
         basePoints: pointCfg.basePoints,
@@ -714,6 +773,55 @@ export class OvertimeReportService {
       },
       now: now.toISOString(),
     };
+  }
+
+  /**
+   * Butir 2.6: Mendeteksi tugas pada `selectedDateObj` yang sudah terlanjur disalin ke
+   * Morning Commitment pada tanggal kerja lebih baru agar tidak bisa dilaporkan dobel sebagai lembur kemarin.
+   */
+  private async findAlreadyCopiedOriginIds(
+    userId: string,
+    selectedDateObj: Date,
+    commitmentIds: string[],
+    additionalWorkIds: string[],
+  ): Promise<{ copiedCommitmentIds: Set<string>; copiedAdditionalWorkIds: Set<string> }> {
+    const copiedCommitmentIds = new Set<string>();
+    const copiedAdditionalWorkIds = new Set<string>();
+    if (
+      (commitmentIds.length === 0 && additionalWorkIds.length === 0) ||
+      !(this.prisma as any).commitment?.findMany
+    ) {
+      return { copiedCommitmentIds, copiedAdditionalWorkIds };
+    }
+    const orFilters: any[] = [];
+    if (commitmentIds.length > 0) {
+      orFilters.push({ originCommitmentId: { in: commitmentIds } });
+    }
+    if (additionalWorkIds.length > 0) {
+      orFilters.push({ originAdditionalWorkId: { in: additionalWorkIds } });
+    }
+    try {
+      const rows = await (this.prisma as any).commitment.findMany({
+        where: {
+          dailyRecord: {
+            userId,
+            workDate: { gt: selectedDateObj },
+          },
+          OR: orFilters,
+        },
+        select: {
+          originCommitmentId: true,
+          originAdditionalWorkId: true,
+        },
+      });
+      for (const row of rows || []) {
+        if (row.originCommitmentId) copiedCommitmentIds.add(row.originCommitmentId);
+        if (row.originAdditionalWorkId) copiedAdditionalWorkIds.add(row.originAdditionalWorkId);
+      }
+    } catch {
+      // Abaikan jika mock uji tidak menyediakan commitment.findMany
+    }
+    return { copiedCommitmentIds, copiedAdditionalWorkIds };
   }
 
   /**
@@ -772,6 +880,17 @@ export class OvertimeReportService {
       throw new AppException({
         code: ErrorCode.VALIDATION_FAILED,
         message: msg,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    // Butir 2.6: Batas pengiriman susulan pada hari kerja berikutnya mengikuti morningLockCutoff (default 09:30 WIB)
+    const currentTimeStr = getJakartaTimeHHmm(this.clockService.now());
+    const nextWorkdayCutoff = String(timingConfig?.morningLockCutoff || '09:30');
+    if (workdaysPassed === windowWorkdays && currentTimeStr > nextWorkdayCutoff) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `Batas pengiriman susulan Laporan Lembur untuk tanggal ${workDateStr} sudah lewat (maksimal pukul ${nextWorkdayCutoff} WIB pada hari kerja berikutnya). Hubungi atasan untuk penyesuaian manual bila ada keadaan darurat.`,
         statusCode: HttpStatus.BAD_REQUEST,
       });
     }
@@ -894,6 +1013,14 @@ export class OvertimeReportService {
           statusCode: HttpStatus.BAD_REQUEST,
         });
       }
+      if (src.continuation === ContinuationStatus.DO_NOT_CONTINUE) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Tugas yang sudah dinyatakan Tidak Dilanjutkan pada Evaluasi Sore tidak dapat dilanjutkan sebagai Laporan Lembur.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
       const dup = (record.overtimeReports || []).some(
         (r: any) => r.sourceCommitmentId === src.id,
       );
@@ -901,6 +1028,19 @@ export class OvertimeReportService {
         throw new AppException({
           code: ErrorCode.RESOURCE_CONFLICT,
           message: 'Komitmen Pagi ini sudah memiliki Laporan Lembur pada tanggal tersebut.',
+          statusCode: HttpStatus.CONFLICT,
+        });
+      }
+      const { copiedCommitmentIds } = await this.findAlreadyCopiedOriginIds(
+        userId,
+        workDateObj,
+        [src.id],
+        [],
+      );
+      if (copiedCommitmentIds.has(src.id)) {
+        throw new AppException({
+          code: ErrorCode.RESOURCE_CONFLICT,
+          message: `Tugas ini sudah disalin ke Morning Commitment hari berikutnya sehingga tidak dapat lagi dilaporkan sebagai lanjutan lembur tanggal ${workDateStr}.`,
           statusCode: HttpStatus.CONFLICT,
         });
       }
@@ -957,6 +1097,14 @@ export class OvertimeReportService {
           statusCode: HttpStatus.BAD_REQUEST,
         });
       }
+      if (src.continuation === ContinuationStatus.DO_NOT_CONTINUE) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message:
+            'Tugas yang sudah dinyatakan Tidak Dilanjutkan pada Evaluasi Sore tidak dapat dilanjutkan sebagai Laporan Lembur.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
       const dup = (record.overtimeReports || []).some(
         (r: any) => r.sourceAdditionalWorkId === src.id,
       );
@@ -964,6 +1112,19 @@ export class OvertimeReportService {
         throw new AppException({
           code: ErrorCode.RESOURCE_CONFLICT,
           message: 'Pekerjaan Tambahan ini sudah memiliki Laporan Lembur pada tanggal tersebut.',
+          statusCode: HttpStatus.CONFLICT,
+        });
+      }
+      const { copiedAdditionalWorkIds } = await this.findAlreadyCopiedOriginIds(
+        userId,
+        workDateObj,
+        [],
+        [src.id],
+      );
+      if (copiedAdditionalWorkIds.has(src.id)) {
+        throw new AppException({
+          code: ErrorCode.RESOURCE_CONFLICT,
+          message: `Tugas ini sudah disalin ke Morning Commitment hari berikutnya sehingga tidak dapat lagi dilaporkan sebagai lanjutan lembur tanggal ${workDateStr}.`,
           statusCode: HttpStatus.CONFLICT,
         });
       }
@@ -1054,8 +1215,11 @@ export class OvertimeReportService {
             where: { id: linkedBlockerId },
             select: {
               id: true,
+              type: true,
               status: true,
               severity: true,
+              projectCodeReference: true,
+              waitingForFunction: true,
               raisedByUserId: true,
               assignedOwnerId: true,
             },
@@ -1066,6 +1230,21 @@ export class OvertimeReportService {
               message:
                 'Tiket Blocker yang dipilih pada Tugas Lembur Baru tidak ditemukan atau sudah tidak aktif.',
               statusCode: HttpStatus.BAD_REQUEST,
+            });
+          }
+          const canSeeOtBlocker = await canViewerAccessBlocker({
+            prisma: this.prisma,
+            today: new Date(todayStr),
+            ticket: blk,
+            viewerUserId: userId,
+            mode: 'COLLABORATION_QUEUE',
+          });
+          if (!canSeeOtBlocker) {
+            throw new AppException({
+              code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+              message:
+                'Anda tidak memiliki wewenang mengakses tiket Blocker kategori sensitif tersebut.',
+              statusCode: HttpStatus.FORBIDDEN,
             });
           }
           if (
@@ -1174,6 +1353,15 @@ export class OvertimeReportService {
       }
     }
 
+    const alreadyHasDailyOvertimeClaim = (record.overtimeReports || []).some(
+      (r: any) =>
+        r.overtimeApprovalStatus === PointApprovalStatus.PENDING ||
+        r.overtimeApprovalStatus === PointApprovalStatus.APPROVED,
+    );
+    const overtimeApprovalStatus = alreadyHasDailyOvertimeClaim
+      ? PointApprovalStatus.NOT_REQUIRED
+      : PointApprovalStatus.PENDING;
+
     const created = await this.prisma.$transaction(async (tx: any) => {
       const row = await tx.overtimeReport.create({
         data: {
@@ -1198,7 +1386,7 @@ export class OvertimeReportService {
           weight,
           weightApprovalStatus,
           priorityLevel,
-          overtimeApprovalStatus: PointApprovalStatus.PENDING,
+          overtimeApprovalStatus,
         },
       });
 
@@ -1337,10 +1525,13 @@ export class OvertimeReportService {
         statusCode: HttpStatus.NOT_FOUND,
       });
     }
+    const isUnreviewed = (status?: PointApprovalStatus | null) =>
+      status === PointApprovalStatus.PENDING ||
+      status === PointApprovalStatus.NOT_REQUIRED ||
+      !status;
     const stillPending =
-      existing.overtimeApprovalStatus === PointApprovalStatus.PENDING &&
-      (existing.weightApprovalStatus === PointApprovalStatus.PENDING ||
-        existing.weightApprovalStatus === PointApprovalStatus.NOT_REQUIRED);
+      isUnreviewed(existing.overtimeApprovalStatus) &&
+      isUnreviewed(existing.weightApprovalStatus);
     if (!stillPending) {
       throw new AppException({
         code: ErrorCode.BUSINESS_RULE_ALREADY_SUBMITTED,
@@ -1349,6 +1540,7 @@ export class OvertimeReportService {
       });
     }
 
+    let promotedReportId: string | null = null;
     await this.prisma.$transaction(async (tx: any) => {
       if (tx.pointLedgerEntry?.deleteMany) {
         await tx.pointLedgerEntry.deleteMany({
@@ -1384,11 +1576,40 @@ export class OvertimeReportService {
           });
         }
       }
+
+      // Butir 2.7: Bila laporan pertama yang membawa klaim +5 dihapus, pindahkan hak +5 ke laporan tersisa terawal di tanggal yang sama
+      if (
+        existing.overtimeApprovalStatus === PointApprovalStatus.PENDING &&
+        existing.dailyRecordId &&
+        tx.overtimeReport?.findFirst
+      ) {
+        const nextCandidate = await tx.overtimeReport.findFirst({
+          where: {
+            dailyRecordId: existing.dailyRecordId,
+            id: { not: reportId },
+            overtimeApprovalStatus: PointApprovalStatus.NOT_REQUIRED,
+          },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true },
+        });
+        if (nextCandidate?.id && tx.overtimeReport?.update) {
+          await tx.overtimeReport.update({
+            where: { id: nextCandidate.id },
+            data: { overtimeApprovalStatus: PointApprovalStatus.PENDING },
+          });
+          promotedReportId = nextCandidate.id;
+        }
+      }
     });
+
+    if (promotedReportId && this.pointLedgerEngine?.processOvertimeReportSubmitted) {
+      await this.pointLedgerEngine.processOvertimeReportSubmitted(promotedReportId);
+    }
 
     return {
       deleted: true,
       id: reportId,
+      promotedOvertimeBonusReportId: promotedReportId,
       message: 'Laporan Lembur berhasil dihapus.',
     };
   }

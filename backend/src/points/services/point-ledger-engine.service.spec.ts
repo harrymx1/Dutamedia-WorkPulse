@@ -1247,4 +1247,91 @@ describe('PointLedgerEngineService (Fase 3.3)', () => {
       expect(calc.priorityBonusPoints).toBe(5);
     });
   });
+
+  describe('Butir 2.4 — Pengaman Baris Siklus Hidup SupportContribution terhadap Poin PIC & Pasangan Bantuan', () => {
+    it('tetap mencairkan poin BLOCKER_PIC bagi PIC baru meskipun ada baris [PIC_TRANSFER_ACCEPTED] atau [HELP_INVITED]', async () => {
+      prismaMock.blockerTicket.findUnique.mockResolvedValue({
+        id: 'blk-after-xfer',
+        raisedByUserId: 'emp-reporter',
+        assignedOwnerId: 'pic-new',
+        severity: BlockerSeverity.HIGH,
+        status: BlockerStatus.CLOSED,
+        slaClockMode: SlaClockMode.BUSINESS_HOURS,
+        raisedAt: new Date('2026-12-17T02:00:00.000Z'),
+        resolvedAt: new Date('2026-12-17T03:00:00.000Z'),
+        closedAt: new Date('2026-12-17T03:15:00.000Z'),
+        resolutionNote: 'Konfigurasi firewall diperbaiki oleh PIC baru.',
+        riskMitigationPlan: null,
+        projectCodeReference: 'PRJ-01',
+        pauseLogs: [],
+        supportContributions: [
+          {
+            id: 'sc-xfer-legacy',
+            actionTaken: '[PIC_TRANSFER_ACCEPTED:pic-new] Pengalihan PIC Disetujui (Reza)',
+            reporterDecision: 'RESOLVE_AND_CLOSE',
+          },
+          {
+            id: 'sc-help-inv',
+            actionTaken: '[HELP_INVITED:sup-1:Aditya] Diundang membantu oleh Siti',
+            reporterDecision: 'PENDING',
+          },
+        ],
+      });
+
+      const res: any = await service.awardBlockerPicPoints(
+        'blk-after-xfer',
+        'REPORTER_CLOSE',
+        'emp-reporter',
+      );
+      expect(res.skippedClosedByPeerSupport).toBeUndefined();
+      expect(res.basePointsAwarded).toBe(20);
+      expect(res.fastBonusAwarded).toBe(10);
+    });
+
+    it('mengabaikan baris siklus hidup [PIC_TRANSFER...] dan [HELP_INVITED...] saat menghitung ambang SUPPORT_PAIR_4X', async () => {
+      prismaMock.blockerTicket.findUnique.mockResolvedValue({
+        id: 'blk-pair-check',
+        raisedByUserId: 'emp-reporter',
+        assignedOwnerId: 'pic-1',
+        severity: BlockerSeverity.MEDIUM,
+        status: BlockerStatus.IN_PROGRESS,
+        slaClockMode: SlaClockMode.BUSINESS_HOURS,
+        raisedAt: new Date('2026-12-17T02:00:00.000Z'),
+        pauseLogs: [],
+      });
+      // 3 bantuan asli + 2 baris siklus hidup sistem -> total bantuan asli = 3 (< 4), tidak boleh memicu alert SUPPORT_PAIR_4X
+      prismaMock.supportContribution.findMany.mockResolvedValueOnce([
+        { id: 's1', actionTaken: '[SUPPORT_ACCEPTED_PROGRESS] Bantu cek query 1' },
+        { id: 's2', actionTaken: '[SUPPORT_ACCEPTED_PROGRESS] Bantu cek query 2' },
+        { id: 's3', actionTaken: '[SUPPORT_RESOLVED_CLOSED] Bantu bereskan query 3' },
+        { id: 's4', actionTaken: '[PIC_TRANSFER_ACCEPTED:sup-1] Pengalihan PIC Disetujui' },
+        { id: 's5', actionTaken: '[HELP_INVITED:sup-1:Aditya] Diundang membantu' },
+      ]);
+
+      await service.awardBlockerSupportPoints({
+        blockerId: 'blk-pair-check',
+        supportId: 's3',
+        supporterUserId: 'sup-1',
+        decision: 'ACCEPT_AS_SUPPORT',
+        actorUserId: 'emp-reporter',
+      });
+      expect(prismaMock.pointIntegrityAlert.create).not.toHaveBeenCalled();
+
+      // Saat benar-benar 4 bantuan asli -> memicu alert SUPPORT_PAIR_4X
+      prismaMock.supportContribution.findMany.mockResolvedValueOnce([
+        { id: 's1', actionTaken: '[SUPPORT_ACCEPTED_PROGRESS] Bantu 1' },
+        { id: 's2', actionTaken: '[SUPPORT_ACCEPTED_PROGRESS] Bantu 2' },
+        { id: 's3', actionTaken: '[SUPPORT_ACCEPTED_PROGRESS] Bantu 3' },
+        { id: 's4', actionTaken: '[SUPPORT_RESOLVED_CLOSED] Bantu 4' },
+      ]);
+      await service.awardBlockerSupportPoints({
+        blockerId: 'blk-pair-check',
+        supportId: 's4',
+        supporterUserId: 'sup-2',
+        decision: 'ACCEPT_AS_SUPPORT',
+        actorUserId: 'emp-reporter',
+      });
+      expect(prismaMock.pointIntegrityAlert.create).toHaveBeenCalled();
+    });
+  });
 });

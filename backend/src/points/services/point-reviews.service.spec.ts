@@ -545,5 +545,95 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
     expect(otItem.reason).toBe('NEWLY_ASSIGNED');
     expect(otItem.isManagerAssigned).toBe(true);
     expect(otItem.assignedByName).toBe('Arif Budiman');
+    expect(res.validationMode).toBe('MODE_1_MANUAL');
+    expect(awItem.reviewReasons).toContain('Prioritas Tinggi melebihi kuota 2/hari mandiri');
+    expect(otItem.reviewReasons).toContain('Klaim Lembur (+5 poin)');
+  });
+
+  it('Butir 2.11: mengembalikan linkedBlockerCode, blockerPointsAlreadyEarned, dan reviewReasons untuk tugas VERY_HIGH', async () => {
+    prismaMock.dailyAccountabilityRecord.findMany.mockResolvedValue([
+      {
+        id: 'rec-211',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-23'),
+        eodSubmittedAt: new Date('2026-12-23T10:30:00Z'),
+        orgContextSnapshot: {
+          function: CanonicalFunction.Engineering,
+          jobTitle: 'Backend Developer',
+          commitmentMeta: {
+            '1': { resolvingBlockerId: 'blk123456' },
+          },
+        },
+        user: { id: 'emp-1', fullName: 'Budi Santoso', email: 'budi@dutamedia.com' },
+        commitments: [
+          {
+            id: 'c-vh-1',
+            sequenceNo: 1,
+            taskText: 'Perbaiki arsitektur antrean pembayaran produksi',
+            outcome: 'COMPLETED',
+            weight: WorkWeight.VERY_HIGH,
+            weightApprovalStatus: PointApprovalStatus.PENDING,
+            priorityLevel: TaskPriorityLevel.NORMAL,
+            evidences: [],
+          },
+        ],
+        additionalWorks: [],
+        overtimeReports: [],
+      },
+    ]);
+    prismaMock.pointLedgerEntry.findMany.mockImplementation(async ({ where }: any) => {
+      if (where?.sourceEntityType === 'blocker_tickets') {
+        return [{ userId: 'emp-1', sourceEntityId: 'blk123456', pointsDelta: 20 }];
+      }
+      return [];
+    });
+
+    const res = await service.getPendingDailyReviewCards('head-eng');
+    const item = res.cards[0].items[0];
+    expect(item.linkedBlockerCode).toBe('#BLK-BLK123');
+    expect(item.blockerPointsAlreadyEarned).toBe(20);
+    expect(item.reviewReasons).toContain('Bobot Very High wajib diperiksa atasan');
+  });
+
+  it('Butir 2.14: getReviewedDailyCards mengembalikan daftar tugas bulan terpilih yang sudah diperiksa beserta totalEarnedPointsForTask', async () => {
+    prismaMock.dailyAccountabilityRecord.findMany.mockResolvedValue([
+      {
+        id: 'rec-rev-1',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-17'),
+        orgContextSnapshot: {
+          function: CanonicalFunction.Engineering,
+          jobTitle: 'Backend Developer',
+          commitmentMeta: {},
+          additionalWorkMeta: {},
+          overtimeReportMeta: {},
+        },
+        user: { id: 'emp-1', fullName: 'Budi Santoso', email: 'budi@dutamedia.com' },
+        commitments: [
+          {
+            id: 'c-done-1',
+            sequenceNo: 1,
+            taskText: 'Selesaikan modul laporan pajak',
+            outcome: CommitmentOutcome.COMPLETED,
+            weight: WorkWeight.MEDIUM,
+            approvedWeight: WorkWeight.HIGH,
+            weightApprovalStatus: PointApprovalStatus.REVISED,
+            priorityLevel: TaskPriorityLevel.NORMAL,
+            evidences: [],
+          },
+        ],
+        additionalWorks: [],
+        overtimeReports: [],
+      },
+    ]);
+    prismaMock.pointLedgerEntry.findMany.mockResolvedValue([
+      { sourceEntityId: 'c-done-1', pointsDelta: 20 },
+    ]);
+
+    const res = await service.getReviewedDailyCards('head-eng', { periodMonth: '2026-12' });
+    expect(res.totalCards).toBe(1);
+    expect(res.totalReviewedItems).toBe(1);
+    expect(res.cards[0].items[0].currentWeight).toBe(WorkWeight.HIGH);
+    expect(res.cards[0].items[0].totalEarnedPointsForTask).toBe(20);
   });
 });

@@ -292,10 +292,10 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
     expect(outcomeOptions.text()).not.toContain('(NOT_COMPLETED)');
     expect(outcomeOptions.text()).not.toContain('(CANCELLED)');
 
-    // Continuation options for not completed commitment
+    // Continuation options for not completed commitment (REGULAR_WORKDAY -> Butir 2.5)
     const continuationOptions = wrapper.find('.continuation-options');
     expect(continuationOptions.exists()).toBe(true);
-    expect(continuationOptions.text()).toContain('Lanjutkan Besok (Tugas Berlanjut)');
+    expect(continuationOptions.text()).toContain('Lanjutkan (Besok / Lembur Hari Ini)');
     expect(continuationOptions.text()).toContain('Tidak Dilanjutkan');
 
     // No raw enum text in continuation options
@@ -404,7 +404,7 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
 
     // w-1 checks (PARTIALLY_COMPLETED with CONTINUE)
     expect(evalList.text()).toContain('Perbaikan bug login');
-    expect(evalList.text()).toContain('Lanjutkan Besok (Tugas Berlanjut)');
+    expect(evalList.text()).toContain('Lanjutkan (Besok / Lembur Hari Ini)');
     expect(evalList.text()).toContain('Catatan Kelanjutan (Opsional)');
     const contTextarea = evalList.find('textarea[placeholder="Opsional: catatan progres sisa atau rencana penuntasan untuk pengingat besok pagi..."]');
     expect(contTextarea.exists()).toBe(true);
@@ -763,7 +763,7 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
     expect(text).toContain('Dibatalkan');
     expect(text).toContain('Dialihkan ke sprint berikutnya');
     expect(text).toContain('Belum Selesai');
-    expect(text).toContain('Lanjutkan Besok (Carry-Over)');
+    expect(text).toContain('Dilanjutkan (Besok / Lembur)');
     expect(text).toContain('Menunggu kredensial sandbox');
     expect(text).toContain('YELLOW — Terkendala Sebagian / Butuh Penyesuaian');
     expect(text).toContain('Fokus selesaikan integrasi webhook pagi hari.');
@@ -1596,10 +1596,11 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
     });
     await new Promise((resolve) => setTimeout(resolve, 25));
 
-    // Saat COMPLETED dengan resolvingBlockerId aktif: pengingat tampil, tanpa tautan /blockers untuk EMPLOYEE biasa
+    // Butir 2.2 & 2.4.3: EMPLOYEE yang menjadi PIC tiket (assignedOwnerId === 'usr-emp-1') melihat kalimat PIC (tombol Selesaikan) + tautan /blockers?ticketId=...
     const empReminder = wrapperEmp.find('[data-testid="eod-resolving-blocker-reminder"]');
     expect(empReminder.exists()).toBe(true);
-    expect(empReminder.find('a[href*="/blockers"]').exists()).toBe(false);
+    expect(empReminder.text()).toContain('tombol Selesaikan di Antrean Blocker');
+    expect(empReminder.find('a[href*="/blockers?ticketId=blk-active-1"]').exists()).toBe(true);
 
     // Pindah ke PARTIALLY_COMPLETED -> dropdown Tiket Blocker Penyebab Hambatan muncul
     await wrapperEmp.find('input[name="outcome-c-blk-1"][value="PARTIALLY_COMPLETED"]').setValue();
@@ -1609,15 +1610,84 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
     await wrapperEmp.find('input[name="outcome-c-blk-1"][value="CANCELLED"]').setValue();
     expect(wrapperEmp.find('[data-testid="eod-cmt-hindered-blocker-1"]').exists()).toBe(true);
 
-    // Untuk Penanggung Jawab Kategori / atasan -> pengingat menyertakan tautan Antrean Blocker (/blockers)
+    // Untuk rekan penolong non-PIC (id berbeda dari assignedOwnerId) -> melihat kalimat Beri Bantuan + tetap ada tautan /blockers?ticketId=...
     authStore.user = {
       ...authStore.user,
-      isCategoryOwner: true,
+      id: 'usr-helper-peer',
+      isCategoryOwner: false,
     } as any;
     await wrapperEmp.find('input[name="outcome-c-blk-1"][value="COMPLETED"]').setValue();
     await new Promise((resolve) => setTimeout(resolve, 10));
-    const ownerReminder = wrapperEmp.find('[data-testid="eod-resolving-blocker-reminder"]');
-    expect(ownerReminder.exists()).toBe(true);
-    expect(ownerReminder.find('a[href*="/blockers"]').exists()).toBe(true);
+    const peerReminder = wrapperEmp.find('[data-testid="eod-resolving-blocker-reminder"]');
+    expect(peerReminder.exists()).toBe(true);
+    expect(peerReminder.text()).toContain('tombol Beri Bantuan di Antrean Blocker');
+    expect(peerReminder.find('a[href*="/blockers?ticketId=blk-active-1"]').exists()).toBe(true);
+  });
+
+  it('Butir 2.5: menampilkan label Lanjutkan (Besok / Lembur Hari Ini) + petunjuk lembur pada REGULAR_WORKDAY, tetapi tetap Lanjutkan Besok (Tugas Berlanjut) pada MISSED_IN_PLANNING & HOLIDAY_OPTIONAL_WORK', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          workDate: '2026-12-23',
+          currentTime: '17:30',
+          dayCategory: 'REGULAR_WORKDAY',
+          cutoffTimings: { morningLockCutoff: '09:30', eodOpenWindow: '16:30', eodLockCutoff: '21:00' },
+          record: {
+            morningSubmittedAt: '2026-12-23T01:30:00Z',
+            eodSubmittedAt: null,
+            commitments: [
+              { id: 'c-1', sequenceNo: 1, taskText: 'Komitmen reguler', outcome: 'PARTIALLY_COMPLETED', continuation: 'CONTINUE' },
+            ],
+            additionalWorks: [
+              { id: 'aw-reg', taskText: 'Tambahan reguler', reason: 'MANAGER_ASSIGNMENT', outcome: 'PARTIALLY_COMPLETED', continuation: 'CONTINUE' },
+              { id: 'aw-missed', taskText: 'Lupa catat pagi', reason: 'MISSED_IN_PLANNING', outcome: 'PARTIALLY_COMPLETED', continuation: 'CONTINUE' },
+            ],
+          },
+        },
+      }),
+    }));
+
+    const wrapper = mount(EodOutcomeView, { global: { plugins: [router] } });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(wrapper.find('[data-testid="eod-cmt-overtime-hint-1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="eod-aw-overtime-hint-aw-reg"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="eod-aw-overtime-hint-aw-missed"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('Lanjutkan (Besok / Lembur Hari Ini)');
+    expect(wrapper.text()).toContain('Lanjutkan Besok (Tugas Berlanjut)');
+
+    // Pada HOLIDAY_OPTIONAL_WORK -> tidak ada petunjuk lembur
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          workDate: '2026-12-25',
+          currentTime: '17:30',
+          dayContext: {
+            dayCategory: 'HOLIDAY_OPTIONAL_WORK',
+            holidayName: 'Hari Raya Natal',
+            isOptionalWorkday: true,
+          },
+          cutoffTimings: { morningLockCutoff: '09:30', eodOpenWindow: '16:30', eodLockCutoff: '21:00' },
+          record: {
+            morningSubmittedAt: '2026-12-25T01:30:00Z',
+            eodSubmittedAt: null,
+            commitments: [
+              { id: 'c-hol', sequenceNo: 1, taskText: 'Kerja tanggal merah', outcome: 'PARTIALLY_COMPLETED', continuation: 'CONTINUE' },
+            ],
+            additionalWorks: [],
+          },
+        },
+      }),
+    }));
+
+    const wrapperHol = mount(EodOutcomeView, { global: { plugins: [router] } });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(wrapperHol.find('[data-testid="eod-cmt-overtime-hint-1"]').exists()).toBe(false);
+    expect(wrapperHol.text()).toContain('Lanjutkan Besok (Tugas Berlanjut)');
+    expect(wrapperHol.text()).not.toContain('Lanjutkan (Besok / Lembur Hari Ini)');
   });
 });

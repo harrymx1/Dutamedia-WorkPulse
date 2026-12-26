@@ -18,6 +18,7 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
         { path: '/daily/morning', component: MorningCommitmentView },
         { path: '/daily/additional-work', component: { template: '<div>Add</div>' } },
         { path: '/daily/eod', component: { template: '<div>EOD</div>' } },
+        { path: '/daily/overtime', component: { template: '<div>Overtime</div>' } },
         { path: '/daily/history', component: { template: '<div>History</div>' } },
         { path: '/profile', component: { template: '<div>Profile</div>' } },
         { path: '/corrections/morning', component: { template: '<div>MorningCorrection</div>' } },
@@ -1803,5 +1804,54 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     expect((wrapper.find('[data-testid="resolving-blocker-select-0"]').element as HTMLSelectElement).value).toBe(
       'blk-oom-1',
     );
+  });
+
+  it('Butir 2.6: menampilkan kotak pengingat Laporan Lembur Kemarin dengan tombol /daily/overtime?workDate=... saat previousWorkdayOvertimeReminder.eligible = true', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          workDate: '2026-12-23',
+          currentTime: '08:45',
+          cutoffTimings: {
+            morningOnTimeCutoff: '09:00',
+            morningLockCutoff: '09:30',
+            isMorningLocked: false,
+          },
+          record: null,
+          availableCarryOvers: [
+            {
+              draftKey: 'cmt:c-prev-1',
+              originCommitmentId: 'c-prev-1',
+              taskText: 'Tuntaskan migrasi skema pembayaran',
+              carryOverDaysCount: 1,
+              suggestedRisk: 'GREEN',
+              isAmberWarningAdvised: false,
+            },
+          ],
+          previousWorkdayOvertimeReminder: {
+            eligible: true,
+            workDate: '2026-12-22',
+            cutoffTime: '09:30',
+            continuableCount: 1,
+          },
+        },
+      }),
+    }));
+
+    await router.push('/daily/morning');
+    await router.isReady();
+    const wrapper = mount(MorningCommitmentView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    const banner = wrapper.find('[data-testid="morning-overtime-reminder-banner"]');
+    expect(banner.exists()).toBe(true);
+    expect(banner.text()).toContain('09:30 WIB');
+    const link = wrapper.find('[data-testid="btn-open-prev-overtime"]');
+    expect(link.exists()).toBe(true);
+    expect(link.attributes('href') || link.attributes('to')).toContain('/daily/overtime?workDate=2026-12-22');
   });
 });

@@ -22,6 +22,11 @@ import {
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 import { assertUserIsNotIntern } from '../../organization/utils/employment-status.util';
+import { toJakartaDateOnly } from '../../common/time/date-only.util';
+import {
+  canViewerAccessBlocker,
+  filterBlockersByVisibilityScope,
+} from '../utils/blocker-visibility.util';
 import {
   AdditionalWorkReason,
   BlockerSeverity,
@@ -226,9 +231,12 @@ export class DailyService {
       where: { id: params.blockerId },
       select: {
         id: true,
+        type: true,
         description: true,
         status: true,
         severity: true,
+        projectCodeReference: true,
+        waitingForFunction: true,
         raisedByUserId: true,
         assignedOwnerId: true,
       },
@@ -238,6 +246,20 @@ export class DailyService {
         code: ErrorCode.VALIDATION_FAILED,
         message: `Tiket Blocker yang dipilih pada ${params.itemLabel} tidak ditemukan atau sudah tidak aktif.`,
         statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+    const canSeeResolving = await canViewerAccessBlocker({
+      prisma: this.prisma,
+      today: toJakartaDateOnly(this.clockService.now()),
+      ticket: blocker,
+      viewerUserId: params.userId,
+      mode: 'COLLABORATION_QUEUE',
+    });
+    if (!canSeeResolving) {
+      throw new AppException({
+        code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+        message: `Anda tidak memiliki wewenang mengakses tiket Blocker kategori sensitif pada ${params.itemLabel}.`,
+        statusCode: HttpStatus.FORBIDDEN,
       });
     }
     if (
@@ -258,12 +280,23 @@ export class DailyService {
   private async validateHinderingBlocker(
     blockerId: string | null,
     itemLabel: string,
+    viewerUserId?: string,
   ): Promise<{ id: string; description: string; status: string; severity: string } | null> {
     if (!blockerId) return null;
     if (!(this.prisma as any).blockerTicket?.findUnique) return null;
     const blocker = await (this.prisma as any).blockerTicket.findUnique({
       where: { id: blockerId },
-      select: { id: true, description: true, status: true, severity: true },
+      select: {
+        id: true,
+        type: true,
+        description: true,
+        status: true,
+        severity: true,
+        projectCodeReference: true,
+        waitingForFunction: true,
+        raisedByUserId: true,
+        assignedOwnerId: true,
+      },
     });
     if (!blocker || !ACTIVE_BLOCKER_STATUS_LIST.includes(String(blocker.status))) {
       throw new AppException({
@@ -271,6 +304,22 @@ export class DailyService {
         message: `Tiket Blocker yang dikaitkan pada ${itemLabel} tidak ditemukan atau sudah tidak aktif. Pilih tiket Blocker yang masih berjalan.`,
         statusCode: HttpStatus.BAD_REQUEST,
       });
+    }
+    if (viewerUserId) {
+      const canSeeHindering = await canViewerAccessBlocker({
+        prisma: this.prisma,
+        today: toJakartaDateOnly(this.clockService.now()),
+        ticket: blocker,
+        viewerUserId,
+        mode: 'COLLABORATION_QUEUE',
+      });
+      if (!canSeeHindering) {
+        throw new AppException({
+          code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+          message: `Anda tidak memiliki wewenang mengakses tiket Blocker kategori sensitif pada ${itemLabel}.`,
+          statusCode: HttpStatus.FORBIDDEN,
+        });
+      }
     }
     return blocker;
   }
@@ -820,6 +869,12 @@ export class DailyService {
     const continuedAdditionalWorkIds = new Set<string>();
     const continuedOvertimeReportIds = new Set<string>();
     const seenCarryOverKeys = new Set<string>();
+    let previousWorkdayOvertimeReminder: {
+      eligible: true;
+      workDate: string;
+      cutoffTime: string;
+      continuableCount: number;
+    } | null = null;
 
     for (const srcDateStr of carryOverSourceDates) {
       const prevRecord = await this.prisma.dailyAccountabilityRecord.findUnique({
@@ -839,6 +894,70 @@ export class DailyService {
       if (!prevRecord) continue;
       if (!tomorrowPriority) {
         tomorrowPriority = (prevRecord.orgContextSnapshot as any)?.tomorrowPriority || null;
+      }
+
+      // Butir 2.6: Pengingat pagi jika kemarin (Hari Kerja Normal) punya tugas berlanjut sah lembur yang belum dilaporkan & masih <= morningLockCutoff
+      if (
+        !previousWorkdayOvertimeReminder &&
+        !record?.morningSubmittedAt &&
+        !activeLeave &&
+        !activeExemption &&
+        currentTimeStr <= morningLockCutoff &&
+        Boolean(prevRecord.eodSubmittedAt)
+      ) {
+        const prevDayCtx = await this.resolveDayContextForUser(
+          userId,
+          srcDateStr,
+          timingConfig,
+          activeOrgForToday || null,
+        );
+        if (prevDayCtx.dayCategory === 'REGULAR_WORKDAY') {
+          const reportedCmtIds = new Set<string>(
+            ((prevRecord as any).overtimeReports || [])
+              .map((ot: any) => ot.sourceCommitmentId)
+              .filter(Boolean),
+          );
+          const reportedAwIds = new Set<string>(
+            ((prevRecord as any).overtimeReports || [])
+              .map((ot: any) => ot.sourceAdditionalWorkId)
+              .filter(Boolean),
+          );
+          let continuableCount = 0;
+          for (const c of prevRecord.commitments || []) {
+            if (
+              (c.outcome === 'PARTIALLY_COMPLETED' || c.outcome === 'NOT_COMPLETED') &&
+              c.continuation !== ContinuationStatus.DO_NOT_CONTINUE &&
+              !reportedCmtIds.has(c.id) &&
+              !continuedOriginIds.has(c.id)
+            ) {
+              continuableCount += 1;
+            }
+          }
+          for (const aw of (prevRecord as any).additionalWorks || []) {
+            if (
+              aw.reason === 'MISSED_IN_PLANNING' ||
+              aw.reason === 'MORNING_CUTOFF_MISSED'
+            ) {
+              continue;
+            }
+            if (
+              (aw.outcome === 'PARTIALLY_COMPLETED' || aw.outcome === 'NOT_COMPLETED') &&
+              aw.continuation !== ContinuationStatus.DO_NOT_CONTINUE &&
+              !reportedAwIds.has(aw.id) &&
+              !continuedAdditionalWorkIds.has(aw.id)
+            ) {
+              continuableCount += 1;
+            }
+          }
+          if (continuableCount > 0) {
+            previousWorkdayOvertimeReminder = {
+              eligible: true,
+              workDate: srcDateStr,
+              cutoffTime: morningLockCutoff,
+              continuableCount,
+            };
+          }
+        }
       }
 
       const completedOvertimeCommitIds = new Set<string>(
@@ -1044,7 +1163,14 @@ export class DailyService {
           },
         }),
       ]);
-      activeBlockers = (openBlockers || []).map((b: any) => ({
+      const visibleOpenBlockers = await filterBlockersByVisibilityScope({
+        prisma: this.prisma,
+        today: toJakartaDateOnly(this.clockService.now()),
+        tickets: openBlockers || [],
+        viewerUserId: userId,
+        mode: 'COLLABORATION_QUEUE',
+      });
+      activeBlockers = visibleOpenBlockers.map((b: any) => ({
         id: b.id,
         code: `#BLK-${String(b.id).slice(0, 6).toUpperCase()}`,
         description: b.description,
@@ -1195,6 +1321,7 @@ export class DailyService {
         : null,
       record: enrichedRecord,
       availableCarryOvers,
+      previousWorkdayOvertimeReminder,
       availableProjects,
       activeBlockers,
       myActiveBlockers,
@@ -1475,6 +1602,7 @@ export class DailyService {
         const blocker = await this.validateHinderingBlocker(
           linkedBlockerId,
           `Komitmen #${i + 1}`,
+          userId,
         );
         if (blocker) {
           if (blocker.severity === BlockerSeverity.CRITICAL) {
@@ -1489,6 +1617,7 @@ export class DailyService {
         const blocker = await this.validateHinderingBlocker(
           linkedBlockerId,
           `Komitmen #${i + 1}`,
+          userId,
         );
         if (blocker?.severity === BlockerSeverity.CRITICAL) {
           isCriticalBlocker = true;
@@ -3886,6 +4015,7 @@ export class DailyService {
             await this.validateHinderingBlocker(
               cleanHindered,
               `Komitmen #${existingC.sequenceNo || idx + 1}`,
+              userId,
             );
           }
           eodCommitmentMeta[slotKey] = {
@@ -4019,6 +4149,7 @@ export class DailyService {
             await this.validateHinderingBlocker(
               cleanHindered,
               `Pekerjaan tambahan #${idx + 1}`,
+              userId,
             );
           }
           eodAwMeta[awKey] = {

@@ -2044,7 +2044,11 @@ select.input-control {
 }
 
 .submitted-banner-actions {
-  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
 }
 
 .leave-banner-reason {

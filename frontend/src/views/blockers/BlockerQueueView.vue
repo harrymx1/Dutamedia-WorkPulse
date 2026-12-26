@@ -26,6 +26,7 @@ import {
   getWaitingForFunctionLabel,
   isActiveBlockerStatus,
   isHandlingBlockerStatus,
+  isSensitiveBlockerType,
   parseBlockerTextParts,
   sortBlockersByNewest,
   toggleImpactSelection,
@@ -53,6 +54,8 @@ import {
   PauseCircle,
   PlayCircle,
   UserCog,
+  UserPlus,
+  Link2,
   X,
 } from 'lucide-vue-next';
 import { isInternStatus } from '../../utils/employmentStatus';
@@ -132,6 +135,15 @@ interface BlockerTicketItem {
     reason: string;
     createdAt: string;
   } | null;
+  invitedHelpers?: Array<{
+    userId: string;
+    fullName: string;
+    invitedByName: string;
+    invitedAt?: string | null;
+    note?: string | null;
+  }>;
+  isViewerInvitedHelper?: boolean;
+  viewerCanInviteHelpers?: boolean;
   viewerCanInitiatePicTransfer?: boolean;
   viewerCanDecidePicTransfer?: boolean;
   raisedBy: { id: string; fullName: string; email: string };
@@ -248,6 +260,116 @@ const loadingTransferCandidates = ref(false);
 const isRejectTransferModalOpen = ref(false);
 const rejectTransferNote = ref('');
 const submittingTransferDecision = ref(false);
+
+// Modal Undang Rekan Membantu (Butir 2.3)
+interface HelperCandidateItem {
+  id: string;
+  fullName: string;
+  email: string;
+  jobTitle?: string | null;
+  role?: string | null;
+  function?: string | null;
+  isOnApprovedLeaveToday?: boolean;
+}
+const MAX_INVITED_HELPERS = 3;
+const isInviteHelpersModalOpen = ref(false);
+const helperCandidates = ref<HelperCandidateItem[]>([]);
+const loadingHelperCandidates = ref(false);
+const inviteHelperSearch = ref('');
+const selectedInviteHelperIds = ref<string[]>([]);
+const inviteHelperNote = ref('');
+const submittingInviteHelpers = ref(false);
+
+const remainingInviteSlots = computed(() => {
+  const existing = selectedTicket.value?.invitedHelpers?.length || 0;
+  return Math.max(0, MAX_INVITED_HELPERS - existing);
+});
+
+const eligibleInviteHelperCandidates = computed(() => {
+  const t = selectedTicket.value;
+  if (!t) return [];
+  const existingIds = new Set<string>((t.invitedHelpers || []).map((h) => h.userId));
+  const q = inviteHelperSearch.value.trim().toLowerCase();
+  return helperCandidates.value.filter((u) => {
+    if (u.id === t.raisedBy?.id) return false;
+    if (u.id === t.assignedOwner?.id) return false;
+    if (existingIds.has(u.id)) return false;
+    if (!q) return true;
+    const hay = `${u.fullName} ${u.jobTitle || ''} ${u.function || ''} ${u.email || ''}`.toLowerCase();
+    return hay.includes(q);
+  });
+});
+
+async function openInviteHelpersModal() {
+  if (!selectedTicket.value) return;
+  modalError.value = null;
+  inviteHelperSearch.value = '';
+  selectedInviteHelperIds.value = [];
+  inviteHelperNote.value = '';
+  isInviteHelpersModalOpen.value = true;
+  if (helperCandidates.value.length === 0) {
+    loadingHelperCandidates.value = true;
+    try {
+      const res = await apiClient<HelperCandidateItem[]>('/blockers/helper-candidates');
+      helperCandidates.value = Array.isArray(res.data) ? res.data : [];
+    } catch {
+      helperCandidates.value = [];
+    } finally {
+      loadingHelperCandidates.value = false;
+    }
+  }
+}
+
+function toggleQueueInviteHelper(userId: string) {
+  if (selectedInviteHelperIds.value.includes(userId)) {
+    selectedInviteHelperIds.value = selectedInviteHelperIds.value.filter((id) => id !== userId);
+    return;
+  }
+  if (selectedInviteHelperIds.value.length >= remainingInviteSlots.value) return;
+  selectedInviteHelperIds.value = [...selectedInviteHelperIds.value, userId];
+}
+
+async function submitQueueInviteHelpers() {
+  if (!selectedTicket.value) return;
+  modalError.value = null;
+  if (selectedInviteHelperIds.value.length === 0) {
+    setModalValidationError('Pilih minimal 1 rekan kerja untuk diundang membantu.');
+    return;
+  }
+  submittingInviteHelpers.value = true;
+  try {
+    const res = await apiClient<{ message?: string }>(
+      `/blockers/${selectedTicket.value.id}/invite-helpers`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          helperUserIds: [...selectedInviteHelperIds.value],
+          ...(inviteHelperNote.value.trim() ? { note: inviteHelperNote.value.trim() } : {}),
+        }),
+      },
+    );
+    isInviteHelpersModalOpen.value = false;
+    await loadBlockers();
+    showToast(res?.data?.message || 'Undangan bantuan berhasil dikirim kepada rekan terpilih.');
+  } catch (err: any) {
+    setModalValidationError(err?.message || 'Gagal mengirim undangan bantuan.');
+  } finally {
+    submittingInviteHelpers.value = false;
+  }
+}
+
+async function copySelectedTicketLink(ticketId: string) {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const url = `${origin}/blockers?ticketId=${ticketId}`;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+    }
+    showToast('Tautan tiket berhasil disalin.');
+  } catch {
+    showToast(`Tautan tiket: ${url}`);
+  }
+}
 
 const eligibleTransferCandidates = computed(() => {
   const t = selectedTicket.value;
@@ -546,15 +668,7 @@ function parseTicketContent(rawDescription?: string): {
   if (!raw) {
     return { title: '-', body: '', expectedHelp: null };
   }
-  const parsed = parseBlockerTextParts(raw);
-  if (raw.startsWith('[')) {
-    return parsed;
-  }
-  return {
-    title: parsed.body || raw,
-    body: '',
-    expectedHelp: parsed.expectedHelp,
-  };
+  return parseBlockerTextParts(raw);
 }
 
 const parsedSelectedTicket = computed(() =>
@@ -910,7 +1024,7 @@ function openQueueEditModal() {
   queueEditImpacts.value = parsedImpacts.length > 0 ? parsedImpacts.slice(0, 3) : ['TASK'];
   queueEditWaitingForFunction.value = selectedTicket.value.waitingForFunction || '';
   queueEditSeverity.value = selectedTicket.value.severity || 'HIGH';
-  queueEditDescription.value = parsed.body || '';
+  queueEditDescription.value = parsed.body || (parsed.title === '-' ? '' : parsed.title);
   queueEditExpectedHelp.value = parsed.expectedHelp || '';
   isQueueEditModalOpen.value = true;
 }
@@ -1280,6 +1394,7 @@ onMounted(() => {
             <option value="ALL">Semua Tiket</option>
             <option value="assigned">Ditugaskan ke Saya</option>
             <option value="raised">Dilaporkan oleh Saya</option>
+            <option value="invited">Diminta Membantu</option>
           </select>
         </div>
 
@@ -1356,6 +1471,13 @@ onMounted(() => {
               <div class="badge-cluster">
                 <span class="sev-badge" :class="ticket.severity.toLowerCase()">{{ ticket.severity }}</span>
                 <span v-if="ticket.projectCodeReference" class="proj-pill">{{ ticket.projectCodeReference }}</span>
+                <span
+                  v-if="ticket.isViewerInvitedHelper && isActiveTicket(ticket.status)"
+                  class="invited-helper-badge"
+                  data-testid="card-invited-helper-badge"
+                >
+                  Diminta Membantu
+                </span>
               </div>
               <div class="status-wrap">
                 <span
@@ -1542,6 +1664,27 @@ onMounted(() => {
                 </button>
 
                 <button
+                  v-if="selectedTicket.viewerCanInviteHelpers"
+                  type="button"
+                  class="btn-action invite-helper"
+                  data-testid="btn-invite-helpers"
+                  @click="openInviteHelpersModal"
+                >
+                  <UserPlus :size="15" />
+                  <span>Undang Rekan Bantu ({{ selectedTicket.invitedHelpers?.length || 0 }}/3)</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="btn-action copy-link"
+                  data-testid="btn-copy-ticket-link"
+                  @click="copySelectedTicketLink(selectedTicket.id)"
+                >
+                  <Link2 :size="15" />
+                  <span>Salin Tautan Tiket</span>
+                </button>
+
+                <button
                   v-if="
                     isSelectedTicketReporter &&
                     isActiveTicket(selectedTicket.status)
@@ -1553,6 +1696,27 @@ onMounted(() => {
                 >
                   <Pencil :size="15" />
                   <span>Edit Tiket</span>
+                </button>
+
+                <button
+                  v-if="selectedTicket.viewerCanInviteHelpers"
+                  type="button"
+                  class="btn-action invite-helper"
+                  data-testid="btn-invite-helpers"
+                  @click="openInviteHelpersModal"
+                >
+                  <UserPlus :size="15" />
+                  <span>Undang Rekan Bantu ({{ selectedTicket.invitedHelpers?.length || 0 }}/3)</span>
+                </button>
+
+                <button
+                  type="button"
+                  class="btn-action copy-link"
+                  data-testid="btn-copy-ticket-link"
+                  @click="copySelectedTicketLink(selectedTicket.id)"
+                >
+                  <Link2 :size="15" />
+                  <span>Salin Tautan Tiket</span>
                 </button>
 
                 <button
@@ -1801,6 +1965,28 @@ onMounted(() => {
                       Catatan penyesuaian mode: {{ selectedTicket.slaClockModeNote }}
                     </small>
                   </div>
+                </div>
+              </div>
+
+              <!-- Rekan Diundang Membantu (khusus Non-Sensitif) -->
+              <div
+                v-if="
+                  !isSensitiveBlockerType(selectedTicket.type) &&
+                  (selectedTicket.invitedHelpers?.length || 0) > 0
+                "
+                class="info-block invited-helpers-detail-block"
+                data-testid="detail-invited-helpers-section"
+              >
+                <label>Rekan Diundang Membantu ({{ selectedTicket.invitedHelpers?.length || 0 }}/3)</label>
+                <div class="invited-helpers-pills">
+                  <span
+                    v-for="helper in selectedTicket.invitedHelpers"
+                    :key="helper.userId"
+                    class="invited-helper-chip"
+                  >
+                    <strong>{{ helper.fullName }}</strong>
+                    <small v-if="helper.invitedByName"> · diundang {{ helper.invitedByName }}</small>
+                  </span>
                 </div>
               </div>
 
@@ -2706,6 +2892,109 @@ onMounted(() => {
             @click="submitRejectPicTransfer"
           >
             {{ submittingTransferDecision ? 'Menyimpan...' : 'Tolak Pengalihan' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Undang Rekan Membantu -->
+    <div
+      v-if="isInviteHelpersModalOpen && selectedTicket"
+      class="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      data-testid="queue-invite-helpers-modal"
+      @click.self="isInviteHelpersModalOpen = false"
+    >
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3>Undang Rekan Membantu — #{{ selectedTicket.id.substring(0, 8) }}</h3>
+          <button
+            type="button"
+            class="btn-close"
+            aria-label="Tutup"
+            @click="isInviteHelpersModalOpen = false"
+          >
+            <X :size="18" />
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-hint">
+            Pilih maksimal <strong>{{ remainingInviteSlots }}</strong> rekan lagi (total maks. 3 rekan per tiket). Rekan yang dipilih akan menerima notifikasi permintaan bantuan sukarela dan bukan menjadi PIC utama.
+          </p>
+          <div class="form-group">
+            <label for="queueInviteHelperSearch">Cari Rekan Kerja</label>
+            <input
+              id="queueInviteHelperSearch"
+              v-model="inviteHelperSearch"
+              type="text"
+              placeholder="Ketik nama atau divisi rekan..."
+            />
+          </div>
+          <div v-if="loadingHelperCandidates" class="helper-empty-note">
+            Memuat daftar rekan kerja aktif...
+          </div>
+          <div v-else class="helper-checklist" data-testid="queue-invite-helpers-checklist">
+            <label
+              v-for="cand in eligibleInviteHelperCandidates"
+              :key="cand.id"
+              class="helper-check-item"
+              :class="{
+                selected: selectedInviteHelperIds.includes(cand.id),
+                disabled:
+                  Boolean(cand.isOnApprovedLeaveToday) ||
+                  (!selectedInviteHelperIds.includes(cand.id) &&
+                    selectedInviteHelperIds.length >= remainingInviteSlots),
+              }"
+            >
+              <input
+                type="checkbox"
+                :checked="selectedInviteHelperIds.includes(cand.id)"
+                :disabled="
+                  Boolean(cand.isOnApprovedLeaveToday) ||
+                  (!selectedInviteHelperIds.includes(cand.id) &&
+                    selectedInviteHelperIds.length >= remainingInviteSlots)
+                "
+                :data-testid="`queue-invite-helper-check-${cand.id}`"
+                @change="toggleQueueInviteHelper(cand.id)"
+              />
+              <div>
+                <strong>{{ cand.fullName }}</strong>
+                <small>
+                  {{ cand.jobTitle || cand.role || 'Karyawan' }}
+                  <template v-if="cand.isOnApprovedLeaveToday"> · Sedang Cuti Resmi</template>
+                </small>
+              </div>
+            </label>
+            <p v-if="eligibleInviteHelperCandidates.length === 0" class="helper-empty-note">
+              Tidak ada rekan lain yang tersedia untuk diundang.
+            </p>
+          </div>
+          <div class="form-group" style="margin-top: 12px;">
+            <label for="queueInviteHelperNote">Catatan Singkat Permintaan Bantuan (opsional)</label>
+            <textarea
+              id="queueInviteHelperNote"
+              v-model="inviteHelperNote"
+              rows="2"
+              maxlength="500"
+              placeholder="Contoh: Tolong bantu cek konfigurasi query di modul pembayaran..."
+            ></textarea>
+          </div>
+          <div v-if="modalError" class="modal-inline-error" role="alert" data-testid="modal-inline-error">
+            <AlertCircle :size="15" />
+            <span>{{ modalError }}</span>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn-secondary" @click="isInviteHelpersModalOpen = false">Batal</button>
+          <button
+            type="button"
+            class="btn-primary"
+            :disabled="submittingInviteHelpers || selectedInviteHelperIds.length === 0"
+            data-testid="submit-queue-invite-helpers-btn"
+            @click="submitQueueInviteHelpers"
+          >
+            {{ submittingInviteHelpers ? 'Mengirim Undangan...' : `Kirim Undangan (${selectedInviteHelperIds.length})` }}
           </button>
         </div>
       </div>
@@ -4483,5 +4772,107 @@ h1 {
   background: #EFF6FF;
   color: #1E40AF;
   border: 1px solid #BFDBFE;
+}
+
+.btn-action.invite-helper {
+  background: #E6F4EE;
+  color: #00674D;
+  border: 1px solid #B7DEC9;
+}
+
+.btn-action.copy-link {
+  background: #F8FAFC;
+  color: #334155;
+  border: 1px solid #CBD5E1;
+}
+
+.invited-helper-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  background: #E6F4EE;
+  color: #00674D;
+  border: 1px solid #B7DEC9;
+}
+
+.invited-helpers-detail-block {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #F7FBF9;
+  border: 1px solid #D5E8DF;
+}
+
+.invited-helpers-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.invited-helper-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  border: 1px solid #B7DEC9;
+  font-size: 12.5px;
+  color: #0F172A;
+}
+
+.invited-helper-chip small {
+  color: #64748B;
+  font-size: 11.5px;
+}
+
+.helper-checklist {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.helper-check-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.helper-check-item:hover {
+  background: #F8FAFC;
+}
+
+.helper-check-item.selected {
+  background: #E6F4EE;
+}
+
+.helper-check-item.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.helper-check-item small {
+  display: block;
+  font-size: 11.5px;
+  color: #64748B;
+}
+
+.helper-empty-note {
+  margin: 8px;
+  font-size: 12.5px;
+  color: #64748B;
+  text-align: center;
 }
 </style>

@@ -3,6 +3,7 @@ import { useAuthStore } from '../stores/auth';
 import {
   getLandingRouteForRole,
   OPERATIONAL_ROLES,
+  ALL_AUTHENTICATED_ROLES,
   ALL_MANAGERIAL,
   ADMIN_LEVEL,
   HR_APPROVAL_ROLES,
@@ -159,13 +160,13 @@ const routes: RouteRecordRaw[] = [
     path: '/blockers',
     name: 'blockers-queue',
     component: BlockerQueueView,
-    meta: { requiresAuth: true, roles: ALL_MANAGERIAL, allowProjectLead: true, allowTemporaryReviewer: true, allowCategoryOwner: true },
+    meta: { requiresAuth: true, roles: ALL_AUTHENTICATED_ROLES },
   },
   {
     path: '/blockers/aging',
     name: 'blockers-aging',
     component: EscalationAgingView,
-    meta: { requiresAuth: true, roles: ALL_MANAGERIAL, allowProjectLead: true, allowTemporaryReviewer: true, allowCategoryOwner: true },
+    meta: { requiresAuth: true, roles: ALL_MANAGERIAL, allowProjectLead: true, allowTemporaryReviewer: true, allowCategoryOwner: true, allowAssignedBlockerPic: true },
   },
   {
     path: '/coaching',

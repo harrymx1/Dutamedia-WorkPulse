@@ -1516,4 +1516,205 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
 
     vi.unstubAllGlobals();
   });
+
+  it('shows Undang Rekan untuk Membantu only for Non-Sensitive categories, auto-clears on Sensitive, and renders Salin Tautan Tiket in Blocker Saya (Butir 2.3)', async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes('/blockers/helper-candidates')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: [
+              { id: 'u-helper-1', fullName: 'Siti Rahma', email: 'siti@dutamedia.com', jobTitle: 'Backend Developer', isOnApprovedLeaveToday: false },
+              { id: 'u-leave-1', fullName: 'Cuti User', email: 'cuti@dutamedia.com', jobTitle: 'QA', isOnApprovedLeaveToday: true },
+            ],
+          }),
+        });
+      }
+      if (url.includes('/blockers?mine=raised')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: [
+              {
+                id: 'blk-non-sens',
+                type: 'TECHNICAL',
+                severity: 'HIGH',
+                impact: 'TASK',
+                status: 'OPEN',
+                description: '[Bug API] Endpoint error 500',
+                raisedAt: '2026-12-26T02:00:00.000Z',
+                assignedOwner: { id: 'u-pic', fullName: 'Bambang' },
+                invitedHelpers: [{ userId: 'u-helper-1', fullName: 'Siti Rahma', invitedByName: 'Aditya' }],
+              },
+              {
+                id: 'blk-sens',
+                type: 'FINANCE',
+                severity: 'HIGH',
+                impact: 'FINANCIAL',
+                status: 'OPEN',
+                description: '[Faktur Vendor] Tagihan belum cair',
+                raisedAt: '2026-12-26T01:00:00.000Z',
+                assignedOwner: { id: 'u-fin', fullName: 'Rina Finance' },
+                invitedHelpers: [],
+              },
+            ],
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ success: true, data: [] }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await router.push('/raise-blockers');
+    await router.isReady();
+    const wrapper = mount(RaiseBlockerView, {
+      global: { plugins: [pinia, router] },
+    });
+    await flushPromises();
+
+    // Kategori Non-Sensitif -> bagian Undang Rekan tampil
+    await wrapper.find('#blockerType').setValue('TECHNICAL');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="create-invite-helpers-section"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="create-helper-select"]').setValue('u-helper-1');
+    await wrapper.find('[data-testid="create-helper-select"]').trigger('change');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="create-invite-helpers-count"]').text()).toContain('1/3 dipilih');
+
+    // Ganti ke kategori Sensitif (LEGAL) -> bagian disembunyikan & pilihan dikosongkan
+    await wrapper.find('#blockerType').setValue('LEGAL');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="create-invite-helpers-section"]').exists()).toBe(false);
+
+    // Kembali ke TECHNICAL -> 0/3 (sudah bersih)
+    await wrapper.find('#blockerType').setValue('TECHNICAL');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="create-invite-helpers-count"]').text()).toContain('0/3 dipilih');
+
+    // Tab Blocker Saya: tiket Non-Sensitif punya tombol Undang Rekan Bantu + Salin Tautan Tiket; tiket FINANCE tidak punya tombol Undang Rekan Bantu
+    await wrapper.find('[data-testid="tab-my-blockers"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="invite-helpers-btn-blk-non-sens"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="invite-helpers-btn-blk-sens"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="copy-ticket-link-blk-non-sens"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="my-invited-helpers-blk-non-sens"]').text()).toContain('Siti Rahma');
+
+    vi.unstubAllGlobals();
+  });
+
+  it('Butir 2.9: tidak menampilkan label biru Jam Kerja pada kartu Blocker Saya, tetapi tetap menampilkan label merah Darurat 24/7 untuk EMERGENCY_24_7', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.includes('/blockers?mine=raised')) {
+          return Promise.resolve({
+            ok: true,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            json: async () => ({
+              success: true,
+              data: [
+                {
+                  id: 'blk-biz',
+                  type: 'TECHNICAL',
+                  severity: 'HIGH',
+                  impact: 'TASK',
+                  status: 'OPEN',
+                  slaClockMode: 'BUSINESS_HOURS',
+                  description: '[Bug Validasi] Error saat simpan form',
+                  raisedAt: '2026-12-26T02:00:00.000Z',
+                  assignedOwner: { id: 'u-pic', fullName: 'Bambang' },
+                },
+                {
+                  id: 'blk-emg',
+                  type: 'INFRA',
+                  severity: 'CRITICAL',
+                  impact: 'PRODUCTION',
+                  status: 'OPEN',
+                  slaClockMode: 'EMERGENCY_24_7',
+                  description: '[Produksi Down] Server API mati total',
+                  raisedAt: '2026-12-26T03:00:00.000Z',
+                  assignedOwner: { id: 'u-pic', fullName: 'Gunawan' },
+                },
+              ],
+            }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ success: true, data: [] }),
+        });
+      }),
+    );
+
+    await router.push('/raise-blockers?tab=mine');
+    await router.isReady();
+    const wrapper = mount(RaiseBlockerView, { global: { plugins: [pinia, router] } });
+    await flushPromises();
+
+    expect(wrapper.find('.sla-mode-pill.business').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('Jam Kerja');
+    const emgPills = wrapper.findAll('[data-testid="my-blocker-emergency-pill"]');
+    expect(emgPills).toHaveLength(1);
+    expect(emgPills[0].text()).toContain('Darurat 24/7');
+
+    vi.unstubAllGlobals();
+  });
+
+  it('Butir 2.10: tidak memotong judul tiket tanpa kurung siku pada 50 karakter dan tidak menduplikasi subjudul', async () => {
+    const longPlainDesc =
+      'CI runner mengalami Out Of Memory (OOM) saat proses bundle minification produksi';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.includes('/blockers?mine=raised')) {
+          return Promise.resolve({
+            ok: true,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            json: async () => ({
+              success: true,
+              data: [
+                {
+                  id: 'blk-plain-long',
+                  type: 'TECHNICAL',
+                  severity: 'HIGH',
+                  impact: 'TASK',
+                  status: 'OPEN',
+                  description: longPlainDesc,
+                  raisedAt: '2026-12-26T02:00:00.000Z',
+                  assignedOwner: { id: 'u-pic', fullName: 'Bambang' },
+                },
+              ],
+            }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ success: true, data: [] }),
+        });
+      }),
+    );
+
+    await router.push('/raise-blockers?tab=mine');
+    await router.isReady();
+    const wrapper = mount(RaiseBlockerView, { global: { plugins: [pinia, router] } });
+    await flushPromises();
+
+    expect(wrapper.find('.blocker-item-title').text()).toBe(longPlainDesc);
+    expect(wrapper.find('.blocker-item-desc').exists()).toBe(false);
+
+    vi.unstubAllGlobals();
+  });
 });

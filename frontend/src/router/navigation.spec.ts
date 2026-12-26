@@ -25,10 +25,12 @@ describe('Navigasi & RBAC frontend (Aturan Poin 1, 2, dan 3)', () => {
     }
   });
 
-  it('EMPLOYEE tanpa kewenangan tambahan hanya melihat Workspace dan tidak melihat menu Management/Administration', () => {
+  it('EMPLOYEE tanpa kewenangan tambahan hanya melihat Workspace (termasuk Antrean Blocker /blockers) dan tidak melihat menu Management/Administration', () => {
     const links = flatten({ role: 'EMPLOYEE', hasSubordinates: false, isTemporaryReviewer: false, isProjectLead: false });
     expect(links).not.toContain('/dashboard');
     expect(links).toContain('/daily/morning');
+    expect(links).toContain('/blockers');
+    expect(links).not.toContain('/blockers/aging');
     expect(links).not.toContain('/admin/users');
     expect(links).not.toContain('/reports');
     expect(links).not.toContain('/admin/leaves');
@@ -347,5 +349,34 @@ describe('Navigasi & RBAC frontend (Aturan Poin 1, 2, dan 3)', () => {
     expect(canAccessRoute('/points/team-recap', { role: 'EMPLOYEE', isProjectLead: false })).toBe(false);
     expect(flatten({ role: 'EMPLOYEE', isProjectLead: true })).toContain('/points/team-recap');
     expect(canAccessRoute('/points/team-recap', { role: 'EMPLOYEE', isProjectLead: true })).toBe(true);
+  });
+
+  it('Butir 2.2: seluruh peran aktif melihat /blockers tepat 1 kali (tanpa duplikasi) dan hasAssignedBlockers membuka /blockers/aging', () => {
+    const contexts: UserAccessContext[] = [
+      { role: 'EMPLOYEE', hasSubordinates: false, isTemporaryReviewer: false, isProjectLead: false, isCategoryOwner: false, hasAssignedBlockers: false },
+      { role: 'EMPLOYEE', hasAssignedBlockers: true },
+      { role: 'EMPLOYEE', isCategoryOwner: true },
+      { role: 'EMPLOYEE', isTemporaryReviewer: true },
+      { role: 'EMPLOYEE', isProjectLead: true },
+      { role: 'EMPLOYEE', hasSubordinates: true },
+      { role: 'SUPERVISOR' },
+      { role: 'PROJECT_MANAGER' },
+      { role: 'HEAD' },
+      { role: 'HRGA' },
+      { role: 'CEO_MANAGEMENT' },
+      { role: 'SYSTEM_ADMIN' },
+    ];
+
+    for (const ctx of contexts) {
+      const links = flatten(ctx);
+      const countBlockers = links.filter((l) => l === '/blockers').length;
+      expect(countBlockers, `konteks ${JSON.stringify(ctx)} wajib melihat /blockers tepat 1x`).toBe(1);
+      expect(canAccessRoute('/blockers', ctx)).toBe(true);
+    }
+
+    // EMPLOYEE biasa tanpa PIC aktif tidak bisa membuka /blockers/aging, sedangkan yang punya PIC aktif bisa
+    expect(canAccessRoute('/blockers/aging', { role: 'EMPLOYEE', hasAssignedBlockers: false })).toBe(false);
+    expect(canAccessRoute('/blockers/aging', { role: 'EMPLOYEE', hasAssignedBlockers: true })).toBe(true);
+    expect(flatten({ role: 'EMPLOYEE', hasAssignedBlockers: true })).toContain('/blockers/aging');
   });
 });

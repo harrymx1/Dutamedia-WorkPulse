@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import TopBar from '../../components/TopBar.vue';
 import ToastPopup from '../../components/ToastPopup.vue';
 import AccessLink from '../../components/AccessLink.vue';
@@ -8,7 +9,6 @@ import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vu
 import DivisionWeightExamplesPanel from '../../components/DivisionWeightExamplesPanel.vue';
 import { apiClient } from '../../api/client';
 import { useAuthStore } from '../../stores/auth';
-import { canAccessRoute } from '../../router/navigation';
 import { formatDateWib } from '../../utils/dateTime';
 import { isInternStatus } from '../../utils/employmentStatus';
 import {
@@ -116,6 +116,13 @@ interface ActiveBlockerOption {
 }
 
 const authStore = useAuthStore();
+const route = (() => {
+  try {
+    return useRoute();
+  } catch {
+    return null;
+  }
+})();
 const loading = ref(true);
 const loadFailed = ref(false);
 const submitting = ref(false);
@@ -128,6 +135,8 @@ const availableDates = ref<DateStatusItem[]>([]);
 const selectedDateStatus = ref<DateStatusItem | null>(null);
 const continuableTasks = ref<ContinuableTask[]>([]);
 const submittedReports = ref<SubmittedOvertimeReport[]>([]);
+const hasDailyOvertimeBonusClaimed = ref(false);
+const showAddForm = ref(true);
 const availableProjects = ref<ProjectOption[]>([]);
 const availableManagers = ref<SimpleManagerOption[]>([]);
 const activeBlockers = ref<ActiveBlockerOption[]>([]);
@@ -136,9 +145,15 @@ const usedResolvingBlockerIds = ref<string[]>([]);
 const divisionExamples = ref<DivisionExamplesSummary | null>(null);
 const examplesPanelRef = ref<InstanceType<typeof DivisionWeightExamplesPanel> | null>(null);
 
-const pointSystem = ref<PointSystemSummary & { overtimeReportWindowWorkdays?: number }>({
+const pointSystem = ref<
+  PointSystemSummary & {
+    overtimeReportWindowWorkdays?: number;
+    overtimeNextWorkdayCutoff?: string;
+  }
+>({
   ...DEFAULT_POINT_SYSTEM_SUMMARY,
   overtimeReportWindowWorkdays: 1,
+  overtimeNextWorkdayCutoff: '09:30',
 });
 
 // Form state
@@ -227,6 +242,11 @@ function formatReportTypeLabel(type: string): string {
   }
 }
 
+function canDeleteSubmittedReport(r: SubmittedOvertimeReport): boolean {
+  const unreviewed = (s?: string | null) => !s || s === 'PENDING' || s === 'NOT_REQUIRED';
+  return unreviewed(r.overtimeApprovalStatus) && unreviewed(r.weightApprovalStatus);
+}
+
 function formatApprovalLabel(status?: string | null): string {
   switch (status) {
     case 'APPROVED':
@@ -273,10 +293,6 @@ const isSelfHighQuotaBlocked = computed(
     selfHighPriorityUsed.value >= maxSelfHighPriority.value,
 );
 
-const canOpenBlockerQueue = computed(() =>
-  canAccessRoute('/blockers', authStore.user),
-);
-
 const resolvingBlockerOptions = computed(() => {
   const base = filterAndSortResolvingBlockers(activeBlockers.value, authStore.user?.id);
   const usedSet = new Set(usedResolvingBlockerIds.value);
@@ -290,6 +306,16 @@ const resolvingBlockerOptions = computed(() => {
 function isBlockerStillActive(blockerId?: string | null): boolean {
   if (!blockerId) return false;
   return activeBlockers.value.some((b) => b.id === blockerId);
+}
+
+function isUserAssignedOwnerOfBlocker(blockerId?: string | null): boolean {
+  if (!blockerId) return false;
+  const blk = activeBlockers.value.find((b) => b.id === blockerId);
+  if (!blk) return false;
+  if (typeof (blk as any).isAssignedOwner === 'boolean') {
+    return Boolean((blk as any).isAssignedOwner);
+  }
+  return Boolean(authStore.user?.id && blk.assignedOwnerId === authStore.user.id);
 }
 
 function handleLinkedBlockerChange() {
@@ -360,6 +386,15 @@ async function loadContext(targetDate?: string) {
     selectedDateStatus.value = data.selectedDateStatus || null;
     continuableTasks.value = Array.isArray(data.continuableTasks) ? data.continuableTasks : [];
     submittedReports.value = Array.isArray(data.submittedReports) ? data.submittedReports : [];
+    hasDailyOvertimeBonusClaimed.value = Boolean(
+      data.hasDailyOvertimeBonusClaimed ||
+        submittedReports.value.some(
+          (r) =>
+            r.overtimeApprovalStatus === 'PENDING' ||
+            r.overtimeApprovalStatus === 'APPROVED',
+        ),
+    );
+    showAddForm.value = submittedReports.value.length === 0;
     availableProjects.value = Array.isArray(data.availableProjects) ? data.availableProjects : [];
     activeBlockers.value = Array.isArray(data.activeBlockers) ? data.activeBlockers : [];
     selfHighPriorityUsed.value = Number(data.selfHighPriorityUsed ?? 0);
@@ -524,7 +559,11 @@ async function handleDelete(report: SubmittedOvertimeReport) {
 }
 
 onMounted(() => {
-  void loadContext();
+  const queryWorkDate =
+    typeof route?.query?.workDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(route.query.workDate.trim())
+      ? route.query.workDate.trim()
+      : undefined;
+  void loadContext(queryWorkDate);
   void loadDivisionExamples();
   void loadAvailableManagers();
 });
@@ -612,7 +651,12 @@ onMounted(() => {
             <h2>Pilih Tanggal Lembur</h2>
           </div>
           <span class="badge badge-info" data-testid="overtime-window-badge">
-            Batas kirim: {{ pointSystem.overtimeReportWindowWorkdays ?? 1 }} hari kerja berikutnya
+            <template v-if="(pointSystem.overtimeReportWindowWorkdays ?? 1) === 1">
+              Batas kirim: Malam hari sama · Susulan maks. {{ pointSystem.overtimeNextWorkdayCutoff || '09:30' }} WIB besok
+            </template>
+            <template v-else>
+              Batas kirim: Maks. {{ pointSystem.overtimeReportWindowWorkdays }} hari kerja berikutnya pukul {{ pointSystem.overtimeNextWorkdayCutoff || '09:30' }} WIB
+            </template>
           </span>
         </div>
         <div class="panel-body">
@@ -680,8 +724,104 @@ onMounted(() => {
         </div>
       </section>
 
+      <!-- Butir 2.7: Jika sudah ada >= 1 laporan terkirim pada tanggal terpilih, tampilkan Laporan Terkirim di atas -->
+      <section
+        v-if="!loading && submittedReports.length > 0"
+        class="panel"
+        data-testid="overtime-submitted-list"
+      >
+        <div class="panel-head panel-head-split">
+          <div>
+            <span class="kicker">Riwayat Tanggal Terpilih</span>
+            <h2>Laporan Lembur Terkirim ({{ submittedReports.length }})</h2>
+          </div>
+          <button
+            v-if="selectedDateStatus?.isEligible && submittedReports.length < 5"
+            type="button"
+            class="btn btn-secondary btn-sm"
+            data-testid="btn-toggle-add-overtime"
+            @click="showAddForm = !showAddForm"
+          >
+            <Plus v-if="!showAddForm" :size="15" />
+            <span>{{ showAddForm ? 'Tutup Formulir' : '+ Tambah Laporan Lembur Lain' }}</span>
+          </button>
+        </div>
+        <div class="panel-body">
+          <div class="report-list">
+            <article v-for="r in submittedReports" :key="r.id" class="report-card">
+              <div class="rc-top">
+                <div class="rc-badges">
+                  <span class="badge badge-neutral">{{ formatReportTypeLabel(r.reportType) }}</span>
+                  <span class="badge" :class="getWorkWeightBadgeClass(r.approvedWeight || r.weight)">
+                    {{ getWorkWeightLabel(r.approvedWeight || r.weight) }}
+                  </span>
+                  <span class="badge badge-info">{{ r.startTime }}–{{ r.endTime }} WIB ({{ formatDurationMinutes(r.durationMinutes) }})</span>
+                  <span class="badge" :class="r.outcome === 'COMPLETED' ? 'badge-active' : 'badge-warning'">
+                    {{ formatOutcomeLabel(r.outcome) }}
+                  </span>
+                  <span
+                    v-if="r.overtimeApprovalStatus === 'NOT_REQUIRED'"
+                    class="badge badge-neutral"
+                    data-testid="ot-submitted-bonus-covered"
+                  >
+                    Tambahan +{{ pointSystem.overtimeBonusPoints }} tercakup laporan lain hari ini
+                  </span>
+                  <span v-else class="badge" :class="getApprovalClass(r.overtimeApprovalStatus)">
+                    Lembur: {{ formatApprovalLabel(r.overtimeApprovalStatus) }}
+                  </span>
+                  <span
+                    v-if="r.isManagerAssigned && r.assignedByName"
+                    class="badge badge-info"
+                    data-testid="ot-submitted-assigned-by"
+                  >
+                    Penugasan Atasan: {{ r.assignedByName }}
+                  </span>
+                </div>
+                <button
+                  v-if="canDeleteSubmittedReport(r)"
+                  type="button"
+                  class="btn-del"
+                  :disabled="deletingId === r.id"
+                  @click="handleDelete(r)"
+                >
+                  <Trash2 :size="14" />
+                  <span>Hapus</span>
+                </button>
+              </div>
+              <h4>{{ r.taskText }}</h4>
+              <p class="rc-note">{{ r.overtimeNote }}</p>
+              <EvidenceBeforeAfterCard
+                :before-evidences="r.beforeEvidences || []"
+                :after-evidences="r.afterEvidences || []"
+                :no-before-evidence-declared="Boolean(r.noBeforeEvidenceDeclared)"
+                compact
+              />
+              <div
+                v-if="r.outcome === 'COMPLETED' && r.linkedBlockerId && isBlockerStillActive(r.linkedBlockerId)"
+                class="ot-blocker-reminder"
+                data-testid="ot-resolving-blocker-reminder"
+              >
+                <span v-if="isUserAssignedOwnerOfBlocker(r.linkedBlockerId)">
+                  Laporan lembur ditandai tuntas, namun tiket Blocker terkait masih terbuka. Kirim solusi resmi melalui tombol Selesaikan di Antrean Blocker agar Pelapor dapat menutup tiket.
+                </span>
+                <span v-else>
+                  Laporan lembur ditandai tuntas, namun tiket Blocker terkait masih terbuka. Catat kontribusi Anda melalui tombol Beri Bantuan di Antrean Blocker atau beri tahu PIC tiket terkait.
+                </span>
+                <AccessLink :to="`/blockers?ticketId=${r.linkedBlockerId}`" class="link-inline">
+                  Buka Tiket di Antrean Blocker &rarr;
+                </AccessLink>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
       <!-- Formulir Laporan Lembur -->
-      <section v-else-if="selectedDateStatus" class="panel" data-testid="overtime-form-panel">
+      <section
+        v-if="!loading && selectedDateStatus?.isEligible && (submittedReports.length === 0 || showAddForm)"
+        class="panel"
+        data-testid="overtime-form-panel"
+      >
         <div class="panel-head">
           <div>
             <span class="kicker">Langkah 2</span>
@@ -690,6 +830,16 @@ onMounted(() => {
         </div>
 
         <div class="panel-body">
+          <div
+            v-if="hasDailyOvertimeBonusClaimed"
+            class="ot-daily-bonus-info"
+            data-testid="ot-daily-bonus-already-claimed-info"
+          >
+            <Info :size="15" />
+            <span>
+              Tambahan <strong>+{{ pointSystem.overtimeBonusPoints }} poin</strong> lembur untuk tanggal ini sudah diajukan pada laporan sebelumnya (maks. 1x per hari kerja). Laporan tambahan ini tetap menghitung poin dasar hasil kerja dan bonus prioritas tugas.
+            </span>
+          </div>
           <!-- Pilihan 2 Jenis Laporan Lembur -->
           <div class="mode-grid" data-testid="overtime-mode-grid">
             <button
@@ -1075,77 +1225,22 @@ onMounted(() => {
         </div>
       </section>
 
-      <!-- Daftar Laporan Lembur Terkirim untuk Tanggal Terpilih -->
-      <section class="panel" data-testid="overtime-submitted-list">
+      <!-- Daftar Laporan Lembur Terkirim (tampilan kosong ketika belum ada laporan terkirim) -->
+      <section
+        v-if="!loading && submittedReports.length === 0"
+        class="panel"
+        data-testid="overtime-submitted-list"
+      >
         <div class="panel-head">
           <div>
             <span class="kicker">Riwayat Tanggal Terpilih</span>
-            <h2>Laporan Lembur Terkirim ({{ submittedReports.length }})</h2>
+            <h2>Laporan Lembur Terkirim (0)</h2>
           </div>
         </div>
         <div class="panel-body">
-          <div v-if="submittedReports.length === 0" class="empty-state">
+          <div class="empty-state">
             <CheckCircle2 :size="26" class="empty-icon" />
             <p>Belum ada Laporan Lembur yang dikirim untuk tanggal ini.</p>
-          </div>
-          <div v-else class="report-list">
-            <article v-for="r in submittedReports" :key="r.id" class="report-card">
-              <div class="rc-top">
-                <div class="rc-badges">
-                  <span class="badge badge-neutral">{{ formatReportTypeLabel(r.reportType) }}</span>
-                  <span class="badge" :class="getWorkWeightBadgeClass(r.approvedWeight || r.weight)">
-                    {{ getWorkWeightLabel(r.approvedWeight || r.weight) }}
-                  </span>
-                  <span class="badge badge-info">{{ r.startTime }}–{{ r.endTime }} WIB ({{ formatDurationMinutes(r.durationMinutes) }})</span>
-                  <span class="badge" :class="r.outcome === 'COMPLETED' ? 'badge-active' : 'badge-warning'">
-                    {{ formatOutcomeLabel(r.outcome) }}
-                  </span>
-                  <span class="badge" :class="getApprovalClass(r.overtimeApprovalStatus)">
-                    Lembur: {{ formatApprovalLabel(r.overtimeApprovalStatus) }}
-                  </span>
-                  <span
-                    v-if="r.isManagerAssigned && r.assignedByName"
-                    class="badge badge-info"
-                    data-testid="ot-submitted-assigned-by"
-                  >
-                    Penugasan Atasan: {{ r.assignedByName }}
-                  </span>
-                </div>
-                <button
-                  v-if="r.overtimeApprovalStatus === 'PENDING'"
-                  type="button"
-                  class="btn-del"
-                  :disabled="deletingId === r.id"
-                  @click="handleDelete(r)"
-                >
-                  <Trash2 :size="14" />
-                  <span>Hapus</span>
-                </button>
-              </div>
-              <h4>{{ r.taskText }}</h4>
-              <p class="rc-note">{{ r.overtimeNote }}</p>
-              <EvidenceBeforeAfterCard
-                :before-evidences="r.beforeEvidences || []"
-                :after-evidences="r.afterEvidences || []"
-                :no-before-evidence-declared="Boolean(r.noBeforeEvidenceDeclared)"
-                compact
-              />
-              <div
-                v-if="r.outcome === 'COMPLETED' && r.linkedBlockerId && isBlockerStillActive(r.linkedBlockerId)"
-                class="ot-blocker-reminder"
-                data-testid="ot-resolving-blocker-reminder"
-              >
-                <span v-if="canOpenBlockerQueue">
-                  Laporan lembur ditandai tuntas, namun tiket Blocker terkait masih terbuka.
-                  <AccessLink :to="`/blockers?ticketId=${r.linkedBlockerId}`" class="link-inline">
-                    Buka Tiket di Antrean Blocker &rarr;
-                  </AccessLink>
-                </span>
-                <span v-else>
-                  Laporan lembur ditandai tuntas. Beri tahu PIC tiket Blocker terkait agar solusi resmi dikirim melalui Antrean Blocker.
-                </span>
-              </div>
-            </article>
           </div>
         </div>
       </section>
@@ -2029,6 +2124,20 @@ onMounted(() => {
   .outcome-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.ot-daily-bonus-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-sm);
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 
 @media (max-width: 640px) {

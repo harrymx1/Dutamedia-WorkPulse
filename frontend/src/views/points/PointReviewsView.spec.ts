@@ -121,10 +121,14 @@ describe('PointReviewsView.vue (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
     });
     await flushPromises();
 
-    // Kartu harian tampil dengan peringatan K-03C dan info K-07
+    // Kartu harian tampil dengan peringatan K-03C, pill Blocker (tanpa banner panjang K-07), dan baris Perlu dicek
     expect(wrapper.find('[data-testid="daily-card-rec-1"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="k03c-recurring-warning"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="k07-blocker-info"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="k07-blocker-info"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="review-blocker-pill"]').text()).toContain('Blocker Dikerjakan');
+    expect(wrapper.find('[data-testid="blocker-points-adjusted-note"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="task-review-reasons-c-1"]').text()).toContain('Perlu dicek:');
+    expect(wrapper.find('[data-testid="task-order-badge-c-1"]').text()).toContain('Pengajuan 1 dari 1');
     expect(wrapper.find('[data-testid="time-claim-box-c-1"]').exists()).toBe(true);
     // Tab Direktur tidak muncul untuk non-Direktur
     expect(wrapper.find('[data-testid="tab-director"]').exists()).toBe(false);
@@ -401,5 +405,292 @@ describe('PointReviewsView.vue (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
     );
     expect(call).toBeDefined();
     expect(JSON.parse(call![1].body)).toEqual({ priorityDecision: 'DOWNGRADE_TO_NORMAL' });
+  });
+
+  it('Butir 2.11: menampilkan spanduk mode aktif, tata letak 2 kolom dengan pemilihan karyawan, Pengajuan 1 dari N, Perlu dicek, dan catatan penyesuaian poin Blocker hanya saat blockerPointsAlreadyEarned > 0', async () => {
+    apiClientMock.mockImplementation(async (url: string) => {
+      if (url === '/points/reviews/summary') {
+        return {
+          data: {
+            pendingCardsCount: 2,
+            pendingTasksCount: 2,
+            openAlertsCount: 0,
+            directorPendingCount: 0,
+            openDisputesCount: 0,
+            totalActionableCount: 2,
+            capabilities: {
+              canReviewDaily: true,
+              canViewAlerts: true,
+              canActionAlerts: true,
+              canDecideDirectorQueue: false,
+              canReviewDisputes: true,
+            },
+          },
+        };
+      }
+      if (url.startsWith('/points/reviews/pending')) {
+        return {
+          data: {
+            validationMode: 'MODE_2_AI',
+            cards: [
+              {
+                dailyRecordId: 'rec-a',
+                workDate: '2026-12-23',
+                eodSubmittedAt: '2026-12-23T10:30:00.000Z',
+                employee: {
+                  userId: 'emp-a',
+                  fullName: 'Aditya Nugroho',
+                  email: 'aditya@dutamedia.com',
+                  jobTitle: 'Frontend Developer',
+                  division: 'Engineering',
+                  divisionLabel: 'Engineering',
+                },
+                pendingWeightCount: 1,
+                pendingTimeClaimCount: 0,
+                totalPendingItems: 1,
+                hasAnyRecurringOvertimeWarning: false,
+                items: [
+                  {
+                    entityType: 'commitments',
+                    entityId: 'c-a1',
+                    sequenceNo: 1,
+                    taskText: 'Perbaiki runner OOM pada pipeline CI',
+                    reason: null,
+                    assignedByName: null,
+                    outcome: 'COMPLETED',
+                    outcomeReason: 'Build lulus',
+                    isCarryOver: false,
+                    carryOverDaysCount: 0,
+                    weight: 'VERY_HIGH',
+                    approvedWeight: null,
+                    weightApprovalStatus: 'PENDING',
+                    weightReviewNote: null,
+                    priorityLevel: 'NORMAL',
+                    isOvertimeClaim: false,
+                    overtimeNote: null,
+                    overtimeWorkDate: null,
+                    overtimeApprovalStatus: null,
+                    isHolidayWorkClaim: false,
+                    holidayWorkNote: null,
+                    holidayApprovalStatus: null,
+                    timeBonusReviewNote: null,
+                    hasRecurringOvertimeWarning: false,
+                    recurringOvertimeCount: 0,
+                    recurringOvertimeWarningText: null,
+                    linkedBlockerId: 'blk-oom999',
+                    linkedBlockerCode: '#BLK-OOM999',
+                    blockerPointsAlreadyEarned: 20,
+                    hasLinkedBlocker: true,
+                    reviewReasons: ['Bobot Very High wajib diperiksa atasan'],
+                    projectCode: 'WP-CORE',
+                    estimatedPoints: { base: 10, priority: 0, timeBonus: 0 },
+                    noBeforeEvidenceDeclared: true,
+                    beforeEvidences: [],
+                    afterEvidences: [],
+                  },
+                ],
+              },
+              {
+                dailyRecordId: 'rec-b',
+                workDate: '2026-12-23',
+                eodSubmittedAt: '2026-12-23T10:40:00.000Z',
+                employee: {
+                  userId: 'emp-b',
+                  fullName: 'Siti Rahma',
+                  email: 'siti@dutamedia.com',
+                  jobTitle: 'Backend Developer',
+                  division: 'Engineering',
+                  divisionLabel: 'Engineering',
+                },
+                pendingWeightCount: 1,
+                pendingTimeClaimCount: 0,
+                totalPendingItems: 1,
+                hasAnyRecurringOvertimeWarning: false,
+                items: [
+                  {
+                    entityType: 'commitments',
+                    entityId: 'c-b1',
+                    sequenceNo: 1,
+                    taskText: 'Optimasi query laporan bulanan',
+                    reason: null,
+                    assignedByName: null,
+                    outcome: 'COMPLETED',
+                    outcomeReason: 'Respon 150ms',
+                    isCarryOver: false,
+                    carryOverDaysCount: 0,
+                    weight: 'MEDIUM',
+                    approvedWeight: null,
+                    weightApprovalStatus: 'PENDING',
+                    weightReviewNote: null,
+                    priorityLevel: 'NORMAL',
+                    isOvertimeClaim: false,
+                    overtimeNote: null,
+                    overtimeWorkDate: null,
+                    overtimeApprovalStatus: null,
+                    isHolidayWorkClaim: false,
+                    holidayWorkNote: null,
+                    holidayApprovalStatus: null,
+                    timeBonusReviewNote: null,
+                    hasRecurringOvertimeWarning: false,
+                    recurringOvertimeCount: 0,
+                    recurringOvertimeWarningText: null,
+                    linkedBlockerId: null,
+                    linkedBlockerCode: null,
+                    blockerPointsAlreadyEarned: 0,
+                    hasLinkedBlocker: false,
+                    reviewReasons: ['Kesesuaian bobot harian (Mode Manual Atasan)'],
+                    projectCode: 'WP-CORE',
+                    estimatedPoints: { base: 10, priority: 0, timeBonus: 0 },
+                    noBeforeEvidenceDeclared: true,
+                    beforeEvidences: [],
+                    afterEvidences: [],
+                  },
+                ],
+              },
+            ],
+          },
+        };
+      }
+      return { data: {} };
+    });
+
+    const wrapper = mount(PointReviewsView, {
+      global: {
+        stubs: {
+          TopBar: true,
+          ToastPopup: true,
+          EvidenceBeforeAfterCard: true,
+        },
+      },
+    });
+    await flushPromises();
+
+    // Spanduk mode aktif & 2 item di kolom kiri
+    expect(wrapper.find('[data-testid="review-validation-mode-banner"]').text()).toContain('Bantuan AI');
+    expect(wrapper.find('[data-testid="daily-queue-item-rec-a"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="daily-queue-item-rec-b"]').exists()).toBe(true);
+
+    // Secara default panel kanan menampilkan karyawan pertama (Aditya) dengan catatan penyesuaian poin Blocker
+    expect(wrapper.find('[data-testid="daily-card-rec-a"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="daily-card-rec-b"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="blocker-points-adjusted-note"]').text()).toContain('+20 poin');
+    expect(wrapper.find('[data-testid="task-review-reasons-c-a1"]').text()).toContain('Bobot Very High');
+
+    // Klik karyawan kedua di kolom kiri -> panel kanan berganti ke Siti
+    await wrapper.find('[data-testid="daily-queue-item-rec-b"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="daily-card-rec-b"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="daily-card-rec-a"]').exists()).toBe(false);
+  });
+
+  it('Butir 2.14: tombol Sudah Diperiksa (Bulan Ini) menampilkan tugas disetujui dan modal Revisi / Koreksi Poin Tugas', async () => {
+    apiClientMock.mockImplementation(async (url: string, opts?: any) => {
+      if (url === '/points/reviews/summary') {
+        return {
+          data: {
+            pendingCardsCount: 0,
+            pendingTasksCount: 0,
+            openAlertsCount: 0,
+            directorPendingCount: 0,
+            openDisputesCount: 0,
+            totalActionableCount: 0,
+            capabilities: {
+              canReviewDaily: true,
+              canViewAlerts: true,
+              canActionAlerts: true,
+              canDecideDirectorQueue: false,
+              canReviewDisputes: true,
+            },
+          },
+        };
+      }
+      if (url.startsWith('/points/reviews/pending')) {
+        return { data: { validationMode: 'MODE_1_MANUAL', cards: [] } };
+      }
+      if (url.startsWith('/points/reviews/reviewed')) {
+        return {
+          data: {
+            periodMonth: '2026-12',
+            cards: [
+              {
+                dailyRecordId: 'rec-done-1',
+                workDate: '2026-12-17',
+                employee: {
+                  userId: 'emp-1',
+                  fullName: 'Budi Santoso',
+                  email: 'budi@dutamedia.com',
+                  jobTitle: 'Backend Developer',
+                  division: 'Engineering',
+                  divisionLabel: 'Engineering',
+                },
+                totalReviewedItems: 1,
+                items: [
+                  {
+                    entityType: 'commitments',
+                    entityId: 'c-done-1',
+                    workDate: '2026-12-17',
+                    sequenceNo: 1,
+                    taskText: 'Integrasi modul pembayaran',
+                    reason: null,
+                    assignedByName: null,
+                    outcome: 'COMPLETED',
+                    outcomeReason: 'Selesai di staging',
+                    currentWeight: 'MEDIUM',
+                    weight: 'MEDIUM',
+                    approvedWeight: 'MEDIUM',
+                    weightApprovalStatus: 'APPROVED',
+                    weightReviewNote: null,
+                    priorityLevel: 'NORMAL',
+                    hasTimeBonusClaim: false,
+                    isOvertimeClaim: false,
+                    isHolidayWorkClaim: false,
+                    overtimeApprovalStatus: null,
+                    holidayApprovalStatus: null,
+                    totalEarnedPointsForTask: 10,
+                    projectCode: null,
+                    noBeforeEvidenceDeclared: false,
+                    beforeEvidences: [],
+                    afterEvidences: [],
+                  },
+                ],
+              },
+            ],
+          },
+        };
+      }
+      if (url === '/points/team-recap/adjustments' && opts?.method === 'POST') {
+        return { data: { message: 'Revisi bobot tugas berhasil dicatat.' } };
+      }
+      return { data: {} };
+    });
+
+    const wrapper = mount(PointReviewsView, {
+      global: { stubs: { TopBar: true, ToastPopup: true, EvidenceBeforeAfterCard: true } },
+    });
+    await flushPromises();
+
+    await wrapper.find('[data-testid="daily-mode-reviewed-btn"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="reviewed-task-c-done-1"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="post-review-adjust-btn-c-done-1"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="post-review-adjust-modal"]').exists()).toBe(true);
+
+    await wrapper.find('#post-rev-weight').setValue('HIGH');
+    await wrapper
+      .find('#post-rev-note')
+      .setValue('Setelah diperiksa lebih mendalam, cakupan integrasi setara bobot High.');
+    await wrapper.find('[data-testid="confirm-post-review-adjust-btn"]').trigger('click');
+    await flushPromises();
+
+    const postCall = apiClientMock.mock.calls.find(
+      (c) => c[0] === '/points/team-recap/adjustments',
+    );
+    expect(postCall).toBeDefined();
+    const sent = JSON.parse(postCall![1].body);
+    expect(sent.adjustmentMode).toBe('TASK_WEIGHT_OR_CLAIM_REVISION');
+    expect(sent.revisedWeight).toBe('HIGH');
+    expect(wrapper.text().toLowerCase()).not.toContain('transaksi');
   });
 });

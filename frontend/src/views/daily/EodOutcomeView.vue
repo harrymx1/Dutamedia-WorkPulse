@@ -17,7 +17,6 @@ import {
   type WorkWeightKey,
 } from '../../utils/workWeight';
 import { useAuthStore } from '../../stores/auth';
-import { canAccessRoute } from '../../router/navigation';
 import {
   formatHinderingBlockerOptionLabel,
   sortHinderingBlockers,
@@ -153,13 +152,19 @@ const activeExemption = ref<ActiveExemption | null>(null);
 const myActiveBlockers = ref<ActiveBlockerSummary[]>([]);
 const activeBlockers = ref<ActiveBlockerSummary[]>([]);
 
-const canOpenBlockerQueue = computed(() =>
-  canAccessRoute('/blockers', authStore.user),
-);
-
 function isBlockerStillActive(blockerId?: string | null): boolean {
   if (!blockerId) return false;
   return activeBlockers.value.some((b) => b.id === blockerId);
+}
+
+function isUserAssignedOwnerOfBlocker(blockerId?: string | null): boolean {
+  if (!blockerId) return false;
+  const blk = activeBlockers.value.find((b) => b.id === blockerId);
+  if (!blk) return false;
+  if (typeof (blk as any).isAssignedOwner === 'boolean') {
+    return Boolean((blk as any).isAssignedOwner);
+  }
+  return Boolean(authStore.user?.id && blk.assignedOwnerId === authStore.user.id);
 }
 
 function getHinderingBlockerOptionsForItem(resolvingBlockerId?: string | null) {
@@ -279,12 +284,25 @@ function getSummaryBorderClass(outcome: CommitmentOutcomeItem['outcome'] | null 
   }
 }
 
-function formatContinuationLabel(continuation: CommitmentOutcomeItem['continuation'] | null | undefined): string {
+function canContinueIntoOvertime(reason?: string | null): boolean {
+  return (
+    dayCategory.value === 'REGULAR_WORKDAY' &&
+    reason !== 'MISSED_IN_PLANNING' &&
+    reason !== 'MORNING_CUTOFF_MISSED'
+  );
+}
+
+function formatContinuationLabel(
+  continuation: CommitmentOutcomeItem['continuation'] | null | undefined,
+  reason?: string | null,
+): string {
   switch (continuation) {
     case 'CONTINUE':
-      return 'Lanjutkan Besok (Carry-Over)';
+      return canContinueIntoOvertime(reason)
+        ? 'Dilanjutkan (Besok / Lembur)'
+        : 'Lanjutkan Besok (Tugas Berlanjut)';
     case 'DO_NOT_CONTINUE':
-      return 'Hentikan / Selesai di Sini';
+      return 'Tidak Dilanjutkan';
     default:
       return '-';
   }
@@ -1378,21 +1396,21 @@ onMounted(() => {
                 </div>
               </div>
 
-              <!-- Pengingat sadar-hak-akses saat Blocker yang Dikerjakan ditandai Selesai -->
+              <!-- Pengingat sadar-peran (PIC vs Rekan Penolong) saat Blocker yang Dikerjakan ditandai Selesai -->
               <div
                 v-if="c.outcome === 'COMPLETED' && c.resolvingBlockerId && isBlockerStillActive(c.resolvingBlockerId)"
                 class="eod-blocker-reminder"
                 data-testid="eod-resolving-blocker-reminder"
               >
-                <span v-if="canOpenBlockerQueue">
-                  Pengerjaan harian ditandai selesai, namun tiket Blocker terkait masih terbuka. Kirim solusi resmi di Antrean Blocker agar Pelapor dapat menutup tiket.
-                  <AccessLink :to="`/blockers?ticketId=${c.resolvingBlockerId}`" class="link-inline">
-                    Buka Tiket di Antrean Blocker &rarr;
-                  </AccessLink>
+                <span v-if="isUserAssignedOwnerOfBlocker(c.resolvingBlockerId)">
+                  Pengerjaan harian ditandai selesai, namun tiket Blocker terkait masih terbuka. Kirim solusi resmi melalui tombol Selesaikan di Antrean Blocker agar Pelapor dapat menutup tiket.
                 </span>
                 <span v-else>
-                  Pengerjaan harian ditandai selesai. Beri tahu PIC tiket Blocker terkait agar solusi resmi dikirim melalui Antrean Blocker.
+                  Pengerjaan harian ditandai selesai, namun tiket Blocker terkait masih terbuka. Catat kontribusi Anda melalui tombol Beri Bantuan di Antrean Blocker atau beri tahu PIC tiket terkait.
                 </span>
+                <AccessLink :to="`/blockers?ticketId=${c.resolvingBlockerId}`" class="link-inline">
+                  Buka Tiket di Antrean Blocker &rarr;
+                </AccessLink>
               </div>
 
               <!-- If CANCELLED: Reason & optional hindering blocker -->
@@ -1433,17 +1451,32 @@ onMounted(() => {
 
               <!-- If NOT COMPLETED or PARTIALLY: Continuation Decision (DEC-013) -->
               <div v-if="c.outcome === 'PARTIALLY_COMPLETED' || c.outcome === 'NOT_COMPLETED'" class="conditional-box">
-                <label class="form-label">Keputusan Kelanjutan Tugas Besok *</label>
+                <label class="form-label">
+                  {{ canContinueIntoOvertime() ? 'Keputusan Kelanjutan Tugas *' : 'Keputusan Kelanjutan Tugas Besok *' }}
+                </label>
                 <div class="continuation-options">
                   <label class="cont-label" :class="{ selected: c.continuation === 'CONTINUE' }">
                     <input type="radio" :name="`cont-${c.id}`" value="CONTINUE" v-model="c.continuation" :disabled="isFormLocked" />
-                    <span>Lanjutkan Besok (Tugas Berlanjut)</span>
+                    <span>
+                      {{
+                        canContinueIntoOvertime()
+                          ? 'Lanjutkan (Besok / Lembur Hari Ini)'
+                          : 'Lanjutkan Besok (Tugas Berlanjut)'
+                      }}
+                    </span>
                   </label>
                   <label class="cont-label" :class="{ selected: c.continuation === 'DO_NOT_CONTINUE' }">
                     <input type="radio" :name="`cont-${c.id}`" value="DO_NOT_CONTINUE" v-model="c.continuation" :disabled="isFormLocked" />
                     <span>Tidak Dilanjutkan</span>
                   </label>
                 </div>
+                <p
+                  v-if="canContinueIntoOvertime()"
+                  class="eod-continuation-overtime-hint"
+                  :data-testid="`eod-cmt-overtime-hint-${c.sequenceNo}`"
+                >
+                  Jika ingin meneruskan tugas ini lewat lembur setelah jam kantor, pilih <strong>Lanjutkan</strong> lalu laporkan hasilnya di tab <strong>Laporan Lembur</strong>. Jika tuntas saat lembur, tugas otomatis tidak dibawa ke esok pagi.
+                </p>
 
                 <div class="mt-2 continuation-reason-group">
                   <label class="form-label">
@@ -1697,21 +1730,21 @@ onMounted(() => {
                 </div>
               </div>
 
-              <!-- Pengingat sadar-hak-akses saat Blocker yang Dikerjakan pada Pekerjaan Tambahan ditandai Selesai -->
+              <!-- Pengingat sadar-peran (PIC vs Rekan Penolong) saat Blocker yang Dikerjakan pada Pekerjaan Tambahan ditandai Selesai -->
               <div
                 v-if="w.outcome === 'COMPLETED' && w.resolvingBlockerId && isBlockerStillActive(w.resolvingBlockerId)"
                 class="eod-blocker-reminder"
                 data-testid="eod-resolving-blocker-reminder"
               >
-                <span v-if="canOpenBlockerQueue">
-                  Pengerjaan harian ditandai selesai, namun tiket Blocker terkait masih terbuka. Kirim solusi resmi di Antrean Blocker agar Pelapor dapat menutup tiket.
-                  <AccessLink :to="`/blockers?ticketId=${w.resolvingBlockerId}`" class="link-inline">
-                    Buka Tiket di Antrean Blocker &rarr;
-                  </AccessLink>
+                <span v-if="isUserAssignedOwnerOfBlocker(w.resolvingBlockerId)">
+                  Pengerjaan harian ditandai selesai, namun tiket Blocker terkait masih terbuka. Kirim solusi resmi melalui tombol Selesaikan di Antrean Blocker agar Pelapor dapat menutup tiket.
                 </span>
                 <span v-else>
-                  Pengerjaan harian ditandai selesai. Beri tahu PIC tiket Blocker terkait agar solusi resmi dikirim melalui Antrean Blocker.
+                  Pengerjaan harian ditandai selesai, namun tiket Blocker terkait masih terbuka. Catat kontribusi Anda melalui tombol Beri Bantuan di Antrean Blocker atau beri tahu PIC tiket terkait.
                 </span>
+                <AccessLink :to="`/blockers?ticketId=${w.resolvingBlockerId}`" class="link-inline">
+                  Buka Tiket di Antrean Blocker &rarr;
+                </AccessLink>
               </div>
 
               <!-- If CANCELLED: Reason & optional hindering blocker -->
@@ -1752,17 +1785,32 @@ onMounted(() => {
 
               <!-- If NOT COMPLETED or PARTIALLY: Continuation Decision -->
               <div v-if="w.outcome === 'PARTIALLY_COMPLETED' || w.outcome === 'NOT_COMPLETED'" class="conditional-box">
-                <label class="form-label">Keputusan Kelanjutan Tugas Besok *</label>
+                <label class="form-label">
+                  {{ canContinueIntoOvertime(w.reason) ? 'Keputusan Kelanjutan Tugas *' : 'Keputusan Kelanjutan Tugas Besok *' }}
+                </label>
                 <div class="continuation-options">
                   <label class="cont-label" :class="{ selected: w.continuation === 'CONTINUE' }">
                     <input type="radio" :name="`w-cont-${w.id}`" value="CONTINUE" v-model="w.continuation" :disabled="isFormLocked" />
-                    <span>Lanjutkan Besok (Tugas Berlanjut)</span>
+                    <span>
+                      {{
+                        canContinueIntoOvertime(w.reason)
+                          ? 'Lanjutkan (Besok / Lembur Hari Ini)'
+                          : 'Lanjutkan Besok (Tugas Berlanjut)'
+                      }}
+                    </span>
                   </label>
                   <label class="cont-label" :class="{ selected: w.continuation === 'DO_NOT_CONTINUE' }">
                     <input type="radio" :name="`w-cont-${w.id}`" value="DO_NOT_CONTINUE" v-model="w.continuation" :disabled="isFormLocked" />
                     <span>Tidak Dilanjutkan</span>
                   </label>
                 </div>
+                <p
+                  v-if="canContinueIntoOvertime(w.reason)"
+                  class="eod-continuation-overtime-hint"
+                  :data-testid="`eod-aw-overtime-hint-${w.id}`"
+                >
+                  Jika ingin meneruskan tugas ini lewat lembur setelah jam kantor, pilih <strong>Lanjutkan</strong> lalu laporkan hasilnya di tab <strong>Laporan Lembur</strong>. Jika tuntas saat lembur, tugas otomatis tidak dibawa ke esok pagi.
+                </p>
 
                 <div class="mt-2 continuation-reason-group">
                   <label class="form-label">
@@ -1914,7 +1962,7 @@ onMounted(() => {
                 <template v-if="w.outcome === 'PARTIALLY_COMPLETED' || w.outcome === 'NOT_COMPLETED'">
                   <div class="summary-meta-row">
                     <span class="summary-meta-label">Tindak Lanjut:</span>
-                    <span class="summary-meta-val">{{ formatContinuationLabel(w.continuation) }}</span>
+                    <span class="summary-meta-val">{{ formatContinuationLabel(w.continuation, w.reason) }}</span>
                   </div>
                   <div v-if="w.continuationReason" class="summary-meta-row">
                     <span class="summary-meta-label">{{ w.continuation === 'DO_NOT_CONTINUE' ? 'Alasan Tidak Dilanjutkan:' : 'Catatan Kelanjutan:' }}</span>
@@ -2213,7 +2261,7 @@ onMounted(() => {
             <p>Hari kerja Anda telah ditutup secara resmi. Terima kasih atas dedikasi dan akuntabilitas Anda hari ini!</p>
           </div>
         </div>
-        <div class="submitted-banner-actions" style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+        <div class="submitted-banner-actions">
           <AccessLink
             v-if="dayCategory === 'REGULAR_WORKDAY'"
             to="/daily/overtime"
@@ -2515,7 +2563,11 @@ onMounted(() => {
 }
 
 .submitted-banner-actions {
-  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
 }
 
 .btn-sm {
@@ -3510,6 +3562,17 @@ textarea.input-control {
   color: var(--color-brand-primary);
   font-weight: 700;
   margin-left: 4px;
+}
+
+.eod-continuation-overtime-hint {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: #f5f3ff;
+  border: 1px solid #ddd6fe;
+  font-size: 12px;
+  color: #4c1d95;
+  line-height: 1.45;
 }
 
 </style>

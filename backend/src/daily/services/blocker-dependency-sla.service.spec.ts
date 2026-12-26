@@ -358,5 +358,61 @@ describe('BlockerDependencySlaService (Gelombang 3 — Dependensi DAG, Pause/Res
       const formatted = formatWibDateTime(new Date('2026-11-30T08:00:00.000Z'));
       expect(formatted).toBe('30 Nov 2026, 15:00 WIB');
     });
+
+    it('Butir 2.2: menolak addDependency dan removeDependency dari penonton EMPLOYEE non-PIC non-Pelapor', async () => {
+      const prismaWithOrg: any = {
+        blockerTicket: {
+          findUnique: vi.fn().mockImplementation(async ({ where }: any) => {
+            if (where.id === 'blk-a') {
+              return {
+                id: 'blk-a',
+                type: 'TECHNICAL',
+                status: BlockerStatus.OPEN,
+                raisedByUserId: 'emp-reporter',
+                assignedOwnerId: 'lead-pic',
+              };
+            }
+            return {
+              id: 'blk-b',
+              type: 'TECHNICAL',
+              status: BlockerStatus.OPEN,
+              raisedByUserId: 'emp-2',
+              assignedOwnerId: 'lead-pic',
+            };
+          }),
+        },
+        blockerDependency: {
+          findFirst: vi.fn().mockResolvedValue(null),
+          findUnique: vi.fn().mockResolvedValue({
+            id: 'dep-1',
+            blockerId: 'blk-a',
+            dependsOnBlockerId: 'blk-b',
+            relationType: 'BLOCKS',
+          }),
+          create: vi.fn(),
+          delete: vi.fn(),
+        },
+        organizationalAssignment: {
+          findMany: vi.fn().mockResolvedValue([
+            { userId: 'emp-spectator', role: 'EMPLOYEE', function: 'Quality', directManagerId: 'head-qa' },
+            { userId: 'emp-reporter', role: 'EMPLOYEE', function: 'Engineering', directManagerId: 'lead-pic' },
+            { userId: 'lead-pic', role: 'SUPERVISOR', function: 'Engineering', directManagerId: 'head-eng' },
+          ]),
+        },
+      };
+      const clock = { now: () => new Date('2026-12-22T03:00:00.000Z') } as any;
+      const guardedSvc = new BlockerDependencySlaService(prismaWithOrg, clock);
+
+      await expect(
+        guardedSvc.addDependency('emp-spectator', 'blk-a', {
+          dependsOnBlockerId: 'blk-b',
+          relationType: 'BLOCKS' as any,
+        }),
+      ).rejects.toThrow(/Pelapor, PIC tiket, atau pengelola berwenang/i);
+
+      await expect(
+        guardedSvc.removeDependency('emp-spectator', 'blk-a', 'dep-1'),
+      ).rejects.toThrow(/Pelapor, PIC tiket, atau pengelola berwenang/i);
+    });
   });
 });

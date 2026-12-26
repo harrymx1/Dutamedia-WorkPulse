@@ -403,4 +403,182 @@ describe('OvertimeReportView.vue (Laporan Lembur Terpisah)', () => {
     expect(sent.assignedByUserId).toBe('mgr-2');
     expect(sent.priorityLevel).toBe('HIGH');
   });
+
+  it('Butir 2.6: membaca query ?workDate= saat mount dan menampilkan teks batas susulan 09:30 WIB pada badge', async () => {
+    const router = createTestRouter();
+    await router.push('/daily/overtime?workDate=2026-12-22');
+    await router.isReady();
+
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (String(url).includes('/daily/overtime/context')) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            success: true,
+            data: {
+              selectedWorkDate: '2026-12-22',
+              availableDates: [
+                {
+                  workDate: '2026-12-23',
+                  dayCategory: 'REGULAR_WORKDAY',
+                  holidayName: null,
+                  isRegularWorkday: true,
+                  hasEodSubmitted: false,
+                  hasApprovedZeroCommitment: false,
+                  exemptionReason: null,
+                  isEligible: false,
+                  ineligibleReason: 'Kirim Evaluasi Sore dulu',
+                  submittedCount: 0,
+                },
+                {
+                  workDate: '2026-12-22',
+                  dayCategory: 'REGULAR_WORKDAY',
+                  holidayName: null,
+                  isRegularWorkday: true,
+                  hasEodSubmitted: true,
+                  hasApprovedZeroCommitment: false,
+                  exemptionReason: null,
+                  isEligible: true,
+                  ineligibleReason: null,
+                  submittedCount: 0,
+                },
+              ],
+              selectedDateStatus: {
+                workDate: '2026-12-22',
+                dayCategory: 'REGULAR_WORKDAY',
+                holidayName: null,
+                isRegularWorkday: true,
+                hasEodSubmitted: true,
+                hasApprovedZeroCommitment: false,
+                exemptionReason: null,
+                isEligible: true,
+                ineligibleReason: null,
+                submittedCount: 0,
+              },
+              continuableTasks: [],
+              submittedReports: [],
+              availableProjects: [],
+              activeBlockers: [],
+              pointSystem: {
+                overtimeReportWindowWorkdays: 1,
+                overtimeNextWorkdayCutoff: '09:30',
+                overtimeBonusPoints: 5,
+              },
+            },
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ success: true, data: null }) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(OvertimeReportView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((r) => setTimeout(r, 35));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/daily/overtime/context?workDate=2026-12-22'),
+      expect.anything(),
+    );
+    expect(wrapper.find('[data-testid="overtime-window-badge"]').text()).toContain('09:30 WIB');
+  });
+
+  it('Butir 2.7: menempatkan Laporan Lembur Terkirim di atas, melipat formulir di balik tombol + Tambah Laporan Lembur Lain, dan menampilkan info +5 tercakup', async () => {
+    const router = createTestRouter();
+    await router.push('/daily/overtime');
+    await router.isReady();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (String(url).includes('/daily/overtime/context')) {
+          return Promise.resolve({
+            ok: true,
+            json: async () => ({
+              success: true,
+              data: {
+                selectedWorkDate: '2026-12-22',
+                availableDates: [
+                  {
+                    workDate: '2026-12-22',
+                    dayCategory: 'REGULAR_WORKDAY',
+                    holidayName: null,
+                    isRegularWorkday: true,
+                    hasEodSubmitted: true,
+                    hasApprovedZeroCommitment: false,
+                    exemptionReason: null,
+                    isEligible: true,
+                    ineligibleReason: null,
+                    submittedCount: 1,
+                  },
+                ],
+                selectedDateStatus: {
+                  workDate: '2026-12-22',
+                  dayCategory: 'REGULAR_WORKDAY',
+                  holidayName: null,
+                  isRegularWorkday: true,
+                  hasEodSubmitted: true,
+                  hasApprovedZeroCommitment: false,
+                  exemptionReason: null,
+                  isEligible: true,
+                  ineligibleReason: null,
+                  submittedCount: 1,
+                },
+                continuableTasks: [],
+                hasDailyOvertimeBonusClaimed: true,
+                submittedReports: [
+                  {
+                    id: 'ot-sub-1',
+                    workDate: '2026-12-22',
+                    reportType: 'NEW_OVERTIME_TASK',
+                    taskText: 'Perbaikan sinkronisasi cache malam',
+                    projectCode: null,
+                    linkedBlockerId: null,
+                    isOperationalIncident: false,
+                    startTime: '18:00',
+                    endTime: '20:00',
+                    durationMinutes: 120,
+                    outcome: 'COMPLETED',
+                    continuation: 'DO_NOT_CONTINUE',
+                    overtimeNote: 'Selesai diuji di staging.',
+                    weight: 'MEDIUM',
+                    approvedWeight: null,
+                    weightApprovalStatus: 'PENDING',
+                    priorityLevel: 'NORMAL',
+                    overtimeApprovalStatus: 'PENDING',
+                    noBeforeEvidenceDeclared: true,
+                    beforeEvidences: [],
+                    afterEvidences: [],
+                  },
+                ],
+                availableProjects: [],
+                activeBlockers: [],
+                pointSystem: {
+                  overtimeBonusPoints: 5,
+                  overtimeReportWindowWorkdays: 1,
+                  overtimeNextWorkdayCutoff: '09:30',
+                },
+              },
+            }),
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => ({ success: true, data: null }) });
+      }),
+    );
+
+    const wrapper = mount(OvertimeReportView, {
+      global: { plugins: [router] },
+    });
+    await new Promise((r) => setTimeout(r, 35));
+
+    // Saat sudah ada 1 laporan terkirim -> panel daftar tampil, formulir terlipat
+    expect(wrapper.find('[data-testid="overtime-submitted-list"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="overtime-form-panel"]').exists()).toBe(false);
+
+    // Klik + Tambah Laporan Lembur Lain -> formulir terbuka & info +5 harian tampil
+    await wrapper.find('[data-testid="btn-toggle-add-overtime"]').trigger('click');
+    expect(wrapper.find('[data-testid="overtime-form-panel"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="ot-daily-bonus-already-claimed-info"]').exists()).toBe(true);
+  });
 });

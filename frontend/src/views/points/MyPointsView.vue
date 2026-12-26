@@ -38,6 +38,7 @@ interface PointTransactionItem {
   projectCode: string | null;
   reasonCategory: string;
   reasonNote: string;
+  objectContextLabel?: string | null;
   actorName: string | null;
   approvedByName: string | null;
   approvedAt: string | null;
@@ -602,9 +603,8 @@ onMounted(() => {
           v-if="(report.targetDetails.blockedTasksCount ?? 0) > 0"
           class="blocked-tasks-note"
           data-testid="my-points-blocked-tasks-note"
-          style="margin: 0.75rem 0 0; font-size: 0.8125rem; color: var(--color-text-secondary, #5B6B65);"
         >
-          <template v-if="(report.targetDetails.blockedWorkdaysCount ?? 0) > (report.targetDetails.blockedTasksCount ?? 0)">
+          <template v-if="(report.targetDetails.blockedWorkdaysCount ?? 0) > 0">
             {{ report.targetDetails.blockedTasksCount }} tugas tertahan Blocker ({{ report.targetDetails.blockedWorkdaysCount }} hari kerja terdampak) bulan ini (bebas pengurangan keterlambatan selama tertahan Blocker aktif).
           </template>
           <template v-else>
@@ -613,13 +613,13 @@ onMounted(() => {
         </p>
       </section>
 
-      <!-- RIWAYAT TRANSAKSI POIN (+ / -) -->
+      <!-- RIWAYAT CATATAN POIN (+ / -) -->
       <section class="panel" data-testid="transactions-panel">
         <div class="panel-head">
           <div>
-            <h2>Riwayat Transaksi Poin ({{ filteredTransactions.length }})</h2>
+            <h2>Riwayat Catatan Poin ({{ filteredTransactions.length }})</h2>
             <p class="panel-sub">
-              Semua catatan poin tersimpan permanen. Anda dapat mengajukan klarifikasi dalam batas {{ report.disputeWindowWorkdays }} hari kerja sejak transaksi dicatat.
+              Semua catatan poin tersimpan permanen. Anda dapat mengajukan klarifikasi dalam batas {{ report.disputeWindowWorkdays }} hari kerja sejak catatan poin dibuat.
             </p>
           </div>
           <div class="filter-pills">
@@ -665,7 +665,7 @@ onMounted(() => {
 
         <div v-else-if="filteredTransactions.length === 0" class="empty-box">
           <CheckCircle2 :size="24" class="text-green" />
-          <p>Belum ada catatan transaksi poin pada filter dan bulan ini.</p>
+          <p>Belum ada catatan poin pada filter dan bulan ini.</p>
         </div>
 
         <div v-else class="tx-list">
@@ -693,6 +693,13 @@ onMounted(() => {
                   {{ LEDGER_STATUS_LABELS[tx.status]?.label || tx.status }}
                 </span>
                 <span v-if="tx.projectCode" class="pill neutral">Proyek {{ tx.projectCode }}</span>
+                <span
+                  v-if="tx.objectContextLabel"
+                  class="pill neutral"
+                  data-testid="tx-object-context"
+                >
+                  {{ tx.objectContextLabel }}
+                </span>
               </div>
               <p class="tx-note">{{ tx.reasonNote }}</p>
 
@@ -1539,6 +1546,16 @@ onMounted(() => {
   padding: 12px 18px;
   border-top: 1px solid var(--color-border-subtle, #DCE7E2);
   background: var(--color-surface-subtle, #EFF5F2);
+}
+
+.blocked-tasks-note {
+  margin: 0;
+  padding: 10px 18px 14px;
+  border-top: 1px solid var(--color-border-subtle, #DCE7E2);
+  background: var(--color-surface-subtle, #EFF5F2);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--color-text-secondary, #5C6E68);
 }
 
 @media (max-width: 640px) {

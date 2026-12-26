@@ -155,6 +155,12 @@ const minCommitments = ref(1);
 const maxCommitments = ref(3);
 const activeLeave = ref<ActiveLeave | null>(null);
 const activeExemption = ref<ActiveExemption | null>(null);
+const previousWorkdayOvertimeReminder = ref<{
+  eligible: boolean;
+  workDate: string;
+  cutoffTime: string;
+  continuableCount: number;
+} | null>(null);
 
 const isZeroCommitment = ref(false);
 const zeroCommitmentReason = ref('');
@@ -459,6 +465,8 @@ async function loadTodayState() {
       isMorningReopenedActive.value ||
       (data.currentTime > data.cutoffTimings.morningOnTimeCutoff && !data.cutoffTimings.isMorningLocked);
     availableCarryOvers.value = data.availableCarryOvers || [];
+    previousWorkdayOvertimeReminder.value =
+      (data as any).previousWorkdayOvertimeReminder || null;
     tomorrowPriority.value = (data as any).tomorrowPriority || null;
     if (Array.isArray(data.availableProjects)) {
       availableProjects.value = data.availableProjects;
@@ -1653,6 +1661,40 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <!-- Butir 2.6: Pengingat pagi jika kemarin ada tugas berlanjut yang sah dilemburkan sebelum 09:30 WIB -->
+      <div
+        v-if="
+          !isZeroCommitment &&
+          !isFormLocked &&
+          previousWorkdayOvertimeReminder?.eligible
+        "
+        class="alert-banner holiday-info morning-overtime-reminder"
+        role="status"
+        data-testid="morning-overtime-reminder-banner"
+      >
+        <Clock :size="18" class="text-green" />
+        <div class="submitted-banner-content">
+          <div class="submitted-banner-title">
+            <strong>Pengingat Laporan Lembur Kemarin ({{ formatDateWib(previousWorkdayOvertimeReminder.workDate, previousWorkdayOvertimeReminder.workDate) }}):</strong>
+          </div>
+          <p class="submitted-banner-desc">
+            Semalam melanjutkan salah satu tugas di bawah lewat lembur? Laporkan hasil lembur tanggal
+            <strong>{{ formatDateWib(previousWorkdayOvertimeReminder.workDate, previousWorkdayOvertimeReminder.workDate) }}</strong>
+            terlebih dahulu sebelum mengirim Morning Commitment (batas pukul
+            <strong>{{ previousWorkdayOvertimeReminder.cutoffTime }} WIB</strong>) agar tugas yang sudah tuntas tidak ikut tersalin lagi.
+          </p>
+          <div class="submitted-banner-actions">
+            <AccessLink
+              :to="`/daily/overtime?workDate=${previousWorkdayOvertimeReminder.workDate}`"
+              class="btn btn-secondary btn-sm"
+              data-testid="btn-open-prev-overtime"
+            >
+              Isi Laporan Lembur Kemarin &rarr;
+            </AccessLink>
+          </div>
+        </div>
+      </div>
+
       <!-- Copy-Forward Section (FR-11, DEC-013) -->
       <section v-if="!isZeroCommitment && availableCarryOvers.length > 0" class="panel copy-forward-panel">
         <div class="panel-head clickable" @click="isCopyForwardOpen = !isCopyForwardOpen">
@@ -2841,7 +2883,11 @@ onUnmounted(() => {
 }
 
 .submitted-banner-actions {
-  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
 }
 
 .btn-sm {

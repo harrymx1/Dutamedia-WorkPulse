@@ -1206,7 +1206,8 @@ async function main() {
         severity: BlockerSeverity.HIGH,
         impact: BlockerImpact.TASK,
         impacts: [BlockerImpact.TASK, BlockerImpact.MILESTONE],
-        description: 'CI runner mengalami Out Of Memory (OOM) saat proses bundle minification',
+        description:
+          '[CI Runner Out Of Memory (OOM)] CI runner mengalami Out Of Memory (OOM) saat proses bundle minification',
         ownerNeededType: AuthorityContext.PROJECT_AUTHORITY,
         assignedOwnerId: techLeadUser.id,
         projectCodeReference: 'WP-CORE',
@@ -1639,12 +1640,19 @@ async function main() {
     ],
   });
 
-  // Sinkronkan tiket contoh OOM agar selalu memiliki multi-dampak baru
+  // Sinkronkan tiket contoh OOM agar selalu memiliki format judul terstruktur & multi-dampak baru
   await prisma.blockerTicket.updateMany({
     where: {
-      description: 'CI runner mengalami Out Of Memory (OOM) saat proses bundle minification',
+      description: {
+        in: [
+          'CI runner mengalami Out Of Memory (OOM) saat proses bundle minification',
+          '[CI Runner Out Of Memory (OOM)] CI runner mengalami Out Of Memory (OOM) saat proses bundle minification',
+        ],
+      },
     },
     data: {
+      description:
+        '[CI Runner Out Of Memory (OOM)] CI runner mengalami Out Of Memory (OOM) saat proses bundle minification',
       impacts: [BlockerImpact.TASK, BlockerImpact.MILESTONE],
     },
   });

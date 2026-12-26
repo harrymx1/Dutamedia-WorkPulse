@@ -55,6 +55,15 @@ export class TeamPointsRecapController {
     });
   }
 
+  @Get(['points/team-recap/adjustment-context', 'api/points/team-recap/adjustment-context'])
+  async getAdjustmentContext(
+    @Req() req: any,
+    @Query('targetUserId') targetUserId: string,
+    @Query('periodMonth') periodMonth?: string,
+  ) {
+    return this.recapService.getAdjustmentContext(req.user.id, targetUserId, periodMonth);
+  }
+
   @Post(['points/team-recap/adjustments', 'api/points/team-recap/adjustments'])
   async createManualPointAdjustment(
     @Req() req: any,

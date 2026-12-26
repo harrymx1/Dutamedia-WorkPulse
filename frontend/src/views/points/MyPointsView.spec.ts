@@ -67,6 +67,7 @@ describe('MyPointsView.vue (Fase 3.5 — Rapor Poin Saya)', () => {
                 projectCode: null,
                 reasonCategory: 'NO_SUBMISSION_FULL_DAY',
                 reasonNote: 'Tidak mengisi laporan seharian.',
+                objectContextLabel: 'Pengurangan Kepatuhan Harian',
                 actorName: null,
                 approvedByName: null,
                 approvedAt: '2026-12-17T00:15:00+07:00',
@@ -155,6 +156,9 @@ describe('MyPointsView.vue (Fase 3.5 — Rapor Poin Saya)', () => {
     expect(wrapper.find('[data-testid="net-points"]').text()).toBe('528');
     expect(wrapper.find('[data-testid="performance-category-badge"]').text()).toContain('Baik');
     expect(wrapper.find('[data-testid="pending-approval-banner"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="tx-object-context"]').text()).toContain('Pengurangan Kepatuhan Harian');
+    expect(wrapper.text()).toContain('Riwayat Catatan Poin');
+    expect(wrapper.text().toLowerCase()).not.toContain('transaksi');
 
     // Ajukan klarifikasi atas le-pen-1
     await wrapper.find('[data-testid="dispute-btn-le-pen-1"]').trigger('click');
@@ -184,5 +188,66 @@ describe('MyPointsView.vue (Fase 3.5 — Rapor Poin Saya)', () => {
       (c) => c[0] === '/points/me/disputes/disp-rej-1/escalate',
     );
     expect(escCall).toBeDefined();
+  });
+
+  it('Butir 2.12: menampilkan catatan tugas tertahan Blocker beserta jumlah hari kerja terdampak saat blockedTasksCount=3 dan blockedWorkdaysCount=1 tanpa inline style mepet', async () => {
+    apiClientMock.mockResolvedValue({
+      data: {
+        periodMonth: '2026-12',
+        isTrialPeriod: false,
+        isPeriodClosed: false,
+        disputeWindowWorkdays: 2,
+        employee: { fullName: 'Aditya', jobTitle: 'Frontend Developer', divisionLabel: 'Engineering' },
+        summary: {
+          grossPositivePoints: 100,
+          totalPenaltyPoints: 0,
+          netPoints: 100,
+          monthlyTargetPoints: 500,
+          achievementPercent: 20,
+          performanceCategory: 'Di Bawah Standar',
+          isExempt: false,
+          pendingReviewCount: 0,
+        },
+        breakdown: {
+          dailyOutput: 100,
+          blockerResolution: 0,
+          disciplineAndBonus: 0,
+          manualAdjustmentPositive: 0,
+          penalties: 0,
+        },
+        pendingSummary: {
+          pendingTaskCount: 0,
+          pendingEstimatedPoints: 0,
+        },
+        pendingApproval: {
+          pendingManagerCount: 0,
+          pendingManagerEstimatedPoints: 0,
+          pendingDirectorCount: 0,
+        },
+        targetDetails: {
+          baseWorkdays: 20,
+          holidayDays: 0,
+          leaveDays: 0,
+          exemptionDays: 0,
+          activeWorkdays: 20,
+          blockedTasksCount: 3,
+          blockedWorkdaysCount: 1,
+        },
+        transactions: [],
+        myDisputes: [],
+      },
+    });
+
+    const wrapper = mount(MyPointsView, {
+      global: { stubs: { TopBar: true, ToastPopup: true } },
+    });
+    await flushPromises();
+
+    const note = wrapper.find('[data-testid="my-points-blocked-tasks-note"]');
+    expect(note.exists()).toBe(true);
+    expect(note.attributes('style')).toBeUndefined();
+    expect(note.text()).toContain(
+      '3 tugas tertahan Blocker (1 hari kerja terdampak) bulan ini (bebas pengurangan keterlambatan selama tertahan Blocker aktif).',
+    );
   });
 });

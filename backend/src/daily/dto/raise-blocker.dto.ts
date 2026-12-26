@@ -79,6 +79,13 @@ export class RaiseBlockerDto {
   @IsOptional()
   @IsEnum(SlaClockMode, { message: 'Mode waktu SLA tidak valid' })
   slaClockMode?: SlaClockMode;
+
+  @IsOptional()
+  @IsArray({ message: 'Daftar rekan yang diundang harus berupa array' })
+  @ArrayMaxSize(3, { message: 'Maksimal 3 rekan yang dapat diundang membantu pada satu tiket.' })
+  @ArrayUnique({ message: 'Daftar rekan yang diundang tidak boleh duplikat.' })
+  @IsUUID('4', { each: true, message: 'ID rekan yang diundang tidak valid.' })
+  invitedHelperUserIds?: string[];
 }
 
 export class AcknowledgeBlockerDto {
@@ -158,6 +165,13 @@ export class UpdateBlockerDto {
   @IsOptional()
   @IsEnum(SlaClockMode, { message: 'Mode waktu SLA tidak valid' })
   slaClockMode?: SlaClockMode;
+
+  @IsOptional()
+  @IsArray({ message: 'Daftar rekan yang diundang harus berupa array' })
+  @ArrayMaxSize(3, { message: 'Maksimal 3 rekan yang dapat diundang membantu pada satu tiket.' })
+  @ArrayUnique({ message: 'Daftar rekan yang diundang tidak boleh duplikat.' })
+  @IsUUID('4', { each: true, message: 'ID rekan yang diundang tidak valid.' })
+  invitedHelperUserIds?: string[];
 }
 
 export class UpdateBlockerSlaModeDto {
@@ -213,6 +227,20 @@ export class RespondPicTransferDto {
   @IsOptional()
   @IsString({ message: 'Catatan keputusan pengalihan PIC harus berupa teks.' })
   @MaxLength(1000, { message: 'Catatan keputusan maksimal 1000 karakter.' })
+  note?: string;
+}
+
+export class InviteBlockerHelpersDto {
+  @IsArray({ message: 'Daftar rekan yang diundang wajib berupa array.' })
+  @ArrayMinSize(1, { message: 'Pilih minimal 1 rekan yang ingin diundang membantu.' })
+  @ArrayMaxSize(3, { message: 'Maksimal 3 rekan yang dapat diundang membantu pada satu tiket.' })
+  @ArrayUnique({ message: 'Daftar rekan yang diundang tidak boleh duplikat.' })
+  @IsUUID('4', { each: true, message: 'ID rekan yang diundang tidak valid.' })
+  helperUserIds!: string[];
+
+  @IsOptional()
+  @IsString({ message: 'Catatan permintaan bantuan harus berupa teks.' })
+  @MaxLength(500, { message: 'Catatan permintaan bantuan maksimal 500 karakter.' })
   note?: string;
 }
 

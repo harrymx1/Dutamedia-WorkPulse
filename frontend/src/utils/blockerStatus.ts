@@ -112,6 +112,22 @@ export interface BlockerTypeOption {
   label: string;
 }
 
+export const SENSITIVE_BLOCKER_TYPES = [
+  'LEGAL',
+  'FINANCE',
+  'RESOURCE',
+  'APPROVAL',
+] as const;
+
+const SENSITIVE_BLOCKER_TYPES_SET = new Set<string>(SENSITIVE_BLOCKER_TYPES);
+
+export function isSensitiveBlockerType(type?: string | null): boolean {
+  const code = String(type || '')
+    .trim()
+    .toUpperCase();
+  return code.length > 0 && SENSITIVE_BLOCKER_TYPES_SET.has(code);
+}
+
 export interface BlockerTypeGroup {
   groupLabel: string;
   options: ReadonlyArray<BlockerTypeOption>;
@@ -475,8 +491,8 @@ export function parseBlockerTextParts(rawDescription?: string | null): {
     };
   }
   return {
-    title: withoutExpectation.slice(0, 50) || 'Laporan Kendala',
-    body: withoutExpectation,
+    title: withoutExpectation || 'Laporan Kendala',
+    body: '',
     expectedHelp,
   };
 }
@@ -532,7 +548,8 @@ export type BlockerHistoryEntryType =
   | 'PIC_TRANSFERRED'
   | 'PIC_TRANSFER_PENDING'
   | 'PIC_TRANSFER_ACCEPTED'
-  | 'PIC_TRANSFER_REJECTED';
+  | 'PIC_TRANSFER_REJECTED'
+  | 'HELP_INVITED';
 
 export interface BlockerHistoryEntryLike {
   id?: string;
@@ -578,6 +595,7 @@ export const PIC_TRANSFERRED_DIRECT_PREFIX = '[PIC_TRANSFERRED]';
 export const PIC_TRANSFER_REQUEST_PREFIX = '[PIC_TRANSFER_REQUEST:';
 export const PIC_TRANSFER_ACCEPTED_PREFIX = '[PIC_TRANSFER_ACCEPTED:';
 export const PIC_TRANSFER_REJECTED_PREFIX = '[PIC_TRANSFER_REJECTED:';
+export const HELP_INVITED_PREFIX = '[HELP_INVITED:';
 
 export const SUPPORT_RESOLVED_CLOSED_PREFIX = '[SUPPORT_RESOLVED_CLOSED]';
 export const SUPPORT_ACCEPTED_PROGRESS_PREFIX = '[SUPPORT_ACCEPTED_PROGRESS]';
@@ -703,6 +721,13 @@ const BLOCKER_HISTORY_ENTRY_CONFIG: Record<
     primaryLabel: 'Status',
     secondaryLabel: 'Rincian Penolakan',
   },
+  HELP_INVITED: {
+    variant: 'support',
+    badgeLabel: 'Undangan Bantuan Rekan',
+    includePrimaryLine: true,
+    primaryLabel: 'Rekan Diundang',
+    secondaryLabel: 'Catatan Permintaan',
+  },
 };
 
 const KNOWN_HISTORY_ENTRY_TYPES: ReadonlySet<string> = new Set<BlockerHistoryEntryType>([
@@ -717,6 +742,7 @@ const KNOWN_HISTORY_ENTRY_TYPES: ReadonlySet<string> = new Set<BlockerHistoryEnt
   'PIC_TRANSFER_PENDING',
   'PIC_TRANSFER_ACCEPTED',
   'PIC_TRANSFER_REJECTED',
+  'HELP_INVITED',
 ]);
 
 export function resolveBlockerHistoryEntryType(
@@ -736,6 +762,7 @@ export function resolveBlockerHistoryEntryType(
   if (normalized?.startsWith(PIC_TRANSFER_REQUEST_PREFIX)) return 'PIC_TRANSFER_PENDING';
   if (normalized?.startsWith(PIC_TRANSFER_ACCEPTED_PREFIX)) return 'PIC_TRANSFER_ACCEPTED';
   if (normalized?.startsWith(PIC_TRANSFER_REJECTED_PREFIX)) return 'PIC_TRANSFER_REJECTED';
+  if (normalized?.startsWith(HELP_INVITED_PREFIX)) return 'HELP_INVITED';
   return 'PEER_SUPPORT';
 }
 
@@ -906,6 +933,13 @@ export function formatBlockerHistoryEntry(
           ?.trim()
           .replace(/^\[PIC_TRANSFER_[^\]]+\]\s*/, '')
           .trim() || 'Pengalihan PIC';
+    } else if (entryType === 'HELP_INVITED') {
+      const match = entry.actionTaken
+        ?.trim()
+        .match(/^\[HELP_INVITED:[^:\]]+:([^\]]+)\]\s*(.*)$/i);
+      primaryText = match
+        ? `${match[1].trim()}${match[2]?.trim() ? ` (${match[2].trim()})` : ''}`
+        : entry.actionTaken?.trim() || 'Rekan diundang membantu';
     } else {
       primaryText = entry.actionTaken || '-';
     }

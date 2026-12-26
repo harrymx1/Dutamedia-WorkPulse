@@ -65,6 +65,7 @@ export interface NavItem {
   allowPolicyOwner?: boolean;
   allowCategoryOwner?: boolean;
   allowAssignedBlockerPic?: boolean;
+  onlyWhenNotInManagementBlockers?: boolean;
   badge?: string;
   badgeType?: 'amber' | 'red' | 'neutral' | 'green';
 }
@@ -111,12 +112,30 @@ export const OPERATIONAL_ROLES: RoleName[] = [
   'HRGA',
 ];
 
+/** Seluruh peran aktif terautentikasi yang diizinkan mengakses Antrean Blocker (/blockers). */
+export const ALL_AUTHENTICATED_ROLES: RoleName[] = [
+  ...OPERATIONAL_ROLES,
+  'CEO_MANAGEMENT',
+  'SYSTEM_ADMIN',
+];
+
+function seesBlockersInManagementGroup(ctx: ResolvedAccessContext): boolean {
+  if (!ctx.role) return false;
+  if (ALL_MANAGERIAL.includes(ctx.role)) return true;
+  return Boolean(
+    ctx.isProjectLead ||
+      ctx.isTemporaryReviewer ||
+      ctx.isCategoryOwner,
+  );
+}
+
 export const navGroups: NavGroup[] = [
   {
     title: 'Workspace',
     items: [
       { label: 'My Today', to: '/daily/morning', roles: OPERATIONAL_ROLES, iconName: 'Clock' },
       { label: 'Lapor Blocker', to: '/raise-blockers', roles: OPERATIONAL_ROLES, iconName: 'AlertTriangle' },
+      { label: 'Antrean Blocker', to: '/blockers', roles: ['EMPLOYEE'], onlyWhenNotInManagementBlockers: true, iconName: 'ShieldAlert' },
       { label: 'Riwayat Saya', to: '/daily/history', roles: OPERATIONAL_ROLES, iconName: 'CalendarDays' },
       { label: 'Rapor Poin Saya', to: '/points/me', roles: OPERATIONAL_ROLES, iconName: 'Award' },
       { label: 'Koreksi Komitmen Pagi', to: '/corrections/morning', roles: OPERATIONAL_ROLES, iconName: 'FileEdit' },
@@ -128,7 +147,7 @@ export const navGroups: NavGroup[] = [
     title: 'Management',
     items: [
       { label: 'Pulse Dashboard', to: '/dashboard', roles: ALL_MANAGERIAL, allowProjectLead: true, iconName: 'Activity' },
-      { label: 'Antrean Blocker', to: '/blockers', roles: ALL_MANAGERIAL, allowProjectLead: true, allowTemporaryReviewer: true, allowCategoryOwner: true, allowAssignedBlockerPic: true, iconName: 'ShieldAlert' },
+      { label: 'Antrean Blocker', to: '/blockers', roles: ALL_MANAGERIAL, allowProjectLead: true, allowTemporaryReviewer: true, allowCategoryOwner: true, iconName: 'ShieldAlert' },
       { label: 'Catatan Coaching', to: '/coaching', requiresSubordinates: true, iconName: 'MessagesSquare' },
       { label: 'Radar Risiko Proyek', to: '/projects/risk', roles: ALL_MANAGERIAL, allowProjectLead: true, iconName: 'FolderGit2' },
       { label: 'Penuaan & Eskalasi', to: '/blockers/aging', roles: ALL_MANAGERIAL, allowProjectLead: true, allowTemporaryReviewer: true, allowCategoryOwner: true, allowAssignedBlockerPic: true, iconName: 'Clock' },
@@ -227,6 +246,11 @@ export function canAccessNavItem(item: NavItem, ctx: ResolvedAccessContext): boo
     return false;
   }
 
+  // Cegah duplikasi menu Antrean Blocker antara grup Workspace dan Management
+  if (item.onlyWhenNotInManagementBlockers && seesBlockersInManagementGroup(ctx)) {
+    return false;
+  }
+
   // Aturan Poin 3: Catatan Coaching murni untuk siapapun yang memiliki bawahan langsung aktif (tidak terbatas role/jabatan)
   if (item.requiresSubordinates) {
     return ctx.hasSubordinates === true;
@@ -285,6 +309,11 @@ export function canAccessRoute(
     return true;
   }
 
+  // Antrean Blocker (/blockers) terbuka bagi seluruh peran aktif terautentikasi (kolaborasi Beri Bantuan Non-Sensitif)
+  if (path === '/blockers') {
+    return ALL_AUTHENTICATED_ROLES.includes(ctx.role);
+  }
+
   // Sub-rute My Today mengikuti aturan Workspace (/daily/morning)
   const normalizedPath =
     path === '/daily/additional-work' ||
@@ -297,7 +326,11 @@ export function canAccessRoute(
   if (ctx.role === 'SYSTEM_ADMIN' || ctx.role === 'CEO_MANAGEMENT') {
     const workspacePaths =
       navGroups.find((g) => g.title === 'Workspace')?.items.map((i) => i.to) || [];
-    if (workspacePaths.includes(normalizedPath) && normalizedPath !== '/notifications') {
+    if (
+      workspacePaths.includes(normalizedPath) &&
+      normalizedPath !== '/notifications' &&
+      normalizedPath !== '/blockers'
+    ) {
       return false;
     }
   }

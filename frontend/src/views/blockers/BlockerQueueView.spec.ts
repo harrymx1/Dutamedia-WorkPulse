@@ -1253,4 +1253,101 @@ describe('BlockerQueueView.vue (WP-EP06 / Prototipe 09 - Antrean Eskalasi Blocke
 
     vi.unstubAllGlobals();
   });
+
+  it('displays Diminta Membantu badge, mine=invited filter option, Rekan Diundang Membantu section, and copy link / invite helpers actions (Butir 2.3)', async () => {
+    const authStore = useAuthStore();
+    authStore.user = {
+      id: 'u-helper',
+      fullName: 'Siti Rahma',
+      email: 'siti@dutamedia.com',
+      role: 'EMPLOYEE',
+    } as any;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (String(url).includes('/blockers/helper-candidates')) {
+          return Promise.resolve({
+            ok: true,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            json: async () => ({
+              success: true,
+              data: [
+                { id: 'u-other', fullName: 'Reza Ops', email: 'reza@dutamedia.com', jobTitle: 'Infra', isOnApprovedLeaveToday: false },
+              ],
+            }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: [
+              {
+                id: 'blk-inv-1',
+                description: '[Bug Cache] Redis key collision pada staging',
+                type: 'TECHNICAL',
+                severity: 'HIGH',
+                impact: 'TASK',
+                impacts: ['TASK'],
+                status: 'OPEN',
+                raisedAt: '2026-12-26T02:00:00.000Z',
+                ownerNeededType: 'ORGANIZATIONAL_AUTHORITY',
+                raisedBy: { id: 'u-rep', fullName: 'Aditya', email: 'aditya@dutamedia.com' },
+                assignedOwner: { id: 'u-pic', fullName: 'Bambang', email: 'bambang@dutamedia.com' },
+                invitedHelpers: [
+                  { userId: 'u-helper', fullName: 'Siti Rahma', invitedByName: 'Aditya' },
+                ],
+                isViewerInvitedHelper: true,
+                viewerCanInviteHelpers: true,
+                supportContributions: [
+                  {
+                    id: 'sc-help-1',
+                    entryType: 'HELP_INVITED',
+                    supporter: { id: 'u-rep', fullName: 'Aditya', email: 'aditya@dutamedia.com' },
+                    actionTaken: '[HELP_INVITED:u-helper:Siti Rahma] Diundang membantu oleh Aditya',
+                    resultNote: 'Mohon bantu cek konfigurasi key Redis.',
+                    createdAt: '2026-12-26T02:01:00.000Z',
+                  },
+                ],
+              },
+            ],
+          }),
+        });
+      }),
+    );
+
+    await router.push('/blockers');
+    await router.isReady();
+    const wrapper = mount(BlockerQueueView, {
+      global: { plugins: [router] },
+    });
+    await flushPromises();
+
+    // Filter kepemilikan memuat opsi Diminta Membantu
+    const mineOptions = wrapper
+      .find('[data-testid="mine-filter-select"]')
+      .findAll('option')
+      .map((o) => o.text());
+    expect(mineOptions).toContain('Diminta Membantu');
+
+    // Badge Diminta Membantu muncul pada kartu kiri
+    expect(wrapper.find('[data-testid="card-invited-helper-badge"]').text()).toContain('Diminta Membantu');
+
+    // Panel detail menampilkan daftar rekan diundang, tombol Salin Tautan Tiket, dan tombol Undang Rekan Bantu
+    expect(wrapper.find('[data-testid="detail-invited-helpers-section"]').text()).toContain('Siti Rahma');
+    expect(wrapper.find('[data-testid="btn-copy-ticket-link"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="btn-invite-helpers"]').exists()).toBe(true);
+
+    // Riwayat HELP_INVITED tidak menampilkan tombol konfirmasi bantuan pelapor
+    expect(wrapper.find('[data-testid="support-response-panel-sc-help-1"]').exists()).toBe(false);
+
+    // Klik Undang Rekan Bantu membuka modal
+    await wrapper.find('[data-testid="btn-invite-helpers"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="queue-invite-helpers-modal"]').exists()).toBe(true);
+
+    vi.unstubAllGlobals();
+  });
 });

@@ -564,4 +564,279 @@ describe('OvertimeReportService (Pemisahan Laporan Lembur — DEC-020)', () => {
       }),
     );
   });
+
+  it('Butir 2.1: menyaring tiket Blocker Sensitif dari getContext dan menolak penautannya pada createOvertimeReport bagi pengguna luar cakupan', async () => {
+    mockClock.todayString.mockReturnValue('2026-12-21');
+    mockPrisma.organizationalAssignment.findMany = vi.fn().mockResolvedValue([
+      { userId: 'usr-1', role: 'EMPLOYEE', function: 'Engineering', directManagerId: 'mgr-eng' },
+      { userId: 'head-hr', role: 'HEAD', function: 'HRGA', directManagerId: 'ceo-1' },
+    ]);
+    mockPrisma.blockerTicket = {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          id: 'blk-tech-open',
+          type: 'TECHNICAL',
+          severity: 'HIGH',
+          status: 'OPEN',
+          description: '[Bug API] Error validasi payload',
+          projectCodeReference: null,
+          raisedByUserId: 'mgr-eng',
+          assignedOwnerId: 'mgr-eng',
+        },
+        {
+          id: 'blk-legal-sens',
+          type: 'LEGAL',
+          severity: 'HIGH',
+          status: 'OPEN',
+          description: '[NDA Rahasia] Review klausul kontrak',
+          projectCodeReference: null,
+          raisedByUserId: 'head-hr',
+          assignedOwnerId: 'head-hr',
+        },
+      ]),
+    };
+
+    const ctx = await service.getContext('usr-1', '2026-12-21');
+    expect(ctx.activeBlockers.map((b: any) => b.id)).toEqual(['blk-tech-open']);
+  });
+
+  it('Butir 2.5: mengecualikan tugas DO_NOT_CONTINUE dari continuableTasks dan menolaknya pada createOvertimeReport', async () => {
+    mockClock.todayString.mockReturnValue('2026-12-21');
+    mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+      id: 'rec-1',
+      userId: 'usr-1',
+      workDate: new Date('2026-12-21T00:00:00.000Z'),
+      eodSubmittedAt: new Date('2026-12-21T10:30:00.000Z'),
+      orgContextSnapshot: {},
+      commitments: [
+        {
+          id: 'cmt-cont',
+          sequenceNo: 1,
+          taskText: 'Lanjutkan integrasi API',
+          outcome: 'PARTIALLY_COMPLETED',
+          continuation: 'CONTINUE',
+          weight: WorkWeight.MEDIUM,
+          priorityLevel: TaskPriorityLevel.NORMAL,
+        },
+        {
+          id: 'cmt-stop',
+          sequenceNo: 2,
+          taskText: 'Tugas tidak dilanjutkan',
+          outcome: 'NOT_COMPLETED',
+          continuation: 'DO_NOT_CONTINUE',
+          weight: WorkWeight.MEDIUM,
+          priorityLevel: TaskPriorityLevel.NORMAL,
+        },
+      ],
+      additionalWorks: [
+        {
+          id: 'aw-stop',
+          taskText: 'Tambahan tidak dilanjutkan',
+          reason: 'MANAGER_ASSIGNMENT',
+          outcome: 'PARTIALLY_COMPLETED',
+          continuation: 'DO_NOT_CONTINUE',
+          weight: WorkWeight.LOW,
+          priorityLevel: TaskPriorityLevel.NORMAL,
+        },
+      ],
+      overtimeReports: [],
+    });
+
+    const ctx = await service.getContext('usr-1', '2026-12-21');
+    expect(ctx.continuableTasks.map((t: any) => t.sourceId)).toEqual(['cmt-cont']);
+
+    await expect(
+      service.createOvertimeReport('usr-1', {
+        workDate: '2026-12-21',
+        reportType: OvertimeReportType.CONTINUE_COMMITMENT,
+        sourceCommitmentId: 'cmt-stop',
+        startTime: '18:00',
+        endTime: '20:00',
+        outcome: OvertimeOutcome.COMPLETED,
+        overtimeNote: 'Mencoba melapor lembur tugas yang sudah dihentikan.',
+        afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/100'],
+      } as any),
+    ).rejects.toThrow(/Tidak Dilanjutkan/i);
+
+    await expect(
+      service.createOvertimeReport('usr-1', {
+        workDate: '2026-12-21',
+        reportType: OvertimeReportType.CONTINUE_ADDITIONAL_WORK,
+        sourceAdditionalWorkId: 'aw-stop',
+        startTime: '18:00',
+        endTime: '20:00',
+        outcome: OvertimeOutcome.COMPLETED,
+        overtimeNote: 'Mencoba melapor lembur tambahan yang sudah dihentikan.',
+        afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/101'],
+      } as any),
+    ).rejects.toThrow(/Tidak Dilanjutkan/i);
+  });
+
+  it('Butir 2.6: mengizinkan susulan kemarin <= 09:30 WIB, menolak > 09:30 WIB, menyembunyikan tanggal kemarin tidak layak, dan mencegah anti-dobel lintas hari', async () => {
+    // Hari ini Selasa 22 Des 2026, jam 09:15 WIB (02:15 UTC)
+    mockClock.todayString.mockReturnValue('2026-12-22');
+    mockClock.now.mockReturnValue(new Date('2026-12-22T02:15:00.000Z'));
+    mockPrisma.dailyAccountabilityRecord.findUnique.mockImplementation(async ({ where }: any) => {
+      const ds = where?.userId_workDate?.workDate?.toISOString().split('T')[0];
+      if (ds === '2026-12-21') {
+        return {
+          id: 'rec-21',
+          userId: 'usr-1',
+          workDate: new Date('2026-12-21T00:00:00.000Z'),
+          eodSubmittedAt: new Date('2026-12-21T10:30:00.000Z'),
+          orgContextSnapshot: {},
+          commitments: [
+            {
+              id: 'cmt-copied',
+              sequenceNo: 1,
+              taskText: 'Sudah disalin ke hari ini',
+              outcome: 'PARTIALLY_COMPLETED',
+              continuation: 'CONTINUE',
+              weight: WorkWeight.MEDIUM,
+              priorityLevel: TaskPriorityLevel.NORMAL,
+            },
+            {
+              id: 'cmt-open',
+              sequenceNo: 2,
+              taskText: 'Belum disalin',
+              outcome: 'PARTIALLY_COMPLETED',
+              continuation: 'CONTINUE',
+              weight: WorkWeight.MEDIUM,
+              priorityLevel: TaskPriorityLevel.NORMAL,
+            },
+          ],
+          additionalWorks: [],
+          overtimeReports: [],
+        };
+      }
+      return null;
+    });
+    mockPrisma.commitment = {
+      findMany: vi.fn().mockResolvedValue([
+        { originCommitmentId: 'cmt-copied', originAdditionalWorkId: null },
+      ]),
+    };
+
+    // 1. Pukul 09:15 WIB -> tanggal 21 Des masih muncul di availableDates dan cmt-copied dikeluarkan dari continuableTasks
+    const ctxMorning = await service.getContext('usr-1', '2026-12-21');
+    expect(ctxMorning.availableDates.map((d: any) => d.workDate)).toEqual([
+      '2026-12-22',
+      '2026-12-21',
+    ]);
+    expect(ctxMorning.pointSystem.overtimeNextWorkdayCutoff).toBe('09:30');
+    expect(ctxMorning.continuableTasks.map((t: any) => t.sourceId)).toEqual(['cmt-open']);
+
+    // 2. Mencoba lapor lembur tugas yang sudah disalin ke komitmen hari ini -> ditolak 409
+    await expect(
+      service.createOvertimeReport('usr-1', {
+        workDate: '2026-12-21',
+        reportType: OvertimeReportType.CONTINUE_COMMITMENT,
+        sourceCommitmentId: 'cmt-copied',
+        startTime: '21:00',
+        endTime: '23:00',
+        outcome: OvertimeOutcome.COMPLETED,
+        overtimeNote: 'Menyelesaikan tugas yang sudah disalin ke komitmen besok.',
+        afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/102'],
+      } as any),
+    ).rejects.toThrow(/sudah disalin ke Morning Commitment hari berikutnya/i);
+
+    // 3. Pukul 09:15 WIB -> tugas NEW_OVERTIME_TASK kemarin masih diizinkan
+    const okNew = await service.createOvertimeReport('usr-1', {
+      workDate: '2026-12-21',
+      reportType: OvertimeReportType.NEW_OVERTIME_TASK,
+      taskText: 'Hotfix malam kemarin lewat tengah malam',
+      weight: WorkWeight.MEDIUM,
+      priorityLevel: TaskPriorityLevel.NORMAL,
+      startTime: '23:00',
+      endTime: '00:30',
+      outcome: OvertimeOutcome.COMPLETED,
+      overtimeNote: 'Hotfix layanan darurat lewat tengah malam.',
+      noBeforeEvidenceDeclared: true,
+      afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/103'],
+    } as any);
+    expect(okNew).toBeTruthy();
+
+    // 4. Pukul 09:31 WIB (02:31 UTC) -> tanggal 21 Des disembunyikan dari availableDates & pengiriman ditolak
+    mockClock.now.mockReturnValue(new Date('2026-12-22T02:31:00.000Z'));
+    const ctxAfterCutoff = await service.getContext('usr-1');
+    expect(ctxAfterCutoff.availableDates.map((d: any) => d.workDate)).toEqual(['2026-12-22']);
+
+    await expect(
+      service.createOvertimeReport('usr-1', {
+        workDate: '2026-12-21',
+        reportType: OvertimeReportType.NEW_OVERTIME_TASK,
+        taskText: 'Susulan lewat 09:30 WIB',
+        weight: WorkWeight.MEDIUM,
+        priorityLevel: TaskPriorityLevel.NORMAL,
+        startTime: '21:00',
+        endTime: '22:30',
+        outcome: OvertimeOutcome.COMPLETED,
+        overtimeNote: 'Mencoba mengirim susulan lembur setelah 09:30 WIB.',
+        noBeforeEvidenceDeclared: true,
+        afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/104'],
+      } as any),
+    ).rejects.toThrow(/09:30 WIB/i);
+  });
+
+  it('Butir 2.7: laporan lembur ke-2 di tanggal sama mendapat overtimeApprovalStatus NOT_REQUIRED (+5 maks 1x/hari), dan penghapusan laporan ke-1 mempromosikan laporan ke-2', async () => {
+    mockClock.todayString.mockReturnValue('2026-12-21');
+    mockClock.now.mockReturnValue(new Date('2026-12-21T14:30:00.000Z'));
+
+    // Sudah ada laporan lembur #1 (PENDING) pada tanggal sama
+    mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+      id: 'rec-21',
+      userId: 'usr-1',
+      workDate: new Date('2026-12-21T00:00:00.000Z'),
+      eodSubmittedAt: new Date('2026-12-21T10:30:00.000Z'),
+      orgContextSnapshot: {},
+      commitments: [],
+      additionalWorks: [],
+      overtimeReports: [
+        {
+          id: 'ot-first',
+          reportType: OvertimeReportType.NEW_OVERTIME_TASK,
+          overtimeApprovalStatus: PointApprovalStatus.PENDING,
+          weightApprovalStatus: PointApprovalStatus.PENDING,
+          startTime: '18:00',
+          endTime: '20:00',
+        },
+      ],
+    });
+
+    const createdSecond = await service.createOvertimeReport('usr-1', {
+      workDate: '2026-12-21',
+      reportType: OvertimeReportType.NEW_OVERTIME_TASK,
+      taskText: 'Tugas lembur paralel kedua di malam sama',
+      weight: WorkWeight.MEDIUM,
+      priorityLevel: TaskPriorityLevel.NORMAL,
+      startTime: '18:30',
+      endTime: '20:30',
+      outcome: OvertimeOutcome.COMPLETED,
+      overtimeNote: 'Dikerjakan paralel saat menunggu build tugas pertama.',
+      noBeforeEvidenceDeclared: true,
+      afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/105'],
+    } as any);
+
+    expect(createdSecond.overtimeApprovalStatus).toBe(PointApprovalStatus.NOT_REQUIRED);
+
+    // Hapus laporan ke-1 (PENDING) -> laporan ke-2 (NOT_REQUIRED) dipromosikan ke PENDING & ledger diproses ulang
+    mockPrisma.overtimeReport.findUnique.mockResolvedValue({
+      id: 'ot-first',
+      userId: 'usr-1',
+      dailyRecordId: 'rec-21',
+      overtimeApprovalStatus: PointApprovalStatus.PENDING,
+      weightApprovalStatus: PointApprovalStatus.PENDING,
+    });
+    mockPrisma.overtimeReport.findFirst = vi.fn().mockResolvedValue({ id: 'ot-second' });
+
+    const delRes = await service.deleteOvertimeReport('usr-1', 'ot-first');
+    expect(delRes.promotedOvertimeBonusReportId).toBe('ot-second');
+    expect(mockPrisma.overtimeReport.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'ot-second' },
+        data: { overtimeApprovalStatus: PointApprovalStatus.PENDING },
+      }),
+    );
+    expect(mockLedgerEngine.processOvertimeReportSubmitted).toHaveBeenCalledWith('ot-second');
+  });
 });

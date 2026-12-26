@@ -17,6 +17,7 @@ import { BlockerEscalationWorkerService } from '../services/blocker-escalation.w
 import {
   AcceptRiskBlockerDto,
   DeleteBlockerDto,
+  InviteBlockerHelpersDto,
   RaiseBlockerDto,
   ReopenBlockerDto,
   RequestPicTransferDto,
@@ -47,8 +48,19 @@ export class BlockerController {
   ) {}
 
   @Get('link-candidates')
-  async getLinkCandidates(@Query('excludeId') excludeId?: string) {
-    return this.dependencySlaService!.listCandidateBlockersForLinking(excludeId);
+  async getLinkCandidates(
+    @Req() req: any,
+    @Query('excludeId') excludeId?: string,
+  ) {
+    return this.dependencySlaService!.listCandidateBlockersForLinking(
+      excludeId,
+      req.user?.id,
+    );
+  }
+
+  @Get('helper-candidates')
+  async getHelperCandidates(@Req() req: any) {
+    return this.blockerService.getHelperCandidates(req.user.id);
   }
 
   @Post(':id/dependencies')
@@ -133,6 +145,7 @@ export class BlockerController {
     if (status) filters.status = status;
     if (mine === 'assigned') filters.assignedOwnerId = req.user.id;
     if (mine === 'raised') filters.raisedByUserId = req.user.id;
+    if (mine === 'invited') filters.invitedHelperUserId = req.user.id;
 
     return this.blockerService.getBlockerQueue(filters, req.user?.id);
   }
@@ -186,6 +199,15 @@ export class BlockerController {
       body.actionTaken,
       body.resultNote,
     );
+  }
+
+  @Post(':id/invite-helpers')
+  async inviteBlockerHelpers(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: InviteBlockerHelpersDto,
+  ) {
+    return this.blockerService.inviteBlockerHelpers(req.user.id, id, dto);
   }
 
   @Post(':id/support/:supportId/respond')

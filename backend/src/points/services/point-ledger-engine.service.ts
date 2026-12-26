@@ -254,7 +254,7 @@ export class PointLedgerEngineService {
   }
 
   /**
-   * Membatalkan transaksi poin secara aman:
+   * Membatalkan catatan poin secara aman:
    * - Jika bulan masih terbuka: ubah status entri menjadi REVERSED (agar laporan rapi tanpa penalti semu).
    * - Jika bulan sudah dikunci (MonthlyPointClosing): biarkan bulan lama tetap utuh & tambahkan entri balik di bulan berjalan.
    */
@@ -1944,10 +1944,17 @@ export class PointLedgerEngineService {
 
     if (!existing) {
       if (params.targetDelta === 0 && !params.rejectWhenZero) return;
+      const locked = await this.isPeriodMonthLocked(
+        params.userId,
+        params.workDateStr.slice(0, 7),
+        tx,
+      );
+      const todayStr = this.clockService.todayString('Asia/Jakarta');
       await this.recordLedgerEntryIdempotent(tx, {
         userId: params.userId,
-        workDateStr: params.workDateStr,
-        sourceType: params.sourceType,
+        workDateStr: locked ? todayStr : params.workDateStr,
+        ...(locked ? { periodMonthOverride: todayStr.slice(0, 7) } : {}),
+        sourceType: locked ? PointSourceType.CORRECTION_REVERSAL : params.sourceType,
         sourceEntityType: params.entityType,
         sourceEntityId: params.entityId,
         chainRootId: params.chainRootId,
@@ -1956,7 +1963,9 @@ export class PointLedgerEngineService {
         status: params.rejectWhenZero ? PointLedgerStatus.REJECTED : PointLedgerStatus.APPROVED,
         projectCode: params.projectCode,
         reasonCategory: params.reasonCategory,
-        reasonNote: params.reasonNote,
+        reasonNote: locked
+          ? `${params.reasonNote} (Penyesuaian pasca-Tutup Buku untuk tanggal kerja ${params.workDateStr})`
+          : params.reasonNote,
         actorUserId: params.reviewerUserId,
         approvedByUserId: params.reviewerUserId,
         approvedAt: params.now,
@@ -1995,6 +2004,50 @@ export class PointLedgerEngineService {
       return;
     }
 
+    // Jika sebelumnya REJECTED lalu direvisi menjadi disetujui (mis. klaim lembur/tanggal merah direvisi APPROVE via Jenis 1A)
+    if (existing.status === PointLedgerStatus.REJECTED && !params.rejectWhenZero && params.targetDelta > 0) {
+      const locked = await this.isPeriodMonthLocked(
+        params.userId,
+        params.workDateStr.slice(0, 7),
+        tx,
+      );
+      if (!locked) {
+        await tx.pointLedgerEntry.update({
+          where: { id: existing.id },
+          data: {
+            pointsDelta: params.targetDelta,
+            status: PointLedgerStatus.APPROVED,
+            reasonCategory: params.reasonCategory,
+            reasonNote: params.reasonNote,
+            approvedByUserId: params.reviewerUserId,
+            approvedAt: params.now,
+          },
+        });
+      } else {
+        const todayStr = this.clockService.todayString('Asia/Jakarta');
+        await this.recordLedgerEntryIdempotent(tx, {
+          userId: params.userId,
+          workDateStr: todayStr,
+          periodMonthOverride: todayStr.slice(0, 7),
+          sourceType: PointSourceType.CORRECTION_REVERSAL,
+          sourceEntityType: params.entityType,
+          sourceEntityId: params.entityId,
+          chainRootId: params.chainRootId,
+          idempotencyKey: `reapprove:${existing.id}:${params.targetDelta}:${params.now.getTime()}`,
+          pointsDelta: params.targetDelta,
+          status: PointLedgerStatus.APPROVED,
+          projectCode: params.projectCode,
+          reasonCategory: params.reasonCategory,
+          reasonNote: `Revisi persetujuan pasca-Tutup Buku untuk tanggal kerja ${params.workDateStr}: +${params.targetDelta} poin. ${params.reasonNote}`,
+          actorUserId: params.reviewerUserId,
+          approvedByUserId: params.reviewerUserId,
+          approvedAt: params.now,
+          reversedEntryId: existing.id,
+        });
+      }
+      return;
+    }
+
     // Jika sebelumnya sudah APPROVED lalu direvisi (mis. Koreksi Material K-05 atau revisi susulan):
     if (existing.status === PointLedgerStatus.APPROVED) {
       const priorReversals = tx?.pointLedgerEntry?.findMany
@@ -2019,10 +2072,17 @@ export class PointLedgerEngineService {
       const nextStr = `${params.targetDelta >= 0 ? '+' : ''}${params.targetDelta}`;
       const diffStr = `${diff >= 0 ? '+' : ''}${diff}`;
       const summaryPart = params.changeSummaryLabel ? ` (${params.changeSummaryLabel})` : '';
+      const locked = await this.isPeriodMonthLocked(
+        params.userId,
+        params.workDateStr.slice(0, 7),
+        tx,
+      );
+      const todayStr = this.clockService.todayString('Asia/Jakarta');
 
       await this.recordLedgerEntryIdempotent(tx, {
         userId: params.userId,
-        workDateStr: params.workDateStr,
+        workDateStr: locked ? todayStr : params.workDateStr,
+        ...(locked ? { periodMonthOverride: todayStr.slice(0, 7) } : {}),
         sourceType: PointSourceType.CORRECTION_REVERSAL,
         sourceEntityType: params.entityType,
         sourceEntityId: params.entityId,
@@ -2032,13 +2092,91 @@ export class PointLedgerEngineService {
         status: PointLedgerStatus.APPROVED,
         projectCode: params.projectCode,
         reasonCategory: params.reasonCategory,
-        reasonNote: `Penyesuaian selisih poin (${diffStr}): sebelumnya ${prevStr} poin → baru ${nextStr} poin${summaryPart}. ${params.reasonNote}`,
+        reasonNote: locked
+          ? `Penyesuaian selisih poin pasca-Tutup Buku (${diffStr}) untuk tanggal kerja ${params.workDateStr}: sebelumnya ${prevStr} poin → baru ${nextStr} poin${summaryPart}. ${params.reasonNote}`
+          : `Penyesuaian selisih poin (${diffStr}): sebelumnya ${prevStr} poin → baru ${nextStr} poin${summaryPart}. ${params.reasonNote}`,
         actorUserId: params.reviewerUserId,
         approvedByUserId: params.reviewerUserId,
         approvedAt: params.now,
         reversedEntryId: existing.id,
       });
     }
+  }
+
+  /**
+   * Butir 2.14 (Jenis 1A): Rekonsiliasi revisi bobot dan/atau klaim waktu (Lembur / Tanggal Merah)
+   * pada tugas yang sudah disetujui sebelumnya, otomatis menghitung selisih +/- (menghormati kelonggaran +1 hari
+   * Bonus Prioritas Tinggi bagi komitmen tergeser, cicilan Sebagian, anti-poin dobel Blocker, & Tutup Buku).
+   */
+  async reconcilePostApprovalTaskRevision(params: {
+    entityType: 'commitments' | 'additional_works' | 'overtime_reports';
+    entityId: string;
+    reviewerUserId: string;
+    revisedWeight?: WorkWeight;
+    timeBonusDecision?: 'APPROVE' | 'REJECT';
+    reasonNote: string;
+  }): Promise<{ beforeNet: number; afterNet: number; netDelta: number }> {
+    const sumTaskAutoPoints = async () => {
+      if (!(this.prisma as any).pointLedgerEntry?.findMany) return 0;
+      const rows = await (this.prisma as any).pointLedgerEntry.findMany({
+        where: {
+          sourceEntityType: params.entityType,
+          sourceEntityId: params.entityId,
+          status: PointLedgerStatus.APPROVED,
+          NOT: { reasonCategory: 'TASK_QUALITY_ADJUSTMENT' },
+        },
+        select: { pointsDelta: true },
+      });
+      return (rows || []).reduce((acc: number, r: any) => acc + Number(r.pointsDelta || 0), 0);
+    };
+
+    const beforeNet = await sumTaskAutoPoints();
+
+    if (params.entityType === 'overtime_reports') {
+      await this.settleOvertimeReportDecision({
+        overtimeReportId: params.entityId,
+        reviewerUserId: params.reviewerUserId,
+        ...(params.revisedWeight
+          ? {
+              weightDecision: 'REVISE',
+              revisedWeight: params.revisedWeight,
+              weightReviewNote: params.reasonNote,
+            }
+          : {}),
+        ...(params.timeBonusDecision
+          ? {
+              timeBonusDecision: params.timeBonusDecision,
+              timeBonusReviewNote: params.reasonNote,
+            }
+          : {}),
+      });
+    } else {
+      await this.settleTaskReviewDecision({
+        entityType: params.entityType,
+        entityId: params.entityId,
+        reviewerUserId: params.reviewerUserId,
+        ...(params.revisedWeight
+          ? {
+              weightDecision: 'REVISE',
+              revisedWeight: params.revisedWeight,
+              weightReviewNote: params.reasonNote,
+            }
+          : {}),
+        ...(params.timeBonusDecision
+          ? {
+              timeBonusDecision: params.timeBonusDecision,
+              timeBonusReviewNote: params.reasonNote,
+            }
+          : {}),
+      });
+    }
+
+    const afterNet = await sumTaskAutoPoints();
+    return {
+      beforeNet,
+      afterNet,
+      netDelta: afterNet - beforeNet,
+    };
   }
 
   /**
@@ -2148,11 +2286,13 @@ export class PointLedgerEngineService {
       return { skippedSelfTicket: true };
     }
 
-    // Jika tiket ditutup lewat Beri Bantuan (RESOLVE_AND_CLOSE), PIC tidak mendapat poin penuntasan ganda
+    // Jika tiket ditutup lewat Beri Bantuan rekan (bukan baris siklus hidup sistem), PIC tidak mendapat poin penuntasan ganda
     const closedByPeerSupport = (ticket.supportContributions || []).some(
       (sc: any) =>
-        sc.reporterDecision === SupportReporterDecision.RESOLVE_AND_CLOSE ||
-        String(sc.actionTaken || '').startsWith('[DITERIMA SEBAGAI SOLUSI]'),
+        !this.isLifecycleSupportRow(sc.actionTaken) &&
+        (sc.reporterDecision === SupportReporterDecision.RESOLVE_AND_CLOSE ||
+          String(sc.actionTaken || '').startsWith('[DITERIMA SEBAGAI SOLUSI]') ||
+          String(sc.actionTaken || '').startsWith('[SUPPORT_RESOLVED_CLOSED]')),
     );
     if (closedByPeerSupport) {
       return { skippedClosedByPeerSupport: true };
@@ -2447,21 +2587,39 @@ export class PointLedgerEngineService {
     }
 
     // Anti-kolusi: pasangan pelapor–penolong sama >= 4x dalam 1 bulan -> sorotan Head/HRGA
-    if ((this.prisma as any).supportContribution?.count) {
+    // Mengabaikan seluruh baris siklus hidup sistem ([PIC_TRANSFER...], [HELP_INVITED...], dll.)
+    if (
+      (this.prisma as any).supportContribution?.findMany ||
+      (this.prisma as any).supportContribution?.count
+    ) {
       const monthStart = new Date(`${workDateStr.slice(0, 7)}-01T00:00:00.000Z`);
-      const pairCount = await (this.prisma as any).supportContribution.count({
-        where: {
-          supporterUserId: params.supporterUserId,
-          blocker: { raisedByUserId: ticket.raisedByUserId },
-          reporterDecision: {
-            in: [
-              SupportReporterDecision.ACCEPT_AS_SUPPORT,
-              SupportReporterDecision.RESOLVE_AND_CLOSE,
-            ],
-          },
-          createdAt: { gte: monthStart },
+      const basePairWhere = {
+        supporterUserId: params.supporterUserId,
+        blocker: { raisedByUserId: ticket.raisedByUserId },
+        reporterDecision: {
+          in: [
+            SupportReporterDecision.ACCEPT_AS_SUPPORT,
+            SupportReporterDecision.RESOLVE_AND_CLOSE,
+          ],
         },
-      });
+        createdAt: { gte: monthStart },
+      };
+
+      let pairCount = 0;
+      if ((this.prisma as any).supportContribution?.findMany) {
+        const pairRows = await (this.prisma as any).supportContribution.findMany({
+          where: basePairWhere,
+          select: { id: true, actionTaken: true },
+        });
+        pairCount = (pairRows || []).filter(
+          (row: any) => !this.isLifecycleSupportRow(row?.actionTaken),
+        ).length;
+      } else {
+        pairCount = await (this.prisma as any).supportContribution.count({
+          where: basePairWhere,
+        });
+      }
+
       if (pairCount >= 4) {
         await this.createIntegrityAlertIdempotent(this.prisma, {
           subjectUserId: params.supporterUserId,
@@ -2481,6 +2639,38 @@ export class PointLedgerEngineService {
     }
 
     return { awardedPoints, decision: params.decision };
+  }
+
+  /**
+   * Mendeteksi baris penanda siklus hidup sistem pada tabel support_contributions
+   * agar tidak pernah dihitung sebagai kontribusi Beri Bantuan rekan kerja.
+   */
+  public isLifecycleSupportRow(actionTaken?: string | null): boolean {
+    const normalized = String(actionTaken || '').trim();
+    if (!normalized) return false;
+    if (
+      normalized === 'Dikembalikan oleh Pelapor (Belum Memadai)' ||
+      normalized === 'Solusi Diberikan oleh Penanggung Jawab' ||
+      normalized === 'Dikonfirmasi & Ditutup oleh Pelapor'
+    ) {
+      return true;
+    }
+    const lifecyclePrefixes = [
+      '[PIC_TRANSFERRED]',
+      '[PIC_TRANSFER_',
+      '[HELP_INVITED',
+      '[TICKET_PAUSED]',
+      '[TIKET_DIJEDA]',
+      '[TICKET_RESUMED]',
+      '[TIKET_DILANJUTKAN]',
+      '[SLA_MODE_CHANGED]',
+      '[PIC_ACCEPTED_RISK]',
+      '[SOLUSI PIC]',
+      '[RISIKO DITERIMA',
+      '[DITUTUP PELAPOR]',
+      '[DIBUKA KEMBALI',
+    ];
+    return lifecyclePrefixes.some((prefix) => normalized.startsWith(prefix));
   }
 
   /**
@@ -2974,22 +3164,44 @@ export class PointLedgerEngineService {
       }
     }
 
-    const overtimeBonusPoints = Number(pointCfg.overtimeBonusPoints ?? 5);
-    if (overtimeBonusPoints > 0) {
-      await this.recordLedgerEntryIdempotent(this.prisma, {
-        userId: report.userId,
-        workDateStr,
-        sourceType: PointSourceType.OVERTIME_BONUS,
-        sourceEntityType: 'overtime_reports',
-        sourceEntityId: report.id,
-        chainRootId,
-        idempotencyKey: `overtime:overtime_reports:${report.id}`,
-        pointsDelta: overtimeBonusPoints,
-        status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
-        projectCode: report.projectCode || null,
-        reasonCategory: 'OVERTIME_BONUS',
-        reasonNote: `Klaim Tambahan Lembur (${report.startTime}–${report.endTime} WIB): "${String(report.overtimeNote || report.taskText).slice(0, 140)}"`,
-      });
+    let overtimeBonusPoints = 0;
+    const configuredOvertimeBonus = Number(pointCfg.overtimeBonusPoints ?? 5);
+    if (
+      configuredOvertimeBonus > 0 &&
+      report.overtimeApprovalStatus === PointApprovalStatus.PENDING
+    ) {
+      let existingDailyOvertimeBonus: any = null;
+      if ((this.prisma as any).pointLedgerEntry?.findFirst) {
+        existingDailyOvertimeBonus = await (this.prisma as any).pointLedgerEntry.findFirst({
+          where: {
+            userId: report.userId,
+            workDate: new Date(workDateStr),
+            sourceType: PointSourceType.OVERTIME_BONUS,
+            sourceEntityId: { not: report.id },
+            status: {
+              in: [PointLedgerStatus.PENDING_MANAGER_REVIEW, PointLedgerStatus.APPROVED],
+            },
+          },
+          select: { id: true },
+        });
+      }
+      if (!existingDailyOvertimeBonus) {
+        overtimeBonusPoints = configuredOvertimeBonus;
+        await this.recordLedgerEntryIdempotent(this.prisma, {
+          userId: report.userId,
+          workDateStr,
+          sourceType: PointSourceType.OVERTIME_BONUS,
+          sourceEntityType: 'overtime_reports',
+          sourceEntityId: report.id,
+          chainRootId,
+          idempotencyKey: `overtime:overtime_reports:${report.id}`,
+          pointsDelta: overtimeBonusPoints,
+          status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
+          projectCode: report.projectCode || null,
+          reasonCategory: 'OVERTIME_BONUS',
+          reasonNote: `Klaim Tambahan Lembur (${report.startTime}–${report.endTime} WIB): "${String(report.overtimeNote || report.taskText).slice(0, 140)}"`,
+        });
+      }
     }
 
     return {

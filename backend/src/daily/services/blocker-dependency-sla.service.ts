@@ -24,6 +24,11 @@ import {
   PauseBlockerDto,
   ResumeBlockerDto,
 } from '../dto/blocker-dependency-pause.dto';
+import { toJakartaDateOnly } from '../../common/time/date-only.util';
+import {
+  canViewerAccessBlocker,
+  filterBlockersByVisibilityScope,
+} from '../utils/blocker-visibility.util';
 
 export const TERMINAL_OR_DONE_BLOCKER_STATUSES: readonly BlockerStatus[] = [
   BlockerStatus.RESOLVED,
@@ -445,7 +450,10 @@ export class BlockerDependencySlaService {
     @Optional() private readonly policyService?: PolicyService,
   ) {}
 
-  async listCandidateBlockersForLinking(excludeBlockerId?: string) {
+  async listCandidateBlockersForLinking(
+    excludeBlockerId?: string,
+    viewerUserId?: string,
+  ) {
     if (!(this.prisma as any).blockerTicket?.findMany) return [];
     const rows = await (this.prisma as any).blockerTicket.findMany({
       where: {
@@ -466,14 +474,29 @@ export class BlockerDependencySlaService {
         severity: true,
         status: true,
         projectCodeReference: true,
+        waitingForFunction: true,
+        raisedByUserId: true,
+        assignedOwnerId: true,
         assignedOwner: { select: { id: true, fullName: true } },
         raisedBy: { select: { id: true, fullName: true } },
+        supportContributions: {
+          select: { supporterUserId: true, actionTaken: true },
+        },
       },
       orderBy: { raisedAt: 'desc' },
       take: 60,
     });
 
-    return (rows || []).map((b: any) => ({
+    const today = toJakartaDateOnly(this.clockService.now());
+    const visibleRows = await filterBlockersByVisibilityScope({
+      prisma: this.prisma,
+      today,
+      tickets: rows || [],
+      viewerUserId,
+      mode: 'COLLABORATION_QUEUE',
+    });
+
+    return visibleRows.map((b: any) => ({
       id: b.id,
       code: formatShortBlockerCode(b.id),
       description: b.description,
@@ -516,6 +539,25 @@ export class BlockerDependencySlaService {
         code: ErrorCode.RESOURCE_NOT_FOUND,
         message: 'Tiket kendala yang ingin ditautkan tidak ditemukan.',
         statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    await this.assertCanManageDependencies(actorUserId, sourceTicket);
+
+    const today = toJakartaDateOnly(this.clockService.now());
+    const canSeeTarget = await canViewerAccessBlocker({
+      prisma: this.prisma,
+      today,
+      ticket: targetTicket,
+      viewerUserId: actorUserId,
+      mode: 'COLLABORATION_QUEUE',
+    });
+    if (!canSeeTarget) {
+      throw new AppException({
+        code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+        message:
+          'Anda tidak memiliki wewenang menautkan tiket kendala kategori sensitif tersebut.',
+        statusCode: HttpStatus.FORBIDDEN,
       });
     }
 
@@ -583,6 +625,13 @@ export class BlockerDependencySlaService {
       });
     }
 
+    const sourceTicket = await this.prisma.blockerTicket.findUnique({
+      where: { id: blockerId },
+    });
+    if (sourceTicket) {
+      await this.assertCanManageDependencies(actorUserId, sourceTicket);
+    }
+
     await (this.prisma as any).blockerDependency.delete({ where: { id: dependencyId } });
 
     await this.writeAuditLog(
@@ -598,6 +647,38 @@ export class BlockerDependencySlaService {
     );
 
     return { deleted: true, id: dependencyId };
+  }
+
+  private async assertCanManageDependencies(
+    actorUserId: string,
+    ticket: Record<string, any>,
+  ): Promise<void> {
+    if (!actorUserId) return;
+    if (
+      ticket.raisedByUserId === actorUserId ||
+      ticket.assignedOwnerId === actorUserId
+    ) {
+      return;
+    }
+    if (!(this.prisma as any).organizationalAssignment?.findMany) {
+      return;
+    }
+    const today = toJakartaDateOnly(this.clockService.now());
+    const allowed = await canViewerAccessBlocker({
+      prisma: this.prisma,
+      today,
+      ticket,
+      viewerUserId: actorUserId,
+      mode: 'STRICT_MANAGEMENT_AGING',
+    });
+    if (!allowed) {
+      throw new AppException({
+        code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+        message:
+          'Hanya Pelapor, PIC tiket, atau pengelola berwenang yang dapat menambah atau menghapus ketergantungan tiket kendala.',
+        statusCode: HttpStatus.FORBIDDEN,
+      });
+    }
   }
 
   async pauseBlocker(actorUserId: string, blockerId: string, dto: PauseBlockerDto) {

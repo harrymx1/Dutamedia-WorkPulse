@@ -1,7 +1,7 @@
 import { IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 
 export class CreatePointDisputeDto {
-  @IsUUID('4', { message: 'ID transaksi poin tidak valid.' })
+  @IsUUID('4', { message: 'ID catatan poin tidak valid.' })
   ledgerEntryId!: string;
 
   @IsString({ message: 'Alasan klarifikasi wajib diisi.' })

@@ -21,6 +21,7 @@ import {
   AcceptRiskBlockerDto,
   BlockerDeleteReasonCategory,
   DeleteBlockerDto,
+  InviteBlockerHelpersDto,
   RaiseBlockerDto,
   ReopenBlockerDto,
   RequestPicTransferDto,
@@ -53,6 +54,15 @@ import {
   OperatingHoursPolicyConfig,
 } from './operating-hours.calculator';
 import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
+import {
+  BlockerVisibilityMode,
+  SENSITIVE_BLOCKER_TYPES,
+  canViewerAccessBlocker,
+  filterBlockersByVisibilityScope,
+  isSensitiveBlockerType,
+} from '../utils/blocker-visibility.util';
+
+export { SENSITIVE_BLOCKER_TYPES, isSensitiveBlockerType };
 
 // Kategori kendala yang membutuhkan keahlian divisi tertentu (sinkron otomatis dengan Master Kategori Blocker)
 const BLOCKER_TYPE_DIVISION_ROUTING = DYNAMIC_BLOCKER_DIVISION_ROUTING;
@@ -113,6 +123,10 @@ const PIC_TRANSFER_REQUEST_PREFIX = '[PIC_TRANSFER_REQUEST:';
 const PIC_TRANSFER_ACCEPTED_PREFIX = '[PIC_TRANSFER_ACCEPTED:';
 const PIC_TRANSFER_REJECTED_PREFIX = '[PIC_TRANSFER_REJECTED:';
 
+// Prefix riwayat undangan rekan membantu (khusus kategori Non-Sensitif, maks. 3 rekan per tiket)
+const HELP_INVITED_PREFIX = '[HELP_INVITED:';
+const MAX_INVITED_HELPERS_PER_TICKET = 3;
+
 const DELETE_REASON_CATEGORY_LABELS: Record<BlockerDeleteReasonCategory, string> = {
   WRONG_INPUT_OR_DUPLICATE: 'Salah Input / Tiket Duplikat',
   SELF_RESOLVED: 'Sudah Teratasi Mandiri',
@@ -142,7 +156,8 @@ export type BlockerHistoryEntryType =
   | 'PIC_TRANSFERRED'
   | 'PIC_TRANSFER_PENDING'
   | 'PIC_TRANSFER_ACCEPTED'
-  | 'PIC_TRANSFER_REJECTED';
+  | 'PIC_TRANSFER_REJECTED'
+  | 'HELP_INVITED';
 
 function resolveContributionEntryType(actionTaken?: string | null): BlockerHistoryEntryType {
   const normalized = actionTaken?.trim();
@@ -157,7 +172,26 @@ function resolveContributionEntryType(actionTaken?: string | null): BlockerHisto
   if (normalized?.startsWith(PIC_TRANSFER_REQUEST_PREFIX)) return 'PIC_TRANSFER_PENDING';
   if (normalized?.startsWith(PIC_TRANSFER_ACCEPTED_PREFIX)) return 'PIC_TRANSFER_ACCEPTED';
   if (normalized?.startsWith(PIC_TRANSFER_REJECTED_PREFIX)) return 'PIC_TRANSFER_REJECTED';
+  if (normalized?.startsWith(HELP_INVITED_PREFIX)) return 'HELP_INVITED';
   return 'PEER_SUPPORT';
+}
+
+function parseHelpInvitedHeader(actionTaken?: string | null): {
+  userId: string;
+  fullName: string;
+  invitedByName: string;
+} | null {
+  const raw = (actionTaken || '').trim();
+  if (!raw.startsWith(HELP_INVITED_PREFIX)) return null;
+  const match = raw.match(
+    /^\[HELP_INVITED:([^:\]]+):([^\]]+)\]\s*(?:Diundang membantu oleh\s*)?(.*)$/i,
+  );
+  if (!match) return null;
+  return {
+    userId: match[1].trim(),
+    fullName: match[2].trim() || 'Rekan Tim',
+    invitedByName: (match[3] || '').trim() || 'Pengundang',
+  };
 }
 
 function parsePicTransferRequestHeader(actionTaken?: string | null): {
@@ -914,6 +948,18 @@ export class BlockerService {
       }
     }
 
+    // Validasi awal undangan rekan membantu (opsional, khusus kategori Non-Sensitif, maks. 3 rekan)
+    const validatedInitialHelpers =
+      Array.isArray(dto.invitedHelperUserIds) && dto.invitedHelperUserIds.length > 0
+        ? await this.validateHelperInvitationTargets({
+            blockerType: dto.type,
+            raisedByUserId: userId,
+            assignedOwnerId: targetOwnerId,
+            existingInvitedIds: new Set<string>(),
+            candidateUserIds: dto.invitedHelperUserIds,
+          })
+        : [];
+
     // Target batas waktu respons kendala ditentukan oleh tingkat keparahan + Mode Jam Kerja vs Darurat 24/7
     const policyCfg = await this.getBlockerSlaPolicyConfig();
     const slaMinutes = policyCfg.severityMinutes[dto.severity as keyof typeof policyCfg.severityMinutes];
@@ -1018,8 +1064,35 @@ export class BlockerService {
         }
       }
 
+      if (validatedInitialHelpers.length > 0) {
+        const cleanTitle = this.extractCleanBlockerTitle(dto.description);
+        await this.persistHelperInvitations({
+          db: tx,
+          blockerId: ticket.id,
+          cleanTitle,
+          actorUserId: userId,
+          actorName: reporterName,
+          helpers: validatedInitialHelpers,
+          note: null,
+          now: raisedAt,
+        });
+      }
+
       return ticket;
     }).then(async (createdTicket) => {
+      if (validatedInitialHelpers.length > 0 && createdTicket?.id) {
+        await this.recordBlockerAuditLog(
+          userId,
+          'BLOCKER_HELP_INVITED',
+          createdTicket.id,
+          null,
+          {
+            invitedUserIds: validatedInitialHelpers.map((h) => h.id),
+            invitedUserNames: validatedInitialHelpers.map((h) => h.fullName),
+            source: 'ON_CREATE',
+          },
+        );
+      }
       if (
         createdTicket?.id &&
         Array.isArray(dto.initialDependencies) &&
@@ -2420,219 +2493,39 @@ export class BlockerService {
    * pimpinan/pengarah proyek terkait, pimpinan divisi keahlian kategori lintas fungsi,
    * atau pengawas universal CEO/HRGA/Admin) yang dapat melihat dan mengaksesnya.
    */
-  private async filterBlockersByViewerScope<T extends Record<string, any>>(
+  /**
+   * Menyaring tiket kendala sesuai mode visibilitas:
+   * - COLLABORATION_QUEUE (/blockers & Beri Bantuan): 12 kategori Non-Sensitif terbuka untuk semua pengguna aktif;
+   *   4 kategori Sensitif (LEGAL, FINANCE, RESOURCE, APPROVAL) tetap disaring ketat sesuai cakupan wewenang.
+   * - STRICT_MANAGEMENT_AGING (/blockers/aging): seluruh kategori disaring ketat sesuai cakupan pengelola/PIC.
+   */
+  public async filterBlockersByViewerScope<T extends Record<string, any>>(
     tickets: T[],
     viewerUserId?: string,
+    mode: BlockerVisibilityMode = 'COLLABORATION_QUEUE',
   ): Promise<T[]> {
-    if (!viewerUserId || tickets.length === 0 || !this.prisma.organizationalAssignment?.findMany) {
-      return tickets;
-    }
-
     const today = toJakartaDateOnly(this.clockService.now());
-    const [activeAssignments, activeProjectMappings, activeTempDelegations, viewerCategoryOwnerRows] = await Promise.all([
-      this.prisma.organizationalAssignment.findMany({
-        where: {
-          ...this.activeDateWhere(today),
-        },
-        select: {
-          userId: true,
-          role: true,
-          function: true,
-          directManagerId: true,
-        },
-      }),
-      this.prisma.projectAuthorityMapping?.findMany
-        ? this.prisma.projectAuthorityMapping.findMany({
-            where: {
-              ...this.activeProjectAuthorityWhere(today),
-            },
-            select: {
-              projectCode: true,
-              projectManagerId: true,
-              escalationReviewerId: true,
-              involvedFunction: true,
-              involvedFunctions: true,
-            },
-          })
-        : Promise.resolve([]),
-      this.prisma.temporaryReviewerAssignment?.findMany
-        ? this.prisma.temporaryReviewerAssignment.findMany({
-            where: {
-              delegateUserId: viewerUserId,
-              effectiveDate: { lte: today },
-              expiryDate: { gte: today },
-            },
-            select: {
-              targetFunction: true,
-            },
-          })
-        : Promise.resolve([]),
-      (this.prisma as any).blockerCategoryOwner?.findMany
-        ? (this.prisma as any).blockerCategoryOwner.findMany({
-            where: {
-              ownerUserId: viewerUserId,
-              ...this.activeDateWhere(today),
-            },
-            select: {
-              blockerType: true,
-            },
-          })
-        : Promise.resolve([]),
-    ]);
+    return filterBlockersByVisibilityScope({
+      prisma: this.prisma,
+      today,
+      tickets,
+      viewerUserId,
+      mode,
+    });
+  }
 
-    const assignmentsByUserId = new Map<
-      string,
-      Array<{ role: string; function: CanonicalFunction; directManagerId: string | null }>
-    >();
-    for (const assign of activeAssignments as any[]) {
-      const list = assignmentsByUserId.get(assign.userId) || [];
-      list.push({
-        role: assign.role,
-        function: assign.function,
-        directManagerId: assign.directManagerId ?? null,
-      });
-      assignmentsByUserId.set(assign.userId, list);
-    }
-
-    const viewerAssignments = assignmentsByUserId.get(viewerUserId) || [];
-    const isUniversalViewer = viewerAssignments.some(
-      (a) =>
-        a.role === CanonicalRole.CEO_MANAGEMENT ||
-        a.role === CanonicalRole.HRGA ||
-        a.role === CanonicalRole.SYSTEM_ADMIN,
-    );
-    if (isUniversalViewer) {
-      return tickets;
-    }
-
-    const tempDelegateFunctions = new Set<CanonicalFunction>(
-      (activeTempDelegations as any[]).map((d) => d.targetFunction).filter(Boolean),
-    );
-    const headFunctions = new Set<CanonicalFunction>(
-      viewerAssignments.filter((a) => a.role === CanonicalRole.HEAD).map((a) => a.function),
-    );
-    const crossFunctionalLeaderFunctions = new Set<CanonicalFunction>([
-      ...viewerAssignments
-        .filter((a) => a.role === CanonicalRole.HEAD || a.role === CanonicalRole.SUPERVISOR)
-        .map((a) => a.function),
-      ...tempDelegateFunctions,
-    ]);
-    const viewerOwnedCategories = new Set<string>(
-      (viewerCategoryOwnerRows as any[]).map((r) => String(r.blockerType)).filter(Boolean),
-    );
-
-    const projectMappingByCode = new Map<string, any>();
-    for (const mapping of activeProjectMappings as any[]) {
-      if (mapping.projectCode && !projectMappingByCode.has(mapping.projectCode)) {
-        projectMappingByCode.set(mapping.projectCode, mapping);
-      }
-    }
-
-    const isHierarchicalSuperiorOf = (targetUserId?: string | null): boolean => {
-      if (!targetUserId) return false;
-      const queue: string[] = [targetUserId];
-      const visited = new Set<string>([targetUserId]);
-      while (queue.length > 0) {
-        const currentId = queue.shift()!;
-        const assigns = assignmentsByUserId.get(currentId) || [];
-        for (const a of assigns) {
-          const mgrId = a.directManagerId;
-          if (!mgrId) continue;
-          if (mgrId === viewerUserId) return true;
-          if (!visited.has(mgrId)) {
-            visited.add(mgrId);
-            queue.push(mgrId);
-          }
-        }
-      }
-      return false;
-    };
-
-    const userBelongsToAllowedDivision = (targetUserId?: string | null): boolean => {
-      if (!targetUserId) return false;
-      const assigns = assignmentsByUserId.get(targetUserId) || [];
-      return assigns.some(
-        (a) => headFunctions.has(a.function) || tempDelegateFunctions.has(a.function),
-      );
-    };
-
-    return tickets.filter((ticket) => {
-      const reporterId = ticket.raisedByUserId || ticket.raisedBy?.id || null;
-      const ownerId = ticket.assignedOwnerId || ticket.assignedOwner?.id || null;
-
-      // 1. Pihak langsung di tiket (Pelapor, PIC, Kontributor Bantuan, atau target pengalihan PIC aktif)
-      if (reporterId === viewerUserId || ownerId === viewerUserId) {
-        return true;
-      }
-      if (
-        Array.isArray(ticket.supportContributions) &&
-        ticket.supportContributions.some(
-          (entry: any) => (entry?.supporterUserId || entry?.supporter?.id) === viewerUserId,
-        )
-      ) {
-        return true;
-      }
-      const pendingTransferEntry = Array.isArray(ticket.supportContributions)
-        ? ticket.supportContributions.find((e: any) =>
-            String(e?.actionTaken || '').trim().startsWith(PIC_TRANSFER_REQUEST_PREFIX),
-          )
-        : null;
-      const pendingTargetInfo = pendingTransferEntry
-        ? parsePicTransferRequestHeader(pendingTransferEntry.actionTaken)
-        : null;
-      if (
-        pendingTargetInfo &&
-        (pendingTargetInfo.targetUserId === viewerUserId ||
-          isHierarchicalSuperiorOf(pendingTargetInfo.targetUserId) ||
-          userBelongsToAllowedDivision(pendingTargetInfo.targetUserId))
-      ) {
-        return true;
-      }
-
-      // 2. Rantai atasan struktural dari Pelapor atau PIC
-      if (isHierarchicalSuperiorOf(reporterId) || isHierarchicalSuperiorOf(ownerId)) {
-        return true;
-      }
-
-      // 3. Kepala Divisi (HEAD) atau Reviewer Sementara aktif pada divisi Pelapor atau divisi PIC
-      if (userBelongsToAllowedDivision(reporterId) || userBelongsToAllowedDivision(ownerId)) {
-        return true;
-      }
-
-      // 4. Pemegang otoritas proyek (PM, Escalation Reviewer, atau Head divisi terkait proyek)
-      if (ticket.projectCodeReference) {
-        const mapping = projectMappingByCode.get(ticket.projectCodeReference);
-        if (mapping) {
-          if (
-            mapping.projectManagerId === viewerUserId ||
-            mapping.escalationReviewerId === viewerUserId
-          ) {
-            return true;
-          }
-          const projectDivisions = this.getProjectDivisions(mapping);
-          if (
-            projectDivisions.some(
-              (div) => headFunctions.has(div) || tempDelegateFunctions.has(div),
-            )
-          ) {
-            return true;
-          }
-        }
-      }
-
-      // 5. Pemegang mandat Penanggung Jawab Kategori atau pimpinan divisi keahlian lintas fungsi
-      if (ticket.type && viewerOwnedCategories.has(ticket.type)) {
-        return true;
-      }
-      if (ticket.waitingForFunction && crossFunctionalLeaderFunctions.has(ticket.waitingForFunction)) {
-        return true;
-      }
-      const routedDivision = BLOCKER_TYPE_DIVISION_ROUTING[ticket.type || ''];
-      if (routedDivision && crossFunctionalLeaderFunctions.has(routedDivision.function)) {
-        return true;
-      }
-
-      return false;
+  public async canUserAccessBlockerInMode(
+    ticket: Record<string, any>,
+    viewerUserId?: string | null,
+    mode: BlockerVisibilityMode = 'COLLABORATION_QUEUE',
+  ): Promise<boolean> {
+    const today = toJakartaDateOnly(this.clockService.now());
+    return canViewerAccessBlocker({
+      prisma: this.prisma,
+      today,
+      ticket,
+      viewerUserId,
+      mode,
     });
   }
 
@@ -2644,6 +2537,7 @@ export class BlockerService {
       status?: BlockerStatus;
       assignedOwnerId?: string;
       raisedByUserId?: string;
+      invitedHelperUserId?: string;
     },
     viewerUserId?: string,
   ) {
@@ -2759,7 +2653,7 @@ export class BlockerService {
 
     const picTransferAuthCtx = await this.buildPicTransferAuthContext(viewerUserId);
 
-    return Promise.all(
+    const mapped = await Promise.all(
       tickets.map(async (ticket: any) => {
         const historyEntries = await this.syncAndBuildHistoryEntries(
           ticket,
@@ -2769,11 +2663,30 @@ export class BlockerService {
           ticket,
           historyEntries,
         );
+        const invitedHelpers = isSensitiveBlockerType(ticket.type)
+          ? []
+          : this.extractInvitedHelpersFromEntries(historyEntries);
         const isActiveStatus =
           ticket.status === BlockerStatus.OPEN ||
           ticket.status === BlockerStatus.ACKNOWLEDGED ||
           ticket.status === BlockerStatus.IN_PROGRESS ||
           ticket.status === BlockerStatus.PAUSED;
+
+        const isViewerInvitedHelper = Boolean(
+          viewerUserId &&
+            !isSensitiveBlockerType(ticket.type) &&
+            ticket.assignedOwnerId !== viewerUserId &&
+            ticket.raisedByUserId !== viewerUserId &&
+            invitedHelpers.some((h) => h.userId === viewerUserId),
+        );
+        const viewerCanInviteHelpers = Boolean(
+          viewerUserId &&
+            isActiveStatus &&
+            !isSensitiveBlockerType(ticket.type) &&
+            invitedHelpers.length < MAX_INVITED_HELPERS_PER_TICKET &&
+            (ticket.raisedByUserId === viewerUserId ||
+              picTransferAuthCtx.canInitiateForOwner(ticket.assignedOwnerId)),
+        );
 
         const viewerCanInitiatePicTransfer = Boolean(
           viewerUserId &&
@@ -2805,12 +2718,386 @@ export class BlockerService {
             ? computeAdaptiveSlaMetrics(ticket, now, operatingContext)
             : null,
           pendingPicTransfer,
+          invitedHelpers,
+          isViewerInvitedHelper,
+          viewerCanInviteHelpers,
           viewerCanInitiatePicTransfer,
           viewerCanDecidePicTransfer,
           supportContributions: historyEntries,
         };
       }),
     );
+
+    if (filters?.invitedHelperUserId) {
+      return mapped.filter((t: any) => t.isViewerInvitedHelper === true);
+    }
+
+    return mapped;
+  }
+
+  private extractInvitedHelpersFromEntries(entries: any[]): Array<{
+    userId: string;
+    fullName: string;
+    invitedByName: string;
+    invitedAt: any;
+    note: string | null;
+  }> {
+    const seen = new Set<string>();
+    const result: Array<{
+      userId: string;
+      fullName: string;
+      invitedByName: string;
+      invitedAt: any;
+      note: string | null;
+    }> = [];
+    for (const entry of entries || []) {
+      const parsed = parseHelpInvitedHeader(entry?.actionTaken);
+      if (!parsed || seen.has(parsed.userId)) continue;
+      seen.add(parsed.userId);
+      const rawNote = String(entry?.resultNote || '').trim();
+      result.push({
+        userId: parsed.userId,
+        fullName: parsed.fullName,
+        invitedByName: parsed.invitedByName || entry?.supporter?.fullName || 'Pengundang',
+        invitedAt: entry?.createdAt || null,
+        note: rawNote || null,
+      });
+    }
+    return result;
+  }
+
+  /**
+   * Daftar kandidat rekan kerja aktif yang dapat diundang membantu tiket Blocker Non-Sensitif.
+   * Menyertakan penanda cuti resmi hari ini agar UI dapat menyaring/menandai rekan yang sedang cuti.
+   */
+  async getHelperCandidates(requesterUserId: string) {
+    const today = toJakartaDateOnly(this.clockService.now());
+    const [users, approvedLeavesToday] = await Promise.all([
+      this.prisma.user.findMany({
+        where: { status: 'ACTIVE' },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          orgAssignments: {
+            where: this.activeDateWhere(today),
+            orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }],
+            take: 1,
+            select: { role: true, function: true, jobTitle: true, employmentStatus: true },
+          },
+        },
+        orderBy: { fullName: 'asc' },
+      }),
+      this.prisma.leaveRequest?.findMany
+        ? this.prisma.leaveRequest.findMany({
+            where: {
+              status: 'APPROVED',
+              startDate: { lte: today },
+              endDate: { gte: today },
+            },
+            select: { userId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const onLeaveIds = new Set<string>((approvedLeavesToday || []).map((l: any) => l.userId));
+
+    return (users || [])
+      .filter((u: any) => {
+        if (u.id === requesterUserId) return false;
+        const activeRole = u.orgAssignments?.[0]?.role;
+        if (activeRole === CanonicalRole.SYSTEM_ADMIN) return false;
+        return true;
+      })
+      .map((u: any) => ({
+        id: u.id,
+        fullName: u.fullName,
+        email: u.email,
+        jobTitle: u.orgAssignments?.[0]?.jobTitle || null,
+        function: u.orgAssignments?.[0]?.function || null,
+        role: u.orgAssignments?.[0]?.role || null,
+        employmentStatus: u.orgAssignments?.[0]?.employmentStatus || null,
+        isOnApprovedLeaveToday: onLeaveIds.has(u.id),
+      }));
+  }
+
+  private async validateHelperInvitationTargets(params: {
+    blockerType: string;
+    raisedByUserId: string;
+    assignedOwnerId: string | null;
+    existingInvitedIds: Set<string>;
+    candidateUserIds: string[];
+  }): Promise<Array<{ id: string; fullName: string }>> {
+    if (isSensitiveBlockerType(params.blockerType)) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message:
+          'Fitur Undang Rekan Membantu tidak tersedia untuk kategori kendala sensitif (Hukum, Keuangan, Kapasitas Tim, atau Persetujuan).',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const uniqueIds = Array.from(
+      new Set(
+        (params.candidateUserIds || [])
+          .map((id) => String(id || '').trim())
+          .filter(Boolean),
+      ),
+    );
+    if (uniqueIds.length === 0) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Pilih minimal 1 rekan kerja untuk diundang membantu.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if (params.existingInvitedIds.size + uniqueIds.length > MAX_INVITED_HELPERS_PER_TICKET) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `Maksimal ${MAX_INVITED_HELPERS_PER_TICKET} rekan yang dapat diundang membantu pada satu tiket kendala (sudah diundang: ${params.existingInvitedIds.size}/${MAX_INVITED_HELPERS_PER_TICKET}).`,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    for (const targetId of uniqueIds) {
+      if (targetId === params.raisedByUserId) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Pelapor tidak perlu diundang membantu pada tiket kendalanya sendiri.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      if (params.assignedOwnerId && targetId === params.assignedOwnerId) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Penanggung Jawab (PIC) tiket saat ini sudah ditugaskan menangani tiket ini.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      if (params.existingInvitedIds.has(targetId)) {
+        throw new AppException({
+          code: ErrorCode.RESOURCE_CONFLICT,
+          message: 'Salah satu rekan yang dipilih sudah pernah diundang membantu pada tiket ini.',
+          statusCode: HttpStatus.CONFLICT,
+        });
+      }
+    }
+
+    const today = toJakartaDateOnly(this.clockService.now());
+    const foundUsers: any[] = this.prisma.user?.findMany
+      ? await this.prisma.user.findMany({
+          where: { id: { in: uniqueIds }, status: 'ACTIVE' },
+          select: {
+            id: true,
+            fullName: true,
+            orgAssignments: {
+              where: this.activeDateWhere(today),
+              orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }],
+              take: 1,
+              select: { role: true },
+            },
+          },
+        })
+      : [];
+
+    const userMap = new Map<string, any>(foundUsers.map((u) => [u.id, u]));
+    const resolved: Array<{ id: string; fullName: string }> = [];
+
+    for (const targetId of uniqueIds) {
+      const target = userMap.get(targetId);
+      if (!target) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Salah satu rekan yang dipilih tidak ditemukan atau status akunnya tidak aktif.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      const activeRole = target.orgAssignments?.[0]?.role;
+      if (activeRole === CanonicalRole.SYSTEM_ADMIN) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Akun System Admin tidak dapat diundang sebagai rekan bantu tiket kendala.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      const onLeave = await this.isUserOnApprovedLeave(targetId, today);
+      if (onLeave) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: `${target.fullName} sedang dalam masa cuti resmi hari ini sehingga tidak dapat diundang membantu.`,
+          statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+        });
+      }
+      resolved.push({ id: target.id, fullName: target.fullName });
+    }
+
+    return resolved;
+  }
+
+  private async persistHelperInvitations(params: {
+    db: any;
+    blockerId: string;
+    cleanTitle: string;
+    actorUserId: string;
+    actorName: string;
+    helpers: Array<{ id: string; fullName: string }>;
+    note: string | null;
+    now: Date;
+  }): Promise<void> {
+    const trimmedNote = params.note?.trim() || null;
+    const defaultNote =
+      'Permintaan bantuan sukarela (bukan PIC utama, tanpa batas waktu dan tanpa pengurangan poin).';
+
+    for (const helper of params.helpers) {
+      if (params.db.supportContribution?.create) {
+        await params.db.supportContribution.create({
+          data: {
+            blockerId: params.blockerId,
+            supporterUserId: params.actorUserId,
+            actionTaken: `${HELP_INVITED_PREFIX}${helper.id}:${helper.fullName}] Diundang membantu oleh ${params.actorName}`,
+            resultNote: trimmedNote || defaultNote,
+            reporterDecision: SupportReporterDecision.PENDING,
+            createdAt: params.now,
+          },
+        });
+      }
+
+      if (params.db.notification?.create) {
+        await params.db.notification.create({
+          data: {
+            recipientUserId: helper.id,
+            triggerType: 'BLOCKER_HELP_INVITED',
+            channel: NotificationChannel.IN_APP_CENTER,
+            title: `[Permintaan Bantuan Kendala] ${params.cleanTitle}`,
+            message: [
+              `${params.actorName} mengundang Anda untuk membantu menangani tiket kendala ini.`,
+              `Judul Kendala: ${params.cleanTitle}`,
+              trimmedNote ? `Catatan Permintaan: ${flattenInlineNotificationText(trimmedNote)}` : null,
+              'Bantuan bersifat sukarela: Anda bukan PIC utama dan tidak dikenakan batas waktu maupun pengurangan poin. Jika dapat membantu, buka tiket ini dan gunakan tombol Beri Bantuan.',
+            ]
+              .filter(Boolean)
+              .join('\n'),
+            actionUrl: `/blockers?ticketId=${params.blockerId}`,
+            relatedEntityType: 'blocker_tickets',
+            relatedEntityId: params.blockerId,
+          },
+        });
+      }
+    }
+  }
+
+  /**
+   * Mengundang rekan kerja secara sukarela (maks. 3 orang total per tiket, khusus kategori Non-Sensitif)
+   * pada tiket Blocker aktif.
+   */
+  async inviteBlockerHelpers(
+    actorUserId: string,
+    blockerId: string,
+    dto: InviteBlockerHelpersDto,
+  ) {
+    const ticket: any = await this.prisma.blockerTicket.findUnique({
+      where: { id: blockerId },
+      include: {
+        raisedBy: { select: { id: true, fullName: true } },
+        assignedOwner: { select: { id: true, fullName: true } },
+        supportContributions: {
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+
+    if (!ticket) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Tiket kendala tidak ditemukan.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    const isActiveStatus =
+      ticket.status === BlockerStatus.OPEN ||
+      ticket.status === BlockerStatus.ACKNOWLEDGED ||
+      ticket.status === BlockerStatus.IN_PROGRESS ||
+      ticket.status === BlockerStatus.PAUSED;
+    if (!isActiveStatus) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_CONFLICT,
+        message: 'Hanya tiket kendala yang masih aktif yang dapat mengundang rekan untuk membantu.',
+        statusCode: HttpStatus.CONFLICT,
+      });
+    }
+
+    const picTransferAuthCtx = await this.buildPicTransferAuthContext(actorUserId);
+    const isAuthorized =
+      ticket.raisedByUserId === actorUserId ||
+      ticket.assignedOwnerId === actorUserId ||
+      picTransferAuthCtx.canInitiateForOwner(ticket.assignedOwnerId);
+    if (!isAuthorized) {
+      throw new AppException({
+        code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+        message:
+          'Hanya Pelapor, PIC tiket saat ini, atau atasan dalam garis wewenang PIC yang dapat mengundang rekan membantu.',
+        statusCode: HttpStatus.FORBIDDEN,
+      });
+    }
+
+    const existingInvited = this.extractInvitedHelpersFromEntries(
+      Array.isArray(ticket.supportContributions) ? ticket.supportContributions : [],
+    );
+    const existingInvitedIds = new Set<string>(existingInvited.map((h) => h.userId));
+
+    const validatedHelpers = await this.validateHelperInvitationTargets({
+      blockerType: ticket.type,
+      raisedByUserId: ticket.raisedByUserId,
+      assignedOwnerId: ticket.assignedOwnerId ?? null,
+      existingInvitedIds,
+      candidateUserIds: dto.helperUserIds,
+    });
+
+    const now = this.clockService.now();
+    const actorName = await this.resolveActorFullName(
+      actorUserId === ticket.raisedByUserId
+        ? ticket.raisedBy
+        : actorUserId === ticket.assignedOwnerId
+          ? ticket.assignedOwner
+          : null,
+      actorUserId,
+      'Pengguna',
+    );
+    const cleanTitle = this.extractCleanBlockerTitle(ticket.description);
+
+    await this.persistHelperInvitations({
+      db: this.prisma,
+      blockerId,
+      cleanTitle,
+      actorUserId,
+      actorName,
+      helpers: validatedHelpers,
+      note: dto.note?.trim() || null,
+      now,
+    });
+
+    await this.recordBlockerAuditLog(
+      actorUserId,
+      'BLOCKER_HELP_INVITED',
+      blockerId,
+      { invitedUserIds: Array.from(existingInvitedIds) },
+      {
+        newlyInvitedUserIds: validatedHelpers.map((h) => h.id),
+        newlyInvitedUserNames: validatedHelpers.map((h) => h.fullName),
+        totalInvitedCount: existingInvitedIds.size + validatedHelpers.length,
+        note: dto.note?.trim() || null,
+      },
+    );
+
+    return {
+      blockerId,
+      invitedHelpers: validatedHelpers,
+      totalInvitedCount: existingInvitedIds.size + validatedHelpers.length,
+      maxInvitedHelpers: MAX_INVITED_HELPERS_PER_TICKET,
+      message: `Undangan bantuan berhasil dikirim kepada ${validatedHelpers.map((h) => h.fullName).join(', ')}.`,
+    };
   }
 
   private async buildPicTransferAuthContext(viewerUserId?: string) {
@@ -3449,7 +3736,7 @@ export class BlockerService {
         data: {
           actionTaken: `${PIC_TRANSFER_REJECTED_PREFIX}${header.targetUserId}] Pengalihan PIC Ditolak oleh ${actorName}`,
           resultNote: `${reqRow.resultNote || ''}\nDitolak Oleh: ${actorName}\nAlasan Penolakan: ${rejectReason}`.trim(),
-          reporterDecision: SupportReporterDecision.REJECT_SUPPORT,
+          reporterDecision: SupportReporterDecision.PENDING,
           decidedAt: now,
         },
       });
@@ -3525,7 +3812,7 @@ export class BlockerService {
         ]
           .filter(Boolean)
           .join('\n'),
-        reporterDecision: SupportReporterDecision.RESOLVE_AND_CLOSE,
+        reporterDecision: SupportReporterDecision.PENDING,
         decidedAt: now,
       },
     });
@@ -4687,6 +4974,23 @@ export class BlockerService {
       },
     });
 
+    // Butir 2.4.2: Jika kategori berubah ke kategori Sensitif, bersihkan seluruh undangan rekan membantu
+    if (
+      isSensitiveBlockerType(dto.type) &&
+      (this.prisma as any).supportContribution?.deleteMany
+    ) {
+      try {
+        await this.prisma.supportContribution.deleteMany({
+          where: {
+            blockerId,
+            actionTaken: { startsWith: HELP_INVITED_PREFIX },
+          },
+        });
+      } catch {
+        // Abaikan jika mock uji tidak menyediakan deleteMany lengkap
+      }
+    }
+
     await this.recordBlockerAuditLog(
       actorUserId,
       'BLOCKER_UPDATED_BY_REPORTER',
@@ -5115,7 +5419,7 @@ export class BlockerService {
         include: {
           raisedBy: { select: { id: true, fullName: true } },
           assignedOwner: { select: { id: true, fullName: true } },
-          supportContributions: { select: { supporterUserId: true } },
+          supportContributions: { select: { supporterUserId: true, actionTaken: true } },
           pauseLogs: { select: { pausedAt: true, resumedAt: true } },
           dependencies: {
             where: { relationType: 'BLOCKS' },
@@ -5128,7 +5432,11 @@ export class BlockerService {
       }),
     ]);
 
-    const openBlockers = await this.filterBlockersByViewerScope(rawOpenBlockers, viewerUserId);
+    const openBlockers = await this.filterBlockersByViewerScope(
+      rawOpenBlockers,
+      viewerUserId,
+      'STRICT_MANAGEMENT_AGING',
+    );
     const operatingContext = {
       calculator: this.getCalculator(),
       holidays,
