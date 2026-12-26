@@ -704,7 +704,36 @@ const editOwnerNeededType = ref<'ORGANIZATIONAL_AUTHORITY' | 'PROJECT_AUTHORITY'
 );
 const editProjectCode = ref('');
 const editAssignedOwnerId = ref('');
+const editSuggestedOwner = ref<{ id: string; fullName: string; jobTitle?: string | null } | null>(
+  null,
+);
 const submittingEdit = ref(false);
+
+async function loadEditRoutingPreview() {
+  if (!editingTicket.value || editingTicket.value.status !== 'OPEN') {
+    editSuggestedOwner.value = null;
+    return;
+  }
+  if (editOwnerNeededType.value === 'PROJECT_AUTHORITY' && !editProjectCode.value.trim()) {
+    editSuggestedOwner.value = null;
+    return;
+  }
+  try {
+    const params = new URLSearchParams();
+    if (editType.value) params.set('type', editType.value);
+    params.set('ownerNeededType', editOwnerNeededType.value);
+    if (editOwnerNeededType.value === 'PROJECT_AUTHORITY' && editProjectCode.value.trim()) {
+      params.set('projectCode', editProjectCode.value.trim());
+    }
+    if (editType.value === 'CROSS_TEAM' && editWaitingForFunction.value) {
+      params.set('waitingForFunction', editWaitingForFunction.value);
+    }
+    const res = await apiClient<any>(`/blockers/routing-preview?${params.toString()}`);
+    editSuggestedOwner.value = res.data?.suggestedOwner || null;
+  } catch {
+    editSuggestedOwner.value = null;
+  }
+}
 
 const editSelectableOwners = computed(() => {
   const currentUserId = authStore.user?.id;
@@ -1259,6 +1288,23 @@ watch(
     if (modalError.value) modalError.value = null;
   },
   { deep: true },
+);
+
+watch(
+  [
+    editingTicket,
+    editType,
+    editOwnerNeededType,
+    editProjectCode,
+    editWaitingForFunction,
+  ],
+  () => {
+    if (editingTicket.value && editingTicket.value.status === 'OPEN') {
+      loadEditRoutingPreview();
+    } else {
+      editSuggestedOwner.value = null;
+    }
+  },
 );
 
 const canEditRoutingOnTicket = computed(
@@ -3066,8 +3112,17 @@ onBeforeUnmount(() => {
                   id="editAssignedOwner"
                   v-model="editAssignedOwnerId"
                   data-testid="edit-owner-select"
+                  :disabled="editOwnerNeededType === 'PROJECT_AUTHORITY' && !editProjectCode"
                 >
-                  <option value="">— Ditentukan Otomatis oleh Sistem —</option>
+                  <option
+                    v-if="editOwnerNeededType === 'ORGANIZATIONAL_AUTHORITY' || editProjectCode"
+                    value=""
+                  >
+                    — Ditentukan Otomatis{{ editSuggestedOwner?.fullName ? `: ${editSuggestedOwner.fullName}${editSuggestedOwner.jobTitle ? ` (${editSuggestedOwner.jobTitle})` : ''}` : ' oleh Sistem' }} —
+                  </option>
+                  <option v-else value="">
+                    — Pilih Proyek Terdaftar terlebih dahulu —
+                  </option>
                   <option v-for="u in editSelectableOwners" :key="u.id" :value="u.id">
                     {{ u.fullName }}{{ u.jobTitle ? ` — ${u.jobTitle}` : '' }}
                   </option>

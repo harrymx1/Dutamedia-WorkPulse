@@ -1719,11 +1719,40 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     vi.unstubAllGlobals();
   });
 
-  it('tombol Tambah Keterkaitan serasi dengan Tutup Keterkaitan, dan modal Edit Tiket memuat Tautan Komitmen serta Jalur/PIC khusus saat OPEN', async () => {
+  it('tombol Tambah Keterkaitan serasi dengan Tutup Keterkaitan, dan modal Edit Tiket memuat Tautan Komitmen serta preview PIC otomatis khusus saat OPEN', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockImplementation((input: RequestInfo | URL) => {
         const url = input instanceof Request ? input.url : String(input);
+        if (url.includes('/v1/organization/project-authorities')) {
+          return Promise.resolve({
+            ok: true,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            json: async () => ({
+              success: true,
+              data: [
+                { projectCode: 'WP-CORE', projectName: 'WorkPulse Platform Core 2026' },
+                { projectCode: 'PRJ-PORTAL', projectName: 'Client Web Portal' },
+              ],
+            }),
+          });
+        }
+        if (url.includes('/blockers/routing-preview')) {
+          const isPortal = url.includes('projectCode=PRJ-PORTAL');
+          return Promise.resolve({
+            ok: true,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            json: async () => ({
+              success: true,
+              data: {
+                suggestedOwner: isPortal
+                  ? { id: 'u-dimas', fullName: 'Dimas Prakoso', jobTitle: 'Project Manager' }
+                  : { id: 'u-pic', fullName: 'Bambang Pratama', jobTitle: 'Technical Lead' },
+                reason: 'PROJECT_LEAD',
+              },
+            }),
+          });
+        }
         if (url.includes('/blockers?mine=raised')) {
           return Promise.resolve({
             ok: true,
@@ -1785,12 +1814,27 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     await flushPromises();
     expect(depBtn.text()).toContain('Tutup Keterkaitan');
 
-    // 2. Modal Edit Tiket saat OPEN menampilkan dropdown Komitmen + Jalur Kewenangan + PIC Awal
+    // 2. Modal Edit Tiket saat OPEN menampilkan dropdown Komitmen + Jalur Kewenangan + preview PIC otomatis
     await wrapper.find('[data-testid="edit-ticket-blk-open-edit"]').trigger('click');
     await flushPromises();
     expect(wrapper.find('[data-testid="edit-linked-commitment-select"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="edit-authority-select"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="edit-owner-select"]').exists()).toBe(true);
+
+    // Ubah ke Project Authority -> sebelum pilih proyek, tampil peringatan pilih proyek dulu
+    await wrapper.find('[data-testid="edit-authority-select"]').setValue('PROJECT_AUTHORITY');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="edit-owner-select"] option').text()).toContain(
+      'Pilih Proyek Terdaftar terlebih dahulu',
+    );
+
+    // Pilih PRJ-PORTAL -> tampil nama PIC otomatis (Dimas Prakoso)
+    await wrapper.find('[data-testid="edit-project-select"]').setValue('PRJ-PORTAL');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="edit-owner-select"] option').text()).toContain(
+      'Ditentukan Otomatis: Dimas Prakoso (Project Manager)',
+    );
+
     await wrapper.find('.modal-head .btn-close').trigger('click');
     await flushPromises();
 

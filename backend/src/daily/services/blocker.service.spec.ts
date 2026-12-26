@@ -2873,5 +2873,149 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
         }),
       ).rejects.toMatchObject({ status: 400 });
     });
+
+    it('menyesuaikan judul, kalimat pembuka, dan rincian perubahan notifikasi edit tiket untuk PIC baru, PIC lama, dan pengarah proyek baru', async () => {
+      mockPrisma.auditLog = { create: vi.fn() };
+      mockPrisma.blockerTicket.findUnique.mockResolvedValueOnce({
+        id: 'blk-edit-role-1',
+        type: BlockerType.TECHNICAL,
+        severity: BlockerSeverity.HIGH,
+        impact: BlockerImpact.TASK,
+        impacts: [BlockerImpact.TASK],
+        status: BlockerStatus.OPEN,
+        ownerNeededType: 'ORGANIZATIONAL_AUTHORITY',
+        projectCodeReference: null,
+        assignedOwnerId: 'pic-bambang',
+        raisedByUserId: 'emp-aditya',
+        linkedCommitmentId: null,
+        description: '[Cache Redis Timeout] Koneksi pool Redis timeout di staging.',
+        raisedAt: new Date('2026-12-26T02:00:00.000Z'),
+        raisedBy: { id: 'emp-aditya', fullName: 'Aditya Nugroho', email: 'dev.frontend@dutamedia.com' },
+        assignedOwner: { id: 'pic-bambang', fullName: 'Bambang Pratama', email: 'lead.tech@dutamedia.com' },
+        supportContributions: [],
+      });
+      mockPrisma.projectAuthorityMapping = {
+        findFirst: vi.fn().mockResolvedValue({
+          projectCode: 'PRJ-PORTAL',
+          projectManagerId: 'pm-dimas',
+          escalationReviewerId: 'head-dharma',
+          projectManager: { id: 'pm-dimas', fullName: 'Dimas Prakoso', email: 'pm@dutamedia.com', status: 'ACTIVE' },
+        }),
+      };
+      mockPrisma.user.findUnique.mockResolvedValue({
+        id: 'pm-dimas',
+        fullName: 'Dimas Prakoso',
+        status: 'ACTIVE',
+      });
+      mockPrisma.blockerTicket.update.mockResolvedValueOnce({
+        id: 'blk-edit-role-1',
+        type: BlockerType.TECHNICAL,
+        severity: BlockerSeverity.HIGH,
+        impact: BlockerImpact.TASK,
+        impacts: [BlockerImpact.TASK],
+        status: BlockerStatus.OPEN,
+        ownerNeededType: 'PROJECT_AUTHORITY',
+        projectCodeReference: 'PRJ-PORTAL',
+        assignedOwnerId: 'pm-dimas',
+        raisedByUserId: 'emp-aditya',
+        description: '[Cache Redis Timeout] Koneksi pool Redis timeout di staging.',
+        raisedBy: { id: 'emp-aditya', fullName: 'Aditya Nugroho', email: 'dev.frontend@dutamedia.com' },
+        assignedOwner: { id: 'pm-dimas', fullName: 'Dimas Prakoso', email: 'pm@dutamedia.com' },
+      });
+
+      await service.updateBlocker('emp-aditya', 'blk-edit-role-1', {
+        type: BlockerType.TECHNICAL,
+        severity: BlockerSeverity.HIGH,
+        impacts: [BlockerImpact.TASK],
+        description: '[Cache Redis Timeout] Koneksi pool Redis timeout di staging.',
+        ownerNeededType: 'PROJECT_AUTHORITY' as any,
+        projectCodeReference: 'PRJ-PORTAL',
+        assignedOwnerId: 'pm-dimas',
+      });
+
+      const calls = mockPrisma.notification.create.mock.calls.map((c: any) => c[0].data);
+      const newPicNotif = calls.find((n: any) => n.recipientUserId === 'pm-dimas');
+      const oldPicNotif = calls.find((n: any) => n.recipientUserId === 'pic-bambang');
+      const escNotif = calls.find((n: any) => n.recipientUserId === 'head-dharma');
+
+      expect(newPicNotif).toBeDefined();
+      expect(newPicNotif.title).toContain('Penugasan PIC Baru');
+      expect(newPicNotif.message).toContain(
+        'menugaskan Anda sebagai Penanggung Jawab (PIC) baru (sebelumnya: Bambang Pratama)',
+      );
+      expect(newPicNotif.message).toContain('Jalur Kewenangan: Proyek (PRJ-PORTAL) (sebelumnya: Struktural)');
+
+      expect(oldPicNotif).toBeDefined();
+      expect(oldPicNotif.title).toContain('PIC Tiket Dialihkan');
+      expect(oldPicNotif.message).toContain(
+        'memindahkan Penanggung Jawab (PIC) dari Anda ke Dimas Prakoso',
+      );
+
+      expect(escNotif).toBeDefined();
+      expect(escNotif.message).toContain(
+        'yaitu mengubah jalur kewenangan, proyek terdaftar, dan penanggung jawab (PIC)',
+      );
+    });
+
+    it('mengirim notifikasi ke PIC tiket lain yang terhubung lewat Keterkaitan Kendala saat tiket dihapus', async () => {
+      mockPrisma.auditLog = { create: vi.fn() };
+      mockPrisma.blockerTicket.findUnique.mockResolvedValueOnce({
+        id: 'blk-del-dep',
+        type: BlockerType.TECHNICAL,
+        severity: BlockerSeverity.HIGH,
+        impact: BlockerImpact.TASK,
+        impacts: [BlockerImpact.TASK],
+        status: BlockerStatus.OPEN,
+        ownerNeededType: 'ORGANIZATIONAL_AUTHORITY',
+        projectCodeReference: null,
+        assignedOwnerId: 'pic-bambang',
+        raisedByUserId: 'emp-aditya',
+        description: '[Tiket Redis Dihapus] Kendala sudah selesai sendiri.',
+        raisedBy: { id: 'emp-aditya', fullName: 'Aditya Nugroho', email: 'dev.frontend@dutamedia.com' },
+        assignedOwner: { id: 'pic-bambang', fullName: 'Bambang Pratama', email: 'lead.tech@dutamedia.com' },
+        supportContributions: [],
+      });
+      mockPrisma.blockerDependency = {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            blockerId: 'blk-del-dep',
+            dependsOnBlockerId: 'blk-wifi',
+            blocker: {
+              id: 'blk-del-dep',
+              description: '[Tiket Redis Dihapus] Kendala sudah selesai sendiri.',
+              assignedOwnerId: 'pic-bambang',
+              raisedByUserId: 'emp-aditya',
+            },
+            dependsOnBlocker: {
+              id: 'blk-wifi',
+              description: '[Koneksi WiFi Terputus] Jaringan lantai 2 putus.',
+              assignedOwnerId: 'pic-reza',
+              raisedByUserId: 'emp-siti',
+            },
+          },
+        ]),
+      };
+      mockPrisma.notification.findMany = vi.fn().mockResolvedValue([]);
+      mockPrisma.notification.deleteMany = vi.fn().mockResolvedValue({ count: 0 });
+      mockPrisma.supportContribution = {
+        findMany: vi.fn().mockResolvedValue([]),
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      };
+      mockPrisma.blockerTicket.delete.mockResolvedValueOnce({ id: 'blk-del-dep' });
+
+      await service.deleteBlocker('emp-aditya', 'blk-del-dep', {
+        reasonCategory: 'SELF_RESOLVED',
+      });
+
+      const calls = mockPrisma.notification.create.mock.calls.map((c: any) => c[0].data);
+      const rezaNotif = calls.find((n: any) => n.recipientUserId === 'pic-reza');
+      expect(rezaNotif).toBeDefined();
+      expect(rezaNotif.triggerType).toBe('BLOCKER_DEPENDENCY_REMOVED');
+      expect(rezaNotif.title).toContain('[Tiket Terkait Dihapus] Koneksi WiFi Terputus');
+      expect(rezaNotif.message).toContain(
+        'Aditya Nugroho telah menghapus tiket "Tiket Redis Dihapus" yang sebelumnya terhubung dengan tiket kendala Anda',
+      );
+      expect(rezaNotif.actionUrl).toBe('/blockers?ticketId=blk-wifi');
+    });
   });
 });

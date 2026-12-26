@@ -111,6 +111,8 @@ interface BlockerTicketItem {
   lastEscalatedAt?: string | null;
   ownerNeededType: string;
   projectCodeReference?: string;
+  linkedCommitmentId?: string | null;
+  assignedOwnerId?: string | null;
   resolutionNote?: string;
   riskAcceptanceJustification?: string;
   riskMitigationPlan?: string;
@@ -225,9 +227,38 @@ const queueEditType = ref('TECHNICAL');
 const queueEditImpacts = ref<string[]>([]);
 const queueEditWaitingForFunction = ref('');
 const queueEditSeverity = ref<'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'>('HIGH');
+const queueEditSlaClockMode = ref<'BUSINESS_HOURS' | 'EMERGENCY_24_7'>('BUSINESS_HOURS');
 const queueEditDescription = ref('');
 const queueEditExpectedHelp = ref('');
+const queueEditLinkedCommitmentId = ref('');
+const queueEditOwnerNeededType = ref<'ORGANIZATIONAL_AUTHORITY' | 'PROJECT_AUTHORITY'>(
+  'ORGANIZATIONAL_AUTHORITY',
+);
+const queueEditProjectCode = ref('');
+const queueEditAssignedOwnerId = ref('');
+const queueEditSuggestedOwner = ref<{ id: string; fullName: string; jobTitle?: string | null } | null>(
+  null,
+);
+const queueEditCommitments = ref<Array<{ id: string; title: string }>>([]);
+const queueEditProjects = ref<Array<{ code: string; name: string }>>([]);
 const submittingQueueEdit = ref(false);
+
+const canEditQueueRouting = computed(
+  () => selectedTicket.value?.status === 'OPEN',
+);
+
+const queueEditSelectableOwners = computed(() => {
+  const currentUserId = authStore.user?.id;
+  return transferCandidates.value
+    .filter(
+      (u) =>
+        u.id !== currentUserId &&
+        u.role !== 'SYSTEM_ADMIN' &&
+        !u.email?.includes('admin@') &&
+        !u.email?.includes('calon.karyawan@'),
+    )
+    .sort((a, b) => a.fullName.localeCompare(b.fullName));
+});
 
 const isQueueDeleteModalOpen = ref(false);
 const queueDeleteReasonCategory = ref<BlockerDeleteReasonCategory | ''>('');
@@ -435,11 +466,58 @@ watch(
     queueEditWaitingForFunction,
     queueEditImpacts,
     queueEditDescription,
+    queueEditLinkedCommitmentId,
+    queueEditOwnerNeededType,
+    queueEditProjectCode,
+    queueEditAssignedOwnerId,
     queueDeleteReasonCategory,
     queueDeleteReason,
   ],
   () => {
     if (modalError.value) modalError.value = null;
+  },
+);
+
+async function loadQueueEditRoutingPreview() {
+  if (!isQueueEditModalOpen.value || selectedTicket.value?.status !== 'OPEN') {
+    queueEditSuggestedOwner.value = null;
+    return;
+  }
+  if (queueEditOwnerNeededType.value === 'PROJECT_AUTHORITY' && !queueEditProjectCode.value.trim()) {
+    queueEditSuggestedOwner.value = null;
+    return;
+  }
+  try {
+    const params = new URLSearchParams();
+    if (queueEditType.value) params.set('type', queueEditType.value);
+    params.set('ownerNeededType', queueEditOwnerNeededType.value);
+    if (queueEditOwnerNeededType.value === 'PROJECT_AUTHORITY' && queueEditProjectCode.value.trim()) {
+      params.set('projectCode', queueEditProjectCode.value.trim());
+    }
+    if (queueEditType.value === 'CROSS_TEAM' && queueEditWaitingForFunction.value) {
+      params.set('waitingForFunction', queueEditWaitingForFunction.value);
+    }
+    const res = await apiClient<any>(`/blockers/routing-preview?${params.toString()}`);
+    queueEditSuggestedOwner.value = res.data?.suggestedOwner || null;
+  } catch {
+    queueEditSuggestedOwner.value = null;
+  }
+}
+
+watch(
+  [
+    isQueueEditModalOpen,
+    queueEditType,
+    queueEditOwnerNeededType,
+    queueEditProjectCode,
+    queueEditWaitingForFunction,
+  ],
+  () => {
+    if (isQueueEditModalOpen.value && selectedTicket.value?.status === 'OPEN') {
+      loadQueueEditRoutingPreview();
+    } else {
+      queueEditSuggestedOwner.value = null;
+    }
   },
 );
 
@@ -1014,7 +1092,7 @@ function toggleQueueEditImpact(code: string) {
   queueEditImpacts.value = toggleImpactSelection(queueEditImpacts.value, code, 3);
 }
 
-function openQueueEditModal() {
+async function openQueueEditModal() {
   if (!selectedTicket.value) return;
   modalError.value = null;
   const parsed = parseTicketContent(selectedTicket.value.description);
@@ -1024,9 +1102,63 @@ function openQueueEditModal() {
   queueEditImpacts.value = parsedImpacts.length > 0 ? parsedImpacts.slice(0, 3) : ['TASK'];
   queueEditWaitingForFunction.value = selectedTicket.value.waitingForFunction || '';
   queueEditSeverity.value = selectedTicket.value.severity || 'HIGH';
+  queueEditSlaClockMode.value =
+    selectedTicket.value.severity === 'CRITICAL' &&
+    selectedTicket.value.slaClockMode === 'EMERGENCY_24_7'
+      ? 'EMERGENCY_24_7'
+      : 'BUSINESS_HOURS';
   queueEditDescription.value = parsed.body || (parsed.title === '-' ? '' : parsed.title);
   queueEditExpectedHelp.value = parsed.expectedHelp || '';
+  queueEditLinkedCommitmentId.value = selectedTicket.value.linkedCommitmentId || '';
+  queueEditOwnerNeededType.value =
+    selectedTicket.value.ownerNeededType === 'PROJECT_AUTHORITY'
+      ? 'PROJECT_AUTHORITY'
+      : 'ORGANIZATIONAL_AUTHORITY';
+  queueEditProjectCode.value = selectedTicket.value.projectCodeReference || '';
+  queueEditAssignedOwnerId.value = selectedTicket.value.assignedOwnerId || selectedTicket.value.assignedOwner?.id || '';
   isQueueEditModalOpen.value = true;
+
+  // Muat daftar komitmen hari ini, proyek aktif, dan calon PIC bila belum tersedia
+  try {
+    const todayRes = await apiClient<{ record?: { commitments?: Array<{ id: string; title: string }> } }>('/daily/today');
+    if (Array.isArray(todayRes.data?.record?.commitments)) {
+      queueEditCommitments.value = todayRes.data.record.commitments;
+    }
+  } catch {
+    // Abaikan jika gagal memuat komitmen hari ini
+  }
+  if (queueEditProjects.value.length === 0) {
+    try {
+      const projRes = await apiClient<{ data?: Array<{ projectCode?: string; projectName?: string }> } | Array<{ projectCode?: string; projectName?: string }>>('/v1/organization/project-authorities');
+      const rawList = Array.isArray(projRes.data)
+        ? projRes.data
+        : Array.isArray((projRes.data as any)?.data)
+          ? (projRes.data as any).data
+          : [];
+      const seen = new Set<string>();
+      const list: Array<{ code: string; name: string }> = [];
+      for (const pa of rawList) {
+        if (pa?.projectCode && !seen.has(pa.projectCode)) {
+          seen.add(pa.projectCode);
+          list.push({ code: pa.projectCode, name: pa.projectName || pa.projectCode });
+        }
+      }
+      queueEditProjects.value = list;
+    } catch {
+      // Abaikan jika gagal memuat daftar proyek
+    }
+  }
+  if (transferCandidates.value.length === 0) {
+    try {
+      const usersRes = await apiClient<TransferCandidateUser[]>('/v1/organization/users');
+      if (Array.isArray(usersRes.data)) {
+        transferCandidates.value = usersRes.data;
+      }
+    } catch {
+      // Abaikan jika gagal memuat daftar pengguna
+    }
+  }
+  await loadQueueEditRoutingPreview();
 }
 
 async function submitQueueEdit() {
@@ -1039,9 +1171,20 @@ async function submitQueueEdit() {
     setModalValidationError('Pilih minimal 1 dan maksimal 3 dampak kendala.');
     return;
   }
+  const effectiveAuthority = canEditQueueRouting.value
+    ? queueEditOwnerNeededType.value
+    : selectedTicket.value.ownerNeededType;
+  if (
+    canEditQueueRouting.value &&
+    queueEditOwnerNeededType.value === 'PROJECT_AUTHORITY' &&
+    !queueEditProjectCode.value.trim()
+  ) {
+    setModalValidationError('Untuk Jalur Kewenangan Proyek, wajib memilih Proyek Terdaftar.');
+    return;
+  }
   if (
     queueEditType.value === 'CROSS_TEAM' &&
-    selectedTicket.value.ownerNeededType !== 'PROJECT_AUTHORITY' &&
+    effectiveAuthority !== 'PROJECT_AUTHORITY' &&
     !queueEditWaitingForFunction.value
   ) {
     setModalValidationError('Silakan pilih divisi yang sedang ditunggu untuk kategori Menunggu Tim / Rekan Lain.');
@@ -1059,10 +1202,22 @@ async function submitQueueEdit() {
       body: JSON.stringify({
         type: queueEditType.value,
         severity: queueEditSeverity.value,
+        ...(queueEditSeverity.value === 'CRITICAL' ? { slaClockMode: queueEditSlaClockMode.value } : {}),
         impact: queueEditImpacts.value[0],
         impacts: [...queueEditImpacts.value],
         ...(queueEditType.value === 'CROSS_TEAM' && queueEditWaitingForFunction.value
           ? { waitingForFunction: queueEditWaitingForFunction.value }
+          : {}),
+        linkedCommitmentId: queueEditLinkedCommitmentId.value || null,
+        ...(canEditQueueRouting.value
+          ? {
+              ownerNeededType: queueEditOwnerNeededType.value,
+              projectCodeReference:
+                queueEditOwnerNeededType.value === 'PROJECT_AUTHORITY'
+                  ? queueEditProjectCode.value.trim()
+                  : null,
+              assignedOwnerId: queueEditAssignedOwnerId.value || null,
+            }
           : {}),
         description: composeBlockerDescription(
           queueEditTitle.value,
@@ -2469,7 +2624,11 @@ onMounted(() => {
             </select>
           </div>
           <div
-            v-if="queueEditType === 'CROSS_TEAM' && selectedTicket.ownerNeededType !== 'PROJECT_AUTHORITY'"
+            v-if="
+              queueEditType === 'CROSS_TEAM' &&
+              (canEditQueueRouting ? queueEditOwnerNeededType : selectedTicket.ownerNeededType) !==
+                'PROJECT_AUTHORITY'
+            "
             class="form-group"
           >
             <label for="queueEditWaitingForFunction">Divisi yang Sedang Ditunggu <span class="req">*</span></label>
@@ -2536,6 +2695,20 @@ onMounted(() => {
               </option>
             </select>
           </div>
+          <div v-if="queueEditSeverity === 'CRITICAL'" class="form-group">
+            <label class="queue-sla-toggle-label">
+              <input
+                type="checkbox"
+                :checked="queueEditSlaClockMode === 'EMERGENCY_24_7'"
+                @change="
+                  queueEditSlaClockMode = ($event.target as HTMLInputElement).checked
+                    ? 'EMERGENCY_24_7'
+                    : 'BUSINESS_HOURS'
+                "
+              />
+              <span>Aktifkan Mode Darurat 24/7 (batas waktu berjalan di luar jam kerja)</span>
+            </label>
+          </div>
           <div class="form-group">
             <div class="label-row">
               <label for="queueEditDesc">Deskripsi Kendala <span class="req">*</span></label>
@@ -2548,6 +2721,99 @@ onMounted(() => {
           <div class="form-group">
             <label for="queueEditExpected">Bantuan Konkret yang Diharapkan</label>
             <input id="queueEditExpected" v-model="queueEditExpectedHelp" type="text" maxlength="200" />
+          </div>
+          <div class="form-group">
+            <label for="queueEditLinkedCommitment">Tautkan ke Komitmen / Tugas Hari Ini <span class="opt">(opsional)</span></label>
+            <select
+              id="queueEditLinkedCommitment"
+              v-model="queueEditLinkedCommitmentId"
+              data-testid="queue-edit-linked-commitment-select"
+            >
+              <option value="">— Tidak tertaut ke komitmen tertentu —</option>
+              <option
+                v-if="
+                  queueEditLinkedCommitmentId &&
+                  !queueEditCommitments.some((c) => c.id === queueEditLinkedCommitmentId)
+                "
+                :value="queueEditLinkedCommitmentId"
+              >
+                Komitmen tertaut saat ini (#{{ queueEditLinkedCommitmentId.slice(0, 8) }})
+              </option>
+              <option v-for="c in queueEditCommitments" :key="c.id" :value="c.id">
+                {{ c.title }}
+              </option>
+            </select>
+          </div>
+          <div class="queue-edit-routing-section" data-testid="queue-edit-routing-section">
+            <template v-if="canEditQueueRouting">
+              <div class="form-group">
+                <label for="queueEditOwnerNeededType">Jalur Kewenangan <span class="req">*</span></label>
+                <select
+                  id="queueEditOwnerNeededType"
+                  v-model="queueEditOwnerNeededType"
+                  data-testid="queue-edit-authority-select"
+                  @change="
+                    if (queueEditOwnerNeededType === 'ORGANIZATIONAL_AUTHORITY') {
+                      queueEditProjectCode = '';
+                    }
+                    queueEditAssignedOwnerId = '';
+                  "
+                >
+                  <option value="ORGANIZATIONAL_AUTHORITY">
+                    Organizational Authority (Struktural)
+                  </option>
+                  <option value="PROJECT_AUTHORITY">
+                    Project Authority (Kewenangan Proyek)
+                  </option>
+                </select>
+              </div>
+              <div v-if="queueEditOwnerNeededType === 'PROJECT_AUTHORITY'" class="form-group">
+                <label for="queueEditProjectCode">Pilih Proyek Terdaftar <span class="req">*</span></label>
+                <select
+                  id="queueEditProjectCode"
+                  v-model="queueEditProjectCode"
+                  data-testid="queue-edit-project-select"
+                  @change="queueEditAssignedOwnerId = ''"
+                >
+                  <option value="">-- Pilih Proyek Terdaftar --</option>
+                  <option v-for="p in queueEditProjects" :key="p.code" :value="p.code">
+                    {{ p.code }} — {{ p.name }}
+                  </option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="queueEditAssignedOwner">Penanggung Jawab Awal (PIC) <span class="opt">(opsional)</span></label>
+                <select
+                  id="queueEditAssignedOwner"
+                  v-model="queueEditAssignedOwnerId"
+                  data-testid="queue-edit-owner-select"
+                  :disabled="queueEditOwnerNeededType === 'PROJECT_AUTHORITY' && !queueEditProjectCode"
+                >
+                  <option
+                    v-if="queueEditOwnerNeededType === 'ORGANIZATIONAL_AUTHORITY' || queueEditProjectCode"
+                    value=""
+                  >
+                    — Ditentukan Otomatis{{ queueEditSuggestedOwner?.fullName ? `: ${queueEditSuggestedOwner.fullName}${queueEditSuggestedOwner.jobTitle ? ` (${queueEditSuggestedOwner.jobTitle})` : ''}` : ' oleh Sistem' }} —
+                  </option>
+                  <option v-else value="">
+                    — Pilih Proyek Terdaftar terlebih dahulu —
+                  </option>
+                  <option v-for="u in queueEditSelectableOwners" :key="u.id" :value="u.id">
+                    {{ u.fullName }}{{ u.jobTitle ? ` — ${u.jobTitle}` : '' }}
+                  </option>
+                </select>
+                <p class="queue-edit-routing-hint">
+                  Dapat diubah selama tiket masih berstatus <strong>Menunggu Respons</strong>. Jika dipilih otomatis, sistem menyesuaikan PIC dengan kategori dan jalur kewenangan terbaru.
+                </p>
+              </div>
+            </template>
+            <p v-else class="queue-edit-routing-locked-note" data-testid="queue-edit-routing-locked-note">
+              Jalur kewenangan ({{
+                selectedTicket.ownerNeededType === 'PROJECT_AUTHORITY'
+                  ? `Proyek ${selectedTicket.projectCodeReference || '-'}`
+                  : 'Struktural'
+              }}) dan Penanggung Jawab (<strong>{{ selectedTicket.assignedOwner?.fullName || 'PIC' }}</strong>) dikunci karena tiket sudah mulai ditangani. Untuk memindahkan PIC, gunakan fitur <strong>Alihkan PIC</strong>.
+            </p>
           </div>
           <div v-if="modalError" class="modal-inline-error" role="alert" data-testid="modal-inline-error">
             <AlertCircle :size="15" />
@@ -4854,5 +5120,39 @@ h1 {
   font-size: 12.5px;
   color: #64748B;
   text-align: center;
+}
+
+.queue-sla-toggle-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #0F172A;
+  cursor: pointer;
+}
+
+.queue-edit-routing-section {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #D9EFE4;
+  background: #F8FCFA;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.queue-edit-routing-hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.queue-edit-routing-locked-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.5;
 }
 </style>

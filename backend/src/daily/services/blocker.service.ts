@@ -264,6 +264,17 @@ export function parseBlockerDescription(rawDescription?: string | null): ParsedB
   };
 }
 
+export function formatAuthoritySummaryLabel(
+  ownerNeededType?: string | null,
+  projectCodeReference?: string | null,
+): string {
+  if (ownerNeededType === AuthorityContext.PROJECT_AUTHORITY) {
+    const cleanCode = projectCodeReference?.trim();
+    return cleanCode ? `Proyek (${cleanCode})` : 'Kewenangan Proyek';
+  }
+  return 'Struktural';
+}
+
 export function buildBlockerRaisedNotificationContent(params: {
   description?: string | null;
   reporterName?: string | null;
@@ -272,6 +283,8 @@ export function buildBlockerRaisedNotificationContent(params: {
   impact: string;
   impacts?: (BlockerImpact | string)[] | null;
   slaLabel: string;
+  ownerNeededType?: string | null;
+  projectCodeReference?: string | null;
 }): { title: string; message: string } {
   const parsed = parseBlockerDescription(params.description);
   const reporterName = params.reporterName?.trim() || 'Pelapor';
@@ -279,6 +292,14 @@ export function buildBlockerRaisedNotificationContent(params: {
     `${reporterName} melaporkan kendala baru yang ditugaskan kepada Anda sebagai Penanggung Jawab (PIC). Silakan tinjau rincian di bawah ini untuk segera ditindaklanjuti.`,
     `Judul Kendala: ${flattenInlineNotificationText(parsed.title)}`,
     `Pelapor: ${reporterName}`,
+    ...(params.ownerNeededType
+      ? [
+          `Jalur Kewenangan: ${formatAuthoritySummaryLabel(
+            params.ownerNeededType,
+            params.projectCodeReference,
+          )}`,
+        ]
+      : []),
     `Kategori Kendala: ${formatBlockerTypeLabel(params.type)}`,
     `Tingkat Keparahan: ${params.severity}`,
     `Dampak Kendala: ${formatBlockerImpactsLabel(params.impacts, params.impact)}`,
@@ -303,6 +324,8 @@ export function buildBlockerCriticalEscalationNotificationContent(params: {
   impact: string;
   impacts?: (BlockerImpact | string)[] | null;
   slaLabel: string;
+  ownerNeededType?: string | null;
+  projectCodeReference?: string | null;
 }): { title: string; message: string } {
   const parsed = parseBlockerDescription(params.description);
   const reporterName = params.reporterName?.trim() || 'Pelapor';
@@ -312,6 +335,14 @@ export function buildBlockerCriticalEscalationNotificationContent(params: {
     `Judul Kendala: ${flattenInlineNotificationText(parsed.title)}`,
     `Pelapor: ${reporterName}`,
     `Penanggung Jawab Awal (PIC): ${ownerName}`,
+    ...(params.ownerNeededType
+      ? [
+          `Jalur Kewenangan: ${formatAuthoritySummaryLabel(
+            params.ownerNeededType,
+            params.projectCodeReference,
+          )}`,
+        ]
+      : []),
     `Kategori Kendala: ${formatBlockerTypeLabel(params.type)}`,
     `Tingkat Keparahan: ${params.severity}`,
     `Dampak Kendala: ${formatBlockerImpactsLabel(params.impacts, params.impact)}`,
@@ -1015,6 +1046,8 @@ export class BlockerService {
         impact: primaryImpact,
         impacts: normalizedImpacts,
         slaLabel,
+        ownerNeededType: dto.ownerNeededType,
+        projectCodeReference: dto.projectCodeReference ? dto.projectCodeReference.trim() : null,
       });
 
       // Kirim notifikasi in-app ke pemilik yang ditunjuk (Jenjang Pertama)
@@ -1048,6 +1081,8 @@ export class BlockerService {
             impact: primaryImpact,
             impacts: normalizedImpacts,
             slaLabel,
+            ownerNeededType: dto.ownerNeededType,
+            projectCodeReference: dto.projectCodeReference ? dto.projectCodeReference.trim() : null,
           });
           await tx.notification.create({
             data: {
@@ -5159,41 +5194,51 @@ export class BlockerService {
 
     const prevParsed = parseBlockerDescription(ticket!.description || '');
     const parsed = parseBlockerDescription(trimmedDescription);
+    const prevInlineTitle = flattenInlineNotificationText(prevParsed.title);
     const inlineTitle = flattenInlineNotificationText(parsed.title);
     const reporterName =
       (updated as any).raisedBy?.fullName?.trim() ||
       (ticket as any).raisedBy?.fullName?.trim() ||
       'Pelapor';
+    const prevOwnerName =
+      (ticket as any).assignedOwner?.fullName?.trim() || 'Penanggung Jawab sebelumnya';
     const ownerName =
       (updated as any).assignedOwner?.fullName?.trim() ||
       (ticket as any).assignedOwner?.fullName?.trim() ||
       'Penanggung Jawab';
     const statusLabel = ACTIVE_STATUS_LABELS[ticket!.status] || ticket!.status;
 
-    const changedTicketFields: string[] = [];
-    if (prevParsed.title.trim() !== parsed.title.trim()) changedTicketFields.push('judul kendala');
-    if (prevParsed.body.trim() !== parsed.body.trim()) changedTicketFields.push('deskripsi kendala');
-    if ((prevParsed.expectedHelp || '').trim() !== (parsed.expectedHelp || '').trim()) {
-      changedTicketFields.push('bantuan yang diharapkan');
-    }
-    if (ticket!.type !== dto.type) changedTicketFields.push('kategori kendala');
+    const titleChanged = prevParsed.title.trim() !== parsed.title.trim();
+    const descChanged = prevParsed.body.trim() !== parsed.body.trim();
+    const expectedHelpChanged =
+      (prevParsed.expectedHelp || '').trim() !== (parsed.expectedHelp || '').trim();
+    const typeChanged = ticket!.type !== dto.type;
     const prevImpactsSorted = [...existingImpacts].sort().join(',');
     const nextImpactsSorted = [...normalizedImpacts].sort().join(',');
-    if (prevImpactsSorted !== nextImpactsSorted) changedTicketFields.push('dampak kendala');
-    if (ticket!.severity !== dto.severity) changedTicketFields.push('tingkat keparahan');
-    if (currentSlaMode !== nextSlaMode) changedTicketFields.push('mode darurat 24/7');
-    if ((ticket!.linkedCommitmentId ?? null) !== (nextLinkedCommitmentId ?? null)) {
-      changedTicketFields.push('tautan komitmen harian');
-    }
-    if (ticket!.ownerNeededType !== nextOwnerNeededType) {
-      changedTicketFields.push('jalur kewenangan');
-    }
-    if ((ticket!.projectCodeReference ?? null) !== (nextProjectCodeReference ?? null)) {
-      changedTicketFields.push('proyek terdaftar');
-    }
-    if ((ticket!.assignedOwnerId ?? null) !== (nextAssignedOwnerId ?? null)) {
-      changedTicketFields.push('penanggung jawab (PIC)');
-    }
+    const impactsChanged = prevImpactsSorted !== nextImpactsSorted;
+    const severityChanged = ticket!.severity !== dto.severity;
+    const slaModeChanged = currentSlaMode !== nextSlaMode;
+    const commitmentChanged =
+      (ticket!.linkedCommitmentId ?? null) !== (nextLinkedCommitmentId ?? null);
+    const authorityChanged = ticket!.ownerNeededType !== nextOwnerNeededType;
+    const projectChanged =
+      (ticket!.projectCodeReference ?? null) !== (nextProjectCodeReference ?? null);
+    const picChanged =
+      Boolean(nextAssignedOwnerId) &&
+      (ticket!.assignedOwnerId ?? null) !== (nextAssignedOwnerId ?? null);
+
+    const changedTicketFields: string[] = [];
+    if (titleChanged) changedTicketFields.push('judul kendala');
+    if (descChanged) changedTicketFields.push('deskripsi kendala');
+    if (expectedHelpChanged) changedTicketFields.push('bantuan yang diharapkan');
+    if (typeChanged) changedTicketFields.push('kategori kendala');
+    if (impactsChanged) changedTicketFields.push('dampak kendala');
+    if (severityChanged) changedTicketFields.push('tingkat keparahan');
+    if (slaModeChanged) changedTicketFields.push('mode darurat 24/7');
+    if (commitmentChanged) changedTicketFields.push('tautan komitmen harian');
+    if (authorityChanged) changedTicketFields.push('jalur kewenangan');
+    if (projectChanged) changedTicketFields.push('proyek terdaftar');
+    if (picChanged) changedTicketFields.push('penanggung jawab (PIC)');
 
     const formatChangedFieldsList = (items: string[]): string => {
       if (items.length === 0) return '';
@@ -5202,9 +5247,14 @@ export class BlockerService {
       return `${items.slice(0, -1).join(', ')}, dan ${items[items.length - 1]}`;
     };
 
+    const changedFieldsClause =
+      changedTicketFields.length > 0
+        ? `, yaitu mengubah ${formatChangedFieldsList(changedTicketFields)}`
+        : '';
+
     const updateOpeningLine =
       changedTicketFields.length > 0
-        ? `${reporterName} memperbarui rincian laporan kendala aktif, yaitu mengubah ${formatChangedFieldsList(changedTicketFields)}.`
+        ? `${reporterName} memperbarui rincian laporan kendala aktif${changedFieldsClause}.`
         : `${reporterName} telah memperbarui rincian laporan kendala aktif.`;
 
     const recipients = await this.resolveBlockerStakeholderRecipientIds(
@@ -5212,6 +5262,8 @@ export class BlockerService {
         ...ticket,
         type: dto.type,
         waitingForFunction: nextWaitingForFunction,
+        ownerNeededType: nextOwnerNeededType,
+        projectCodeReference: nextProjectCodeReference,
         assignedOwnerId: nextAssignedOwnerId,
       },
       actorUserId,
@@ -5224,31 +5276,154 @@ export class BlockerService {
       recipients.push(ticket!.assignedOwnerId);
     }
 
-    const lines = [
-      updateOpeningLine,
-      `Judul Kendala: ${inlineTitle}`,
+    // Jika proyek berubah dan sebelumnya memiliki proyek terdaftar, libatkan juga PM & Pengarah Eskalasi proyek lama
+    if (
+      projectChanged &&
+      ticket!.projectCodeReference &&
+      this.prisma.projectAuthorityMapping?.findFirst
+    ) {
+      try {
+        const today = toJakartaDateOnly(this.clockService.now());
+        const oldMapping = await this.prisma.projectAuthorityMapping.findFirst({
+          where: {
+            projectCode: ticket!.projectCodeReference,
+            ...this.activeProjectAuthorityWhere(today),
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+        for (const oldProjUserId of [oldMapping?.projectManagerId, oldMapping?.escalationReviewerId]) {
+          if (oldProjUserId && oldProjUserId !== actorUserId && !recipients.includes(oldProjUserId)) {
+            recipients.push(oldProjUserId);
+          }
+        }
+      } catch {
+        // Abaikan bila lookup pemetaan proyek lama gagal
+      }
+    }
+
+    // Jika tingkat keparahan baru dinaikkan menjadi CRITICAL, cari atasan 1 jenjang di atas PIC baru
+    const escalatedToCritical =
+      dto.severity === 'CRITICAL' && ticket!.severity !== 'CRITICAL';
+    let newCriticalEscalationId: string | null = null;
+    if (escalatedToCritical && nextAssignedOwnerId) {
+      try {
+        const nextEscId = await this.resolveNextEscalationAuthority(
+          nextAssignedOwnerId,
+          nextOwnerNeededType,
+          nextProjectCodeReference || undefined,
+        );
+        if (nextEscId && nextEscId !== actorUserId) {
+          newCriticalEscalationId = nextEscId;
+          if (!recipients.includes(nextEscId)) {
+            recipients.push(nextEscId);
+          }
+        }
+      } catch {
+        // Abaikan bila lookup atasan eskalasi kritis gagal
+      }
+    }
+
+    const prevAuthoritySummary = formatAuthoritySummaryLabel(
+      ticket!.ownerNeededType,
+      ticket!.projectCodeReference,
+    );
+    const nextAuthoritySummary = formatAuthoritySummaryLabel(
+      nextOwnerNeededType,
+      nextProjectCodeReference,
+    );
+    const authoritySummaryChanged = prevAuthoritySummary !== nextAuthoritySummary;
+
+    const prevSlaModeLabel =
+      currentSlaMode === SlaClockMode.EMERGENCY_24_7 ? 'Darurat 24/7' : 'Jam Kerja Kantor';
+    const nextSlaModeLabel =
+      nextSlaMode === SlaClockMode.EMERGENCY_24_7 ? 'Darurat 24/7' : 'Jam Kerja Kantor';
+
+    const detailLines = [
+      `Judul Kendala: ${inlineTitle}${titleChanged ? ` (sebelumnya: ${prevInlineTitle})` : ''}`,
       `Pelapor: ${reporterName}`,
-      `Penanggung Jawab (PIC): ${ownerName}`,
+      `Jalur Kewenangan: ${nextAuthoritySummary}${authoritySummaryChanged ? ` (sebelumnya: ${prevAuthoritySummary})` : ''}`,
+      `Penanggung Jawab (PIC): ${ownerName}${picChanged ? ` (sebelumnya: ${prevOwnerName})` : ''}`,
       `Status Tiket: ${statusLabel}`,
-      `Kategori Kendala: ${formatBlockerTypeLabel(dto.type)}`,
-      `Tingkat Keparahan: ${dto.severity}`,
-      `Dampak Kendala: ${formatBlockerImpactsLabel(normalizedImpacts, primaryImpact)}`,
+      `Kategori Kendala: ${formatBlockerTypeLabel(dto.type)}${typeChanged ? ` (sebelumnya: ${formatBlockerTypeLabel(ticket!.type)})` : ''}`,
+      `Tingkat Keparahan: ${dto.severity}${severityChanged ? ` (sebelumnya: ${ticket!.severity})` : ''}`,
+      `Dampak Kendala: ${formatBlockerImpactsLabel(normalizedImpacts, primaryImpact)}${impactsChanged ? ` (sebelumnya: ${formatBlockerImpactsLabel(existingImpacts, ticket!.impact)})` : ''}`,
+      ...(slaModeChanged
+        ? [`Mode Jam Kerja: ${nextSlaModeLabel} (sebelumnya: ${prevSlaModeLabel})`]
+        : []),
       `Deskripsi Kendala: ${flattenInlineNotificationText(parsed.body)}`,
     ];
     if (parsed.expectedHelp) {
-      lines.push(`Ekspektasi Bantuan: ${flattenInlineNotificationText(parsed.expectedHelp)}`);
+      detailLines.push(`Ekspektasi Bantuan: ${flattenInlineNotificationText(parsed.expectedHelp)}`);
     }
 
-    await this.notifyBlockerRecipients(recipients, actorUserId, {
-      triggerType: 'BLOCKER_UPDATED_BY_REPORTER',
-      title: formatBlockerNotificationTitle(
-        'Laporan Kendala Diperbarui Pelapor',
-        parsed.title,
-      ),
-      message: lines.join('\n'),
-      actionUrl: '/blockers',
-      relatedEntityId: blockerId,
-    });
+    const newPicRecipientId =
+      picChanged && nextAssignedOwnerId && nextAssignedOwnerId !== actorUserId
+        ? nextAssignedOwnerId
+        : null;
+    const oldPicRecipientId =
+      picChanged && ticket!.assignedOwnerId && ticket!.assignedOwnerId !== actorUserId
+        ? ticket!.assignedOwnerId
+        : null;
+    const criticalEscalationRecipientId =
+      escalatedToCritical &&
+      newCriticalEscalationId &&
+      newCriticalEscalationId !== newPicRecipientId &&
+      newCriticalEscalationId !== oldPicRecipientId
+        ? newCriticalEscalationId
+        : null;
+
+    const generalRecipients = recipients.filter(
+      (id) =>
+        id !== newPicRecipientId &&
+        id !== oldPicRecipientId &&
+        id !== criticalEscalationRecipientId,
+    );
+
+    if (newPicRecipientId) {
+      const newPicOpening = `${reporterName} memperbarui tiket kendala dan menugaskan Anda sebagai Penanggung Jawab (PIC) baru (sebelumnya: ${prevOwnerName})${changedFieldsClause}.`;
+      await this.notifyBlockerRecipients([newPicRecipientId], actorUserId, {
+        triggerType: 'BLOCKER_UPDATED_BY_REPORTER',
+        title: formatBlockerNotificationTitle('Penugasan PIC Baru', parsed.title),
+        message: [newPicOpening, ...detailLines].join('\n'),
+        actionUrl: '/blockers',
+        relatedEntityId: blockerId,
+      });
+    }
+
+    if (oldPicRecipientId) {
+      const oldPicOpening = `${reporterName} memperbarui tiket kendala dan memindahkan Penanggung Jawab (PIC) dari Anda ke ${ownerName}. Anda tidak lagi menjadi PIC utama tiket ini.`;
+      await this.notifyBlockerRecipients([oldPicRecipientId], actorUserId, {
+        triggerType: 'BLOCKER_UPDATED_BY_REPORTER',
+        title: formatBlockerNotificationTitle('PIC Tiket Dialihkan', parsed.title),
+        message: [oldPicOpening, ...detailLines].join('\n'),
+        actionUrl: '/blockers',
+        relatedEntityId: blockerId,
+      });
+    }
+
+    if (criticalEscalationRecipientId) {
+      const criticalOpening = `${reporterName} menaikkan tingkat keparahan kendala aktif menjadi CRITICAL (sebelumnya: ${ticket!.severity}).`;
+      await this.notifyBlockerRecipients([criticalEscalationRecipientId], actorUserId, {
+        triggerType: 'BLOCKER_CRITICAL_ESCALATION',
+        title: formatBlockerNotificationTitle('Eskalasi Darurat (CRITICAL)', parsed.title),
+        message: [criticalOpening, ...detailLines].join('\n'),
+        actionUrl: '/blockers',
+        relatedEntityId: blockerId,
+      });
+    }
+
+    if (generalRecipients.length > 0) {
+      await this.notifyBlockerRecipients(generalRecipients, actorUserId, {
+        triggerType: 'BLOCKER_UPDATED_BY_REPORTER',
+        title: formatBlockerNotificationTitle(
+          'Laporan Kendala Diperbarui Pelapor',
+          parsed.title,
+        ),
+        message: [updateOpeningLine, ...detailLines].join('\n'),
+        actionUrl: '/blockers',
+        relatedEntityId: blockerId,
+      });
+    }
 
     return updated;
   }
@@ -5297,6 +5472,41 @@ export class BlockerService {
       actorUserId,
     );
 
+    // Kumpulkan tiket lain yang terhubung lewat Keterkaitan Kendala sebelum tiket dihapus
+    let linkedOtherTickets: Array<{
+      id: string;
+      description: string;
+      assignedOwnerId: string | null;
+      raisedByUserId: string | null;
+    }> = [];
+    if ((this.prisma as any).blockerDependency?.findMany) {
+      try {
+        const deps = await (this.prisma as any).blockerDependency.findMany({
+          where: {
+            OR: [{ blockerId }, { dependsOnBlockerId: blockerId }],
+          },
+          include: {
+            blocker: {
+              select: { id: true, description: true, assignedOwnerId: true, raisedByUserId: true },
+            },
+            dependsOnBlocker: {
+              select: { id: true, description: true, assignedOwnerId: true, raisedByUserId: true },
+            },
+          },
+        });
+        const seenOtherIds = new Set<string>();
+        for (const dep of deps || []) {
+          const other = dep.blockerId === blockerId ? dep.dependsOnBlocker : dep.blocker;
+          if (other?.id && !seenOtherIds.has(other.id)) {
+            seenOtherIds.add(other.id);
+            linkedOtherTickets.push(other);
+          }
+        }
+      } catch {
+        // Abaikan jika mock uji tidak menyediakan blockerDependency.findMany
+      }
+    }
+
     const parsed = parseBlockerDescription(ticket!.description);
     const inlineTitle = flattenInlineNotificationText(parsed.title);
     const inlineReason = trimmedReason ? flattenInlineNotificationText(trimmedReason) : '';
@@ -5344,9 +5554,10 @@ export class BlockerService {
     });
 
     const deleteNotifLines = [
-      `${reporterName} telah menghapus tiket kendala dari antrean aktif.`,
+      `${reporterName} telah menghapus tiket kendala dari antrean aktif. Anda tidak perlu menindaklanjuti tiket ini lagi.`,
       `Judul Kendala: ${inlineTitle}`,
       `Pelapor: ${reporterName}`,
+      `Jalur Kewenangan: ${formatAuthoritySummaryLabel(ticket!.ownerNeededType, ticket!.projectCodeReference)}`,
       `Penanggung Jawab (PIC): ${ownerName}`,
       `Kategori Kendala: ${formatBlockerTypeLabel(ticket!.type)}`,
       `Tingkat Keparahan: ${ticket!.severity}`,
@@ -5368,6 +5579,32 @@ export class BlockerService {
       actionUrl: '/blockers',
       relatedEntityId: blockerId,
     });
+
+    // Beri tahu PIC tiket lain yang sebelumnya terhubung lewat Keterkaitan Kendala
+    const mainRecipientSet = new Set(recipients);
+    for (const otherTicket of linkedOtherTickets) {
+      const targetUserId = otherTicket.assignedOwnerId;
+      if (!targetUserId || targetUserId === actorUserId || mainRecipientSet.has(targetUserId)) {
+        continue;
+      }
+      const otherTitle = flattenInlineNotificationText(
+        parseBlockerDescription(otherTicket.description).title,
+      );
+      const depDeleteLines = [
+        `${reporterName} telah menghapus tiket "${inlineTitle}" yang sebelumnya terhubung dengan tiket kendala Anda. Keterkaitan antar tiket otomatis dilepas.`,
+        `Tiket Anda: ${otherTitle}`,
+        `Tiket yang Dihapus: ${inlineTitle}`,
+        `Kategori Alasan Hapus: ${categoryLabel}`,
+        ...(inlineReason ? [`Detail Alasan Penghapusan: ${inlineReason}`] : []),
+      ];
+      await this.notifyBlockerRecipients([targetUserId], actorUserId, {
+        triggerType: 'BLOCKER_DEPENDENCY_REMOVED',
+        title: `[Tiket Terkait Dihapus] ${otherTitle}`,
+        message: depDeleteLines.join('\n'),
+        actionUrl: `/blockers?ticketId=${otherTicket.id}`,
+        relatedEntityId: otherTicket.id,
+      });
+    }
 
     return {
       deleted: true,
