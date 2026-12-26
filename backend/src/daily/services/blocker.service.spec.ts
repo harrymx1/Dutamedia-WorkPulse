@@ -2941,8 +2941,9 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
       expect(newPicNotif).toBeDefined();
       expect(newPicNotif.title).toContain('Penugasan PIC Baru');
       expect(newPicNotif.message).toContain(
-        'menugaskan Anda sebagai Penanggung Jawab (PIC) baru (sebelumnya: Bambang Pratama)',
+        'menugaskan Anda sebagai Penanggung Jawab (PIC) baru (sebelumnya: Bambang Pratama). Silakan tinjau rincian di bawah ini untuk segera ditindaklanjuti.',
       );
+      expect(newPicNotif.message).not.toContain(', yaitu mengubah');
       expect(newPicNotif.message).toContain('Jalur Kewenangan: Proyek (PRJ-PORTAL) (sebelumnya: Struktural)');
 
       expect(oldPicNotif).toBeDefined();

@@ -5380,7 +5380,7 @@ export class BlockerService {
     );
 
     if (newPicRecipientId) {
-      const newPicOpening = `${reporterName} memperbarui tiket kendala dan menugaskan Anda sebagai Penanggung Jawab (PIC) baru (sebelumnya: ${prevOwnerName})${changedFieldsClause}.`;
+      const newPicOpening = `${reporterName} memperbarui tiket kendala dan menugaskan Anda sebagai Penanggung Jawab (PIC) baru (sebelumnya: ${prevOwnerName}). Silakan tinjau rincian di bawah ini untuk segera ditindaklanjuti.`;
       await this.notifyBlockerRecipients([newPicRecipientId], actorUserId, {
         triggerType: 'BLOCKER_UPDATED_BY_REPORTER',
         title: formatBlockerNotificationTitle('Penugasan PIC Baru', parsed.title),
