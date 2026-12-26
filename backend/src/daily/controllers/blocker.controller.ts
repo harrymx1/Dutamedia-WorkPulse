@@ -31,6 +31,7 @@ import {
   AddBlockerDependencyDto,
   PauseBlockerDto,
   ResumeBlockerDto,
+  UpdateBlockerDependencyDto,
 } from '../dto/blocker-dependency-pause.dto';
 import { AuthGuard } from '../../auth/guards/auth.guard';
 import { CsrfGuard } from '../../auth/guards/csrf.guard';
@@ -70,6 +71,21 @@ export class BlockerController {
     @Body() dto: AddBlockerDependencyDto,
   ) {
     return this.dependencySlaService!.addDependency(req.user.id, id, dto);
+  }
+
+  @Patch(':id/dependencies/:dependencyId')
+  async updateDependency(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Param('dependencyId') dependencyId: string,
+    @Body() dto: UpdateBlockerDependencyDto,
+  ) {
+    return this.dependencySlaService!.updateDependency(
+      req.user.id,
+      id,
+      dependencyId,
+      dto,
+    );
   }
 
   @Delete(':id/dependencies/:dependencyId')

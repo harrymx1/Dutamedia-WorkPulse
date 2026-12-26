@@ -2774,5 +2774,104 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
       const queueAsNewPic = await service.getBlockerQueue({}, 'emp-helper');
       expect(queueAsNewPic[0].isViewerInvitedHelper).toBe(false);
     });
+
+    it('updateBlocker mengizinkan ubah komitmen tertaut serta jalur/proyek/PIC khusus saat OPEN dan menolak ubah jalur/PIC saat IN_PROGRESS', async () => {
+      mockPrisma.commitment = {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'cmt-1',
+          dailyRecord: { userId: 'emp-rep' },
+        }),
+      };
+      mockPrisma.user.findUnique = vi.fn().mockResolvedValue({
+        id: 'pm-1',
+        status: 'ACTIVE',
+      });
+      mockPrisma.blockerTicket.findUnique.mockResolvedValue({
+        id: 'blk-edit-1',
+        type: 'TECHNICAL',
+        severity: 'HIGH',
+        impact: 'TASK',
+        impacts: ['TASK'],
+        status: 'OPEN',
+        ownerNeededType: 'ORGANIZATIONAL_AUTHORITY',
+        projectCodeReference: null,
+        assignedOwnerId: 'lead-pic',
+        raisedByUserId: 'emp-rep',
+        linkedCommitmentId: null,
+        description: '[Judul Awal Tiket] Deskripsi awal tiket kendala yang lengkap.',
+        raisedAt: new Date('2026-12-26T02:00:00.000Z'),
+        raisedBy: { id: 'emp-rep', fullName: 'Aditya', email: 'dev.frontend@dutamedia.com' },
+        assignedOwner: { id: 'lead-pic', fullName: 'Bambang', email: 'lead.tech@dutamedia.com' },
+        supportContributions: [],
+      });
+      mockPrisma.blockerTicket.update.mockResolvedValue({
+        id: 'blk-edit-1',
+        type: 'TECHNICAL',
+        severity: 'HIGH',
+        impact: 'TASK',
+        impacts: ['TASK'],
+        status: 'OPEN',
+        ownerNeededType: 'PROJECT_AUTHORITY',
+        projectCodeReference: 'WP-CORE',
+        assignedOwnerId: 'pm-1',
+        linkedCommitmentId: 'cmt-1',
+        description: '[Judul Awal Tiket] Deskripsi awal tiket kendala yang lengkap.',
+        raisedBy: { id: 'emp-rep', fullName: 'Aditya', email: 'dev.frontend@dutamedia.com' },
+        assignedOwner: { id: 'pm-1', fullName: 'Dimas', email: 'pm@dutamedia.com' },
+      });
+
+      const okRes = await service.updateBlocker('emp-rep', 'blk-edit-1', {
+        type: 'TECHNICAL',
+        severity: 'HIGH' as any,
+        impacts: ['TASK'],
+        description: '[Judul Awal Tiket] Deskripsi awal tiket kendala yang lengkap.',
+        linkedCommitmentId: 'cmt-1',
+        ownerNeededType: 'PROJECT_AUTHORITY' as any,
+        projectCodeReference: 'WP-CORE',
+        assignedOwnerId: 'pm-1',
+      });
+      expect(okRes.ownerNeededType).toBe('PROJECT_AUTHORITY');
+      expect(mockPrisma.blockerTicket.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            linkedCommitmentId: 'cmt-1',
+            ownerNeededType: 'PROJECT_AUTHORITY',
+            projectCodeReference: 'WP-CORE',
+            assignedOwnerId: 'pm-1',
+          }),
+        }),
+      );
+
+      // Saat status IN_PROGRESS, perubahan jalur/proyek/PIC ditolak 400
+      mockPrisma.blockerTicket.findUnique.mockResolvedValueOnce({
+        id: 'blk-edit-2',
+        type: 'TECHNICAL',
+        severity: 'HIGH',
+        impact: 'TASK',
+        impacts: ['TASK'],
+        status: 'IN_PROGRESS',
+        ownerNeededType: 'ORGANIZATIONAL_AUTHORITY',
+        projectCodeReference: null,
+        assignedOwnerId: 'lead-pic',
+        raisedByUserId: 'emp-rep',
+        linkedCommitmentId: null,
+        description: '[Judul Tiket Jalan] Deskripsi tiket sedang ditangani PIC.',
+        raisedAt: new Date('2026-12-26T02:00:00.000Z'),
+        raisedBy: { id: 'emp-rep', fullName: 'Aditya', email: 'dev.frontend@dutamedia.com' },
+        assignedOwner: { id: 'lead-pic', fullName: 'Bambang', email: 'lead.tech@dutamedia.com' },
+        supportContributions: [],
+      });
+
+      await expect(
+        service.updateBlocker('emp-rep', 'blk-edit-2', {
+          type: 'TECHNICAL',
+          severity: 'HIGH' as any,
+          impacts: ['TASK'],
+          description: '[Judul Tiket Jalan] Deskripsi tiket sedang ditangani PIC.',
+          ownerNeededType: 'PROJECT_AUTHORITY' as any,
+          projectCodeReference: 'WP-CORE',
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+    });
   });
 });

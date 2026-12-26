@@ -23,6 +23,7 @@ import {
   AddBlockerDependencyDto,
   PauseBlockerDto,
   ResumeBlockerDto,
+  UpdateBlockerDependencyDto,
 } from '../dto/blocker-dependency-pause.dto';
 import { toJakartaDateOnly } from '../../common/time/date-only.util';
 import {
@@ -610,6 +611,84 @@ export class BlockerDependencySlaService {
     });
 
     return created;
+  }
+
+  async updateDependency(
+    actorUserId: string,
+    blockerId: string,
+    dependencyId: string,
+    dto: UpdateBlockerDependencyDto,
+  ) {
+    const existing = await (this.prisma as any).blockerDependency.findUnique({
+      where: { id: dependencyId },
+    });
+
+    if (!existing || existing.blockerId !== blockerId) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Relasi keterkaitan kendala tidak ditemukan.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    const sourceTicket = await this.prisma.blockerTicket.findUnique({
+      where: { id: blockerId },
+    });
+    if (sourceTicket) {
+      await this.assertCanManageDependencies(actorUserId, sourceTicket);
+    }
+
+    if (
+      dto.relationType === BlockerDependencyType.BLOCKS &&
+      existing.relationType !== BlockerDependencyType.BLOCKS
+    ) {
+      await assertNoBlockerDependencyCycle(
+        this.prisma,
+        blockerId,
+        existing.dependsOnBlockerId,
+      );
+    }
+
+    const nextNote =
+      dto.note === undefined ? existing.note : dto.note?.trim() || null;
+
+    const updated = await (this.prisma as any).blockerDependency.update({
+      where: { id: dependencyId },
+      data: {
+        relationType: dto.relationType,
+        note: nextNote,
+      },
+      include: {
+        dependsOnBlocker: {
+          select: {
+            id: true,
+            description: true,
+            status: true,
+            severity: true,
+            type: true,
+            assignedOwner: { select: { id: true, fullName: true } },
+            raisedBy: { select: { id: true, fullName: true } },
+          },
+        },
+        createdBy: { select: { id: true, fullName: true } },
+      },
+    });
+
+    await this.writeAuditLog(
+      actorUserId,
+      'BLOCKER_DEPENDENCY_UPDATED',
+      dependencyId,
+      {
+        relationType: existing.relationType,
+        note: existing.note,
+      },
+      {
+        relationType: dto.relationType,
+        note: nextNote,
+      },
+    );
+
+    return updated;
   }
 
   async removeDependency(actorUserId: string, blockerId: string, dependencyId: string) {

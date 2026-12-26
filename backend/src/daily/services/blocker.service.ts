@@ -1070,6 +1070,9 @@ export class BlockerService {
           db: tx,
           blockerId: ticket.id,
           cleanTitle,
+          blockerType: dto.type,
+          severity: dto.severity,
+          assignedOwnerName: (ticket as any).assignedOwner?.fullName || null,
           actorUserId: userId,
           actorName: reporterName,
           helpers: validatedInitialHelpers,
@@ -2939,6 +2942,9 @@ export class BlockerService {
     db: any;
     blockerId: string;
     cleanTitle: string;
+    blockerType?: string | null;
+    severity?: string | null;
+    assignedOwnerName?: string | null;
     actorUserId: string;
     actorName: string;
     helpers: Array<{ id: string; fullName: string }>;
@@ -2948,6 +2954,9 @@ export class BlockerService {
     const trimmedNote = params.note?.trim() || null;
     const defaultNote =
       'Permintaan bantuan sukarela (bukan PIC utama, tanpa batas waktu dan tanpa pengurangan poin).';
+    const categoryLabel = params.blockerType ? formatBlockerTypeLabel(params.blockerType) : null;
+    const severityLabel = params.severity ? String(params.severity).toUpperCase() : null;
+    const picLabel = params.assignedOwnerName?.trim() || null;
 
     for (const helper of params.helpers) {
       if (params.db.supportContribution?.create) {
@@ -2973,8 +2982,12 @@ export class BlockerService {
             message: [
               `${params.actorName} mengundang Anda untuk membantu menangani tiket kendala ini.`,
               `Judul Kendala: ${params.cleanTitle}`,
+              categoryLabel
+                ? `Kategori & Tingkat Keparahan: ${categoryLabel}${severityLabel ? ` (${severityLabel})` : ''}`
+                : null,
+              picLabel ? `Penanggung Jawab Utama (PIC): ${picLabel}` : null,
               trimmedNote ? `Catatan Permintaan: ${flattenInlineNotificationText(trimmedNote)}` : null,
-              'Bantuan bersifat sukarela: Anda bukan PIC utama dan tidak dikenakan batas waktu maupun pengurangan poin. Jika dapat membantu, buka tiket ini dan gunakan tombol Beri Bantuan.',
+              'Bantuan bersifat sukarela: Anda bukan PIC utama dan tidak dikenakan batas waktu maupun pengurangan poin. Jika dapat membantu, buka tiket ini lalu klik Beri Bantuan.',
             ]
               .filter(Boolean)
               .join('\n'),
@@ -3071,6 +3084,9 @@ export class BlockerService {
       db: this.prisma,
       blockerId,
       cleanTitle,
+      blockerType: ticket.type,
+      severity: ticket.severity,
+      assignedOwnerName: ticket.assignedOwner?.fullName || null,
       actorUserId,
       actorName,
       helpers: validatedHelpers,
@@ -4900,9 +4916,89 @@ export class BlockerService {
           : ((ticket as any).waitingForFunction ?? null)
         : null;
 
+    let nextOwnerNeededType: AuthorityContext = ticket!.ownerNeededType;
+    let nextProjectCodeReference: string | null = ticket!.projectCodeReference ?? null;
+    let nextAssignedOwnerId = ticket!.assignedOwnerId;
+    let nextLinkedCommitmentId: string | null = ticket!.linkedCommitmentId ?? null;
+
+    // 1. Tautan Komitmen / Tugas Hari Ini (boleh diubah selama tiket masih aktif)
+    if (dto.linkedCommitmentId !== undefined) {
+      const rawCommitId = String(dto.linkedCommitmentId ?? '').trim();
+      if (!rawCommitId) {
+        nextLinkedCommitmentId = null;
+      } else {
+        if ((this.prisma as any).commitment?.findUnique) {
+          const commitment = await this.prisma.commitment.findUnique({
+            where: { id: rawCommitId },
+            include: { dailyRecord: { select: { userId: true } } },
+          });
+          if (!commitment || commitment.dailyRecord?.userId !== ticket!.raisedByUserId) {
+            throw new AppException({
+              code: ErrorCode.VALIDATION_FAILED,
+              message: 'Komitmen yang dipilih tidak ditemukan pada akun pelapor.',
+              statusCode: HttpStatus.BAD_REQUEST,
+            });
+          }
+        }
+        nextLinkedCommitmentId = rawCommitId;
+      }
+    }
+
+    // 2. Opsi B: Jalur Kewenangan, Proyek Terdaftar, & PIC Awal hanya dapat diubah saat status OPEN (Menunggu Respons)
+    const requestedAuthorityChanged =
+      dto.ownerNeededType !== undefined && dto.ownerNeededType !== ticket!.ownerNeededType;
+    const requestedProjectRaw =
+      dto.projectCodeReference !== undefined
+        ? String(dto.projectCodeReference ?? '').trim() || null
+        : undefined;
+    const requestedProjectChanged =
+      requestedProjectRaw !== undefined &&
+      requestedProjectRaw !== (ticket!.projectCodeReference ?? null);
+    const requestedOwnerRaw =
+      dto.assignedOwnerId !== undefined
+        ? String(dto.assignedOwnerId ?? '').trim() || null
+        : undefined;
+    const requestedOwnerChanged =
+      requestedOwnerRaw !== undefined &&
+      requestedOwnerRaw !== (ticket!.assignedOwnerId ?? null);
+
+    if (
+      ticket!.status !== BlockerStatus.OPEN &&
+      (requestedAuthorityChanged || requestedProjectChanged || requestedOwnerChanged)
+    ) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message:
+          'Jalur kewenangan, proyek, dan Penanggung Jawab (PIC) hanya dapat diubah saat tiket masih berstatus Menunggu Respons. Untuk memindahkan PIC pada tiket yang sudah berjalan, gunakan fitur Alihkan PIC.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if (ticket!.status === BlockerStatus.OPEN) {
+      if (dto.ownerNeededType !== undefined) {
+        nextOwnerNeededType = dto.ownerNeededType;
+      }
+      if (nextOwnerNeededType === AuthorityContext.PROJECT_AUTHORITY) {
+        const candidateProject =
+          requestedProjectRaw !== undefined
+            ? requestedProjectRaw
+            : ticket!.projectCodeReference ?? null;
+        if (!candidateProject) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Untuk Jalur Kewenangan Proyek, wajib memilih Proyek Terdaftar.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        nextProjectCodeReference = candidateProject;
+      } else {
+        nextProjectCodeReference = null;
+      }
+    }
+
     if (
       dto.type === BlockerType.CROSS_TEAM &&
-      ticket!.ownerNeededType !== AuthorityContext.PROJECT_AUTHORITY &&
+      nextOwnerNeededType !== AuthorityContext.PROJECT_AUTHORITY &&
       !nextWaitingForFunction
     ) {
       throw new AppException({
@@ -4912,20 +5008,45 @@ export class BlockerService {
       });
     }
 
-    let nextAssignedOwnerId = ticket!.assignedOwnerId;
     const prevWaitingForFunction = (ticket as any).waitingForFunction ?? null;
     const categoryOrTeamChanged =
       dto.type !== ticket!.type || nextWaitingForFunction !== prevWaitingForFunction;
+    const routingChanged =
+      categoryOrTeamChanged || requestedAuthorityChanged || requestedProjectChanged;
 
-    if (ticket!.status === BlockerStatus.OPEN && categoryOrTeamChanged) {
-      const suggestion = await this.resolveSuggestedOwner(actorUserId, {
-        type: dto.type,
-        ownerNeededType: ticket!.ownerNeededType,
-        projectCode: ticket!.projectCodeReference,
-        waitingForFunction: nextWaitingForFunction,
-      });
-      if (suggestion.owner?.id) {
-        nextAssignedOwnerId = suggestion.owner.id;
+    if (ticket!.status === BlockerStatus.OPEN) {
+      if (requestedOwnerRaw) {
+        if (requestedOwnerRaw === ticket!.raisedByUserId) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Pelapor tidak dapat menunjuk diri sendiri sebagai Penanggung Jawab (PIC) tiket.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        if ((this.prisma as any).user?.findUnique) {
+          const pickedOwner = await this.prisma.user.findUnique({
+            where: { id: requestedOwnerRaw },
+            select: { id: true, status: true },
+          });
+          if (!pickedOwner || pickedOwner.status !== 'ACTIVE') {
+            throw new AppException({
+              code: ErrorCode.VALIDATION_FAILED,
+              message: 'Penanggung Jawab (PIC) yang dipilih tidak ditemukan atau tidak aktif.',
+              statusCode: HttpStatus.BAD_REQUEST,
+            });
+          }
+        }
+        nextAssignedOwnerId = requestedOwnerRaw;
+      } else if (dto.assignedOwnerId !== undefined || routingChanged) {
+        const suggestion = await this.resolveSuggestedOwner(actorUserId, {
+          type: dto.type,
+          ownerNeededType: nextOwnerNeededType,
+          projectCode: nextProjectCodeReference,
+          waitingForFunction: nextWaitingForFunction,
+        });
+        if (suggestion.owner?.id) {
+          nextAssignedOwnerId = suggestion.owner.id;
+        }
       }
     }
 
@@ -4963,7 +5084,10 @@ export class BlockerService {
         impact: primaryImpact,
         impacts: normalizedImpacts,
         waitingForFunction: nextWaitingForFunction,
+        ownerNeededType: nextOwnerNeededType,
+        projectCodeReference: nextProjectCodeReference,
         assignedOwnerId: nextAssignedOwnerId,
+        linkedCommitmentId: nextLinkedCommitmentId,
         description: trimmedDescription,
         slaClockMode: nextSlaMode,
         ...(targetResolutionAt !== undefined ? { targetResolutionAt } : {}),
@@ -4973,6 +5097,24 @@ export class BlockerService {
         assignedOwner: { select: { id: true, fullName: true, email: true } },
       },
     });
+
+    // Jika PIC baru sebelumnya termasuk dalam daftar Undang Rekan Bantu, hapus undangannya (kini jadi PIC utama)
+    if (
+      nextAssignedOwnerId &&
+      nextAssignedOwnerId !== ticket!.assignedOwnerId &&
+      (this.prisma as any).supportContribution?.deleteMany
+    ) {
+      try {
+        await this.prisma.supportContribution.deleteMany({
+          where: {
+            blockerId,
+            actionTaken: { startsWith: `${HELP_INVITED_PREFIX}${nextAssignedOwnerId}:` },
+          },
+        });
+      } catch {
+        // Abaikan jika mock uji tidak menyediakan deleteMany lengkap
+      }
+    }
 
     // Butir 2.4.2: Jika kategori berubah ke kategori Sensitif, bersihkan seluruh undangan rekan membantu
     if (

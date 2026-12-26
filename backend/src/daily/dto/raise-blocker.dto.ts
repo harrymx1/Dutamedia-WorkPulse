@@ -167,6 +167,22 @@ export class UpdateBlockerDto {
   slaClockMode?: SlaClockMode;
 
   @IsOptional()
+  @IsString({ message: 'ID komitmen tertaut tidak valid' })
+  linkedCommitmentId?: string | null;
+
+  @IsOptional()
+  @IsEnum(AuthorityContext, { message: 'Jalur kewenangan tidak valid' })
+  ownerNeededType?: AuthorityContext;
+
+  @IsOptional()
+  @IsString({ message: 'Kode proyek harus berupa teks' })
+  projectCodeReference?: string | null;
+
+  @IsOptional()
+  @IsString({ message: 'ID penanggung jawab awal tidak valid' })
+  assignedOwnerId?: string | null;
+
+  @IsOptional()
   @IsArray({ message: 'Daftar rekan yang diundang harus berupa array' })
   @ArrayMaxSize(3, { message: 'Maksimal 3 rekan yang dapat diundang membantu pada satu tiket.' })
   @ArrayUnique({ message: 'Daftar rekan yang diundang tidak boleh duplikat.' })

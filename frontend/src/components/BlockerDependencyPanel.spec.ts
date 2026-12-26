@@ -218,4 +218,89 @@ describe('BlockerDependencyPanel.vue (Pilar 3A — Keterkaitan & Dependensi DAG)
     expect(optionText).toContain('[UJI-G13] Halaman Checkout Klien Gagal Uji Integrasi');
     expect(optionText).toContain('Penanggung Jawab: Bambang Pratama');
   });
+
+  it('autoOpenAddForm membuka formulir tambah keterkaitan otomatis saat 0 keterkaitan dan mendukung Edit Keterkaitan (PATCH)', async () => {
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/blockers/link-candidates')) {
+        return {
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ success: true, data: [] }),
+        };
+      }
+      if (url.includes('/blockers/blk-1/dependencies/edge-1') && init?.method === 'PATCH') {
+        return {
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ success: true, data: { id: 'edge-1', relationType: 'RELATED' } }),
+        };
+      }
+      return {
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ success: true, data: {} }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // 1. autoOpenAddForm = true saat 0 keterkaitan langsung membuka form tambah
+    const emptyWrapper = mount(BlockerDependencyPanel, {
+      props: {
+        ticketId: 'blk-empty',
+        dependencies: [],
+        dependents: [],
+        canManage: true,
+        autoOpenAddForm: true,
+      },
+    });
+    await flushPromises();
+    expect(emptyWrapper.find('[data-testid="select-dependency-target"]').exists()).toBe(true);
+
+    // 2. Edit keterkaitan yang sudah ada
+    const editWrapper = mount(BlockerDependencyPanel, {
+      props: {
+        ticketId: 'blk-1',
+        dependencies: [
+          {
+            id: 'edge-1',
+            blockerId: 'blk-1',
+            dependsOnBlockerId: 'blk-2',
+            relationType: 'BLOCKS',
+            note: 'Catatan lama',
+            dependsOnBlocker: {
+              id: 'blk-2',
+              description: '[Server Staging Mati] Detail',
+              status: 'OPEN',
+              severity: 'HIGH',
+            },
+          },
+        ],
+        dependents: [],
+        canManage: true,
+      },
+    });
+    await flushPromises();
+
+    await editWrapper.find('[data-testid="btn-edit-dependency-edge-1"]').trigger('click');
+    await flushPromises();
+    expect(editWrapper.find('[data-testid="edit-dependency-box-edge-1"]').exists()).toBe(true);
+
+    const radios = editWrapper.findAll('[data-testid="edit-dependency-box-edge-1"] input[type="radio"]');
+    await radios[1].setValue(true); // RELATED
+    await editWrapper.find('[data-testid="edit-dependency-box-edge-1"] input[type="text"]').setValue('Saling terkait API');
+    await editWrapper.find('[data-testid="btn-save-edit-dependency-edge-1"]').trigger('click');
+    await flushPromises();
+
+    const patchCall = fetchMock.mock.calls.find(
+      (c) => String(c[0]).includes('/blockers/blk-1/dependencies/edge-1') && c[1]?.method === 'PATCH',
+    );
+    expect(patchCall).toBeDefined();
+    expect(JSON.parse(String(patchCall![1]!.body))).toEqual({
+      relationType: 'RELATED',
+      note: 'Saling terkait API',
+    });
+
+    vi.unstubAllGlobals();
+  });
 });

@@ -24,6 +24,18 @@ export class AddBlockerDependencyDto {
   note?: string;
 }
 
+export class UpdateBlockerDependencyDto {
+  @IsEnum(BlockerDependencyType, {
+    message: 'Jenis keterkaitan harus BLOCKS (Menunggu Prasyarat) atau RELATED (Terkait)',
+  })
+  relationType!: BlockerDependencyType;
+
+  @IsOptional()
+  @IsString({ message: 'Catatan keterkaitan harus berupa teks' })
+  @MaxLength(500, { message: 'Catatan keterkaitan maksimal 500 karakter' })
+  note?: string | null;
+}
+
 export class PauseBlockerDto {
   @IsEnum(BlockerPauseCategory, {
     message:

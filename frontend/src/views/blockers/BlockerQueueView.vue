@@ -2929,6 +2929,7 @@ onMounted(() => {
               v-model="inviteHelperSearch"
               type="text"
               placeholder="Ketik nama atau divisi rekan..."
+              @keydown.enter.prevent
             />
           </div>
           <div v-if="loadingHelperCandidates" class="helper-empty-note">

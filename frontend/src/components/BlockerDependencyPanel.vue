@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import {
   GitBranch,
   Link2,
+  Pencil,
   Plus,
   Trash2,
   ArrowRight,
@@ -57,12 +58,14 @@ const props = withDefaults(
     dependencies?: DependencyEdgeItem[];
     dependents?: DependencyEdgeItem[];
     canManage?: boolean;
+    autoOpenAddForm?: boolean;
   }>(),
   {
     ticketTitle: '',
     dependencies: () => [],
     dependents: () => [],
     canManage: true,
+    autoOpenAddForm: false,
   },
 );
 
@@ -75,6 +78,10 @@ const showAddForm = ref(false);
 const loadingCandidates = ref(false);
 const submitting = ref(false);
 const removingId = ref<string | null>(null);
+const editingEdgeId = ref<string | null>(null);
+const editRelationType = ref<'BLOCKS' | 'RELATED'>('BLOCKS');
+const editNote = ref('');
+const savingEdit = ref(false);
 const localError = ref<string | null>(null);
 const candidates = ref<CandidateTicketOption[]>([]);
 
@@ -149,10 +156,51 @@ function closeAddForm() {
   localError.value = null;
 }
 
+function openEditEdge(edge: DependencyEdgeItem) {
+  localError.value = null;
+  editingEdgeId.value = edge.id;
+  editRelationType.value = edge.relationType === 'RELATED' ? 'RELATED' : 'BLOCKS';
+  editNote.value = edge.note || '';
+}
+
+function cancelEditEdge() {
+  editingEdgeId.value = null;
+  editNote.value = '';
+  localError.value = null;
+}
+
+async function submitEditEdge(edgeId: string) {
+  localError.value = null;
+  savingEdit.value = true;
+  try {
+    await apiClient(`/blockers/${props.ticketId}/dependencies/${edgeId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        relationType: editRelationType.value,
+        note: editNote.value.trim() || null,
+      }),
+    });
+    cancelEditEdge();
+    emit('updated');
+  } catch (err: any) {
+    localError.value =
+      err instanceof ApiError ? err.message : 'Gagal memperbarui keterkaitan kendala.';
+  } finally {
+    savingEdit.value = false;
+  }
+}
+
+onMounted(() => {
+  if (props.autoOpenAddForm && props.canManage && !hasAnyLinks.value) {
+    void openAddForm();
+  }
+});
+
 watch(
   () => props.ticketId,
   () => {
     closeAddForm();
+    cancelEditEdge();
     candidates.value = [];
   },
 );
@@ -274,6 +322,7 @@ async function removeLink(edgeId: string) {
         type="text"
         class="dep-note-input"
         placeholder="Catatan singkat hubungan (opsional, mis. Menunggu server staging menyala dulu)"
+        @keydown.enter.prevent
       />
 
       <div class="dep-add-actions">
@@ -311,44 +360,88 @@ async function removeLink(edgeId: string) {
         <span>Sedang Menunggu Kendala Lain ({{ blockingPrerequisites.length }})</span>
       </div>
       <div class="dep-list">
-        <div v-for="edge in blockingPrerequisites" :key="edge.id" class="dep-item">
-          <button
-            type="button"
-            class="dep-item-main"
-            @click="emit('select-ticket', edge.dependsOnBlockerId)"
-          >
-            <div class="dep-item-content">
-              <div class="dep-item-top">
-                <CheckCircle2 v-if="isDone(edge.dependsOnBlocker?.status)" :size="14" class="ic-done" />
-                <Clock v-else :size="14" class="ic-wait" />
-                <span class="dep-text">{{ getTicketTitle(edge.dependsOnBlocker?.description) }}</span>
-                <span class="dep-st-badge" :class="isDone(edge.dependsOnBlocker?.status) ? 'st-done' : 'st-open'">
-                  {{ getBlockerStatusLabel(edge.dependsOnBlocker?.status) }}
-                </span>
+        <div v-for="edge in blockingPrerequisites" :key="edge.id" class="dep-item-wrap">
+          <div class="dep-item">
+            <button
+              type="button"
+              class="dep-item-main"
+              @click="emit('select-ticket', edge.dependsOnBlockerId)"
+            >
+              <div class="dep-item-content">
+                <div class="dep-item-top">
+                  <CheckCircle2 v-if="isDone(edge.dependsOnBlocker?.status)" :size="14" class="ic-done" />
+                  <Clock v-else :size="14" class="ic-wait" />
+                  <span class="dep-text">{{ getTicketTitle(edge.dependsOnBlocker?.description) }}</span>
+                  <span class="dep-st-badge" :class="isDone(edge.dependsOnBlocker?.status) ? 'st-done' : 'st-open'">
+                    {{ getBlockerStatusLabel(edge.dependsOnBlocker?.status) }}
+                  </span>
+                </div>
+                <div class="dep-item-people">
+                  <span v-if="edge.dependsOnBlocker?.raisedBy?.fullName">
+                    Pelapor: <strong>{{ edge.dependsOnBlocker.raisedBy.fullName }}</strong> ·
+                  </span>
+                  <span>
+                    Penanggung Jawab:
+                    <strong>{{ edge.dependsOnBlocker?.assignedOwner?.fullName || 'Belum ditugaskan' }}</strong>
+                  </span>
+                </div>
+                <div v-if="edge.note" class="dep-item-note">Catatan: {{ edge.note }}</div>
               </div>
-              <div class="dep-item-people">
-                <span v-if="edge.dependsOnBlocker?.raisedBy?.fullName">
-                  Pelapor: <strong>{{ edge.dependsOnBlocker.raisedBy.fullName }}</strong> ·
-                </span>
-                <span>
-                  Penanggung Jawab:
-                  <strong>{{ edge.dependsOnBlocker?.assignedOwner?.fullName || 'Belum ditugaskan' }}</strong>
-                </span>
-              </div>
-              <div v-if="edge.note" class="dep-item-note">Catatan: {{ edge.note }}</div>
+              <ArrowRight :size="14" class="dep-arrow" />
+            </button>
+            <button
+              v-if="canManage"
+              type="button"
+              class="btn-dep-edit"
+              :disabled="savingEdit"
+              :data-testid="`btn-edit-dependency-${edge.id}`"
+              title="Ubah keterkaitan"
+              @click="openEditEdge(edge)"
+            >
+              <Pencil :size="13" />
+            </button>
+            <button
+              v-if="canManage"
+              type="button"
+              class="btn-dep-remove"
+              :disabled="removingId === edge.id"
+              title="Lepas keterkaitan"
+              @click="removeLink(edge.id)"
+            >
+              <Trash2 :size="13" />
+            </button>
+          </div>
+          <div v-if="editingEdgeId === edge.id" class="dep-edit-box" :data-testid="`edit-dependency-box-${edge.id}`">
+            <div class="dep-relation-row">
+              <label class="dep-radio-pill" :class="{ selected: editRelationType === 'BLOCKS' }">
+                <input v-model="editRelationType" type="radio" value="BLOCKS" />
+                <span>Menunggu kendala tersebut selesai dulu</span>
+              </label>
+              <label class="dep-radio-pill" :class="{ selected: editRelationType === 'RELATED' }">
+                <input v-model="editRelationType" type="radio" value="RELATED" />
+                <span>Sekadar berkaitan</span>
+              </label>
             </div>
-            <ArrowRight :size="14" class="dep-arrow" />
-          </button>
-          <button
-            v-if="canManage"
-            type="button"
-            class="btn-dep-remove"
-            :disabled="removingId === edge.id"
-            title="Lepas keterkaitan"
-            @click="removeLink(edge.id)"
-          >
-            <Trash2 :size="13" />
-          </button>
+            <input
+              v-model="editNote"
+              type="text"
+              class="dep-note-input"
+              placeholder="Catatan singkat hubungan (opsional)..."
+              @keydown.enter.prevent="submitEditEdge(edge.id)"
+            />
+            <div class="dep-add-actions">
+              <button type="button" class="btn-dep-cancel" @click="cancelEditEdge">Batal</button>
+              <button
+                type="button"
+                class="btn-dep-save"
+                :disabled="savingEdit"
+                :data-testid="`btn-save-edit-dependency-${edge.id}`"
+                @click="submitEditEdge(edge.id)"
+              >
+                {{ savingEdit ? 'Menyimpan...' : 'Simpan Perubahan' }}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -398,43 +491,87 @@ async function removeLink(edgeId: string) {
         <span>Sekadar Berkaitan ({{ relatedLinks.length + relatedByOthers.length }})</span>
       </div>
       <div class="dep-list">
-        <div v-for="edge in relatedLinks" :key="edge.id" class="dep-item">
-          <button
-            type="button"
-            class="dep-item-main"
-            @click="emit('select-ticket', edge.dependsOnBlockerId)"
-          >
-            <div class="dep-item-content">
-              <div class="dep-item-top">
-                <Link2 :size="14" class="ic-rel" />
-                <span class="dep-text">{{ getTicketTitle(edge.dependsOnBlocker?.description) }}</span>
-                <span class="dep-st-badge st-rel">
-                  {{ getBlockerStatusLabel(edge.dependsOnBlocker?.status) }}
-                </span>
+        <div v-for="edge in relatedLinks" :key="edge.id" class="dep-item-wrap">
+          <div class="dep-item">
+            <button
+              type="button"
+              class="dep-item-main"
+              @click="emit('select-ticket', edge.dependsOnBlockerId)"
+            >
+              <div class="dep-item-content">
+                <div class="dep-item-top">
+                  <Link2 :size="14" class="ic-rel" />
+                  <span class="dep-text">{{ getTicketTitle(edge.dependsOnBlocker?.description) }}</span>
+                  <span class="dep-st-badge st-rel">
+                    {{ getBlockerStatusLabel(edge.dependsOnBlocker?.status) }}
+                  </span>
+                </div>
+                <div class="dep-item-people">
+                  <span v-if="edge.dependsOnBlocker?.raisedBy?.fullName">
+                    Pelapor: <strong>{{ edge.dependsOnBlocker.raisedBy.fullName }}</strong> ·
+                  </span>
+                  <span>
+                    Penanggung Jawab:
+                    <strong>{{ edge.dependsOnBlocker?.assignedOwner?.fullName || 'Belum ditugaskan' }}</strong>
+                  </span>
+                </div>
+                <div v-if="edge.note" class="dep-item-note">Catatan: {{ edge.note }}</div>
               </div>
-              <div class="dep-item-people">
-                <span v-if="edge.dependsOnBlocker?.raisedBy?.fullName">
-                  Pelapor: <strong>{{ edge.dependsOnBlocker.raisedBy.fullName }}</strong> ·
-                </span>
-                <span>
-                  Penanggung Jawab:
-                  <strong>{{ edge.dependsOnBlocker?.assignedOwner?.fullName || 'Belum ditugaskan' }}</strong>
-                </span>
-              </div>
-              <div v-if="edge.note" class="dep-item-note">Catatan: {{ edge.note }}</div>
+              <ArrowRight :size="14" class="dep-arrow" />
+            </button>
+            <button
+              v-if="canManage"
+              type="button"
+              class="btn-dep-edit"
+              :disabled="savingEdit"
+              :data-testid="`btn-edit-dependency-${edge.id}`"
+              title="Ubah keterkaitan"
+              @click="openEditEdge(edge)"
+            >
+              <Pencil :size="13" />
+            </button>
+            <button
+              v-if="canManage"
+              type="button"
+              class="btn-dep-remove"
+              :disabled="removingId === edge.id"
+              title="Lepas keterkaitan"
+              @click="removeLink(edge.id)"
+            >
+              <Trash2 :size="13" />
+            </button>
+          </div>
+          <div v-if="editingEdgeId === edge.id" class="dep-edit-box" :data-testid="`edit-dependency-box-${edge.id}`">
+            <div class="dep-relation-row">
+              <label class="dep-radio-pill" :class="{ selected: editRelationType === 'BLOCKS' }">
+                <input v-model="editRelationType" type="radio" value="BLOCKS" />
+                <span>Menunggu kendala tersebut selesai dulu</span>
+              </label>
+              <label class="dep-radio-pill" :class="{ selected: editRelationType === 'RELATED' }">
+                <input v-model="editRelationType" type="radio" value="RELATED" />
+                <span>Sekadar berkaitan</span>
+              </label>
             </div>
-            <ArrowRight :size="14" class="dep-arrow" />
-          </button>
-          <button
-            v-if="canManage"
-            type="button"
-            class="btn-dep-remove"
-            :disabled="removingId === edge.id"
-            title="Lepas keterkaitan"
-            @click="removeLink(edge.id)"
-          >
-            <Trash2 :size="13" />
-          </button>
+            <input
+              v-model="editNote"
+              type="text"
+              class="dep-note-input"
+              placeholder="Catatan singkat hubungan (opsional)..."
+              @keydown.enter.prevent="submitEditEdge(edge.id)"
+            />
+            <div class="dep-add-actions">
+              <button type="button" class="btn-dep-cancel" @click="cancelEditEdge">Batal</button>
+              <button
+                type="button"
+                class="btn-dep-save"
+                :disabled="savingEdit"
+                :data-testid="`btn-save-edit-dependency-${edge.id}`"
+                @click="submitEditEdge(edge.id)"
+              >
+                {{ savingEdit ? 'Menyimpan...' : 'Simpan Perubahan' }}
+              </button>
+            </div>
+          </div>
         </div>
 
         <div v-for="edge in relatedByOthers" :key="`rev-${edge.id}`" class="dep-item">
@@ -516,6 +653,41 @@ async function removeLink(edgeId: string) {
 .pill-warn {
   background: #fef3c7;
   color: #92400e;
+}
+
+.dep-item-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.btn-dep-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #00674d;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.btn-dep-edit:hover:not(:disabled) {
+  background: #e6f4ee;
+  border-color: #00674d;
+}
+
+.dep-edit-box {
+  background: #ffffff;
+  border: 1px solid #a9c7bc;
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .btn-dep-add {

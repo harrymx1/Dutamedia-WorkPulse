@@ -742,6 +742,7 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
           severity: 'HIGH',
           impact: 'MILESTONE',
           impacts: ['MILESTONE'],
+          linkedCommitmentId: null,
           description:
             '[Endpoint Error 500 Revisi] Revisi detail: transaksi database timeout pada staging cluster saat beban tinggi. (Ekspektasi: Perbaiki query transaksi)',
         }),
@@ -1714,6 +1715,91 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
 
     expect(wrapper.find('.blocker-item-title').text()).toBe(longPlainDesc);
     expect(wrapper.find('.blocker-item-desc').exists()).toBe(false);
+
+    vi.unstubAllGlobals();
+  });
+
+  it('tombol Tambah Keterkaitan serasi dengan Tutup Keterkaitan, dan modal Edit Tiket memuat Tautan Komitmen serta Jalur/PIC khusus saat OPEN', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((input: RequestInfo | URL) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.includes('/blockers?mine=raised')) {
+          return Promise.resolve({
+            ok: true,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            json: async () => ({
+              success: true,
+              data: [
+                {
+                  id: 'blk-open-edit',
+                  type: 'TECHNICAL',
+                  severity: 'HIGH',
+                  impact: 'TASK',
+                  impacts: ['TASK'],
+                  status: 'OPEN',
+                  ownerNeededType: 'ORGANIZATIONAL_AUTHORITY',
+                  description: '[Redis Timeout Staging] Koneksi pool Redis timeout saat beban puncak di staging.',
+                  raisedAt: '2026-12-26T02:00:00.000Z',
+                  assignedOwnerId: 'u-pic',
+                  assignedOwner: { id: 'u-pic', fullName: 'Bambang Pratama' },
+                  dependencies: [],
+                  dependents: [],
+                },
+                {
+                  id: 'blk-prog-edit',
+                  type: 'TECHNICAL',
+                  severity: 'HIGH',
+                  impact: 'TASK',
+                  impacts: ['TASK'],
+                  status: 'IN_PROGRESS',
+                  ownerNeededType: 'ORGANIZATIONAL_AUTHORITY',
+                  description: '[API Gateway Lambat] Koneksi gateway melambat saat jam sibuk layanan.',
+                  raisedAt: '2026-12-26T02:00:00.000Z',
+                  assignedOwnerId: 'u-pic',
+                  assignedOwner: { id: 'u-pic', fullName: 'Bambang Pratama' },
+                  dependencies: [],
+                  dependents: [],
+                },
+              ],
+            }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ success: true, data: [] }),
+        });
+      }),
+    );
+
+    await router.push('/raise-blockers?tab=mine');
+    await router.isReady();
+    const wrapper = mount(RaiseBlockerView, { global: { plugins: [pinia, router] } });
+    await flushPromises();
+
+    // 1. Tombol keterkaitan berbunyi "Tambah Keterkaitan" -> saat diklik berubah menjadi "Tutup Keterkaitan"
+    const depBtn = wrapper.find('[data-testid="add-my-deps-blk-open-edit"]');
+    expect(depBtn.text()).toContain('Tambah Keterkaitan');
+    await depBtn.trigger('click');
+    await flushPromises();
+    expect(depBtn.text()).toContain('Tutup Keterkaitan');
+
+    // 2. Modal Edit Tiket saat OPEN menampilkan dropdown Komitmen + Jalur Kewenangan + PIC Awal
+    await wrapper.find('[data-testid="edit-ticket-blk-open-edit"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="edit-linked-commitment-select"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="edit-authority-select"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="edit-owner-select"]').exists()).toBe(true);
+    await wrapper.find('.modal-head .btn-close').trigger('click');
+    await flushPromises();
+
+    // 3. Modal Edit Tiket saat IN_PROGRESS mengunci Jalur Kewenangan & PIC dengan catatan jelas
+    await wrapper.find('[data-testid="edit-ticket-blk-prog-edit"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="edit-linked-commitment-select"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="edit-authority-select"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="edit-routing-locked-note"]').text()).toContain('Alihkan PIC');
 
     vi.unstubAllGlobals();
   });

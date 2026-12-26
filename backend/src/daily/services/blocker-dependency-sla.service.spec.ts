@@ -414,5 +414,64 @@ describe('BlockerDependencySlaService (Gelombang 3 — Dependensi DAG, Pause/Res
         guardedSvc.removeDependency('emp-spectator', 'blk-a', 'dep-1'),
       ).rejects.toThrow(/Pelapor, PIC tiket, atau pengelola berwenang/i);
     });
+
+    it('mendukung updateDependency (ubah jenis hubungan & catatan) untuk Pelapor/PIC dan menolak penonton non-berwenang', async () => {
+      const updateMock = vi.fn().mockResolvedValue({
+        id: 'dep-1',
+        blockerId: 'blk-a',
+        dependsOnBlockerId: 'blk-b',
+        relationType: 'RELATED',
+        note: 'Hanya saling berkaitan modul API',
+      });
+      const prismaForUpdate: any = {
+        blockerTicket: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 'blk-a',
+            type: 'TECHNICAL',
+            status: BlockerStatus.OPEN,
+            raisedByUserId: 'emp-reporter',
+            assignedOwnerId: 'lead-pic',
+          }),
+        },
+        blockerDependency: {
+          findUnique: vi.fn().mockResolvedValue({
+            id: 'dep-1',
+            blockerId: 'blk-a',
+            dependsOnBlockerId: 'blk-b',
+            relationType: 'BLOCKS',
+            note: 'Menunggu selesai',
+          }),
+          update: updateMock,
+        },
+        auditLog: { create: vi.fn().mockResolvedValue({ id: 'aud-1' }) },
+        organizationalAssignment: {
+          findMany: vi.fn().mockResolvedValue([
+            { userId: 'emp-spectator', role: 'EMPLOYEE', function: 'Quality', directManagerId: 'head-qa' },
+            { userId: 'emp-reporter', role: 'EMPLOYEE', function: 'Engineering', directManagerId: 'lead-pic' },
+          ]),
+        },
+      };
+      const clock = { now: () => new Date('2026-12-26T09:00:00.000Z') } as any;
+      const svc = new BlockerDependencySlaService(prismaForUpdate, clock);
+
+      const updated = await svc.updateDependency('emp-reporter', 'blk-a', 'dep-1', {
+        relationType: 'RELATED' as any,
+        note: 'Hanya saling berkaitan modul API',
+      });
+      expect(updateMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'dep-1' },
+          data: { relationType: 'RELATED', note: 'Hanya saling berkaitan modul API' },
+        }),
+      );
+      expect(updated.relationType).toBe('RELATED');
+
+      await expect(
+        svc.updateDependency('emp-spectator', 'blk-a', 'dep-1', {
+          relationType: 'RELATED' as any,
+          note: 'Coba ubah tanpa izin',
+        }),
+      ).rejects.toThrow(/Pelapor, PIC tiket, atau pengelola berwenang/i);
+    });
   });
 });

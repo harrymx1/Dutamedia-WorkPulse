@@ -704,7 +704,26 @@ const editSeverity = ref<'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'>('HIGH');
 const editSlaClockMode = ref<'BUSINESS_HOURS' | 'EMERGENCY_24_7'>('BUSINESS_HOURS');
 const editDescription = ref('');
 const editExpectedHelp = ref('');
+const editLinkedCommitmentId = ref('');
+const editOwnerNeededType = ref<'ORGANIZATIONAL_AUTHORITY' | 'PROJECT_AUTHORITY'>(
+  'ORGANIZATIONAL_AUTHORITY',
+);
+const editProjectCode = ref('');
+const editAssignedOwnerId = ref('');
 const submittingEdit = ref(false);
+
+const editSelectableOwners = computed(() => {
+  const currentUserId = authStore.user?.id;
+  return availableUsers.value
+    .filter(
+      (u) =>
+        u.id !== currentUserId &&
+        u.role !== 'SYSTEM_ADMIN' &&
+        !u.email?.includes('admin@') &&
+        !u.email?.includes('calon.karyawan@'),
+    )
+    .sort((a, b) => a.fullName.localeCompare(b.fullName));
+});
 
 const deletingTicket = ref<any>(null);
 const deleteReasonCategory = ref<BlockerDeleteReasonCategory | ''>('');
@@ -1236,6 +1255,10 @@ watch(
     editSeverity,
     editDescription,
     editExpectedHelp,
+    editLinkedCommitmentId,
+    editOwnerNeededType,
+    editProjectCode,
+    editAssignedOwnerId,
     deleteReasonCategory,
     deleteReason,
   ],
@@ -1245,15 +1268,29 @@ watch(
   { deep: true },
 );
 
+const canEditRoutingOnTicket = computed(
+  () => editingTicket.value?.status === 'OPEN',
+);
+
 const canSubmitEdit = computed(() => {
   if (!editingTicket.value) return false;
   if (editTitle.value.trim().length < 10) return false;
   if (!editType.value || editImpacts.value.length < 1 || editImpacts.value.length > 3 || !editSeverity.value) {
     return false;
   }
+  const effectiveAuthority = canEditRoutingOnTicket.value
+    ? editOwnerNeededType.value
+    : editingTicket.value.ownerNeededType;
+  if (
+    canEditRoutingOnTicket.value &&
+    editOwnerNeededType.value === 'PROJECT_AUTHORITY' &&
+    !editProjectCode.value.trim()
+  ) {
+    return false;
+  }
   if (
     editType.value === 'CROSS_TEAM' &&
-    editingTicket.value.ownerNeededType !== 'PROJECT_AUTHORITY' &&
+    effectiveAuthority !== 'PROJECT_AUTHORITY' &&
     !editWaitingForFunction.value
   ) {
     return false;
@@ -1292,6 +1329,13 @@ function openEditModal(ticket: any) {
       : 'BUSINESS_HOURS';
   editDescription.value = parts.body || parts.title;
   editExpectedHelp.value = parts.expectedHelp || '';
+  editLinkedCommitmentId.value = ticket?.linkedCommitmentId || '';
+  editOwnerNeededType.value =
+    ticket?.ownerNeededType === 'PROJECT_AUTHORITY'
+      ? 'PROJECT_AUTHORITY'
+      : 'ORGANIZATIONAL_AUTHORITY';
+  editProjectCode.value = ticket?.projectCodeReference || '';
+  editAssignedOwnerId.value = ticket?.assignedOwnerId || '';
 }
 
 function closeEditModal() {
@@ -1314,9 +1358,21 @@ async function submitEditTicket() {
     errorMessage.value = modalError.value;
     return;
   }
+  const effectiveAuthority = canEditRoutingOnTicket.value
+    ? editOwnerNeededType.value
+    : editingTicket.value.ownerNeededType;
+  if (
+    canEditRoutingOnTicket.value &&
+    editOwnerNeededType.value === 'PROJECT_AUTHORITY' &&
+    !editProjectCode.value.trim()
+  ) {
+    modalError.value = 'Untuk Jalur Kewenangan Proyek, wajib memilih Proyek Terdaftar.';
+    errorMessage.value = modalError.value;
+    return;
+  }
   if (
     editType.value === 'CROSS_TEAM' &&
-    editingTicket.value.ownerNeededType !== 'PROJECT_AUTHORITY' &&
+    effectiveAuthority !== 'PROJECT_AUTHORITY' &&
     !editWaitingForFunction.value
   ) {
     modalError.value = 'Silakan pilih divisi yang sedang ditunggu untuk kategori Menunggu Tim / Rekan Lain.';
@@ -1341,6 +1397,17 @@ async function submitEditTicket() {
         impacts: [...editImpacts.value],
         ...(editType.value === 'CROSS_TEAM' && editWaitingForFunction.value
           ? { waitingForFunction: editWaitingForFunction.value }
+          : {}),
+        linkedCommitmentId: editLinkedCommitmentId.value || null,
+        ...(canEditRoutingOnTicket.value
+          ? {
+              ownerNeededType: editOwnerNeededType.value,
+              projectCodeReference:
+                editOwnerNeededType.value === 'PROJECT_AUTHORITY'
+                  ? editProjectCode.value.trim()
+                  : null,
+              assignedOwnerId: editAssignedOwnerId.value || null,
+            }
           : {}),
         description: composeBlockerDescription(
           editTitle.value,
@@ -2089,6 +2156,7 @@ onBeforeUnmount(() => {
                     class="helper-search-input"
                     placeholder="Cari nama atau divisi rekan yang ingin dimintai bantuan..."
                     data-testid="create-helper-search-input"
+                    @keydown.enter.prevent
                   />
                   <select
                     aria-label="Pilih rekan untuk diundang membantu"
@@ -2177,6 +2245,7 @@ onBeforeUnmount(() => {
                   maxlength="200"
                   class="dep-note-input"
                   placeholder="Catatan singkat hubungan (opsional, mis. Menunggu server staging selesai diperbaiki)"
+                  @keydown.enter.prevent="addInitialDependency"
                 />
               </template>
 
@@ -2462,14 +2531,21 @@ onBeforeUnmount(() => {
                 <span>Edit Tiket</span>
               </button>
               <button
-                v-if="getBlockerDependencyCount(b) === 0"
                 type="button"
                 class="btn-manage-edit"
                 :data-testid="`add-my-deps-${b.id}`"
                 @click="toggleMyBlockerDeps(b.id)"
               >
                 <GitBranch :size="13" />
-                <span>{{ expandedDepTicketIds[b.id] ? 'Tutup Keterkaitan' : 'Tautkan Kendala' }}</span>
+                <span>
+                  {{
+                    expandedDepTicketIds[b.id]
+                      ? 'Tutup Keterkaitan'
+                      : getBlockerDependencyCount(b) > 0
+                        ? `Keterkaitan Kendala (${getBlockerDependencyCount(b)})`
+                        : 'Tambah Keterkaitan'
+                  }}
+                </span>
               </button>
               <button
                 v-if="!isSensitiveBlockerType(b.type) && (b.invitedHelpers?.length || 0) < MAX_INVITED_HELPERS"
@@ -2504,6 +2580,7 @@ onBeforeUnmount(() => {
                 :dependencies="b.dependencies || []"
                 :dependents="b.dependents || []"
                 :can-manage="isActiveBlockerStatus(b.status)"
+                :auto-open-add-form="getBlockerDependencyCount(b) === 0"
                 @updated="loadMyBlockers"
                 @select-ticket="handleMyBlockerSelectLinkedTicket"
               />
@@ -2804,7 +2881,11 @@ onBeforeUnmount(() => {
           </div>
 
           <div
-            v-if="editType === 'CROSS_TEAM' && editingTicket.ownerNeededType !== 'PROJECT_AUTHORITY'"
+            v-if="
+              editType === 'CROSS_TEAM' &&
+              (canEditRoutingOnTicket ? editOwnerNeededType : editingTicket.ownerNeededType) !==
+                'PROJECT_AUTHORITY'
+            "
             class="form-group"
           >
             <label for="editWaitingForFunction">Divisi yang Sedang Ditunggu <span class="req">*</span></label>
@@ -2930,6 +3011,95 @@ onBeforeUnmount(() => {
               maxlength="200"
               placeholder="Contoh: Perbaikan query transaksi dan deploy hotfix ke staging"
             />
+          </div>
+
+          <div class="form-group">
+            <label for="editLinkedCommitment">Tautkan ke Komitmen / Tugas Hari Ini <span class="opt">(opsional)</span></label>
+            <select
+              id="editLinkedCommitment"
+              v-model="editLinkedCommitmentId"
+              data-testid="edit-linked-commitment-select"
+            >
+              <option value="">— Tidak ditautkan ke komitmen tertentu —</option>
+              <option
+                v-if="
+                  editLinkedCommitmentId &&
+                  !todayCommitments.some((c) => c.id === editLinkedCommitmentId)
+                "
+                :value="editLinkedCommitmentId"
+              >
+                Komitmen tertaut saat ini (#{{ editLinkedCommitmentId.slice(0, 8) }})
+              </option>
+              <option v-for="c in todayCommitments" :key="c.id" :value="c.id">
+                Komitmen #{{ getCommitmentSeqNo(c) || '?' }}: {{ c.taskText }}
+              </option>
+            </select>
+          </div>
+
+          <div class="edit-routing-section" data-testid="edit-routing-section">
+            <template v-if="canEditRoutingOnTicket">
+              <div class="form-group">
+                <label for="editOwnerNeededType">Jalur Kewenangan <span class="req">*</span></label>
+                <select
+                  id="editOwnerNeededType"
+                  v-model="editOwnerNeededType"
+                  data-testid="edit-authority-select"
+                  @change="
+                    if (editOwnerNeededType === 'ORGANIZATIONAL_AUTHORITY') {
+                      editProjectCode = '';
+                    }
+                    editAssignedOwnerId = '';
+                  "
+                >
+                  <option value="ORGANIZATIONAL_AUTHORITY">
+                    Organizational Authority (Struktural)
+                  </option>
+                  <option value="PROJECT_AUTHORITY">
+                    Project Authority (Kewenangan Proyek)
+                  </option>
+                </select>
+              </div>
+
+              <div v-if="editOwnerNeededType === 'PROJECT_AUTHORITY'" class="form-group">
+                <label for="editProjectCode">Pilih Proyek Terdaftar <span class="req">*</span></label>
+                <select
+                  id="editProjectCode"
+                  v-model="editProjectCode"
+                  data-testid="edit-project-select"
+                  @change="editAssignedOwnerId = ''"
+                >
+                  <option value="">-- Pilih Proyek Terdaftar --</option>
+                  <option v-for="p in availableProjects" :key="p.code" :value="p.code">
+                    {{ p.code }} — {{ p.name }}
+                  </option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label for="editAssignedOwner">Penanggung Jawab Awal (PIC) <span class="opt">(opsional)</span></label>
+                <select
+                  id="editAssignedOwner"
+                  v-model="editAssignedOwnerId"
+                  data-testid="edit-owner-select"
+                >
+                  <option value="">— Ditentukan Otomatis oleh Sistem —</option>
+                  <option v-for="u in editSelectableOwners" :key="u.id" :value="u.id">
+                    {{ u.fullName }}{{ u.jobTitle ? ` — ${u.jobTitle}` : '' }}
+                  </option>
+                </select>
+                <p class="edit-routing-hint">
+                  Dapat diubah selama tiket masih berstatus <strong>Menunggu Respons</strong>. Jika dipilih otomatis, sistem menyesuaikan PIC dengan kategori dan jalur kewenangan terbaru.
+                </p>
+              </div>
+            </template>
+
+            <p v-else class="edit-routing-locked-note" data-testid="edit-routing-locked-note">
+              Jalur kewenangan ({{
+                editingTicket.ownerNeededType === 'PROJECT_AUTHORITY'
+                  ? `Proyek ${editingTicket.projectCodeReference || '-'}`
+                  : 'Struktural'
+              }}) dan Penanggung Jawab (<strong>{{ editingTicket.assignedOwner?.fullName || 'PIC' }}</strong>) dikunci karena tiket sudah mulai ditangani. Untuk memindahkan PIC, gunakan fitur <strong>Alihkan PIC</strong>.
+            </p>
           </div>
 
           <div v-if="modalError" class="modal-inline-error" role="alert" data-testid="modal-inline-error">
@@ -3064,6 +3234,7 @@ onBeforeUnmount(() => {
               v-model="modalHelperSearchQuery"
               type="text"
               placeholder="Ketik nama atau divisi rekan..."
+              @keydown.enter.prevent
             />
           </div>
           <div class="helper-checklist" data-testid="invite-helpers-checklist">
@@ -5307,6 +5478,30 @@ textarea:focus {
 .copy-link-pill-btn:hover {
   background: #F1F5F9;
   border-color: #94A3B8;
+}
+
+.edit-routing-section {
+  border: 1px solid #DCE7E2;
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: #F7FAF9;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.edit-routing-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #5C6E68;
+  line-height: 1.45;
+}
+
+.edit-routing-locked-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.5;
 }
 
 @media (max-width: 768px) {
