@@ -709,6 +709,7 @@ export class BlockerDependencySlaService {
         relationType: dto.relationType,
         previousRelationType: existing.relationType,
         note: nextNote,
+        previousNote: existing.note || null,
       });
     }
 
@@ -796,6 +797,7 @@ export class BlockerDependencySlaService {
     relationType: BlockerDependencyType | string;
     previousRelationType?: BlockerDependencyType | string | null;
     note?: string | null;
+    previousNote?: string | null;
   }): Promise<void> {
     const actorName = await this.resolveActorDisplayName(params.actorUserId);
     const now = this.clockService.now();
@@ -812,6 +814,7 @@ export class BlockerDependencySlaService {
       ? this.formatDependencyRelationLabel(params.previousRelationType)
       : null;
     const cleanNote = params.note?.trim() || null;
+    const prevCleanNote = params.previousNote?.trim() || null;
 
     // Penerima tiket sumber: PIC & Pelapor tiket sumber (kecuali pelaku aksi sendiri)
     const sourceRecipients = Array.from(
@@ -883,16 +886,30 @@ export class BlockerDependencySlaService {
     }
 
     if (params.action === 'UPDATED') {
-      const relationSummary =
-        prevRelLabel && prevRelLabel !== relLabel
-          ? `${prevRelLabel} → ${relLabel}`
-          : relLabel;
+      const relationChanged = Boolean(prevRelLabel && prevRelLabel !== relLabel);
+      const noteChanged = (prevCleanNote || '') !== (cleanNote || '');
+      const changedParts: string[] = [];
+      if (relationChanged) changedParts.push('jenis hubungan');
+      if (noteChanged) changedParts.push('catatan hubungan');
+
+      const openingLine =
+        changedParts.length > 0
+          ? `${actorName} memperbarui keterkaitan antar tiket kendala, yaitu mengubah ${changedParts.join(' dan ')}.`
+          : `${actorName} memperbarui keterkaitan antar tiket kendala.`;
+
+      const relationSummary = relationChanged ? `${prevRelLabel} → ${relLabel}` : relLabel;
+      const noteLine = noteChanged
+        ? `Catatan Hubungan: ${prevCleanNote || '(kosong)'} → ${cleanNote || '(dihapus)'}`
+        : cleanNote
+          ? `Catatan Hubungan: ${cleanNote}`
+          : null;
+
       const lines = [
-        `${actorName} memperbarui keterkaitan antar tiket kendala.`,
+        openingLine,
         `Tiket Utama: ${sourceTitle}`,
         `Tiket Terkait: ${targetTitle}`,
         `Jenis Hubungan: ${relationSummary}`,
-        ...(cleanNote ? [`Catatan Hubungan: ${cleanNote}`] : []),
+        ...(noteLine ? [noteLine] : []),
       ];
       if (sourceRecipients.length > 0) {
         await this.sendNotifications(

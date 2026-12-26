@@ -565,7 +565,11 @@ describe('BlockerDependencySlaService (Gelombang 3 — Dependensi DAG, Pause/Res
         (n) => n.triggerType === 'BLOCKER_DEPENDENCY_UPDATED',
       );
       expect(updatedNotifs.map((n) => n.recipientUserId)).toEqual(['u-bambang', 'u-reza']);
+      expect(updatedNotifs[0].message).toContain(
+        'Aditya Nugroho memperbarui keterkaitan antar tiket kendala, yaitu mengubah jenis hubungan dan catatan hubungan.',
+      );
       expect(updatedNotifs[0].message).toContain('Menunggu kendala tersebut selesai dulu → Sekadar berkaitan');
+      expect(updatedNotifs[0].message).toContain('Menunggu jaringan stabil → Terkait infrastruktur bersama');
 
       // 3. Hapus oleh Aditya -> Bambang & Reza dapat notifikasi BLOCKER_DEPENDENCY_REMOVED
       await svc.removeDependency('u-aditya', 'blk-src', 'dep-99');

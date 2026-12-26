@@ -5157,6 +5157,7 @@ export class BlockerService {
       },
     );
 
+    const prevParsed = parseBlockerDescription(ticket!.description || '');
     const parsed = parseBlockerDescription(trimmedDescription);
     const inlineTitle = flattenInlineNotificationText(parsed.title);
     const reporterName =
@@ -5168,6 +5169,43 @@ export class BlockerService {
       (ticket as any).assignedOwner?.fullName?.trim() ||
       'Penanggung Jawab';
     const statusLabel = ACTIVE_STATUS_LABELS[ticket!.status] || ticket!.status;
+
+    const changedTicketFields: string[] = [];
+    if (prevParsed.title.trim() !== parsed.title.trim()) changedTicketFields.push('judul kendala');
+    if (prevParsed.body.trim() !== parsed.body.trim()) changedTicketFields.push('deskripsi kendala');
+    if ((prevParsed.expectedHelp || '').trim() !== (parsed.expectedHelp || '').trim()) {
+      changedTicketFields.push('bantuan yang diharapkan');
+    }
+    if (ticket!.type !== dto.type) changedTicketFields.push('kategori kendala');
+    const prevImpactsSorted = [...existingImpacts].sort().join(',');
+    const nextImpactsSorted = [...normalizedImpacts].sort().join(',');
+    if (prevImpactsSorted !== nextImpactsSorted) changedTicketFields.push('dampak kendala');
+    if (ticket!.severity !== dto.severity) changedTicketFields.push('tingkat keparahan');
+    if (currentSlaMode !== nextSlaMode) changedTicketFields.push('mode darurat 24/7');
+    if ((ticket!.linkedCommitmentId ?? null) !== (nextLinkedCommitmentId ?? null)) {
+      changedTicketFields.push('tautan komitmen harian');
+    }
+    if (ticket!.ownerNeededType !== nextOwnerNeededType) {
+      changedTicketFields.push('jalur kewenangan');
+    }
+    if ((ticket!.projectCodeReference ?? null) !== (nextProjectCodeReference ?? null)) {
+      changedTicketFields.push('proyek terdaftar');
+    }
+    if ((ticket!.assignedOwnerId ?? null) !== (nextAssignedOwnerId ?? null)) {
+      changedTicketFields.push('penanggung jawab (PIC)');
+    }
+
+    const formatChangedFieldsList = (items: string[]): string => {
+      if (items.length === 0) return '';
+      if (items.length === 1) return items[0];
+      if (items.length === 2) return `${items[0]} dan ${items[1]}`;
+      return `${items.slice(0, -1).join(', ')}, dan ${items[items.length - 1]}`;
+    };
+
+    const updateOpeningLine =
+      changedTicketFields.length > 0
+        ? `${reporterName} memperbarui rincian laporan kendala aktif, yaitu mengubah ${formatChangedFieldsList(changedTicketFields)}.`
+        : `${reporterName} telah memperbarui rincian laporan kendala aktif.`;
 
     const recipients = await this.resolveBlockerStakeholderRecipientIds(
       {
@@ -5187,7 +5225,7 @@ export class BlockerService {
     }
 
     const lines = [
-      `${reporterName} telah memperbarui rincian laporan kendala aktif.`,
+      updateOpeningLine,
       `Judul Kendala: ${inlineTitle}`,
       `Pelapor: ${reporterName}`,
       `Penanggung Jawab (PIC): ${ownerName}`,
