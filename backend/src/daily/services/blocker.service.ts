@@ -4737,13 +4737,22 @@ export class BlockerService {
   }
 
   /**
-   * Mengumpulkan seluruh pemangku kepentingan yang berwenang mengetahui perubahan / penghapusan tiket:
-   * PIC, atasan langsung pelapor, Head/Supervisor/PM divisi pelapor, Head/Supervisor divisi target lintas fungsi,
-   * Pimpinan/Pengarah Proyek terkait, pemberi bantuan sebelumnya, serta penerima notifikasi tiket sebelumnya.
+   * Mengumpulkan penerima notifikasi secara tepat sasaran agar tidak terjadi spam (anti-membludak):
+   * - PIC Utama saat ini (selalu)
+   * - PM Proyek aktif (bila jalur Proyek & PM berbeda dari PIC)
+   * - Atasan yang pernah menerima eskalasi (CRITICAL / auto-eskalasi SLA), serta atasan 1 jenjang di atas PIC bila tiket CRITICAL
+   * - Rekan yang benar-benar sudah memberi bantuan (PEER_SUPPORT), khusus saat isi masalah berubah atau tiket dihapus
+   * - Rekan yang diundang bantu (HELP_INVITED), HANYA saat tiket dihapus (bukan pada setiap edit pelapor)
    */
   private async resolveBlockerStakeholderRecipientIds(
     ticket: any,
     excludeUserId: string,
+    options?: {
+      event?: 'UPDATED' | 'DELETED' | 'SLA_MODE_CHANGED';
+      includePeerSupporters?: boolean;
+      includeInvitedHelpers?: boolean;
+      includeReporter?: boolean;
+    },
   ): Promise<string[]> {
     const recipients = new Set<string>();
     const addRecipient = (id?: string | null) => {
@@ -4752,106 +4761,27 @@ export class BlockerService {
       }
     };
 
+    const includePeerSupporters = options?.includePeerSupporters ?? true;
+    const includeInvitedHelpers = options?.includeInvitedHelpers ?? false;
+    const includeReporter = options?.includeReporter ?? false;
+    const isCriticalOrEscalated =
+      ticket?.severity === 'CRITICAL' || Number(ticket?.autoEscalationLevel || 0) > 0;
+
+    // 1. PIC utama saat ini (dan pelapor khusus untuk aksi non-pelapor seperti ubah mode SLA)
     addRecipient(ticket?.assignedOwnerId);
+    if (includeReporter) {
+      addRecipient(ticket?.raisedByUserId);
+    }
 
     const today = toJakartaDateOnly(this.clockService.now());
 
+    // 2. Untuk tiket jalur Proyek: beri tahu PM Proyek aktif (dan Pengarah Eskalasi hanya jika CRITICAL / sudah dieskalasi / ubah mode SLA)
     try {
-      if (ticket?.raisedByUserId && this.prisma.organizationalAssignment?.findFirst) {
-        const reporterAssign = await this.prisma.organizationalAssignment.findFirst({
-          where: {
-            userId: ticket.raisedByUserId,
-            ...this.activeDateWhere(today),
-          },
-          orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }],
-        });
-        addRecipient(reporterAssign?.directManagerId);
-
-        if (reporterAssign?.function && this.prisma.organizationalAssignment?.findMany) {
-          const functionLeaders = await this.prisma.organizationalAssignment.findMany({
-            where: {
-              function: reporterAssign.function,
-              role: {
-                in: [
-                  CanonicalRole.HEAD,
-                  CanonicalRole.SUPERVISOR,
-                  CanonicalRole.PROJECT_MANAGER,
-                ],
-              },
-              ...this.activeDateWhere(today),
-              user: { status: 'ACTIVE' },
-            },
-            select: { userId: true },
-          });
-          for (const row of functionLeaders) {
-            addRecipient(row.userId);
-          }
-        }
-      }
-    } catch {
-      // Abaikan kesalahan lookup hierarki pelapor
-    }
-
-    try {
-      if (ticket?.type && (this.prisma as any).blockerCategoryOwner?.findFirst) {
-        const catOwner = await (this.prisma as any).blockerCategoryOwner.findFirst({
-          where: {
-            blockerType: ticket.type as BlockerType,
-            ...this.activeDateWhere(today),
-          },
-          orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }],
-          select: { ownerUserId: true },
-        });
-        if (catOwner?.ownerUserId) {
-          addRecipient(catOwner.ownerUserId);
-          if (this.prisma.organizationalAssignment?.findFirst) {
-            const catOwnerAssign = await this.prisma.organizationalAssignment.findFirst({
-              where: {
-                userId: catOwner.ownerUserId,
-                ...this.activeDateWhere(today),
-              },
-              orderBy: [{ effectiveDate: 'desc' }, { createdAt: 'desc' }],
-              select: { directManagerId: true },
-            });
-            addRecipient(catOwnerAssign?.directManagerId);
-          }
-        }
-      }
-    } catch {
-      // Abaikan kesalahan lookup penanggung jawab kategori
-    }
-
-    try {
-      const targetFunctionsToNotify: CanonicalFunction[] = [];
-      const targetDivision = BLOCKER_TYPE_DIVISION_ROUTING[ticket?.type || ''];
-      if (targetDivision) {
-        targetFunctionsToNotify.push(targetDivision.function);
-      }
-      if (ticket?.waitingForFunction) {
-        targetFunctionsToNotify.push(ticket.waitingForFunction as CanonicalFunction);
-      }
-      if (targetFunctionsToNotify.length > 0 && this.prisma.organizationalAssignment?.findMany) {
-        const targetLeaders = await this.prisma.organizationalAssignment.findMany({
-          where: {
-            function: { in: Array.from(new Set(targetFunctionsToNotify)) },
-            role: {
-              in: [CanonicalRole.HEAD, CanonicalRole.SUPERVISOR, CanonicalRole.HRGA],
-            },
-            ...this.activeDateWhere(today),
-            user: { status: 'ACTIVE' },
-          },
-          select: { userId: true },
-        });
-        for (const row of targetLeaders) {
-          addRecipient(row.userId);
-        }
-      }
-    } catch {
-      // Abaikan kesalahan lookup divisi lintas fungsi
-    }
-
-    try {
-      if (ticket?.projectCodeReference && this.prisma.projectAuthorityMapping?.findFirst) {
+      if (
+        ticket?.ownerNeededType === AuthorityContext.PROJECT_AUTHORITY &&
+        ticket?.projectCodeReference &&
+        this.prisma.projectAuthorityMapping?.findFirst
+      ) {
         const mapping = await this.prisma.projectAuthorityMapping.findFirst({
           where: {
             projectCode: ticket.projectCodeReference,
@@ -4860,44 +4790,81 @@ export class BlockerService {
           orderBy: { createdAt: 'desc' },
         });
         addRecipient(mapping?.projectManagerId);
-        addRecipient(mapping?.escalationReviewerId);
+        if (isCriticalOrEscalated || options?.event === 'SLA_MODE_CHANGED') {
+          addRecipient(mapping?.escalationReviewerId);
+        }
       }
     } catch {
       // Abaikan kesalahan lookup pemetaan proyek
     }
 
-    if (Array.isArray(ticket?.supportContributions)) {
-      for (const entry of ticket.supportContributions) {
-        addRecipient(entry?.supporterUserId || entry?.supporter?.id);
+    // 3. Jika tiket CRITICAL, ikutkan atasan 1 jenjang di atas PIC saat ini
+    if (ticket?.severity === 'CRITICAL' && ticket?.assignedOwnerId) {
+      try {
+        const nextEscId = await this.resolveNextEscalationAuthority(
+          ticket.assignedOwnerId,
+          ticket.ownerNeededType || AuthorityContext.ORGANIZATIONAL_AUTHORITY,
+          ticket.projectCodeReference || undefined,
+        );
+        addRecipient(nextEscId);
+      } catch {
+        // Abaikan kesalahan lookup atasan eskalasi kritis
       }
     }
 
-    try {
-      if (ticket?.id && (this.prisma as any).supportContribution?.findMany) {
-        const contribs = await this.prisma.supportContribution.findMany({
-          where: { blockerId: ticket.id },
-          select: { supporterUserId: true },
-        });
-        for (const entry of contribs) {
-          addRecipient(entry.supporterUserId);
-        }
-      }
-    } catch {
-      // Abaikan kesalahan lookup kontributor bantuan
-    }
-
+    // 4. Atasan yang sebelumnya sudah pernah menerima notifikasi eskalasi resmi pada tiket ini
     try {
       if (ticket?.id && (this.prisma as any).notification?.findMany) {
-        const priorNotifs = await this.prisma.notification.findMany({
-          where: { relatedEntityId: ticket.id },
+        const priorEscalations = await this.prisma.notification.findMany({
+          where: {
+            relatedEntityId: ticket.id,
+            triggerType: {
+              in: ['BLOCKER_CRITICAL_ESCALATION', 'BLOCKER_SLA_AUTO_ESCALATED'],
+            },
+          },
           select: { recipientUserId: true },
         });
-        for (const notif of priorNotifs) {
+        for (const notif of priorEscalations || []) {
           addRecipient(notif.recipientUserId);
         }
       }
     } catch {
-      // Abaikan kesalahan lookup penerima notifikasi terdahulu
+      // Abaikan kesalahan lookup penerima eskalasi terdahulu
+    }
+
+    // 5. Kontribusi bantuan nyata (PEER_SUPPORT) & rekan yang diundang bantu (HELP_INVITED — hanya jika diminta)
+    if (includePeerSupporters || includeInvitedHelpers) {
+      const contributionRows: Array<{ supporterUserId?: string | null; supporter?: { id?: string }; actionTaken?: string | null }> = [];
+      if (Array.isArray(ticket?.supportContributions)) {
+        contributionRows.push(...ticket.supportContributions);
+      }
+      try {
+        if (ticket?.id && (this.prisma as any).supportContribution?.findMany) {
+          const dbContribs = await this.prisma.supportContribution.findMany({
+            where: { blockerId: ticket.id },
+            select: { supporterUserId: true, actionTaken: true },
+          });
+          if (Array.isArray(dbContribs)) {
+            contributionRows.push(...dbContribs);
+          }
+        }
+      } catch {
+        // Abaikan kesalahan lookup kontributor bantuan
+      }
+
+      for (const entry of contributionRows) {
+        const entryType = resolveContributionEntryType(entry?.actionTaken);
+        if (entryType === 'HELP_INVITED') {
+          if (includeInvitedHelpers) {
+            const parsedInvite = parseHelpInvitedHeader(entry?.actionTaken);
+            addRecipient(parsedInvite?.userId);
+          }
+          continue;
+        }
+        if (entryType === 'PEER_SUPPORT' && includePeerSupporters) {
+          addRecipient(entry?.supporterUserId || entry?.supporter?.id);
+        }
+      }
     }
 
     return Array.from(recipients);
@@ -5257,48 +5224,38 @@ export class BlockerService {
         ? `${reporterName} memperbarui rincian laporan kendala aktif${changedFieldsClause}.`
         : `${reporterName} telah memperbarui rincian laporan kendala aktif.`;
 
+    const substanceChanged =
+      titleChanged ||
+      descChanged ||
+      expectedHelpChanged ||
+      typeChanged ||
+      impactsChanged ||
+      severityChanged;
+
     const recipients = await this.resolveBlockerStakeholderRecipientIds(
       {
         ...ticket,
         type: dto.type,
+        severity: dto.severity,
         waitingForFunction: nextWaitingForFunction,
         ownerNeededType: nextOwnerNeededType,
         projectCodeReference: nextProjectCodeReference,
         assignedOwnerId: nextAssignedOwnerId,
       },
       actorUserId,
+      {
+        event: 'UPDATED',
+        includePeerSupporters: substanceChanged,
+        includeInvitedHelpers: false,
+      },
     );
     if (
+      picChanged &&
       ticket!.assignedOwnerId &&
       ticket!.assignedOwnerId !== actorUserId &&
       !recipients.includes(ticket!.assignedOwnerId)
     ) {
       recipients.push(ticket!.assignedOwnerId);
-    }
-
-    // Jika proyek berubah dan sebelumnya memiliki proyek terdaftar, libatkan juga PM & Pengarah Eskalasi proyek lama
-    if (
-      projectChanged &&
-      ticket!.projectCodeReference &&
-      this.prisma.projectAuthorityMapping?.findFirst
-    ) {
-      try {
-        const today = toJakartaDateOnly(this.clockService.now());
-        const oldMapping = await this.prisma.projectAuthorityMapping.findFirst({
-          where: {
-            projectCode: ticket!.projectCodeReference,
-            ...this.activeProjectAuthorityWhere(today),
-          },
-          orderBy: { createdAt: 'desc' },
-        });
-        for (const oldProjUserId of [oldMapping?.projectManagerId, oldMapping?.escalationReviewerId]) {
-          if (oldProjUserId && oldProjUserId !== actorUserId && !recipients.includes(oldProjUserId)) {
-            recipients.push(oldProjUserId);
-          }
-        }
-      } catch {
-        // Abaikan bila lookup pemetaan proyek lama gagal
-      }
     }
 
     // Jika tingkat keparahan baru dinaikkan menjadi CRITICAL, cari atasan 1 jenjang di atas PIC baru
@@ -5470,6 +5427,11 @@ export class BlockerService {
     const recipients = await this.resolveBlockerStakeholderRecipientIds(
       ticket,
       actorUserId,
+      {
+        event: 'DELETED',
+        includePeerSupporters: true,
+        includeInvitedHelpers: true,
+      },
     );
 
     // Kumpulkan tiket lain yang terhubung lewat Keterkaitan Kendala sebelum tiket dihapus
@@ -5791,7 +5753,12 @@ export class BlockerService {
     );
 
     const parsed = parseBlockerDescription(ticket.description);
-    const recipients = await this.resolveBlockerStakeholderRecipientIds(ticket, actorUserId);
+    const recipients = await this.resolveBlockerStakeholderRecipientIds(ticket, actorUserId, {
+      event: 'SLA_MODE_CHANGED',
+      includePeerSupporters: false,
+      includeInvitedHelpers: false,
+      includeReporter: true,
+    });
     await this.notifyBlockerRecipients(recipients, actorUserId, {
       triggerType: 'BLOCKER_SLA_MODE_CHANGED',
       title: formatBlockerNotificationTitle(`Mode Waktu SLA Diubah (${modeLabel})`, parsed.title),

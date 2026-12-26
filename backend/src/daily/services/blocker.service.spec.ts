@@ -1413,8 +1413,9 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
         (c: any) => c[0].data.recipientUserId,
       );
       expect(notifRecipients).toEqual(
-        expect.arrayContaining(['owner-1', 'head-1', 'lead-1', 'supporter-1']),
+        expect.arrayContaining(['owner-1', 'head-1', 'supporter-1']),
       );
+      expect(notifRecipients).not.toContain('lead-1');
       expect(mockPrisma.notification.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -1485,8 +1486,9 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
         (c: any) => c[0].data.recipientUserId,
       );
       expect(notifRecipients).toEqual(
-        expect.arrayContaining(['owner-1', 'lead-2', 'supporter-1', 'pm-1']),
+        expect.arrayContaining(['owner-1', 'supporter-1', 'pm-1']),
       );
+      expect(notifRecipients).not.toContain('lead-2');
       expect(mockPrisma.notification.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -2874,7 +2876,7 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
       ).rejects.toMatchObject({ status: 400 });
     });
 
-    it('menyesuaikan judul, kalimat pembuka, dan rincian perubahan notifikasi edit tiket untuk PIC baru, PIC lama, dan pengarah proyek baru', async () => {
+    it('menyesuaikan notifikasi edit tiket per peran (PIC baru & PIC lama) dan mencegah spam ke rekan diundang bantu maupun pengarah eskalasi non-CRITICAL', async () => {
       mockPrisma.auditLog = { create: vi.fn() };
       mockPrisma.blockerTicket.findUnique.mockResolvedValueOnce({
         id: 'blk-edit-role-1',
@@ -2892,7 +2894,16 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
         raisedAt: new Date('2026-12-26T02:00:00.000Z'),
         raisedBy: { id: 'emp-aditya', fullName: 'Aditya Nugroho', email: 'dev.frontend@dutamedia.com' },
         assignedOwner: { id: 'pic-bambang', fullName: 'Bambang Pratama', email: 'lead.tech@dutamedia.com' },
-        supportContributions: [],
+        supportContributions: [
+          {
+            supporterUserId: 'emp-aditya',
+            actionTaken: '[HELP_INVITED:u-siti:Siti Rahma] Diundang membantu oleh Aditya Nugroho',
+          },
+          {
+            supporterUserId: 'peer-supporter-1',
+            actionTaken: 'Mengecek log koneksi Redis staging',
+          },
+        ],
       });
       mockPrisma.projectAuthorityMapping = {
         findFirst: vi.fn().mockResolvedValue({
@@ -2934,9 +2945,9 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
       });
 
       const calls = mockPrisma.notification.create.mock.calls.map((c: any) => c[0].data);
+      const recipients = calls.map((n: any) => n.recipientUserId);
       const newPicNotif = calls.find((n: any) => n.recipientUserId === 'pm-dimas');
       const oldPicNotif = calls.find((n: any) => n.recipientUserId === 'pic-bambang');
-      const escNotif = calls.find((n: any) => n.recipientUserId === 'head-dharma');
 
       expect(newPicNotif).toBeDefined();
       expect(newPicNotif.title).toContain('Penugasan PIC Baru');
@@ -2952,13 +2963,14 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
         'memindahkan Penanggung Jawab (PIC) dari Anda ke Dimas Prakoso',
       );
 
-      expect(escNotif).toBeDefined();
-      expect(escNotif.message).toContain(
-        'yaitu mengubah jalur kewenangan, proyek terdaftar, dan penanggung jawab (PIC)',
-      );
+      // Rekan diundang bantu (u-siti), penolong yang tak terdampak perubahan jalur saja (peer-supporter-1),
+      // dan pengarah eskalasi proyek non-CRITICAL (head-dharma) tidak boleh kena spam edit
+      expect(recipients).not.toContain('u-siti');
+      expect(recipients).not.toContain('peer-supporter-1');
+      expect(recipients).not.toContain('head-dharma');
     });
 
-    it('mengirim notifikasi ke PIC tiket lain yang terhubung lewat Keterkaitan Kendala saat tiket dihapus', async () => {
+    it('mengirim notifikasi ke PIC, rekan diundang bantu, dan PIC tiket terkait saat tiket dihapus', async () => {
       mockPrisma.auditLog = { create: vi.fn() };
       mockPrisma.blockerTicket.findUnique.mockResolvedValueOnce({
         id: 'blk-del-dep',
@@ -2974,7 +2986,12 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
         description: '[Tiket Redis Dihapus] Kendala sudah selesai sendiri.',
         raisedBy: { id: 'emp-aditya', fullName: 'Aditya Nugroho', email: 'dev.frontend@dutamedia.com' },
         assignedOwner: { id: 'pic-bambang', fullName: 'Bambang Pratama', email: 'lead.tech@dutamedia.com' },
-        supportContributions: [],
+        supportContributions: [
+          {
+            supporterUserId: 'emp-aditya',
+            actionTaken: '[HELP_INVITED:u-siti:Siti Rahma] Diundang membantu oleh Aditya Nugroho',
+          },
+        ],
       });
       mockPrisma.blockerDependency = {
         findMany: vi.fn().mockResolvedValue([
@@ -3009,7 +3026,14 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
       });
 
       const calls = mockPrisma.notification.create.mock.calls.map((c: any) => c[0].data);
+      const bambangNotif = calls.find((n: any) => n.recipientUserId === 'pic-bambang');
+      const sitiNotif = calls.find((n: any) => n.recipientUserId === 'u-siti');
       const rezaNotif = calls.find((n: any) => n.recipientUserId === 'pic-reza');
+
+      expect(bambangNotif).toBeDefined();
+      expect(bambangNotif.triggerType).toBe('BLOCKER_DELETED_BY_REPORTER');
+      expect(sitiNotif).toBeDefined();
+      expect(sitiNotif.triggerType).toBe('BLOCKER_DELETED_BY_REPORTER');
       expect(rezaNotif).toBeDefined();
       expect(rezaNotif.triggerType).toBe('BLOCKER_DEPENDENCY_REMOVED');
       expect(rezaNotif.title).toContain('[Tiket Terkait Dihapus] Koneksi WiFi Terputus');
