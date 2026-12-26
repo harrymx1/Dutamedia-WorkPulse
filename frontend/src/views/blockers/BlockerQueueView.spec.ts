@@ -1335,10 +1335,10 @@ describe('BlockerQueueView.vue (WP-EP06 / Prototipe 09 - Antrean Eskalasi Blocke
     // Badge Diminta Membantu muncul pada kartu kiri
     expect(wrapper.find('[data-testid="card-invited-helper-badge"]').text()).toContain('Diminta Membantu');
 
-    // Panel detail menampilkan daftar rekan diundang, tombol Salin Tautan Tiket, dan tombol Undang Rekan Bantu
+    // Panel detail menampilkan daftar rekan diundang, tombol Salin Tautan Tiket, dan tombol Undang Rekan Bantu (masing-masing tepat 1, tidak duplikat)
     expect(wrapper.find('[data-testid="detail-invited-helpers-section"]').text()).toContain('Siti Rahma');
-    expect(wrapper.find('[data-testid="btn-copy-ticket-link"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="btn-invite-helpers"]').exists()).toBe(true);
+    expect(wrapper.findAll('[data-testid="btn-copy-ticket-link"]')).toHaveLength(1);
+    expect(wrapper.findAll('[data-testid="btn-invite-helpers"]')).toHaveLength(1);
 
     // Riwayat HELP_INVITED tidak menampilkan tombol konfirmasi bantuan pelapor
     expect(wrapper.find('[data-testid="support-response-panel-sc-help-1"]').exists()).toBe(false);

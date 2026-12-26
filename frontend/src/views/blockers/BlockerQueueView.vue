@@ -1699,27 +1699,6 @@ onMounted(() => {
                 </button>
 
                 <button
-                  v-if="selectedTicket.viewerCanInviteHelpers"
-                  type="button"
-                  class="btn-action invite-helper"
-                  data-testid="btn-invite-helpers"
-                  @click="openInviteHelpersModal"
-                >
-                  <UserPlus :size="15" />
-                  <span>Undang Rekan Bantu ({{ selectedTicket.invitedHelpers?.length || 0 }}/3)</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="btn-action copy-link"
-                  data-testid="btn-copy-ticket-link"
-                  @click="copySelectedTicketLink(selectedTicket.id)"
-                >
-                  <Link2 :size="15" />
-                  <span>Salin Tautan Tiket</span>
-                </button>
-
-                <button
                   v-if="
                     isSelectedTicketReporter &&
                     isActiveTicket(selectedTicket.status)
