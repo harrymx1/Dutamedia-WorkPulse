@@ -232,7 +232,6 @@ watch([blockerType, authorityContext, projectCode, waitingForFunction], () => {
   }
   if (isSensitiveBlockerType(blockerType.value) && invitedHelperUserIds.value.length > 0) {
     invitedHelperUserIds.value = [];
-    helperSearchQuery.value = '';
   }
   loadRoutingPreview();
 });
@@ -307,7 +306,6 @@ const projectAuthorities = ref<ProjectAuthorityInfo[]>([]);
 // Butir 2.3: Undang Rekan Membantu (maks. 3 orang, khusus kategori Non-Sensitif)
 const MAX_INVITED_HELPERS = 3;
 const invitedHelperUserIds = ref<string[]>([]);
-const helperSearchQuery = ref('');
 
 const invitingTicket = ref<any | null>(null);
 const modalHelperSearchQuery = ref('');
@@ -339,14 +337,11 @@ const effectiveCreatePicId = computed(
 );
 
 const filteredCreateHelperCandidates = computed(() => {
-  const q = helperSearchQuery.value.trim().toLowerCase();
   const excludedPicId = effectiveCreatePicId.value;
   return effectiveHelperCandidates.value.filter((u) => {
     if (excludedPicId && u.id === excludedPicId) return false;
     if (invitedHelperUserIds.value.includes(u.id)) return false;
-    if (!q) return true;
-    const hay = `${u.fullName} ${u.jobTitle || ''} ${u.function || ''} ${u.email || ''}`.toLowerCase();
-    return hay.includes(q);
+    return true;
   });
 });
 
@@ -363,7 +358,6 @@ function addCreateHelper(userId: string) {
   const target = effectiveHelperCandidates.value.find((u) => u.id === userId);
   if (target?.isOnApprovedLeaveToday) return;
   invitedHelperUserIds.value = [...invitedHelperUserIds.value, userId];
-  helperSearchQuery.value = '';
 }
 
 function removeCreateHelper(userId: string) {
@@ -841,7 +835,6 @@ function clearFormFields() {
   projectCode.value = '';
   assignedOwnerId.value = '';
   invitedHelperUserIds.value = [];
-  helperSearchQuery.value = '';
   showDependencySection.value = false;
   initialDependencies.value = [];
   draftDepTargetId.value = '';
@@ -2115,7 +2108,7 @@ onBeforeUnmount(() => {
                 data-testid="create-invite-helpers-section"
               >
                 <div class="label-row">
-                  <label for="inviteHelperSearch">
+                  <label for="inviteHelperSelect">
                     Undang Rekan untuk Membantu <span class="opt">(Opsional — maks. 3 orang)</span>
                   </label>
                   <span
@@ -2149,16 +2142,8 @@ onBeforeUnmount(() => {
                 </div>
 
                 <div v-if="invitedHelperUserIds.length < MAX_INVITED_HELPERS" class="helper-picker-controls">
-                  <input
-                    id="inviteHelperSearch"
-                    v-model="helperSearchQuery"
-                    type="text"
-                    class="helper-search-input"
-                    placeholder="Cari nama atau divisi rekan yang ingin dimintai bantuan..."
-                    data-testid="create-helper-search-input"
-                    @keydown.enter.prevent
-                  />
                   <select
+                    id="inviteHelperSelect"
                     aria-label="Pilih rekan untuk diundang membantu"
                     class="helper-select-input"
                     data-testid="create-helper-select"
@@ -5412,9 +5397,11 @@ textarea:focus {
 }
 
 .helper-picker-controls {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  display: block;
+}
+
+.helper-select-input {
+  width: 100%;
 }
 
 .helper-checklist {
