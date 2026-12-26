@@ -610,6 +610,15 @@ export class BlockerDependencySlaService {
       note: created.note,
     });
 
+    await this.notifyDependencyChanged({
+      action: 'ADDED',
+      actorUserId,
+      sourceTicket,
+      targetTicket,
+      relationType: dto.relationType,
+      note: created.note,
+    });
+
     return created;
   }
 
@@ -688,6 +697,21 @@ export class BlockerDependencySlaService {
       },
     );
 
+    const targetTicket = await this.prisma.blockerTicket.findUnique({
+      where: { id: existing.dependsOnBlockerId },
+    });
+    if (sourceTicket && targetTicket) {
+      await this.notifyDependencyChanged({
+        action: 'UPDATED',
+        actorUserId,
+        sourceTicket,
+        targetTicket,
+        relationType: dto.relationType,
+        previousRelationType: existing.relationType,
+        note: nextNote,
+      });
+    }
+
     return updated;
   }
 
@@ -711,6 +735,10 @@ export class BlockerDependencySlaService {
       await this.assertCanManageDependencies(actorUserId, sourceTicket);
     }
 
+    const targetTicket = await this.prisma.blockerTicket.findUnique({
+      where: { id: existing.dependsOnBlockerId },
+    });
+
     await (this.prisma as any).blockerDependency.delete({ where: { id: dependencyId } });
 
     await this.writeAuditLog(
@@ -725,7 +753,201 @@ export class BlockerDependencySlaService {
       null,
     );
 
+    if (sourceTicket && targetTicket) {
+      await this.notifyDependencyChanged({
+        action: 'REMOVED',
+        actorUserId,
+        sourceTicket,
+        targetTicket,
+        relationType: existing.relationType,
+        note: existing.note || null,
+      });
+    }
+
     return { deleted: true, id: dependencyId };
+  }
+
+  private formatDependencyRelationLabel(relationType?: string | null): string {
+    return relationType === BlockerDependencyType.BLOCKS
+      ? 'Menunggu kendala tersebut selesai dulu'
+      : 'Sekadar berkaitan';
+  }
+
+  private async resolveActorDisplayName(actorUserId: string): Promise<string> {
+    if ((this.prisma as any).user?.findUnique) {
+      try {
+        const actor = await this.prisma.user.findUnique({
+          where: { id: actorUserId },
+          select: { fullName: true },
+        });
+        if (actor?.fullName) return actor.fullName;
+      } catch {
+        // Fallback aman
+      }
+    }
+    return 'Rekan Tim';
+  }
+
+  private async notifyDependencyChanged(params: {
+    action: 'ADDED' | 'UPDATED' | 'REMOVED';
+    actorUserId: string;
+    sourceTicket: Record<string, any>;
+    targetTicket: Record<string, any>;
+    relationType: BlockerDependencyType | string;
+    previousRelationType?: BlockerDependencyType | string | null;
+    note?: string | null;
+  }): Promise<void> {
+    const actorName = await this.resolveActorDisplayName(params.actorUserId);
+    const now = this.clockService.now();
+    const sourceTitle = extractBlockerTitle(
+      params.sourceTicket.description,
+      params.sourceTicket.id,
+    );
+    const targetTitle = extractBlockerTitle(
+      params.targetTicket.description,
+      params.targetTicket.id,
+    );
+    const relLabel = this.formatDependencyRelationLabel(params.relationType);
+    const prevRelLabel = params.previousRelationType
+      ? this.formatDependencyRelationLabel(params.previousRelationType)
+      : null;
+    const cleanNote = params.note?.trim() || null;
+
+    // Penerima tiket sumber: PIC & Pelapor tiket sumber (kecuali pelaku aksi sendiri)
+    const sourceRecipients = Array.from(
+      new Set(
+        [params.sourceTicket.assignedOwnerId, params.sourceTicket.raisedByUserId].filter(
+          (uid): uid is string => Boolean(uid) && uid !== params.actorUserId,
+        ),
+      ),
+    );
+
+    // Penerima tiket tujuan: PIC tiket tujuan (kecuali pelaku aksi sendiri dan yang sudah menerima notifikasi sumber)
+    const targetPicId =
+      params.targetTicket.assignedOwnerId &&
+      params.targetTicket.assignedOwnerId !== params.actorUserId
+        ? String(params.targetTicket.assignedOwnerId)
+        : null;
+
+    if (params.action === 'ADDED') {
+      if (sourceRecipients.length > 0) {
+        const lines = [
+          `${actorName} menambahkan keterkaitan pada tiket kendala.`,
+          `Tiket Utama: ${sourceTitle}`,
+          `Tiket Terkait: ${targetTitle}`,
+          `Jenis Hubungan: ${relLabel}`,
+          ...(cleanNote ? [`Catatan Hubungan: ${cleanNote}`] : []),
+        ];
+        await this.sendNotifications(
+          sourceRecipients,
+          'BLOCKER_DEPENDENCY_ADDED',
+          `[Keterkaitan Kendala Ditambahkan] ${sourceTitle}`,
+          lines.join('\n'),
+          `/blockers?ticketId=${params.sourceTicket.id}`,
+          params.sourceTicket.id,
+          now,
+        );
+      }
+
+      if (targetPicId && !sourceRecipients.includes(targetPicId)) {
+        const isBlocking = params.relationType === BlockerDependencyType.BLOCKS;
+        const targetTitleHeader = isBlocking
+          ? `[Tiket Anda Ditunggu Kendala Lain] ${targetTitle}`
+          : `[Keterkaitan Kendala Ditambahkan] ${targetTitle}`;
+        const lines = isBlocking
+          ? [
+              `${actorName} menautkan tiket kendala lain yang menunggu penyelesaian tiket Anda.`,
+              `Tiket Anda (Prasyarat): ${targetTitle}`,
+              `Tiket yang Menunggu: ${sourceTitle}`,
+              'Jenis Hubungan: Menunggu kendala Anda selesai dulu',
+              ...(cleanNote ? [`Catatan Hubungan: ${cleanNote}`] : []),
+            ]
+          : [
+              `${actorName} menautkan tiket kendala lain yang berkaitan dengan tiket Anda.`,
+              `Tiket Anda: ${targetTitle}`,
+              `Tiket Terkait: ${sourceTitle}`,
+              `Jenis Hubungan: ${relLabel}`,
+              ...(cleanNote ? [`Catatan Hubungan: ${cleanNote}`] : []),
+            ];
+        await this.sendNotifications(
+          [targetPicId],
+          'BLOCKER_DEPENDENCY_ADDED',
+          targetTitleHeader,
+          lines.join('\n'),
+          `/blockers?ticketId=${params.targetTicket.id}`,
+          params.targetTicket.id,
+          now,
+        );
+      }
+      return;
+    }
+
+    if (params.action === 'UPDATED') {
+      const relationSummary =
+        prevRelLabel && prevRelLabel !== relLabel
+          ? `${prevRelLabel} → ${relLabel}`
+          : relLabel;
+      const lines = [
+        `${actorName} memperbarui keterkaitan antar tiket kendala.`,
+        `Tiket Utama: ${sourceTitle}`,
+        `Tiket Terkait: ${targetTitle}`,
+        `Jenis Hubungan: ${relationSummary}`,
+        ...(cleanNote ? [`Catatan Hubungan: ${cleanNote}`] : []),
+      ];
+      if (sourceRecipients.length > 0) {
+        await this.sendNotifications(
+          sourceRecipients,
+          'BLOCKER_DEPENDENCY_UPDATED',
+          `[Keterkaitan Kendala Diperbarui] ${sourceTitle}`,
+          lines.join('\n'),
+          `/blockers?ticketId=${params.sourceTicket.id}`,
+          params.sourceTicket.id,
+          now,
+        );
+      }
+      if (targetPicId && !sourceRecipients.includes(targetPicId)) {
+        await this.sendNotifications(
+          [targetPicId],
+          'BLOCKER_DEPENDENCY_UPDATED',
+          `[Keterkaitan Kendala Diperbarui] ${targetTitle}`,
+          lines.join('\n'),
+          `/blockers?ticketId=${params.targetTicket.id}`,
+          params.targetTicket.id,
+          now,
+        );
+      }
+      return;
+    }
+
+    // REMOVED
+    const removedLines = [
+      `${actorName} melepas keterkaitan antar tiket kendala.`,
+      `Tiket Utama: ${sourceTitle}`,
+      `Tiket Sebelumnya Terkait: ${targetTitle}`,
+      `Jenis Hubungan Sebelumnya: ${relLabel}`,
+    ];
+    if (sourceRecipients.length > 0) {
+      await this.sendNotifications(
+        sourceRecipients,
+        'BLOCKER_DEPENDENCY_REMOVED',
+        `[Keterkaitan Kendala Dilepas] ${sourceTitle}`,
+        removedLines.join('\n'),
+        `/blockers?ticketId=${params.sourceTicket.id}`,
+        params.sourceTicket.id,
+        now,
+      );
+    }
+    if (targetPicId && !sourceRecipients.includes(targetPicId)) {
+      await this.sendNotifications(
+        [targetPicId],
+        'BLOCKER_DEPENDENCY_REMOVED',
+        `[Keterkaitan Kendala Dilepas] ${targetTitle}`,
+        removedLines.join('\n'),
+        `/blockers?ticketId=${params.targetTicket.id}`,
+        params.targetTicket.id,
+        now,
+      );
+    }
   }
 
   private async assertCanManageDependencies(

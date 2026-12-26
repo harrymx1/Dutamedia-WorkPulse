@@ -473,5 +473,106 @@ describe('BlockerDependencySlaService (Gelombang 3 — Dependensi DAG, Pause/Res
         }),
       ).rejects.toThrow(/Pelapor, PIC tiket, atau pengelola berwenang/i);
     });
+
+    it('mengirim notifikasi ke PIC sumber & PIC tiket prasyarat (kecuali pelaku) saat tambah, ubah, dan hapus keterkaitan', async () => {
+      const createdNotifs: any[] = [];
+      const prismaNotif: any = {
+        user: {
+          findUnique: vi.fn().mockResolvedValue({ fullName: 'Aditya Nugroho' }),
+        },
+        blockerTicket: {
+          findUnique: vi.fn().mockImplementation(async ({ where }: any) => {
+            if (where.id === 'blk-src') {
+              return {
+                id: 'blk-src',
+                type: 'TECHNICAL',
+                status: BlockerStatus.OPEN,
+                description: '[Cache Redis Staging Timeout] Detail',
+                raisedByUserId: 'u-aditya',
+                assignedOwnerId: 'u-bambang',
+              };
+            }
+            return {
+              id: 'blk-target',
+              type: 'NETWORK',
+              status: BlockerStatus.OPEN,
+              description: '[WiFi & VPN Lantai 2 Terputus] Detail',
+              raisedByUserId: 'u-aditya',
+              assignedOwnerId: 'u-reza',
+            };
+          }),
+        },
+        blockerDependency: {
+          findFirst: vi.fn().mockResolvedValue(null),
+          findMany: vi.fn().mockResolvedValue([]),
+          findUnique: vi.fn().mockResolvedValue({
+            id: 'dep-99',
+            blockerId: 'blk-src',
+            dependsOnBlockerId: 'blk-target',
+            relationType: 'BLOCKS',
+            note: 'Menunggu jaringan stabil',
+          }),
+          create: vi.fn().mockResolvedValue({
+            id: 'dep-99',
+            blockerId: 'blk-src',
+            dependsOnBlockerId: 'blk-target',
+            relationType: 'BLOCKS',
+            note: 'Menunggu jaringan stabil',
+          }),
+          update: vi.fn().mockResolvedValue({
+            id: 'dep-99',
+            blockerId: 'blk-src',
+            dependsOnBlockerId: 'blk-target',
+            relationType: 'RELATED',
+            note: 'Terkait infrastruktur bersama',
+          }),
+          delete: vi.fn().mockResolvedValue({ id: 'dep-99' }),
+        },
+        auditLog: { create: vi.fn().mockResolvedValue({ id: 'aud-1' }) },
+        notification: {
+          create: vi.fn().mockImplementation(async ({ data }: any) => {
+            createdNotifs.push(data);
+            return { id: `ntf-${createdNotifs.length}`, ...data };
+          }),
+        },
+        organizationalAssignment: {
+          findMany: vi.fn().mockResolvedValue([]),
+        },
+      };
+      const clock = { now: () => new Date('2026-12-26T10:00:00.000Z') } as any;
+      const svc = new BlockerDependencySlaService(prismaNotif, clock);
+
+      // 1. Tambah (BLOCKS) oleh Aditya -> Bambang (PIC sumber) & Reza (PIC prasyarat) dapat notifikasi; Aditya tidak
+      await svc.addDependency('u-aditya', 'blk-src', {
+        dependsOnBlockerId: 'blk-target',
+        relationType: 'BLOCKS' as any,
+        note: 'Menunggu jaringan stabil',
+      });
+      const addedRecipients = createdNotifs
+        .filter((n) => n.triggerType === 'BLOCKER_DEPENDENCY_ADDED')
+        .map((n) => n.recipientUserId);
+      expect(addedRecipients).toEqual(['u-bambang', 'u-reza']);
+      expect(createdNotifs.find((n) => n.recipientUserId === 'u-reza')?.title).toContain(
+        'Tiket Anda Ditunggu Kendala Lain',
+      );
+
+      // 2. Edit (BLOCKS -> RELATED) oleh Aditya -> Bambang & Reza dapat notifikasi BLOCKER_DEPENDENCY_UPDATED
+      await svc.updateDependency('u-aditya', 'blk-src', 'dep-99', {
+        relationType: 'RELATED' as any,
+        note: 'Terkait infrastruktur bersama',
+      });
+      const updatedNotifs = createdNotifs.filter(
+        (n) => n.triggerType === 'BLOCKER_DEPENDENCY_UPDATED',
+      );
+      expect(updatedNotifs.map((n) => n.recipientUserId)).toEqual(['u-bambang', 'u-reza']);
+      expect(updatedNotifs[0].message).toContain('Menunggu kendala tersebut selesai dulu → Sekadar berkaitan');
+
+      // 3. Hapus oleh Aditya -> Bambang & Reza dapat notifikasi BLOCKER_DEPENDENCY_REMOVED
+      await svc.removeDependency('u-aditya', 'blk-src', 'dep-99');
+      const removedNotifs = createdNotifs.filter(
+        (n) => n.triggerType === 'BLOCKER_DEPENDENCY_REMOVED',
+      );
+      expect(removedNotifs.map((n) => n.recipientUserId)).toEqual(['u-bambang', 'u-reza']);
+    });
   });
 });
