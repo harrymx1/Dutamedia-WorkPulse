@@ -138,6 +138,7 @@ const router = useRouter();
 
 // State
 const loading = ref(false);
+const hasLoadedContext = ref(false);
 const submitting = ref(false);
 const workDate = ref('');
 const currentTime = ref('');
@@ -588,6 +589,7 @@ async function loadTodayState() {
     showToast(err.message || 'Gagal memuat status komitmen hari ini.', true);
   } finally {
     loading.value = false;
+    hasLoadedContext.value = true;
   }
 
   if (pendingScrollTarget) {
@@ -1226,16 +1228,17 @@ onUnmounted(() => {
           <div class="context-grid">
             <div class="context-item" data-testid="context-item-ontime">
               <span class="context-label">Batas On-Time</span>
-              <span class="context-value mono wp-datetime">{{ morningOnTimeCutoff }} WIB</span>
+              <span class="context-value mono wp-datetime">{{ hasLoadedContext ? `${morningOnTimeCutoff} WIB` : 'Memuat...' }}</span>
             </div>
             <div class="context-item" data-testid="context-item-cutoff">
               <span class="context-label">Batas Cut-Off</span>
-              <span class="context-value mono wp-datetime">{{ morningLockCutoff }} WIB</span>
+              <span class="context-value mono wp-datetime">{{ hasLoadedContext ? `${morningLockCutoff} WIB` : 'Memuat...' }}</span>
             </div>
             <div class="context-item" data-testid="context-item-time-status">
               <span class="context-label">Status Waktu</span>
               <div class="context-value">
-                <span v-if="activeLeave" class="badge badge-active">CUTI RESMI (TERCATAT)</span>
+                <span v-if="!hasLoadedContext" class="badge badge-neutral">Memuat...</span>
+                <span v-else-if="activeLeave" class="badge badge-active">CUTI RESMI (TERCATAT)</span>
                 <span v-else-if="activeExemption" class="badge badge-active">DISPENSASI RESMI ({{ activeExemption.exemptionCategory.toUpperCase() }})</span>
                 <span v-else-if="hasSubmittedMorning" class="badge badge-active">SUBMITTED (Terkunci)</span>
                 <span v-else-if="isMorningLocked" class="badge badge-danger">LOCKED (Pasca Cut-Off)</span>

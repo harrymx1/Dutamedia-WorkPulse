@@ -131,6 +131,7 @@ interface AdditionalWorkOutcomeItem {
 // State
 const authStore = useAuthStore();
 const loading = ref(false);
+const hasLoadedContext = ref(false);
 const submitting = ref(false);
 const workDate = ref('');
 const currentTime = ref('');
@@ -900,6 +901,7 @@ async function loadTodayState() {
     showToast(err.message || 'Gagal memuat evaluasi EOD.', true);
   } finally {
     loading.value = false;
+    hasLoadedContext.value = true;
   }
 }
 
@@ -1136,16 +1138,17 @@ onMounted(() => {
           <div class="context-grid">
             <div class="context-item" data-testid="context-item-ontime">
               <span class="context-label">Batas On-Time</span>
-              <span class="context-value mono wp-datetime">{{ eodOnTimeCutoff }} WIB</span>
+              <span class="context-value mono wp-datetime">{{ hasLoadedContext ? `${eodOnTimeCutoff} WIB` : 'Memuat...' }}</span>
             </div>
             <div class="context-item" data-testid="context-item-cutoff">
               <span class="context-label">Batas Cut-Off</span>
-              <span class="context-value mono wp-datetime">{{ eodLockCutoff }} WIB</span>
+              <span class="context-value mono wp-datetime">{{ hasLoadedContext ? `${eodLockCutoff} WIB` : 'Memuat...' }}</span>
             </div>
             <div class="context-item" data-testid="context-item-time-status">
               <span class="context-label">Status Waktu</span>
               <div class="context-value">
-                <span v-if="activeLeave" class="badge badge-active">CUTI RESMI (TERCATAT)</span>
+                <span v-if="!hasLoadedContext" class="badge badge-neutral">Memuat...</span>
+                <span v-else-if="activeLeave" class="badge badge-active">CUTI RESMI (TERCATAT)</span>
                 <span v-else-if="activeExemption" class="badge badge-active">DISPENSASI RESMI</span>
                 <span v-else-if="hasSubmittedEod" class="badge badge-active">SUBMITTED (Terkunci)</span>
                 <span v-else-if="isEodLocked" class="badge badge-danger">LOCKED (Pasca {{ eodLockCutoff }} WIB)</span>
