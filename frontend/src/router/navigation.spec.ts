@@ -351,7 +351,7 @@ describe('Navigasi & RBAC frontend (Aturan Poin 1, 2, dan 3)', () => {
     expect(canAccessRoute('/points/team-recap', { role: 'EMPLOYEE', isProjectLead: true })).toBe(true);
   });
 
-  it('Butir 2.2: seluruh peran aktif melihat /blockers tepat 1 kali (tanpa duplikasi) dan hasAssignedBlockers membuka /blockers/aging', () => {
+  it('Butir 2.2: seluruh peran aktif melihat /blockers tepat 1 kali (tanpa duplikasi) dan EMPLOYEE PIC insidental tidak memunculkan /blockers/aging', () => {
     const contexts: UserAccessContext[] = [
       { role: 'EMPLOYEE', hasSubordinates: false, isTemporaryReviewer: false, isProjectLead: false, isCategoryOwner: false, hasAssignedBlockers: false },
       { role: 'EMPLOYEE', hasAssignedBlockers: true },
@@ -374,9 +374,11 @@ describe('Navigasi & RBAC frontend (Aturan Poin 1, 2, dan 3)', () => {
       expect(canAccessRoute('/blockers', ctx)).toBe(true);
     }
 
-    // EMPLOYEE biasa tanpa PIC aktif tidak bisa membuka /blockers/aging, sedangkan yang punya PIC aktif bisa
+    // EMPLOYEE biasa (termasuk yang menerima pengalihan PIC insidental) tidak membuka menu manajerial /blockers/aging
     expect(canAccessRoute('/blockers/aging', { role: 'EMPLOYEE', hasAssignedBlockers: false })).toBe(false);
-    expect(canAccessRoute('/blockers/aging', { role: 'EMPLOYEE', hasAssignedBlockers: true })).toBe(true);
-    expect(flatten({ role: 'EMPLOYEE', hasAssignedBlockers: true })).toContain('/blockers/aging');
+    expect(canAccessRoute('/blockers/aging', { role: 'EMPLOYEE', hasAssignedBlockers: true })).toBe(false);
+    expect(flatten({ role: 'EMPLOYEE', hasAssignedBlockers: true })).not.toContain('/blockers/aging');
+    // Penanggung Jawab Kategori resmi tetap dapat membuka /blockers/aging
+    expect(canAccessRoute('/blockers/aging', { role: 'EMPLOYEE', isCategoryOwner: true })).toBe(true);
   });
 });

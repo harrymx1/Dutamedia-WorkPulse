@@ -166,7 +166,7 @@ const routes: RouteRecordRaw[] = [
     path: '/blockers/aging',
     name: 'blockers-aging',
     component: EscalationAgingView,
-    meta: { requiresAuth: true, roles: ALL_MANAGERIAL, allowProjectLead: true, allowTemporaryReviewer: true, allowCategoryOwner: true, allowAssignedBlockerPic: true },
+    meta: { requiresAuth: true, roles: ALL_MANAGERIAL, allowProjectLead: true, allowTemporaryReviewer: true, allowCategoryOwner: true },
   },
   {
     path: '/coaching',

@@ -150,7 +150,7 @@ export const navGroups: NavGroup[] = [
       { label: 'Antrean Blocker', to: '/blockers', roles: ALL_MANAGERIAL, allowProjectLead: true, allowTemporaryReviewer: true, allowCategoryOwner: true, iconName: 'ShieldAlert' },
       { label: 'Catatan Coaching', to: '/coaching', requiresSubordinates: true, iconName: 'MessagesSquare' },
       { label: 'Radar Risiko Proyek', to: '/projects/risk', roles: ALL_MANAGERIAL, allowProjectLead: true, iconName: 'FolderGit2' },
-      { label: 'Penuaan & Eskalasi', to: '/blockers/aging', roles: ALL_MANAGERIAL, allowProjectLead: true, allowTemporaryReviewer: true, allowCategoryOwner: true, allowAssignedBlockerPic: true, iconName: 'Clock' },
+      { label: 'Penuaan & Eskalasi', to: '/blockers/aging', roles: ALL_MANAGERIAL, allowProjectLead: true, allowTemporaryReviewer: true, allowCategoryOwner: true, iconName: 'Clock' },
       { label: 'Review Koreksi', to: '/corrections/review', roles: HR_APPROVAL_ROLES, allowTemporaryReviewer: true, iconName: 'FileCheck' },
       { label: 'Pemeriksaan Poin Tim', to: '/points/reviews', roles: ['SUPERVISOR', 'HEAD', 'HRGA', 'CEO_MANAGEMENT'], allowTemporaryReviewer: true, allowSubordinates: true, iconName: 'CheckSquare' },
       { label: 'Rekap Poin Tim', to: '/points/team-recap', roles: ALL_MANAGERIAL, allowProjectLead: true, iconName: 'Award' },
