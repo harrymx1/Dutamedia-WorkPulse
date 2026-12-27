@@ -4,6 +4,11 @@ import TopBar from '../../components/TopBar.vue';
 import ToastPopup from '../../components/ToastPopup.vue';
 import { apiClient } from '../../api/client';
 import {
+  formatShortDateTimeWib,
+  formatTimeWib,
+  getTodayIsoWib,
+} from '../../utils/dateTime';
+import {
   AlertCircle,
   Award,
   CalendarDays,
@@ -273,6 +278,18 @@ function formatDateId(dateStr?: string | null): string {
     year: 'numeric',
     timeZone: 'Asia/Jakarta',
   }).format(d);
+}
+
+function formatLedgerTimestamp(workDate?: string | null, createdAt?: string | null): string {
+  const workLabel = formatDateId(workDate);
+  if (!workDate || !createdAt) return workLabel;
+  const createdDate = new Date(createdAt);
+  if (Number.isNaN(createdDate.getTime())) return workLabel;
+  const createdIsoWib = getTodayIsoWib(createdDate);
+  if (createdIsoWib === workDate) {
+    return `${workLabel}, ${formatTimeWib(createdDate)}`;
+  }
+  return `${workLabel} · dicatat ${formatShortDateTimeWib(createdDate)}`;
 }
 
 function getCategoryClass(category: string): string {
@@ -677,7 +694,6 @@ onMounted(() => {
           >
             <div class="tx-main">
               <div class="tx-kicker">
-                <span class="tx-date">{{ formatDateId(tx.workDate) }}</span>
                 <span class="tx-source">{{ SOURCE_LABELS[tx.sourceType] || tx.sourceType }}</span>
                 <span
                   v-if="
@@ -699,6 +715,9 @@ onMounted(() => {
                   data-testid="tx-object-context"
                 >
                   {{ tx.objectContextLabel }}
+                </span>
+                <span class="tx-date wp-datetime" data-testid="tx-timestamp">
+                  {{ formatLedgerTimestamp(tx.workDate, tx.createdAt) }}
                 </span>
               </div>
               <p class="tx-note">{{ tx.reasonNote }}</p>
@@ -1315,8 +1334,8 @@ onMounted(() => {
 
 .tx-date {
   font-size: 12px;
-  font-weight: 700;
-  color: var(--color-text-primary, #0E211B);
+  font-weight: 500;
+  color: var(--color-text-secondary, #5C6E68);
 }
 
 .tx-source {
