@@ -809,8 +809,8 @@ export class DailyService {
 
     const morningOnTimeCutoff = dayContext.effectiveMorningOnTimeCutoff;
     const morningLockCutoff = dayContext.effectiveMorningLockCutoff;
-    const eodLockCutoff = timingConfig.eodLockCutoff || '21:00';
-    const eodOnTimeCutoff = timingConfig.eodOnTimeCutoff || '17:00';
+    const eodLockCutoff = dayContext.effectiveEodLockCutoff;
+    const eodOnTimeCutoff = dayContext.effectiveEodOnTimeCutoff;
 
     const isMorningLocked = currentTimeStr > morningLockCutoff;
     const isEodLocked = currentTimeStr > eodLockCutoff;
@@ -4244,8 +4244,9 @@ export class DailyService {
       });
     }
 
+    const eodDayContext = await this.resolveDayContextForUser(userId, inputWorkDate, timingConfig);
     const eodTiming =
-      currentTimeStr <= (timingConfig.eodOnTimeCutoff || '17:00')
+      currentTimeStr <= eodDayContext.effectiveEodOnTimeCutoff
         ? TimingStatus.ON_TIME
         : TimingStatus.LATE;
 

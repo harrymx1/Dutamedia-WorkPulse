@@ -1794,9 +1794,12 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
         dayCategory: 'HOLIDAY_OPTIONAL_WORK',
         holidayName: 'Hari Raya Natal',
         effectiveMorningLockCutoff: '21:00',
+        effectiveEodOnTimeCutoff: '21:00',
+        effectiveEodLockCutoff: '21:00',
       });
+      expect(optHolidayState.cutoffTimings.eodOnTimeCutoff).toBe('21:00');
 
-      //    - Karyawan OperationsInfrastructure (diwajarkan masuk) -> HOLIDAY_EXPECTED_WORK (12:00 / 12:30 WIB)
+      //    - Karyawan OperationsInfrastructure (diwajarkan masuk) -> HOLIDAY_EXPECTED_WORK (12:00 / 12:30 WIB, EOD 17:00)
       mockPrisma.organizationalAssignment.findFirst.mockResolvedValue({
         role: 'EMPLOYEE',
         function: 'OperationsInfrastructure',
@@ -1807,8 +1810,10 @@ describe('DailyService (WP-EP05 / Daily Accountability Core Logic)', () => {
         holidayName: 'Hari Raya Natal',
         effectiveMorningOnTimeCutoff: '12:00',
         effectiveMorningLockCutoff: '12:30',
+        effectiveEodOnTimeCutoff: '17:00',
       });
       expect(expHolidayState.cutoffTimings.isMorningLocked).toBe(false);
+      expect(expHolidayState.cutoffTimings.eodOnTimeCutoff).toBe('17:00');
     });
   });
 

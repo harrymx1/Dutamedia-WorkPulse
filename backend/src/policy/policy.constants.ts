@@ -18,6 +18,8 @@ export interface CalendarDayContext {
   isOptionalWorkday: boolean;
   effectiveMorningOnTimeCutoff: string;
   effectiveMorningLockCutoff: string;
+  effectiveEodOnTimeCutoff: string;
+  effectiveEodLockCutoff: string;
 }
 
 export const DEFAULT_HOLIDAY_WORK_EXPECTATIONS: HolidayWorkExpectationsConfig = {
@@ -78,6 +80,7 @@ export function resolveCalendarDayContext(params: {
   const hCfg = params.holidayConfig || {};
   const normalOnTime = cfg.morningOnTimeCutoff || '09:00';
   const normalLock = cfg.morningLockCutoff || '09:30';
+  const normalEodOnTime = cfg.eodOnTimeCutoff || '17:00';
   const eodLock = cfg.eodLockCutoff || '21:00';
   const holidayExpectedOnTime =
     hCfg.holidayExpectedMorningOnTimeCutoff || cfg.holidayExpectedMorningOnTimeCutoff || '12:00';
@@ -99,6 +102,8 @@ export function resolveCalendarDayContext(params: {
       isOptionalWorkday: true,
       effectiveMorningOnTimeCutoff: optionalLock,
       effectiveMorningLockCutoff: optionalLock,
+      effectiveEodOnTimeCutoff: eodLock,
+      effectiveEodLockCutoff: eodLock,
     };
   }
 
@@ -129,6 +134,8 @@ export function resolveCalendarDayContext(params: {
         isOptionalWorkday: true,
         effectiveMorningOnTimeCutoff: holidayExpectedOnTime,
         effectiveMorningLockCutoff: holidayExpectedLock,
+        effectiveEodOnTimeCutoff: holidayExpectedLock >= normalEodOnTime ? eodLock : normalEodOnTime,
+        effectiveEodLockCutoff: eodLock,
       };
     }
 
@@ -138,6 +145,8 @@ export function resolveCalendarDayContext(params: {
       isOptionalWorkday: true,
       effectiveMorningOnTimeCutoff: optionalLock,
       effectiveMorningLockCutoff: optionalLock,
+      effectiveEodOnTimeCutoff: eodLock,
+      effectiveEodLockCutoff: eodLock,
     };
   }
 
@@ -148,6 +157,8 @@ export function resolveCalendarDayContext(params: {
     isOptionalWorkday: false,
     effectiveMorningOnTimeCutoff: normalOnTime,
     effectiveMorningLockCutoff: normalLock,
+    effectiveEodOnTimeCutoff: normalEodOnTime,
+    effectiveEodLockCutoff: eodLock,
   };
 }
 
