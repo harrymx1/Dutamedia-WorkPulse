@@ -2,6 +2,7 @@
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
 import AccessLink from '../../components/AccessLink.vue';
+import BackToTopButton from '../../components/BackToTopButton.vue';
 import EvidenceUploader from '../../components/EvidenceUploader.vue';
 import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
 import DivisionWeightExamplesPanel from '../../components/DivisionWeightExamplesPanel.vue';
@@ -1381,6 +1382,8 @@ onMounted(() => {
         </div>
       </section>
     </main>
+
+    <BackToTopButton />
   </div>
 </template>
 

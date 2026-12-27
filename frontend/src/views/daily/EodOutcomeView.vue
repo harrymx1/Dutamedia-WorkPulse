@@ -2,6 +2,7 @@
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
 import AccessLink from '../../components/AccessLink.vue';
+import BackToTopButton from '../../components/BackToTopButton.vue';
 import EvidenceUploader from '../../components/EvidenceUploader.vue';
 import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
 import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
@@ -357,7 +358,6 @@ const showMismatchConfirm = ref(false);
 
 const toastMessage = ref<string | null>(null);
 const errorMessage = ref<string | null>(null);
-const isSubmittedSuccess = ref(false);
 const draftSavedAt = ref<string | null>(null);
 
 function needsContinuation(outcome: CommitmentOutcomeItem['outcome']): boolean {
@@ -879,7 +879,6 @@ async function loadTodayState() {
       }
       dailyRiskExplanation.value = (data.record.orgContextSnapshot as any)?.dailyRiskExplanation || '';
       tomorrowPriority.value = (data.record.orgContextSnapshot as any)?.tomorrowPriority || '';
-      isSubmittedSuccess.value = !!eodSubmittedAt.value;
 
       if (isFormLocked.value) {
         clearLocalDraft(true);
@@ -894,7 +893,6 @@ async function loadTodayState() {
       dailyRiskExplanation.value = '';
       tomorrowPriority.value = '';
       eodSubmittedAt.value = null;
-      isSubmittedSuccess.value = false;
       draftSavedAt.value = null;
     }
   } catch (err: any) {
@@ -1045,8 +1043,12 @@ async function submitEod(bypassMismatchConfirm = false) {
     eodSubmittedAt.value = res.data?.eodSubmittedAt
       ? new Date(res.data.eodSubmittedAt).toISOString()
       : new Date().toISOString();
-    isSubmittedSuccess.value = true;
     await loadTodayState();
+    try {
+      window.scrollTo?.({ top: 0, behavior: 'smooth' });
+    } catch {
+      // Abaikan pada lingkungan tanpa implementasi scrollTo
+    }
   } catch (err: any) {
     errorMessage.value = err.message || 'Gagal mengirim evaluasi EOD.';
   } finally {
@@ -2254,32 +2256,10 @@ onMounted(() => {
           </button>
         </div>
       </div>
-
-      <!-- Success Banner -->
-      <div v-if="isSubmittedSuccess" class="post-submit-panel">
-        <div class="post-submit-header">
-          <CheckCircle2 :size="22" class="text-green" />
-          <div>
-            <h3>Evaluasi EOD Berhasil Disimpan</h3>
-            <p>Hari kerja Anda telah ditutup secara resmi. Terima kasih atas dedikasi dan akuntabilitas Anda hari ini!</p>
-          </div>
-        </div>
-        <div class="submitted-banner-actions">
-          <AccessLink
-            v-if="dayCategory === 'REGULAR_WORKDAY'"
-            to="/daily/overtime"
-            class="btn btn-secondary history-btn"
-            data-testid="btn-eod-success-open-overtime"
-          >
-            <span>Ada lembur malam ini? Buka Laporan Lembur</span>
-          </AccessLink>
-          <AccessLink to="/daily/history" class="btn btn-secondary history-btn">
-            <span>Lihat Ringkasan Riwayat Akuntabilitas &rarr;</span>
-          </AccessLink>
-        </div>
-      </div>
       </template>
     </main>
+
+    <BackToTopButton />
   </div>
 </template>
 
@@ -2957,39 +2937,6 @@ textarea.input-control {
 .text-amber { color: #92400e; }
 .text-red { color: #991b1b; }
 
-.post-submit-panel {
-  background: var(--color-surface);
-  border: 1px solid var(--color-status-green-border);
-  border-radius: var(--radius-md);
-  padding: 20px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-}
-
-.post-submit-panel .btn {
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.post-submit-header {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-}
-
-.post-submit-header h3 {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--color-brand-primary);
-}
-
-.post-submit-header p {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
 .toast-popup {
   position: fixed;
   top: 24px;
@@ -3410,8 +3357,7 @@ textarea.input-control {
     grid-template-columns: 1fr;
   }
 
-  .action-footer,
-  .post-submit-panel {
+  .action-footer {
     flex-direction: column;
     align-items: stretch;
     gap: 12px;
@@ -3420,12 +3366,6 @@ textarea.input-control {
   .footer-btns {
     justify-content: flex-end;
     flex-wrap: wrap;
-  }
-
-  .post-submit-panel .btn {
-    white-space: normal;
-    justify-content: center;
-    text-align: center;
   }
 
   .mismatch-actions {

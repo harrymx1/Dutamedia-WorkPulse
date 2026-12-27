@@ -2,6 +2,7 @@
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
 import AccessLink from '../../components/AccessLink.vue';
+import BackToTopButton from '../../components/BackToTopButton.vue';
 import EvidenceUploader from '../../components/EvidenceUploader.vue';
 import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
 import DivisionWeightExamplesPanel from '../../components/DivisionWeightExamplesPanel.vue';
@@ -278,7 +279,6 @@ function focusWeightExamples(weight: WorkWeightKey) {
 
 const toastMessage = ref<string | null>(null);
 const errorMessage = ref<string | null>(null);
-const isSubmittedSuccess = ref(false);
 
 const hasSubmittedMorning = computed(() => {
   return (
@@ -561,7 +561,6 @@ async function loadTodayState() {
           noBeforeEvidenceDeclared: Boolean(c.noBeforeEvidenceDeclared),
         }));
       }
-      isSubmittedSuccess.value = !!morningSubmittedAt.value && !isMorningReopenedActive.value;
       if (morningSubmittedAt.value) {
         hasOptedInHolidayWork.value = true;
       }
@@ -570,7 +569,6 @@ async function loadTodayState() {
       zeroCommitmentReviewStatus.value = null;
       zeroCommitmentReviewNote.value = null;
       zeroCommitmentReviewedByName.value = null;
-      isSubmittedSuccess.value = false;
       hasOptedInHolidayWork.value = false;
     }
 
@@ -1114,8 +1112,12 @@ async function submitMorningCheckin() {
     morningSubmittedAt.value = res.data?.morningSubmittedAt
       ? new Date(res.data.morningSubmittedAt).toISOString()
       : new Date().toISOString();
-    isSubmittedSuccess.value = true;
     await loadTodayState();
+    try {
+      window.scrollTo?.({ top: 0, behavior: 'smooth' });
+    } catch {
+      // Abaikan pada lingkungan tanpa implementasi scrollTo
+    }
   } catch (err: any) {
     errorMessage.value = err.message || 'Gagal mengirim Morning Commitment.';
     // Jika backend melaporkan sudah disubmit (konflik multi-tab), sinkronkan state agar langsung ke mode terkunci
@@ -2282,28 +2284,9 @@ onUnmounted(() => {
           </div>
         </div>
       </template>
-
-      <!-- Success / Post-Submit Navigation Panel -->
-      <div v-if="hasSubmittedMorning" class="post-submit-panel">
-        <div class="post-submit-header">
-          <CheckCircle2 :size="20" class="text-green" />
-          <div>
-            <h3>Morning Commitment Berhasil Tercatat</h3>
-            <p>Baseline komitmen pagi tersimpan rapi. Anda dapat melanjutkan ke tahapan berikutnya sepanjang hari:</p>
-          </div>
-        </div>
-        <div class="next-grid">
-          <AccessLink to="/daily/additional-work" class="next-card">
-            <h4>Pekerjaan Tambahan (Additional Work)</h4>
-            <p>Catat pekerjaan tak terduga yang muncul di siang hari tanpa mengubah baseline pagi.</p>
-          </AccessLink>
-          <AccessLink to="/daily/eod" class="next-card">
-            <h4>Evaluasi Sore (EOD Outcome)</h4>
-            <p>Isi evaluasi capaian komitmen dan konfirmasi refleksi mandiri di akhir hari kerja.</p>
-          </AccessLink>
-        </div>
-      </div>
     </main>
+
+    <BackToTopButton />
   </div>
 </template>
 
@@ -3445,66 +3428,6 @@ select.input-control {
   font-size: 12px;
 }
 
-/* Post submit panel */
-.post-submit-panel {
-  background: var(--color-surface);
-  border: 1px solid var(--color-status-green-border);
-  border-radius: var(--radius-md);
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.post-submit-header {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.post-submit-header h3 {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--color-brand-primary);
-}
-
-.post-submit-header p {
-  font-size: 13px;
-  color: var(--color-text-secondary);
-}
-
-.next-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-}
-
-.next-card {
-  padding: 14px;
-  background: var(--color-canvas);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-sm);
-  text-decoration: none;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.next-card h4 {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--color-brand-primary);
-}
-
-.next-card p {
-  font-size: 12px;
-  color: var(--color-text-secondary);
-}
-
-.next-card:hover {
-  border-color: var(--color-brand-primary);
-}
-
 /* Badges */
 .badge {
   display: inline-flex;
@@ -3651,10 +3574,6 @@ select.input-control {
   .context-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
-  }
-
-  .next-grid {
-    grid-template-columns: 1fr;
   }
 
   .toast-popup {
