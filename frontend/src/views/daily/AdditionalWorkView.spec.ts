@@ -863,13 +863,16 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
     });
     await new Promise((resolve) => setTimeout(resolve, 30));
 
+    // Saat default NEWLY_ASSIGNED (Penugasan Baru dari Atasan), petunjuk disembunyikan
+    expect(wrapper.find('[data-testid="aw-reason-guidance-hint"]').exists()).toBe(false);
+
+    // Pilih PRIORITY_CHANGE saat kuota 2/2 penuh -> petunjuk tampil dalam kotak kuning & kartu HIGH tetap aktif
+    await wrapper.find('[data-testid="select-reason"]').setValue('PRIORITY_CHANGE');
     expect(wrapper.find('[data-testid="aw-reason-guidance-hint"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="aw-reason-guidance-hint"]').classes()).toContain('emphasized');
     expect(wrapper.find('[data-testid="aw-reason-guidance-hint"]').text()).toContain(
       'Penugasan Baru dari Atasan',
     );
-
-    // Pilih PRIORITY_CHANGE saat kuota 2/2 penuh -> kartu HIGH tetap tidak disabled
-    await wrapper.find('[data-testid="select-reason"]').setValue('PRIORITY_CHANGE');
     expect(wrapper.find('[data-testid="aw-priority-HIGH"] input').attributes('disabled')).toBeUndefined();
     await wrapper.find('[data-testid="aw-priority-HIGH"] input').setValue(true);
 

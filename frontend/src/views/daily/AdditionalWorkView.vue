@@ -928,15 +928,18 @@ onMounted(() => {
                 />
               </div>
             </div>
-            <p
-              v-if="!isEntireFormLocked"
+            <div
+              v-if="!isEntireFormLocked && formReason !== 'NEWLY_ASSIGNED'"
               class="reason-guidance-hint"
               :class="{ emphasized: formReason === 'PRIORITY_CHANGE' }"
               data-testid="aw-reason-guidance-hint"
             >
-              Jika berasal dari arahan atasan, Lead, atau PM, pilih
-              <strong>Penugasan Baru dari Atasan</strong> agar nama pemberi arahan tercatat dan tidak mengurangi batas harian Pekerjaan Tambahan buatan sendiri (maks. 5/hari) maupun batas Prioritas Tinggi pilihan sendiri (maks. {{ maxSelfHighPriority }}/hari).
-            </p>
+              <Info :size="15" class="reason-guidance-icon" />
+              <span>
+                Jika berasal dari arahan atasan, Lead, atau PM, pilih
+                <strong>Penugasan Baru dari Atasan</strong> agar nama pemberi arahan tercatat dan tidak mengurangi batas harian Pekerjaan Tambahan buatan sendiri (maks. 5/hari) maupun batas Prioritas Tinggi pilihan sendiri (maks. {{ maxSelfHighPriority }}/hari).
+              </span>
+            </div>
 
             <div class="form-row context-three-col" data-testid="form-row-context">
               <div class="form-group">
@@ -2333,19 +2336,33 @@ select.input-control {
 }
 
 .reason-guidance-hint {
-  margin: -6px 0 4px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: -2px 0 6px;
+  padding: 8px 11px;
+  border-radius: var(--radius-sm);
+  background: #f4faf7;
+  border: 1px solid #cde6da;
   font-size: 12px;
   line-height: 1.45;
-  color: var(--color-text-secondary);
+  color: #14533c;
+}
+
+.reason-guidance-hint .reason-guidance-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #00674d;
 }
 
 .reason-guidance-hint.emphasized {
-  margin: -2px 0 6px;
   background: #fffbeb;
-  border: 1px solid #fde68a;
+  border-color: #fde68a;
   color: #92400e;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
+}
+
+.reason-guidance-hint.emphasized .reason-guidance-icon {
+  color: #b45309;
 }
 
 .priority-hint-inline.warn {
