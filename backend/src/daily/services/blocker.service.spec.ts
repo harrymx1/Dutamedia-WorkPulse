@@ -2775,6 +2775,7 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
       ]);
       const queueAsNewPic = await service.getBlockerQueue({}, 'emp-helper');
       expect(queueAsNewPic[0].isViewerInvitedHelper).toBe(false);
+      expect(queueAsNewPic[0].invitedHelpers).toEqual([]);
     });
 
     it('updateBlocker mengizinkan ubah komitmen tertaut serta jalur/proyek/PIC khusus saat OPEN dan menolak ubah jalur/PIC saat IN_PROGRESS', async () => {

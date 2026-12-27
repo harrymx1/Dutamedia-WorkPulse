@@ -7,7 +7,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { apiClient } from '../../api/client';
 import { useAuthStore } from '../../stores/auth';
 import { canAccessRoute } from '../../router/navigation';
-import { formatTimeWib, formatShortDateTimeWib } from '../../utils/dateTime';
+import { formatShortDateTimeWib, formatSmartHistoryTimeWib } from '../../utils/dateTime';
 import { isInternStatus } from '../../utils/employmentStatus';
 import {
   BLOCKER_DELETE_REASON_OPTIONS,
@@ -1188,7 +1188,7 @@ function getTicketHistory(ticket: any) {
 }
 
 function formatHistoryTime(dateStr: string): string {
-  return formatTimeWib(dateStr);
+  return formatSmartHistoryTimeWib(dateStr);
 }
 
 function openSupportAcceptForm(supportId: string) {
@@ -2509,7 +2509,7 @@ onBeforeUnmount(() => {
                 <span>Salin Tautan Tiket</span>
               </button>
               <button
-                v-if="getBlockerDependencyCount(b) > 0"
+                v-if="!isActiveBlockerStatus(b.status) && getBlockerDependencyCount(b) > 0"
                 type="button"
                 class="blocker-meta-item dep-count-btn"
                 :class="{ active: Boolean(expandedDepTicketIds[b.id]) }"
@@ -3138,7 +3138,7 @@ onBeforeUnmount(() => {
                 editingTicket.ownerNeededType === 'PROJECT_AUTHORITY'
                   ? `Proyek ${editingTicket.projectCodeReference || '-'}`
                   : 'Struktural'
-              }}) dan Penanggung Jawab (<strong>{{ editingTicket.assignedOwner?.fullName || 'PIC' }}</strong>) dikunci karena tiket sudah mulai ditangani. Untuk memindahkan PIC, gunakan fitur <strong>Alihkan PIC</strong>.
+              }}) dan Penanggung Jawab (<strong>{{ editingTicket.assignedOwner?.fullName || 'PIC' }}</strong>) dikunci karena tiket sudah mulai ditangani. Jika PIC perlu dipindahkan, silakan koordinasikan dengan PIC saat ini atau atasan terkait untuk memindahkannya melalui fitur <strong>Alihkan PIC</strong>.
             </p>
           </div>
 

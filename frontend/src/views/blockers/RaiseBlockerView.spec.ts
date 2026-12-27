@@ -1445,9 +1445,11 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     // Tertutup secara default
     expect(wrapper.find('[data-testid="my-blocker-deps-panel-blk-child-dep"]').exists()).toBe(false);
 
-    // Klik pil "1 Keterkaitan Blocker" -> panel rincian keterkaitan terbuka menampilkan prasyarat
-    const toggleBtn = wrapper.find('[data-testid="toggle-my-deps-blk-child-dep"]');
+    // Tiket aktif hanya memiliki 1 tombol keterkaitan di baris aksi (tanpa duplikasi pil di baris meta)
+    expect(wrapper.find('[data-testid="toggle-my-deps-blk-child-dep"]').exists()).toBe(false);
+    const toggleBtn = wrapper.find('[data-testid="add-my-deps-blk-child-dep"]');
     expect(toggleBtn.exists()).toBe(true);
+    expect(toggleBtn.text()).toContain('Keterkaitan Kendala (1)');
     await toggleBtn.trigger('click');
 
     const depPanel = wrapper.find('[data-testid="my-blocker-deps-panel-blk-child-dep"]');
@@ -1843,6 +1845,9 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     await flushPromises();
     expect(wrapper.find('[data-testid="edit-linked-commitment-select"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="edit-authority-select"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="edit-routing-locked-note"]').text()).toContain(
+      'koordinasikan dengan PIC saat ini atau atasan terkait',
+    );
     expect(wrapper.find('[data-testid="edit-routing-locked-note"]').text()).toContain('Alihkan PIC');
 
     vi.unstubAllGlobals();

@@ -3,6 +3,7 @@ import {
   formatTimeWib,
   formatDateTimeWib,
   formatShortDateTimeWib,
+  formatSmartHistoryTimeWib,
   formatDateWib,
   formatDateRangeWib,
   formatDateSpanWib,
@@ -51,5 +52,16 @@ describe('dateTime.ts (Paket #4 — Penguncian Zona Waktu WIB & Format 24 Jam Se
     expect(formatDateTimeWib('')).toBe('-');
     expect(formatShortDateTimeWib('bukan-tanggal', 'Hari ini')).toBe('Hari ini');
     expect(formatDateWib(undefined, '-')).toBe('-');
+  });
+
+  it('formatSmartHistoryTimeWib menampilkan jam saja untuk hari ini dan menyertakan tanggal untuk hari lain', () => {
+    // Referensi "hari ini": 27 Des 2026 pukul 07:30 WIB (00:30 UTC)
+    const now = new Date('2026-12-27T00:30:00.000Z');
+    // Hari sama (27 Des 2026, 04:53 WIB === 26 Des 21:53 UTC) -> jam saja
+    expect(formatSmartHistoryTimeWib('2026-12-26T21:53:00.000Z', '-', now)).toBe('04:53 WIB');
+    // Beda hari, tahun sama (26 Des 2026, 17:24 WIB === 26 Des 10:24 UTC) -> tanggal + jam
+    expect(formatSmartHistoryTimeWib('2026-12-26T10:24:00.000Z', '-', now)).toBe('26 Des, 17:24 WIB');
+    // Beda tahun (26 Des 2025, 17:24 WIB === 26 Des 2025 10:24 UTC) -> tanggal + tahun + jam
+    expect(formatSmartHistoryTimeWib('2025-12-26T10:24:00.000Z', '-', now)).toBe('26 Des 2025, 17:24 WIB');
   });
 });

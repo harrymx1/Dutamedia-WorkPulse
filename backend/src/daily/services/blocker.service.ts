@@ -2703,7 +2703,10 @@ export class BlockerService {
         );
         const invitedHelpers = isSensitiveBlockerType(ticket.type)
           ? []
-          : this.extractInvitedHelpersFromEntries(historyEntries);
+          : this.extractInvitedHelpersFromEntries(historyEntries, [
+              ticket.assignedOwnerId,
+              ticket.raisedByUserId,
+            ]);
         const isActiveStatus =
           ticket.status === BlockerStatus.OPEN ||
           ticket.status === BlockerStatus.ACKNOWLEDGED ||
@@ -2773,13 +2776,19 @@ export class BlockerService {
     return mapped;
   }
 
-  private extractInvitedHelpersFromEntries(entries: any[]): Array<{
+  private extractInvitedHelpersFromEntries(
+    entries: any[],
+    excludeUserIds?: Array<string | null | undefined>,
+  ): Array<{
     userId: string;
     fullName: string;
     invitedByName: string;
     invitedAt: any;
     note: string | null;
   }> {
+    const excluded = new Set<string>(
+      (excludeUserIds || []).filter((id): id is string => Boolean(id)),
+    );
     const seen = new Set<string>();
     const result: Array<{
       userId: string;
@@ -2790,7 +2799,7 @@ export class BlockerService {
     }> = [];
     for (const entry of entries || []) {
       const parsed = parseHelpInvitedHeader(entry?.actionTaken);
-      if (!parsed || seen.has(parsed.userId)) continue;
+      if (!parsed || excluded.has(parsed.userId) || seen.has(parsed.userId)) continue;
       seen.add(parsed.userId);
       const rawNote = String(entry?.resultNote || '').trim();
       result.push({
@@ -3092,6 +3101,7 @@ export class BlockerService {
 
     const existingInvited = this.extractInvitedHelpersFromEntries(
       Array.isArray(ticket.supportContributions) ? ticket.supportContributions : [],
+      [ticket.assignedOwnerId, ticket.raisedByUserId],
     );
     const existingInvitedIds = new Set<string>(existingInvited.map((h) => h.userId));
 

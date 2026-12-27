@@ -10,7 +10,7 @@ import { ref, computed, onMounted, nextTick, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { apiClient } from '../../api/client';
 import { useAuthStore } from '../../stores/auth';
-import { formatTimeWib, formatDateTimeWib } from '../../utils/dateTime';
+import { formatTimeWib, formatDateTimeWib, formatSmartHistoryTimeWib } from '../../utils/dateTime';
 import {
   BLOCKER_DELETE_REASON_OPTIONS,
   BLOCKER_SEVERITY_OPTIONS,
@@ -2264,7 +2264,7 @@ onMounted(() => {
                           {{ entry.badgeLabel }}
                         </span>
                       </div>
-                      <span class="sup-time wp-datetime">{{ formatTimeWib(entry.createdAt) }}</span>
+                      <span class="sup-time wp-datetime">{{ formatSmartHistoryTimeWib(entry.createdAt) }}</span>
                     </div>
                     <div v-if="entry.primaryLabel" class="sup-action">
                       <strong>{{ entry.primaryLabel }}:</strong> {{ entry.primaryText }}
@@ -2820,7 +2820,7 @@ onMounted(() => {
                 selectedTicket.ownerNeededType === 'PROJECT_AUTHORITY'
                   ? `Proyek ${selectedTicket.projectCodeReference || '-'}`
                   : 'Struktural'
-              }}) dan Penanggung Jawab (<strong>{{ selectedTicket.assignedOwner?.fullName || 'PIC' }}</strong>) dikunci karena tiket sudah mulai ditangani. Untuk memindahkan PIC, gunakan fitur <strong>Alihkan PIC</strong>.
+              }}) dan Penanggung Jawab (<strong>{{ selectedTicket.assignedOwner?.fullName || 'PIC' }}</strong>) dikunci karena tiket sudah mulai ditangani. Jika PIC perlu dipindahkan, silakan koordinasikan dengan PIC saat ini atau atasan terkait untuk memindahkannya melalui fitur <strong>Alihkan PIC</strong>.
             </p>
           </div>
           <div v-if="modalError" class="modal-inline-error" role="alert" data-testid="modal-inline-error">

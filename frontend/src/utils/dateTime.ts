@@ -140,6 +140,30 @@ export function formatShortDateTimeWib(value?: string | Date | null, fallback = 
 }
 
 /**
+ * Format waktu riwayat pintar (terkunci ke WIB):
+ * - Jika tanggal WIB sama dengan hari ini: jam saja ("04:53 WIB")
+ * - Jika bukan hari ini (tahun sama): tanggal pendek + jam ("26 Des, 17:24 WIB")
+ * - Jika berbeda tahun: tanggal lengkap + jam ("26 Des 2025, 17:24 WIB")
+ */
+export function formatSmartHistoryTimeWib(
+  value?: string | Date | null,
+  fallback = '-',
+  now: Date = new Date(),
+): string {
+  const date = parseDateInput(value);
+  if (!date) return fallback;
+  const p = extractWibParts(date);
+  const today = extractWibParts(now);
+  if (p.year === today.year && p.monthIndex === today.monthIndex && p.day === today.day) {
+    return `${p.hour}:${p.minute} WIB`;
+  }
+  if (p.year === today.year) {
+    return `${p.day} ${ID_MONTH_SHORT[p.monthIndex]}, ${p.hour}:${p.minute} WIB`;
+  }
+  return `${p.day} ${ID_MONTH_SHORT[p.monthIndex]} ${p.year}, ${p.hour}:${p.minute} WIB`;
+}
+
+/**
  * Format 4 — Tanggal saja (dikunci ke kalender Asia/Jakarta):
  * Contoh: "18 Nov 2026"
  */
