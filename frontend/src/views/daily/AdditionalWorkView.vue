@@ -934,8 +934,8 @@ onMounted(() => {
               :class="{ emphasized: formReason === 'PRIORITY_CHANGE' }"
               data-testid="aw-reason-guidance-hint"
             >
-              Jika pekerjaan atau pengalihan prioritas berasal dari arahan atasan, Lead, atau PM, pilih
-              <strong>Penugasan Baru dari Atasan</strong> agar tercatat nama pemberi arahan dan tidak memotong kuota mandiri.
+              Jika berasal dari arahan atasan, Lead, atau PM, pilih
+              <strong>Penugasan Baru dari Atasan</strong> agar nama pemberi arahan tercatat dan tidak mengurangi batas harian Pekerjaan Tambahan buatan sendiri (maks. 5/hari) maupun batas Prioritas Tinggi pilihan sendiri (maks. {{ maxSelfHighPriority }}/hari).
             </p>
 
             <div class="form-row context-three-col" data-testid="form-row-context">
@@ -1043,10 +1043,10 @@ onMounted(() => {
                     Terkunci Normal
                   </span>
                   <span v-else-if="isExceedingSelfHighQuota" class="priority-hint-inline warn">
-                    Melebihi kuota mandiri ({{ existingSelfHighUsed }}/{{ maxSelfHighPriority }}) · Masuk sorotan pemeriksaan atasan
+                    Melebihi batas Prioritas Tinggi pilihan sendiri ({{ existingSelfHighUsed }}/{{ maxSelfHighPriority }}) · Masuk sorotan atasan
                   </span>
                   <span v-else class="priority-hint-inline">
-                    Kuota Mandiri: {{ existingSelfHighUsed }}/{{ maxSelfHighPriority }}
+                    Batas Prioritas Tinggi pilihan sendiri: {{ existingSelfHighUsed }}/{{ maxSelfHighPriority }} hari ini
                   </span>
                 </div>
                 <div class="priority-options">
