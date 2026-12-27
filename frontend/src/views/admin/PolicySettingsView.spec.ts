@@ -1269,6 +1269,7 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
     expect(wrapper.find('[data-testid="point-system-guardrails-card"]').text()).toContain('Maks. 5 / hari');
     expect(wrapper.find('[data-testid="link-point-examples"]').attributes('href')).toBe('/point-examples');
     expect(wrapper.text()).toContain('8. Aturan Angka & Mode Sistem Poin Performa');
+    expect(wrapper.find('[data-testid="ps-max-self-high-row"]').text()).toContain('2 tugas / hari');
     expect(wrapper.text()).toContain('Mode: Mode 1 (Persetujuan Atasan)');
     expect(wrapper.text()).toContain('Target: 350/500');
 
@@ -1287,8 +1288,11 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
     expect(wrapper.find('.modal-error-alert').exists()).toBe(true);
     expect(wrapper.find('.modal-error-alert').text()).toContain('Low < Medium < High < Very High');
 
-    // Perbaiki kembali Low = 5, ubah tambahan lembur ke 7, lalu simpan sukses
+    // Perbaiki kembali Low = 5, ubah tambahan lembur ke 7 dan batas Prioritas Tinggi mandiri ke 3, lalu simpan sukses
     await wrapper.find('[data-testid="input-pt-base-low"]').setValue(5);
+    await wrapper.find('[data-testid="input-pt-prio-lm"]').setValue(6);
+    await wrapper.find('[data-testid="input-pt-prio-hv"]').setValue(12);
+    await wrapper.find('[data-testid="input-pt-max-self-high"]').setValue(3);
     await wrapper.find('[data-testid="input-pt-overtime"]').setValue(7);
     await wrapper.find('.modal-form').trigger('submit.prevent');
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -1300,6 +1304,9 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
     const sentBody = JSON.parse(String(postCall?.[1]?.body));
     expect(sentBody.category).toBe('POINT_SYSTEM');
     expect(sentBody.configurationValues.overtimeBonusPoints).toBe(7);
+    expect(sentBody.configurationValues.priorityBonusLowMedium).toBe(6);
+    expect(sentBody.configurationValues.priorityBonusHighVeryHigh).toBe(12);
+    expect(sentBody.configurationValues.maxSelfHighPriorityPerDay).toBe(3);
   });
 });
 

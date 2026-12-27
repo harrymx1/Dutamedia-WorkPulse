@@ -1030,6 +1030,7 @@ async function submitNewVersion() {
       checkIntRange(pt.basePoints.VERY_HIGH, 1, 200, 'Poin Dasar Very High') ||
       checkIntRange(pt.priorityBonusLowMedium, 0, 100, 'Bonus Prioritas Tinggi (Low/Medium)') ||
       checkIntRange(pt.priorityBonusHighVeryHigh, 0, 100, 'Bonus Prioritas Tinggi (High/Very High)') ||
+      checkIntRange(pt.maxSelfHighPriorityPerDay, 1, 10, 'Batas Prioritas Tinggi Mandiri per Hari') ||
       checkIntRange(pt.disciplineOnTimePoints, 0, 20, 'Poin Disiplin Harian') ||
       checkIntRange(pt.overtimeBonusPoints, 0, 50, 'Tambahan Poin Lembur') ||
       checkIntRange(pt.holidayWorkBonusPoints, 0, 50, 'Tambahan Poin Kerja Tanggal Merah') ||
@@ -1086,6 +1087,7 @@ async function submitNewVersion() {
       targetPointsLeadManagement: Number(pt.targetPointsLeadManagement),
       priorityBonusLowMedium: Number(pt.priorityBonusLowMedium),
       priorityBonusHighVeryHigh: Number(pt.priorityBonusHighVeryHigh),
+      maxSelfHighPriorityPerDay: Number(pt.maxSelfHighPriorityPerDay),
       disciplineOnTimePoints: Number(pt.disciplineOnTimePoints),
       overtimeBonusPoints: Number(pt.overtimeBonusPoints),
       holidayWorkBonusPoints: Number(pt.holidayWorkBonusPoints),
@@ -1407,7 +1409,7 @@ function formatAuditChanges(log: AuditLogItem): string {
         ? 'Mode 2 (Rekomendasi Layanan AI)'
         : 'Mode 1 (Persetujuan Atasan)';
     const bp = after.basePoints || { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 };
-    return `Mode: ${modeTxt} · Target: ${after.targetPointsJuniorIntern ?? 350}/${after.targetPointsStaffSenior ?? 500} · Bobot: ${bp.LOW}/${bp.MEDIUM}/${bp.HIGH}/${bp.VERY_HIGH} · Lembur +${after.overtimeBonusPoints ?? 5} · Tgl Merah +${after.holidayWorkBonusPoints ?? 5}`;
+    return `Mode: ${modeTxt} · Target: ${after.targetPointsJuniorIntern ?? 350}/${after.targetPointsStaffSenior ?? 500} · Bobot: ${bp.LOW}/${bp.MEDIUM}/${bp.HIGH}/${bp.VERY_HIGH} · Prioritas Tinggi: +${after.priorityBonusLowMedium ?? 5}/+${after.priorityBonusHighVeryHigh ?? 10} (maks. ${after.maxSelfHighPriorityPerDay ?? 2}/hari) · Lembur +${after.overtimeBonusPoints ?? 5} · Tgl Merah +${after.holidayWorkBonusPoints ?? 5}`;
   }
 
   return 'Versi Kebijakan Diterapkan';
@@ -2247,6 +2249,10 @@ onUnmounted(() => {
                   <dt>Prioritas Tinggi (High / Very High)</dt>
                   <dd class="mono positive">+{{ activePointSystem.priorityBonusHighVeryHigh }}</dd>
                 </div>
+                <div class="ps-kv-row" data-testid="ps-max-self-high-row">
+                  <dt>Batas Prioritas Tinggi Mandiri</dt>
+                  <dd class="mono">{{ activePointSystem.maxSelfHighPriorityPerDay ?? 2 }} tugas / hari</dd>
+                </div>
                 <div class="ps-kv-row">
                   <dt>Lembur / Kerja Tanggal Merah</dt>
                   <dd class="mono positive">+{{ activePointSystem.overtimeBonusPoints }} / +{{ activePointSystem.holidayWorkBonusPoints }}</dd>
@@ -2973,6 +2979,21 @@ onUnmounted(() => {
               <div class="form-group">
                 <label for="input-pt-base-vh">Poin Dasar Very High *</label>
                 <input id="input-pt-base-vh" v-model.number="formPointSystem.basePoints.VERY_HIGH" type="number" min="1" max="200" class="input-control" required />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="input-pt-prio-lm">Bonus Prioritas Tinggi (Low / Med) *</label>
+                <input id="input-pt-prio-lm" v-model.number="formPointSystem.priorityBonusLowMedium" type="number" min="0" max="100" class="input-control" data-testid="input-pt-prio-lm" required />
+              </div>
+              <div class="form-group">
+                <label for="input-pt-prio-hv">Bonus Prioritas Tinggi (High / Very High) *</label>
+                <input id="input-pt-prio-hv" v-model.number="formPointSystem.priorityBonusHighVeryHigh" type="number" min="0" max="100" class="input-control" data-testid="input-pt-prio-hv" required />
+              </div>
+              <div class="form-group">
+                <label for="input-pt-max-self-high">Batas Prioritas Tinggi Mandiri / Hari *</label>
+                <input id="input-pt-max-self-high" v-model.number="formPointSystem.maxSelfHighPriorityPerDay" type="number" min="1" max="10" class="input-control" data-testid="input-pt-max-self-high" required />
               </div>
             </div>
 
