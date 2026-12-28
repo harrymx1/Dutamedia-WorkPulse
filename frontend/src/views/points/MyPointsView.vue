@@ -20,6 +20,7 @@ import {
   Send,
   TrendingDown,
   TrendingUp,
+  UserCheck,
   X,
 } from 'lucide-vue-next';
 
@@ -307,6 +308,113 @@ function getCategoryClass(category: string): string {
   }
 }
 
+interface ActorMetaPart {
+  label: string;
+  name?: string;
+}
+
+function shouldShowObjectContextLabel(tx: PointTransactionItem): boolean {
+  const ctx = (tx.objectContextLabel || '').trim();
+  if (!ctx) return false;
+  if (tx.projectCode && ctx.toLowerCase() === `proyek ${tx.projectCode.trim().toLowerCase()}`) {
+    return false;
+  }
+  return true;
+}
+
+function getLedgerActorParts(tx: PointTransactionItem): ActorMetaPart[] {
+  const actor = (tx.actorName || '').trim();
+  const approver = (tx.approvedByName || '').trim();
+
+  if (tx.sourceType === 'PROJECT_CONTRIBUTION' || tx.sourceType === 'MANUAL_ADJUSTMENT') {
+    if (actor && approver && actor !== approver) {
+      return [
+        { label: 'Diusulkan oleh:', name: actor },
+        { label: 'Disetujui oleh:', name: approver },
+      ];
+    }
+    const person = actor || approver;
+    if (person) {
+      return [{ label: tx.pointsDelta < 0 ? 'Ditetapkan oleh:' : 'Diberikan oleh:', name: person }];
+    }
+    return [{ label: 'Dihitung otomatis oleh sistem' }];
+  }
+
+  if (tx.sourceType === 'CORRECTION_REVERSAL') {
+    if (actor && approver && actor !== approver) {
+      return [
+        { label: 'Dicatat oleh:', name: actor },
+        { label: 'Disetujui oleh:', name: approver },
+      ];
+    }
+    const person = actor || approver;
+    return person ? [{ label: 'Dicatat oleh:', name: person }] : [{ label: 'Dihitung otomatis oleh sistem' }];
+  }
+
+  if (
+    tx.sourceType === 'OUTPUT_BASE' ||
+    tx.sourceType === 'OUTPUT_PARTIAL' ||
+    tx.sourceType === 'PRIORITY_BONUS' ||
+    tx.sourceType === 'OVERTIME_BONUS' ||
+    tx.sourceType === 'HOLIDAY_WORK_BONUS'
+  ) {
+    if (tx.status === 'PENDING_MANAGER_REVIEW') {
+      return [];
+    }
+    if (approver) {
+      if (tx.status === 'REJECTED') {
+        return [{ label: 'Ditolak oleh:', name: approver }];
+      }
+      if (tx.status === 'REVERSED') {
+        return [{ label: 'Disesuaikan oleh:', name: approver }];
+      }
+      return [{ label: 'Disetujui oleh:', name: approver }];
+    }
+    return [{ label: 'Dihitung otomatis oleh sistem' }];
+  }
+
+  if (
+    tx.sourceType === 'BLOCKER_PIC' ||
+    tx.sourceType === 'BLOCKER_FAST_BONUS' ||
+    tx.sourceType === 'BLOCKER_SUPPORT'
+  ) {
+    if (actor) {
+      return [{ label: 'Dikonfirmasi oleh:', name: actor }];
+    }
+    return [{ label: 'Dihitung otomatis oleh sistem' }];
+  }
+
+  if (tx.sourceType.startsWith('PENALTY_')) {
+    if (tx.status === 'PENDING_DIRECTOR_APPROVAL') {
+      return actor
+        ? [{ label: 'Diusulkan oleh:', name: actor }, { label: 'Menunggu keputusan Direktur' }]
+        : [{ label: 'Menunggu keputusan Direktur' }];
+    }
+    if (actor && approver && actor !== approver) {
+      return [
+        { label: 'Diusulkan oleh:', name: actor },
+        { label: 'Ditetapkan oleh:', name: approver },
+      ];
+    }
+    const person = approver || actor;
+    return person
+      ? [{ label: 'Ditetapkan oleh:', name: person }]
+      : [{ label: 'Dihitung otomatis oleh sistem' }];
+  }
+
+  if (approver) {
+    return [{ label: 'Disetujui oleh:', name: approver }];
+  }
+  if (actor) {
+    return [{ label: 'Dicatat oleh:', name: actor }];
+  }
+  return [{ label: 'Dihitung otomatis oleh sistem' }];
+}
+
+function hasHumanLedgerActor(tx: PointTransactionItem): boolean {
+  return getLedgerActorParts(tx).some((p) => Boolean(p.name));
+}
+
 const filteredTransactions = computed(() => {
   const list = report.value.transactions || [];
   if (txFilter.value === 'POSITIVE') {
@@ -554,26 +662,18 @@ onMounted(() => {
         </div>
       </section>
 
-      <!-- KOTAK MENUNGGU PERSETUJUAN ATASAN (Keputusan #6) -->
+      <!-- KOTAK MENUNGGU PEMERIKSAAN ATASAN (khusus hasil kerja/klaim milik karyawan sendiri) -->
       <section
-        v-if="
-          report.pendingApproval.pendingManagerCount > 0 ||
-          report.pendingApproval.pendingDirectorCount > 0
-        "
+        v-if="report.pendingApproval.pendingManagerCount > 0"
         class="pending-banner"
         data-testid="pending-approval-banner"
       >
         <Clock :size="18" class="text-amber" />
         <div>
-          <div class="pb-title">Menunggu Persetujuan Atasan</div>
+          <div class="pb-title">Menunggu Pemeriksaan Atasan</div>
           <div class="pb-desc">
-            <template v-if="report.pendingApproval.pendingManagerCount > 0">
-              Terdapat <strong>{{ report.pendingApproval.pendingManagerCount }}</strong> catatan hasil kerja/klaim waktu dengan potensi
-              <strong>+{{ report.pendingApproval.pendingManagerPotentialPoints }} poin</strong> yang sedang menunggu pemeriksaan atasan Anda.
-            </template>
-            <template v-if="report.pendingApproval.pendingDirectorCount > 0">
-              ({{ report.pendingApproval.pendingDirectorCount }} catatan menunggu keputusan Direktur.)
-            </template>
+            Terdapat <strong>{{ report.pendingApproval.pendingManagerCount }}</strong> catatan hasil kerja/klaim waktu dengan potensi
+            <strong>+{{ report.pendingApproval.pendingManagerPotentialPoints }} poin</strong> yang sedang menunggu pemeriksaan atasan Anda. Poin akan otomatis masuk ke total skor setelah disetujui.
           </div>
         </div>
       </section>
@@ -710,7 +810,7 @@ onMounted(() => {
                 </span>
                 <span v-if="tx.projectCode" class="pill neutral">Proyek {{ tx.projectCode }}</span>
                 <span
-                  v-if="tx.objectContextLabel"
+                  v-if="shouldShowObjectContextLabel(tx)"
                   class="pill neutral"
                   data-testid="tx-object-context"
                 >
@@ -721,6 +821,22 @@ onMounted(() => {
                 </span>
               </div>
               <p class="tx-note">{{ tx.reasonNote }}</p>
+              <div
+                v-if="getLedgerActorParts(tx).length > 0"
+                class="tx-actor-meta"
+                :data-testid="`tx-actor-${tx.id}`"
+              >
+                <UserCheck v-if="hasHumanLedgerActor(tx)" :size="12" class="tx-actor-icon" />
+                <span
+                  v-for="(part, pIdx) in getLedgerActorParts(tx)"
+                  :key="pIdx"
+                  class="tx-actor-part"
+                >
+                  <span v-if="pIdx > 0" class="tx-actor-sep">·</span>
+                  <span>{{ part.label }}</span>
+                  <strong v-if="part.name" class="tx-actor-name">{{ part.name }}</strong>
+                </span>
+              </div>
 
               <!-- Info klarifikasi bila ada -->
               <div v-if="tx.existingDispute" class="tx-dispute-strip">
@@ -1349,6 +1465,38 @@ onMounted(() => {
   font-size: 13.5px;
   color: var(--color-text-primary, #0E211B);
   line-height: 1.45;
+}
+
+.tx-actor-meta {
+  margin-top: 6px;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--color-text-secondary, #5C6E68);
+  line-height: 1.4;
+}
+
+.tx-actor-icon {
+  color: var(--color-brand-primary, #00674D);
+  flex-shrink: 0;
+}
+
+.tx-actor-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tx-actor-sep {
+  margin-right: 2px;
+  color: #94a3b8;
+}
+
+.tx-actor-name {
+  font-weight: 600;
+  color: #334155;
 }
 
 .tx-dispute-strip {

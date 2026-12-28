@@ -249,5 +249,58 @@ describe('MyPointsView.vue (Fase 3.5 — Rapor Poin Saya)', () => {
     expect(note.text()).toContain(
       '3 tugas tertahan Blocker (1 hari kerja terdampak) bulan ini (bebas pengurangan keterlambatan selama tertahan Blocker aktif).',
     );
+    expect(wrapper.find('[data-testid="pending-approval-banner"]').exists()).toBe(false);
+  });
+
+  it('tidak menampilkan kotak kuning Menunggu Pemeriksaan Atasan bila pendingManagerCount = 0 walaupun pendingDirectorCount > 0', async () => {
+    apiClientMock.mockResolvedValue({
+      data: {
+        periodMonth: '2026-12',
+        isClosed: false,
+        lockedAt: null,
+        isTrialPeriod: true,
+        disputeWindowWorkdays: 2,
+        summary: {
+          grossPositivePoints: 148,
+          totalPenaltyPoints: 5,
+          penaltyCount: 1,
+          netPoints: 143,
+          monthlyTargetPoints: 550,
+          isExempt: false,
+          achievementPercent: 26,
+          performanceCategory: 'Di Bawah Standar',
+        },
+        targetDetails: {
+          targetTierSummary: 'Staf / Senior / Spesialis',
+          totalCalendarWorkdaysInMonth: 23,
+          holidayCountInMonth: 1,
+          leaveDaysCount: 0,
+          exemptionDaysCount: 0,
+          activeWorkdays: 22,
+        },
+        pendingApproval: {
+          pendingManagerCount: 0,
+          pendingManagerPotentialPoints: 0,
+          pendingDirectorCount: 1,
+        },
+        breakdown: {
+          dailyOutput: 148,
+          overtimeAndHoliday: 0,
+          blockerAndSupport: 0,
+          discipline: 0,
+          manualAndReversal: 0,
+          penalties: -5,
+        },
+        transactions: [],
+        myDisputes: [],
+      },
+    });
+
+    const wrapper = mount(MyPointsView, {
+      global: { stubs: { TopBar: true, ToastPopup: true } },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="pending-approval-banner"]').exists()).toBe(false);
   });
 });

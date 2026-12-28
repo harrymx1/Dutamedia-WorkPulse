@@ -138,7 +138,17 @@ export class MyPointsService {
       penalties: 0,
     };
 
-    const transactions = (entries || []).map((e: any) => {
+    // Usulan pengurangan berat yang belum disetujui Direktur (atau ditolak Direktur) bersifat internal pimpinan
+    // dan tidak ditampilkan di Rapor Poin Saya milik karyawan sampai resmi disahkan Direktur.
+    const visibleEntries = (entries || []).filter((e: any) => {
+      if (e.status === PointLedgerStatus.PENDING_DIRECTOR_APPROVAL) return false;
+      if (e.status === PointLedgerStatus.REJECTED && Number(e.pointsDelta || 0) < 0) {
+        return false;
+      }
+      return true;
+    });
+
+    const transactions = visibleEntries.map((e: any) => {
       const delta = Number(e.pointsDelta || 0);
       const workDateStr = toIsoDate(e.workDate);
 
@@ -180,8 +190,6 @@ export class MyPointsService {
       } else if (e.status === PointLedgerStatus.PENDING_MANAGER_REVIEW) {
         pendingManagerCount += 1;
         if (delta > 0) pendingManagerPotentialPoints += delta;
-      } else if (e.status === PointLedgerStatus.PENDING_DIRECTOR_APPROVAL) {
-        pendingDirectorCount += 1;
       }
 
       const existingDispute = disputeByLedgerId.get(e.id) || null;

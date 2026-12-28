@@ -292,4 +292,56 @@ describe('MyPointsService (Fase 3.5 — Rapor Poin Saya & Klarifikasi/Banding 2 
     expect(txRev?.canDispute).toBe(true);
     expect(txRev?.objectContextLabel).toBe('Koreksi / Pembatalan Catatan Poin');
   });
+
+  it('menyembunyikan usulan pengurangan berat yang masih menunggu atau ditolak Direktur dari Rapor Poin Saya milik karyawan', async () => {
+    prismaMock.pointLedgerEntry.findMany.mockResolvedValue([
+      {
+        id: 'le-dir-pending',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-16'),
+        periodMonth: '2026-12',
+        sourceType: PointSourceType.PENALTY_INTEGRITY,
+        sourceEntityType: 'point_integrity_alerts',
+        sourceEntityId: 'alert-50',
+        pointsDelta: -50,
+        status: PointLedgerStatus.PENDING_DIRECTOR_APPROVAL,
+        reasonCategory: 'HIDDEN_RISK_SEVERE',
+        reasonNote: 'Usulan pengurangan berat -50 menunggu Direktur',
+        createdAt: new Date('2026-12-16T10:00:00.000Z'),
+      },
+      {
+        id: 'le-dir-rejected',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-15'),
+        periodMonth: '2026-12',
+        sourceType: PointSourceType.PENALTY_INTEGRITY,
+        sourceEntityType: 'point_integrity_alerts',
+        sourceEntityId: 'alert-51',
+        pointsDelta: -50,
+        status: PointLedgerStatus.REJECTED,
+        reasonCategory: 'HIDDEN_RISK_SEVERE',
+        reasonNote: 'Usulan pengurangan berat ditolak Direktur',
+        createdAt: new Date('2026-12-15T10:00:00.000Z'),
+      },
+      {
+        id: 'le-ot-rejected',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-17'),
+        periodMonth: '2026-12',
+        sourceType: PointSourceType.OVERTIME_BONUS,
+        sourceEntityType: 'overtime_reports',
+        sourceEntityId: 'ot-1',
+        pointsDelta: 5,
+        status: PointLedgerStatus.REJECTED,
+        reasonCategory: 'OVERTIME_REJECTED',
+        reasonNote: 'Klaim lembur ditolak atasan',
+        createdAt: new Date('2026-12-17T09:00:00.000Z'),
+      },
+    ]);
+
+    const res = await service.getMyPointReport('emp-1', '2026-12');
+    expect(res.pendingApproval.pendingDirectorCount).toBe(0);
+    expect(res.pendingApproval.pendingManagerCount).toBe(0);
+    expect(res.transactions.map((t: any) => t.id)).toEqual(['le-ot-rejected']);
+  });
 });
