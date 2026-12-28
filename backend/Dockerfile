@@ -1,6 +1,6 @@
 # =============================================================================
-# WorkPulse Backend - Production Dockerfile (Multi-Stage Monorepo Build)
-# Jalankan dari root repository: docker build -f backend/Dockerfile -t workpulse-backend .
+# WorkPulse Backend - Production Dockerfile (Multi-Stage Build)
+# Kompatibel dengan Render (Root Directory: backend) & docker-compose.prod.yml
 # Architecture: Node.js 22 LTS Alpine (Slim, Secure, Non-Root)
 # =============================================================================
 
@@ -14,29 +14,28 @@ WORKDIR /app
 # Dependensi build untuk modul native (seperti argon2 pada musl)
 RUN apk add --no-cache python3 make g++
 
-# Salin manifest workspace root & backend agar selalu sinkron dengan package-lock.json root
+# Salin manifest backend (tersinkronisasi penuh dengan backend/package-lock.json)
 COPY package.json package-lock.json ./
-COPY backend/package.json ./backend/package.json
 
-# Pasang seluruh dependensi workspace backend (termasuk devDependencies untuk build & Prisma)
-RUN npm ci --workspace=backend --include-workspace-root=false
+# Pasang seluruh dependensi (termasuk devDependencies untuk build & Prisma)
+RUN npm ci
 
 # Salin skema Prisma & konfigurasi
-COPY backend/prisma ./backend/prisma
-COPY backend/prisma.config.ts ./backend/prisma.config.ts
+COPY prisma ./prisma
+COPY prisma.config.ts ./
 
 # Bangkitkan Prisma Client 7
-RUN npm --workspace=backend run prisma:generate
+RUN npx prisma generate --schema prisma/schema.prisma
 
-# Salin kode sumber backend & konfigurasi TypeScript
-COPY backend/tsconfig.json backend/nest-cli.json ./backend/
-COPY backend/src ./backend/src
+# Salin kode sumber & konfigurasi build
+COPY tsconfig.json nest-cli.json ./
+COPY src ./src
 
-# Kompilasi NestJS TypeScript ke backend/dist
-RUN npm --workspace=backend run build
+# Kompilasi NestJS TypeScript ke dist/
+RUN npm run build
 
 # Bersihkan devDependencies untuk memperkecil ukuran image produksi
-RUN npm prune --omit=dev --workspace=backend
+RUN npm prune --omit=dev
 
 # -----------------------------------------------------------------------------
 # Stage 2: Hardened Production Runtime
@@ -53,18 +52,15 @@ ENV LOCAL_STORAGE_DIR=/app/uploads/workpulse-evidence
 RUN apk add --no-cache dumb-init
 
 # Salin artefak produksi yang dibutuhkan
-COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/package.json ./
 COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/backend/package.json ./backend/package.json
-COPY --from=builder /app/backend/dist ./backend/dist
-COPY --from=builder /app/backend/prisma ./backend/prisma
-COPY --from=builder /app/backend/prisma.config.ts ./backend/prisma.config.ts
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/prisma.config.ts ./
 
 # Siapkan direktori volume penyimpanan lokal & jalankan sebagai user non-root (node)
 RUN mkdir -p /app/uploads/workpulse-evidence && chown -R node:node /app
 USER node
-
-WORKDIR /app/backend
 
 EXPOSE 3000
 
