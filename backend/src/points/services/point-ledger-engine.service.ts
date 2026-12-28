@@ -4,6 +4,7 @@ import {
   BlockerPauseCategory,
   BlockerSeverity,
   BlockerStatus,
+  CanonicalFunction,
   CanonicalRole,
   CommitmentOutcome,
   CommitmentRisk,
@@ -899,6 +900,91 @@ export class PointLedgerEngineService {
     return Array.from(recipients);
   }
 
+  private async resolveIntegrityAlertNotificationRecipients(
+    txOrPrisma: any,
+    subjectUserId: string,
+    workDate: Date,
+    alertType: IntegrityAlertType,
+    detailPayload: Record<string, any>,
+  ): Promise<{ subjectName: string; recipientIds: string[] }> {
+    const recipientSet = new Set<string>();
+    let subjectName = 'Karyawan';
+    let subjectFn: CanonicalFunction | null = null;
+    let subjectRole: CanonicalRole | null = null;
+
+    try {
+      if (txOrPrisma?.organizationalAssignment?.findFirst) {
+        const subjectOrg = await txOrPrisma.organizationalAssignment.findFirst({
+          where: {
+            userId: subjectUserId,
+            effectiveDate: { lte: workDate },
+            OR: [{ endDate: null }, { endDate: { gte: workDate } }],
+          },
+          orderBy: { effectiveDate: 'desc' },
+          select: {
+            function: true,
+            role: true,
+            user: { select: { fullName: true } },
+          },
+        });
+        subjectFn = subjectOrg?.function || null;
+        subjectRole = subjectOrg?.role || null;
+        if (subjectOrg?.user?.fullName) subjectName = subjectOrg.user.fullName;
+      }
+
+      if (subjectFn && subjectRole !== CanonicalRole.HEAD && txOrPrisma?.organizationalAssignment?.findMany) {
+        const heads = await txOrPrisma.organizationalAssignment.findMany({
+          where: {
+            function: subjectFn,
+            role: CanonicalRole.HEAD,
+            effectiveDate: { lte: workDate },
+            OR: [{ endDate: null }, { endDate: { gte: workDate } }],
+            user: { status: UserStatus.ACTIVE },
+          },
+          select: { userId: true },
+        });
+        for (const h of heads || []) {
+          if (h?.userId && h.userId !== subjectUserId) recipientSet.add(h.userId);
+        }
+      }
+
+      if (recipientSet.size === 0) {
+        const fallbackReviewers = await this.resolvePointReviewerUserIds(
+          subjectUserId,
+          workDate,
+          txOrPrisma,
+        );
+        for (const rid of fallbackReviewers || []) {
+          if (rid && rid !== subjectUserId) recipientSet.add(rid);
+        }
+      }
+
+      const shouldNotifyHrga =
+        alertType === IntegrityAlertType.SUPPORT_PAIR_4X ||
+        (alertType === IntegrityAlertType.CANCELLED_AFTER_PARTIAL_3X &&
+          Number(detailPayload?.monthlyOccurrenceCount || 0) >= 3);
+
+      if (shouldNotifyHrga && txOrPrisma?.organizationalAssignment?.findMany) {
+        const hrgas = await txOrPrisma.organizationalAssignment.findMany({
+          where: {
+            role: CanonicalRole.HRGA,
+            effectiveDate: { lte: workDate },
+            OR: [{ endDate: null }, { endDate: { gte: workDate } }],
+            user: { status: UserStatus.ACTIVE },
+          },
+          select: { userId: true },
+        });
+        for (const h of hrgas || []) {
+          if (h?.userId && h.userId !== subjectUserId) recipientSet.add(h.userId);
+        }
+      }
+    } catch {
+      // Jangan menggagalkan pembuatan peringatan bila resolusi penerima mengalami kendala sementara
+    }
+
+    return { subjectName, recipientIds: Array.from(recipientSet) };
+  }
+
   private async createIntegrityAlertIdempotent(
     txOrPrisma: any,
     params: {
@@ -920,7 +1006,7 @@ export class PointLedgerEngineService {
       if (exists) return exists;
     }
     try {
-      return await txOrPrisma.pointIntegrityAlert.create({
+      const created = await txOrPrisma.pointIntegrityAlert.create({
         data: {
           subjectUserId: params.subjectUserId,
           workDate: new Date(params.workDateStr),
@@ -934,6 +1020,44 @@ export class PointLedgerEngineService {
           detailPayload: params.detailPayload,
         },
       });
+
+      // Kirim notifikasi lonceng otomatis ke Head Divisi terkait (dan HRGA untuk kasus berulang lintas tim)
+      if (created?.id && txOrPrisma?.notification?.create) {
+        const workDate = new Date(params.workDateStr);
+        const { subjectName, recipientIds } =
+          await this.resolveIntegrityAlertNotificationRecipients(
+            txOrPrisma,
+            params.subjectUserId,
+            workDate,
+            params.alertType,
+            params.detailPayload || {},
+          );
+        const now = this.clockService.now();
+        const title = `Peringatan & Sorotan Poin: ${subjectName}`.slice(0, 200);
+        const message = `${params.summaryTitle} (Tanggal kerja ${params.workDateStr}). Peringatan ini belum memotong poin; silakan tinjau pada tab Peringatan & Sorotan di Pemeriksaan Poin Tim.`;
+        for (const recipientUserId of recipientIds) {
+          try {
+            await txOrPrisma.notification.create({
+              data: {
+                recipientUserId,
+                triggerType: 'POINT_INTEGRITY_ALERT_CREATED',
+                channel: NotificationChannel.IN_APP_CENTER,
+                title,
+                message,
+                actionUrl: '/points/reviews?tab=alerts',
+                relatedEntityType: 'point_integrity_alerts',
+                relatedEntityId: created.id,
+                status: NotificationStatus.SENT,
+                sentAt: now,
+              },
+            });
+          } catch {
+            // Abaikan kegagalan per penerima agar tidak memblokir penyimpanan Evaluasi Sore
+          }
+        }
+      }
+
+      return created;
     } catch (err: any) {
       if (err?.code === 'P2002') return null;
       throw err;
@@ -1409,11 +1533,17 @@ export class PointLedgerEngineService {
         dailyRecord: { select: { workDate: true, finalDailyStatus: true, orgContextSnapshot: true } },
         blockers: { select: { id: true } },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ dailyRecord: { workDate: 'desc' } }, { createdAt: 'desc' }],
+    });
+
+    const sortedPriorCommitments = [...(priorChainCommitments || [])].sort((a, b) => {
+      const da = a?.dailyRecord?.workDate ? toIsoDate(new Date(a.dailyRecord.workDate)) : '';
+      const db = b?.dailyRecord?.workDate ? toIsoDate(new Date(b.dailyRecord.workDate)) : '';
+      return db.localeCompare(da);
     });
 
     let consecutiveGreenNoBlocker = 0;
-    for (const prev of priorChainCommitments || []) {
+    for (const prev of sortedPriorCommitments) {
       const wasGreen =
         prev.initialRisk === CommitmentRisk.GREEN &&
         (!prev.dailyRecord?.finalDailyStatus ||
@@ -1579,6 +1709,92 @@ export class PointLedgerEngineService {
           threshold: newHighThreshold,
         },
       });
+    }
+
+    // Syarat mingguan ABNORMAL_HEAVY_RATIO: dalam 1 minggu (Senin–Minggu) min. 5 tugas buatan sendiri dengan porsi High+Very High > 60%
+    if ((this.prisma as any).dailyAccountabilityRecord?.findMany) {
+      const baseDt = new Date(`${workDateStr}T12:00:00Z`);
+      const utcDay = baseDt.getUTCDay(); // 0=Minggu, 1=Senin..6=Sabtu
+      const diffToMonday = utcDay === 0 ? -6 : 1 - utcDay;
+      const mondayDt = new Date(baseDt);
+      mondayDt.setUTCDate(baseDt.getUTCDate() + diffToMonday);
+      const sundayDt = new Date(mondayDt);
+      sundayDt.setUTCDate(mondayDt.getUTCDate() + 6);
+      const weekStartStr = toIsoDate(mondayDt);
+      const weekEndStr = toIsoDate(sundayDt);
+
+      const weeklyRecords = await (this.prisma as any).dailyAccountabilityRecord.findMany({
+        where: {
+          userId: record.userId,
+          workDate: { gte: new Date(weekStartStr), lte: new Date(weekEndStr) },
+        },
+        include: {
+          commitments: { select: { outcome: true, weight: true, approvedWeight: true } },
+          additionalWorks: {
+            select: { reason: true, outcome: true, weight: true, approvedWeight: true },
+          },
+        },
+      });
+
+      let weeklyTotalTasks = 0;
+      let weeklyHeavyCount = 0;
+      for (const wr of weeklyRecords || []) {
+        for (const c of wr.commitments || []) {
+          if (
+            c.outcome !== CommitmentOutcome.COMPLETED &&
+            c.outcome !== CommitmentOutcome.PARTIALLY_COMPLETED
+          ) {
+            continue;
+          }
+          weeklyTotalTasks += 1;
+          const w = c.approvedWeight || c.weight || WorkWeight.MEDIUM;
+          if (w === WorkWeight.HIGH || w === WorkWeight.VERY_HIGH) {
+            weeklyHeavyCount += 1;
+          }
+        }
+        for (const aw of wr.additionalWorks || []) {
+          if (
+            aw.outcome !== CommitmentOutcome.COMPLETED &&
+            aw.outcome !== CommitmentOutcome.PARTIALLY_COMPLETED
+          ) {
+            continue;
+          }
+          if (!SELF_CREATED_ADDITIONAL_REASONS.has(String(aw.reason))) continue;
+          weeklyTotalTasks += 1;
+          const w = aw.approvedWeight || aw.weight || WorkWeight.MEDIUM;
+          if (w === WorkWeight.HIGH || w === WorkWeight.VERY_HIGH) {
+            weeklyHeavyCount += 1;
+          }
+        }
+      }
+
+      const minWeeklyTasks = Number(pointCfg.minWeeklyTasksForHeavyRatio ?? 5);
+      const weeklyRatioThreshold = Number(pointCfg.abnormalWeeklyHeavyRatioPercent ?? 60);
+      if (
+        weeklyTotalTasks >= minWeeklyTasks &&
+        weeklyHeavyCount * 100 > weeklyTotalTasks * weeklyRatioThreshold
+      ) {
+        const weeklyHeavyRatioPercent = Math.round((weeklyHeavyCount / weeklyTotalTasks) * 100);
+        await this.createIntegrityAlertIdempotent(this.prisma, {
+          subjectUserId: record.userId,
+          workDateStr,
+          alertType: IntegrityAlertType.ABNORMAL_HEAVY_RATIO,
+          relatedEntityType: 'daily_accountability_records',
+          relatedEntityId: record.id,
+          idempotencyKey: `alert-heavy-ratio-weekly:${record.userId}:${weekStartStr}`,
+          summaryTitle: `Sorotan porsi bobot tinggi mingguan (${weeklyHeavyCount} dari ${weeklyTotalTasks} tugas = ${weeklyHeavyRatioPercent}%)`,
+          detailPayload: {
+            scope: 'WEEKLY',
+            weekStart: weekStartStr,
+            weekEnd: weekEndStr,
+            weeklyTotalTasks,
+            weeklyHeavyCount,
+            weeklyHeavyRatioPercent,
+            minWeeklyTasks,
+            weeklyRatioThreshold,
+          },
+        });
+      }
     }
   }
 

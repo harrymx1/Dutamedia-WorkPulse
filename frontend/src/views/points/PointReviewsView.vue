@@ -507,6 +507,23 @@ function getAlertEvidenceFacts(
       }`,
     });
   }
+  if (
+    typeof p.weeklyHeavyRatioPercent === 'number' &&
+    typeof p.weeklyHeavyCount === 'number' &&
+    typeof p.weeklyTotalTasks === 'number'
+  ) {
+    const thresholdPct = typeof p.weeklyRatioThreshold === 'number' ? p.weeklyRatioThreshold : 60;
+    facts.push({
+      label: 'Porsi bobot High/Very High mingguan',
+      value: `${p.weeklyHeavyCount} dari ${p.weeklyTotalTasks} tugas (${p.weeklyHeavyRatioPercent}% — batas wajar ≤ ${thresholdPct}%)`,
+    });
+    if (typeof p.weekStart === 'string' && typeof p.weekEnd === 'string') {
+      facts.push({
+        label: 'Rentang minggu pengamatan',
+        value: `${formatDateId(p.weekStart)} s.d. ${formatDateId(p.weekEnd)}`,
+      });
+    }
+  }
   if (typeof p.pairCount === 'number' && p.pairCount > 0) {
     const rep = item.resolvedPairUsers?.reporterName;
     const sup = item.resolvedPairUsers?.supporterName;

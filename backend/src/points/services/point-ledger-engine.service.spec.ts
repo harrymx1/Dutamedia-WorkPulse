@@ -1333,5 +1333,121 @@ describe('PointLedgerEngineService (Fase 3.3)', () => {
       });
       expect(prismaMock.pointIntegrityAlert.create).toHaveBeenCalled();
     });
+
+    it('mengirim notifikasi lonceng otomatis ke Head Divisi (dan HRGA pada pola berulang), mengurutkan kronologi HIDDEN_RISK berdasarkan workDate, serta mendeteksi ABNORMAL_HEAVY_RATIO mingguan (>60%, min. 5 tugas)', async () => {
+      prismaMock.organizationalAssignment.findFirst.mockResolvedValue({
+        function: CanonicalFunction.Engineering,
+        role: CanonicalRole.EMPLOYEE,
+        directManagerId: 'head-eng-1',
+        user: { fullName: 'Budi Santoso' },
+      });
+      prismaMock.organizationalAssignment.findMany.mockImplementation(async ({ where }: any) => {
+        if (where?.role === CanonicalRole.HEAD) return [{ userId: 'head-eng-1' }];
+        if (where?.role === CanonicalRole.HRGA) return [{ userId: 'hrga-1' }];
+        return [];
+      });
+
+      // 1. HIDDEN_RISK: hari terbaru sebelum 17 Des (16 Des) berstatus AMBER, sedangkan 14 & 15 Des GREEN ->
+      // walaupun 16 Des diletakkan di akhir array (seolah createdAt berbeda), urutan workDate desc HARUS menghentikan hitungan (0 hari GREEN berturut-turut) -> TIDAK boleh memicu HIDDEN_RISK!
+      prismaMock.commitment.findMany.mockResolvedValueOnce([
+        { initialRisk: CommitmentRisk.GREEN, blockers: [], dailyRecord: { workDate: new Date('2026-12-15'), finalDailyStatus: DailyRiskStatus.GREEN, orgContextSnapshot: {} } },
+        { initialRisk: CommitmentRisk.GREEN, blockers: [], dailyRecord: { workDate: new Date('2026-12-14'), finalDailyStatus: DailyRiskStatus.GREEN, orgContextSnapshot: {} } },
+        { initialRisk: CommitmentRisk.AMBER, blockers: [], dailyRecord: { workDate: new Date('2026-12-16'), finalDailyStatus: DailyRiskStatus.AMBER, orgContextSnapshot: {} } },
+      ]);
+      prismaMock.dailyAccountabilityRecord.findUnique.mockResolvedValueOnce({
+        id: 'rec-chrono-check',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-17'),
+        morningTiming: TimingStatus.ON_TIME,
+        eodSubmittedAt: new Date('2026-12-17T10:00:00.000Z'),
+        finalDailyStatus: DailyRiskStatus.RED,
+        orgContextSnapshot: {},
+        user: { id: 'emp-1', fullName: 'Budi Santoso' },
+        commitments: [
+          {
+            id: 'c-chrono-1',
+            sequenceNo: 1,
+            taskText: 'Integrasi modul pembayaran',
+            weight: WorkWeight.MEDIUM,
+            priorityLevel: TaskPriorityLevel.NORMAL,
+            carryOverDaysCount: 3,
+            chainRootId: 'c-chrono-root',
+            outcome: CommitmentOutcome.NOT_COMPLETED,
+            continuation: ContinuationStatus.CONTINUE,
+            isOvertimeClaim: false,
+            isHolidayWorkClaim: false,
+            blockers: [],
+          },
+        ],
+        additionalWorks: [],
+      });
+      prismaMock.dailyAccountabilityRecord.findMany = vi.fn().mockResolvedValueOnce([]);
+
+      await service.processEodSubmissionPoints('rec-chrono-check');
+      expect(
+        prismaMock._alertStore.some((a: any) => a.alertType === IntegrityAlertType.HIDDEN_RISK),
+      ).toBe(false);
+
+      // 2. ABNORMAL_HEAVY_RATIO mingguan: 4 dari 5 tugas buatan sendiri dalam 1 minggu adalah High/Very High (80% > 60%) -> memicu alert mingguan + mengirim notifikasi ke Head Divisi
+      prismaMock.dailyAccountabilityRecord.findUnique.mockResolvedValueOnce({
+        id: 'rec-weekly-heavy',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-17'),
+        morningTiming: TimingStatus.ON_TIME,
+        eodSubmittedAt: new Date('2026-12-17T10:00:00.000Z'),
+        finalDailyStatus: DailyRiskStatus.GREEN,
+        orgContextSnapshot: {},
+        user: { id: 'emp-1', fullName: 'Budi Santoso' },
+        commitments: [
+          {
+            id: 'c-w-5',
+            sequenceNo: 1,
+            taskText: 'Refactor layanan laporan',
+            weight: WorkWeight.HIGH,
+            priorityLevel: TaskPriorityLevel.NORMAL,
+            carryOverDaysCount: 0,
+            chainRootId: 'c-w-5',
+            outcome: CommitmentOutcome.COMPLETED,
+            continuation: ContinuationStatus.DO_NOT_CONTINUE,
+            isOvertimeClaim: false,
+            isHolidayWorkClaim: false,
+            blockers: [],
+          },
+        ],
+        additionalWorks: [],
+      });
+      prismaMock.dailyAccountabilityRecord.findMany.mockResolvedValueOnce([
+        {
+          commitments: [
+            { outcome: CommitmentOutcome.COMPLETED, weight: WorkWeight.HIGH, approvedWeight: null },
+            { outcome: CommitmentOutcome.COMPLETED, weight: WorkWeight.VERY_HIGH, approvedWeight: null },
+            { outcome: CommitmentOutcome.COMPLETED, weight: WorkWeight.MEDIUM, approvedWeight: null },
+          ],
+          additionalWorks: [
+            { reason: AdditionalWorkReason.PRIORITY_CHANGE, outcome: CommitmentOutcome.COMPLETED, weight: WorkWeight.HIGH, approvedWeight: null },
+            { reason: AdditionalWorkReason.MISSED_IN_PLANNING, outcome: CommitmentOutcome.COMPLETED, weight: WorkWeight.HIGH, approvedWeight: null },
+          ],
+        },
+      ]);
+
+      await service.processEodSubmissionPoints('rec-weekly-heavy');
+      const weeklyAlert = prismaMock._alertStore.find(
+        (a: any) =>
+          a.alertType === IntegrityAlertType.ABNORMAL_HEAVY_RATIO &&
+          a.detailPayload?.scope === 'WEEKLY',
+      );
+      expect(weeklyAlert).toBeDefined();
+      expect(weeklyAlert.detailPayload.weeklyHeavyCount).toBe(4);
+      expect(weeklyAlert.detailPayload.weeklyTotalTasks).toBe(5);
+      expect(weeklyAlert.detailPayload.weeklyHeavyRatioPercent).toBe(80);
+
+      // Pastikan notifikasi lonceng terkirim ke Head Divisi dengan tautan langsung ke tab alerts
+      const alertNotif = prismaMock._notifStore.find(
+        (n: any) => n.triggerType === 'POINT_INTEGRITY_ALERT_CREATED',
+      );
+      expect(alertNotif).toBeDefined();
+      expect(alertNotif.recipientUserId).toBe('head-eng-1');
+      expect(alertNotif.actionUrl).toBe('/points/reviews?tab=alerts');
+    });
   });
 });
