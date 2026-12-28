@@ -693,4 +693,173 @@ describe('PointReviewsView.vue (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
     expect(sent.revisedWeight).toBe('HIGH');
     expect(wrapper.text().toLowerCase()).not.toContain('transaksi');
   });
+
+  it('mengelompokkan 1 karyawan dengan 2 tanggal menjadi 1 baris di kiri + pemilih tanggal di kanan dan menautkan Blocker ke tab baru', async () => {
+    apiClientMock.mockImplementation(async (url: string) => {
+      if (url === '/points/reviews/summary') {
+        return {
+          data: {
+            pendingCardsCount: 2,
+            pendingTasksCount: 2,
+            openAlertsCount: 0,
+            directorPendingCount: 0,
+            openDisputesCount: 0,
+            totalActionableCount: 2,
+            capabilities: {
+              canReviewDaily: true,
+              canViewAlerts: true,
+              canActionAlerts: true,
+              canDecideDirectorQueue: false,
+              canReviewDisputes: true,
+            },
+          },
+        };
+      }
+      if (url.startsWith('/points/reviews/pending')) {
+        return {
+          data: {
+            validationMode: 'MODE_1_MANUAL',
+            cards: [
+              {
+                dailyRecordId: 'rec-24',
+                workDate: '2026-12-24',
+                employee: {
+                  userId: 'u-aditya',
+                  fullName: 'Aditya Nugroho',
+                  jobTitle: 'Frontend Developer',
+                  function: 'Engineering',
+                  divisionLabel: 'Engineering',
+                },
+                pendingWeightCount: 1,
+                pendingTimeClaimCount: 1,
+                hasAnyRecurringOvertimeWarning: false,
+                items: [
+                  {
+                    entityType: 'overtime_reports',
+                    entityId: 'ot-24',
+                    sequenceNo: null,
+                    reportType: 'NEW_OVERTIME_TASK',
+                    taskText: 'Rilis perbaikan antrean notifikasi',
+                    reason: null,
+                    assignedByName: 'Arif Budiman',
+                    outcome: 'COMPLETED',
+                    outcomeReason: null,
+                    isCarryOver: false,
+                    carryOverDaysCount: 0,
+                    weight: 'HIGH',
+                    approvedWeight: null,
+                    weightApprovalStatus: 'PENDING',
+                    weightReviewNote: null,
+                    priorityLevel: 'HIGH',
+                    isOvertimeClaim: true,
+                    overtimeNote: 'Log produksi terverifikasi normal.',
+                    overtimeWorkDate: '2026-12-24',
+                    overtimeApprovalStatus: 'PENDING',
+                    isHolidayWorkClaim: false,
+                    holidayWorkNote: null,
+                    holidayApprovalStatus: null,
+                    timeBonusReviewNote: null,
+                    hasRecurringOvertimeWarning: false,
+                    recurringOvertimeCount: 0,
+                    recurringOvertimeWarningText: null,
+                    linkedBlockerId: '0714d523-63a5-42df-bd46-69cc7b247026',
+                    linkedBlockerCode: '#BLK-0714D5',
+                    blockerPointsAlreadyEarned: 20,
+                    hasLinkedBlocker: true,
+                    projectCode: 'WP-CORE',
+                    estimatedPoints: { base: 0, priority: 10, timeBonus: 5 },
+                    noBeforeEvidenceDeclared: true,
+                    beforeEvidences: [],
+                    afterEvidences: [],
+                  },
+                ],
+              },
+              {
+                dailyRecordId: 'rec-27',
+                workDate: '2026-12-27',
+                employee: {
+                  userId: 'u-aditya',
+                  fullName: 'Aditya Nugroho',
+                  jobTitle: 'Frontend Developer',
+                  function: 'Engineering',
+                  divisionLabel: 'Engineering',
+                },
+                pendingWeightCount: 1,
+                pendingTimeClaimCount: 0,
+                hasAnyRecurringOvertimeWarning: false,
+                items: [
+                  {
+                    entityType: 'additional_works',
+                    entityId: 'aw-27',
+                    sequenceNo: null,
+                    taskText: 'Sesuaikan ekspor laporan klien',
+                    reason: 'PRIORITY_CHANGE',
+                    assignedByName: null,
+                    outcome: 'COMPLETED',
+                    outcomeReason: null,
+                    isCarryOver: false,
+                    carryOverDaysCount: 0,
+                    weight: 'MEDIUM',
+                    approvedWeight: null,
+                    weightApprovalStatus: 'PENDING',
+                    weightReviewNote: null,
+                    priorityLevel: 'HIGH',
+                    exceededSelfHighQuota: true,
+                    highPriorityReason: 'Permintaan demo klien sore ini',
+                    isOvertimeClaim: false,
+                    overtimeNote: null,
+                    overtimeWorkDate: null,
+                    overtimeApprovalStatus: null,
+                    isHolidayWorkClaim: false,
+                    holidayWorkNote: null,
+                    holidayApprovalStatus: null,
+                    timeBonusReviewNote: null,
+                    hasRecurringOvertimeWarning: false,
+                    recurringOvertimeCount: 0,
+                    recurringOvertimeWarningText: null,
+                    linkedBlockerId: null,
+                    linkedBlockerCode: null,
+                    blockerPointsAlreadyEarned: 0,
+                    hasLinkedBlocker: false,
+                    projectCode: 'WP-CORE',
+                    estimatedPoints: { base: 10, priority: 5, timeBonus: 0 },
+                    noBeforeEvidenceDeclared: true,
+                    beforeEvidences: [],
+                    afterEvidences: [],
+                  },
+                ],
+              },
+            ],
+          },
+        };
+      }
+      return { data: {} };
+    });
+
+    const wrapper = mount(PointReviewsView, {
+      global: { stubs: { TopBar: true, ToastPopup: true, EvidenceBeforeAfterCard: true } },
+    });
+    await flushPromises();
+
+    // Panel kiri hanya menampilkan 1 baris unik untuk Aditya (2 Hari)
+    const queueItems = wrapper.findAll('.master-queue-item');
+    expect(queueItems.length).toBe(1);
+    expect(queueItems[0].text()).toContain('Aditya Nugroho');
+    expect(queueItems[0].text()).toContain('2 Hari');
+    expect(queueItems[0].text()).toContain('1 Klaim Lembur');
+    expect(queueItems[0].text()).toContain('Perlu Perhatian');
+
+    // Tautan Blocker terbuka di tab baru
+    const blockerLink = wrapper.find('[data-testid="review-blocker-pill"]');
+    expect(blockerLink.element.tagName).toBe('A');
+    expect(blockerLink.attributes('target')).toBe('_blank');
+    expect(blockerLink.attributes('href')).toBe('/blockers?ticketId=0714d523-63a5-42df-bd46-69cc7b247026');
+
+    // Pemilih tanggal di panel kanan bisa berpindah ke 27 Des & menampilkan ringkasan Perlu Perhatian
+    expect(wrapper.find('[data-testid="employee-date-switcher"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="date-switch-rec-27"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="daily-card-rec-27"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="detail-attention-summary"]').exists()).toBe(true);
+  });
 });

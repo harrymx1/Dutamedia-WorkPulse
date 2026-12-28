@@ -10,6 +10,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Gavel,
   Link2,
   MessageSquareWarning,
@@ -437,6 +438,52 @@ function setDailyViewMode(mode: 'pending' | 'reviewed') {
   void loadActiveTabData();
 }
 
+interface EmployeeReviewGroup {
+  userId: string;
+  employee: DailyReviewCard['employee'];
+  cards: DailyReviewCard[];
+  totalPendingWeightCount: number;
+  totalPendingTimeClaimCount: number;
+  totalOvertimePendingCount: number;
+  totalHolidayPendingCount: number;
+  attentionCount: number;
+}
+
+const groupedDailyEmployees = computed<EmployeeReviewGroup[]>(() => {
+  const map = new Map<string, EmployeeReviewGroup>();
+  for (const card of dailyCards.value) {
+    const uid = card.employee.userId;
+    const overtimeCount = (card.items || []).filter(
+      (i) => i.overtimeApprovalStatus === 'PENDING',
+    ).length;
+    const holidayCount = (card.items || []).filter(
+      (i) => i.holidayApprovalStatus === 'PENDING',
+    ).length;
+    const attCount = getAttentionItems(card).length;
+    const existing = map.get(uid);
+    if (existing) {
+      existing.cards.push(card);
+      existing.totalPendingWeightCount += card.pendingWeightCount;
+      existing.totalPendingTimeClaimCount += card.pendingTimeClaimCount;
+      existing.totalOvertimePendingCount += overtimeCount;
+      existing.totalHolidayPendingCount += holidayCount;
+      existing.attentionCount += attCount;
+    } else {
+      map.set(uid, {
+        userId: uid,
+        employee: card.employee,
+        cards: [card],
+        totalPendingWeightCount: card.pendingWeightCount,
+        totalPendingTimeClaimCount: card.pendingTimeClaimCount,
+        totalOvertimePendingCount: overtimeCount,
+        totalHolidayPendingCount: holidayCount,
+        attentionCount: attCount,
+      });
+    }
+  }
+  return Array.from(map.values());
+});
+
 const selectedDailyCard = computed<DailyReviewCard | null>(() => {
   if (dailyCards.value.length === 0) return null;
   if (selectedDailyRecordId.value) {
@@ -448,8 +495,37 @@ const selectedDailyCard = computed<DailyReviewCard | null>(() => {
   return dailyCards.value[0] || null;
 });
 
+const selectedEmployeeGroup = computed<EmployeeReviewGroup | null>(() => {
+  const current = selectedDailyCard.value;
+  if (!current) return groupedDailyEmployees.value[0] || null;
+  return (
+    groupedDailyEmployees.value.find((g) => g.userId === current.employee.userId) ||
+    groupedDailyEmployees.value[0] ||
+    null
+  );
+});
+
 function selectDailyCard(dailyRecordId: string) {
   selectedDailyRecordId.value = dailyRecordId;
+}
+
+function selectEmployeeGroup(group: EmployeeReviewGroup) {
+  const alreadySelectedInGroup = group.cards.some(
+    (c) => c.dailyRecordId === selectedDailyCard.value?.dailyRecordId,
+  );
+  if (!alreadySelectedInGroup && group.cards[0]) {
+    selectedDailyRecordId.value = group.cards[0].dailyRecordId;
+  }
+}
+
+function formatGroupTimeClaimPillLabel(group: EmployeeReviewGroup): string {
+  if (group.totalOvertimePendingCount > 0 && group.totalHolidayPendingCount === 0) {
+    return `${group.totalOvertimePendingCount} Klaim Lembur`;
+  }
+  if (group.totalHolidayPendingCount > 0 && group.totalOvertimePendingCount === 0) {
+    return `${group.totalHolidayPendingCount} Kerja Tanggal Merah`;
+  }
+  return `${group.totalPendingTimeClaimCount} Lembur/Tanggal Merah`;
 }
 
 function isItemNeedsAttention(item: PendingTaskItem): boolean {
@@ -1406,28 +1482,34 @@ onMounted(async () => {
 
             <div class="master-list-scroll">
               <button
-                v-for="card in dailyCards"
-                :key="card.dailyRecordId"
+                v-for="group in groupedDailyEmployees"
+                :key="group.userId"
                 type="button"
                 class="master-queue-item"
-                :class="{ active: selectedDailyCard?.dailyRecordId === card.dailyRecordId }"
-                :data-testid="`daily-queue-item-${card.dailyRecordId}`"
-                @click="selectDailyCard(card.dailyRecordId)"
+                :class="{ active: selectedEmployeeGroup?.userId === group.userId }"
+                :data-testid="`daily-queue-item-${group.cards[0].dailyRecordId}`"
+                @click="selectEmployeeGroup(group)"
               >
                 <div class="mqi-top">
-                  <strong class="mqi-name">{{ card.employee.fullName }}</strong>
-                  <span class="mqi-date">{{ formatDateId(card.workDate) }}</span>
+                  <strong class="mqi-name">{{ group.employee.fullName }}</strong>
+                  <span class="mqi-date">
+                    {{
+                      group.cards.length > 1
+                        ? `${group.cards.length} Hari`
+                        : formatDateId(group.cards[0].workDate)
+                    }}
+                  </span>
                 </div>
                 <div class="mqi-sub">
-                  {{ card.employee.jobTitle }} · {{ card.employee.divisionLabel }}
+                  {{ group.employee.jobTitle }} · {{ group.employee.divisionLabel }}
                 </div>
                 <div class="mqi-pills">
-                  <span class="pill neutral">{{ card.pendingWeightCount }} Bobot</span>
-                  <span v-if="card.pendingTimeClaimCount > 0" class="pill amber">
-                    {{ formatTimeClaimPillLabel(card) }}
+                  <span class="pill neutral">{{ group.totalPendingWeightCount }} Bobot</span>
+                  <span v-if="group.totalPendingTimeClaimCount > 0" class="pill amber">
+                    {{ formatGroupTimeClaimPillLabel(group) }}
                   </span>
                   <span
-                    v-if="getAttentionItems(card).length > 0"
+                    v-if="group.attentionCount > 0"
                     class="pill red"
                   >
                     Perlu Perhatian
@@ -1443,6 +1525,38 @@ onMounted(async () => {
             class="daily-detail-col"
             :data-testid="`daily-card-${selectedDailyCard.dailyRecordId}`"
           >
+            <!-- Pemilih Tanggal Pengajuan (tampil hanya bila karyawan memiliki > 1 tanggal menunggu) -->
+            <div
+              v-if="selectedEmployeeGroup && selectedEmployeeGroup.cards.length > 1"
+              class="emp-date-switcher"
+              data-testid="employee-date-switcher"
+            >
+              <span class="emp-date-switcher-label">
+                Pilih Tanggal ({{ selectedEmployeeGroup.cards.length }} Hari Menunggu):
+              </span>
+              <div class="emp-date-chips">
+                <button
+                  v-for="dateCard in selectedEmployeeGroup.cards"
+                  :key="dateCard.dailyRecordId"
+                  type="button"
+                  class="emp-date-chip"
+                  :class="{ active: selectedDailyCard.dailyRecordId === dateCard.dailyRecordId }"
+                  :data-testid="`date-switch-${dateCard.dailyRecordId}`"
+                  @click="selectDailyCard(dateCard.dailyRecordId)"
+                >
+                  <span class="edc-date">{{ formatDateId(dateCard.workDate) }}</span>
+                  <span class="edc-meta">
+                    {{ dateCard.pendingWeightCount }} Bobot
+                    <template v-if="dateCard.pendingTimeClaimCount > 0">
+                      · {{ formatTimeClaimPillLabel(dateCard) }}
+                    </template>
+                    <template v-if="getAttentionItems(dateCard).length > 0">
+                      · <strong class="edc-att">Perlu Perhatian</strong>
+                    </template>
+                  </span>
+                </button>
+              </div>
+            </div>
             <div class="detail-emp-header">
               <div class="rc-emp">
                 <div class="rc-emp-name">{{ selectedDailyCard.employee.fullName }}</div>
@@ -1574,8 +1688,21 @@ onMounted(async () => {
                       <span v-if="item.projectCode" class="pill neutral">
                         Proyek {{ item.projectCode }}
                       </span>
+                      <a
+                        v-if="item.hasLinkedBlocker && item.linkedBlockerId"
+                        :href="`/blockers?ticketId=${encodeURIComponent(item.linkedBlockerId)}`"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="pill neutral pill-link"
+                        title="Buka detail tiket Blocker di tab baru"
+                        data-testid="review-blocker-pill"
+                      >
+                        <Link2 :size="11" />
+                        <span>Blocker Dikerjakan: {{ getDisplayBlockerCode(item) }}</span>
+                        <ExternalLink :size="10" />
+                      </a>
                       <span
-                        v-if="item.hasLinkedBlocker"
+                        v-else-if="item.hasLinkedBlocker"
                         class="pill neutral"
                         data-testid="review-blocker-pill"
                       >
@@ -1746,12 +1873,19 @@ onMounted(async () => {
                       </span>
                       <span class="pill amber">+{{ item.estimatedPoints.timeBonus || 5 }} Poin</span>
                     </div>
-                    <div class="db-meta">
-                      Keterangan karyawan:
-                      <strong>{{ item.isOvertimeClaim ? item.overtimeNote || '-' : item.holidayWorkNote || '-' }}</strong>
-                      <template v-if="item.overtimeWorkDate">
-                        · Tanggal lembur: <strong>{{ formatDateId(item.overtimeWorkDate) }}</strong>
-                      </template>
+                    <div class="time-claim-details">
+                      <div v-if="item.overtimeWorkDate" class="time-claim-row">
+                        <span class="time-claim-label">
+                          {{ item.isOvertimeClaim ? 'Tanggal lembur:' : 'Tanggal kerja:' }}
+                        </span>
+                        <strong class="time-claim-date">{{ formatDateId(item.overtimeWorkDate) }}</strong>
+                      </div>
+                      <div class="time-claim-note-block">
+                        <span class="time-claim-label">Ringkasan karyawan:</span>
+                        <p class="time-claim-note">
+                          {{ item.isOvertimeClaim ? item.overtimeNote || '-' : item.holidayWorkNote || '-' }}
+                        </p>
+                      </div>
                     </div>
 
                     <div
@@ -2898,10 +3032,130 @@ onMounted(async () => {
 }
 
 .blocker-adjusted-note {
-  margin: 6px 0 0;
+  margin: -2px 0 12px;
   font-size: 12px;
   color: #075985;
-  line-height: 1.4;
+  line-height: 1.45;
+}
+
+.emp-date-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--color-surface, #ffffff);
+  border: 1px solid var(--color-border-subtle, #dce7e2);
+  border-radius: 10px;
+}
+
+.emp-date-switcher-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--color-text-secondary, #5c6e68);
+}
+
+.emp-date-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.emp-date-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border-subtle, #dce7e2);
+  background: var(--color-surface-subtle, #eff5f2);
+  color: var(--color-text-primary, #0e211b);
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.emp-date-chip:hover:not(.active) {
+  border-color: var(--color-border-strong, #b8cdc4);
+  background: #e6f0ec;
+}
+
+.emp-date-chip.active {
+  background: var(--color-brand-tint, #e6f4ee);
+  border-color: var(--color-brand-primary, #00674d);
+}
+
+.emp-date-chip.active .edc-date {
+  color: var(--color-brand-primary, #00674d);
+}
+
+.edc-date {
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.edc-meta {
+  font-size: 11px;
+  color: var(--color-text-secondary, #5c6e68);
+}
+
+.edc-att {
+  color: #b91c1c;
+}
+
+.pill-link {
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.pill-link:hover {
+  background: var(--color-brand-tint, #e6f4ee);
+  border-color: var(--color-brand-primary, #00674d);
+  color: var(--color-brand-primary, #00674d);
+}
+
+.time-claim-details {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.time-claim-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.time-claim-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #78350f;
+}
+
+.time-claim-date {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #451a03;
+}
+
+.time-claim-note-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.time-claim-note {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: #1f2937;
+  line-height: 1.5;
 }
 
 .empty-search-bar {
