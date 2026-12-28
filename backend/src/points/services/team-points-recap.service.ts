@@ -356,27 +356,35 @@ export class TeamPointsRecapService {
     }
 
     const userIds = Array.from(userOrgMap.keys());
+    const scopedPendingUserIds = userIds.filter((id) => id !== actorUserId);
+    const shouldSkipScopedPendingCount =
+      !scope.canViewAllDivisions && scopedPendingUserIds.length === 0;
+    const pendingUserFilter = scope.canViewAllDivisions
+      ? {}
+      : { userId: { in: scopedPendingUserIds } };
 
-    // Cek status Tutup Buku & item tertunda di periode ini (untuk indikator K-06)
+    // Cek status Tutup Buku & item tertunda di periode ini (disaring sesuai cakupan tim pembaca)
     const [closings, pendingManagerInPeriod, pendingDirectorInPeriod] = await Promise.all([
       (this.prisma as any).monthlyPointClosing?.findMany
         ? (this.prisma as any).monthlyPointClosing.findMany({
             where: { periodMonth },
           })
         : Promise.resolve([]),
-      (this.prisma as any).pointLedgerEntry?.count
+      !shouldSkipScopedPendingCount && (this.prisma as any).pointLedgerEntry?.count
         ? (this.prisma as any).pointLedgerEntry.count({
             where: {
               periodMonth,
               status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
+              ...pendingUserFilter,
             },
           })
         : Promise.resolve(0),
-      (this.prisma as any).pointLedgerEntry?.count
+      !shouldSkipScopedPendingCount && (this.prisma as any).pointLedgerEntry?.count
         ? (this.prisma as any).pointLedgerEntry.count({
             where: {
               periodMonth,
               status: PointLedgerStatus.PENDING_DIRECTOR_APPROVAL,
+              ...pendingUserFilter,
             },
           })
         : Promise.resolve(0),
@@ -724,6 +732,8 @@ export class TeamPointsRecapService {
       ledProjects: scope.ledProjects,
       adjustableEmployees,
       capabilities: {
+        isDirector: scope.isDirector,
+        canReviewDaily: scope.canManualAdjust,
         canViewAllDivisions: scope.canViewAllDivisions,
         canManualAdjust: scope.canManualAdjust,
         maxManualLimit: scope.maxManualLimit,

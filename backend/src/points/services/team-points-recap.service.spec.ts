@@ -638,4 +638,70 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
     expect(hrgaRevOk.reversalDelta).toBe(10);
     expect(engineMock.reverseLedgerEntrySafely).toHaveBeenCalledTimes(1);
   });
+
+  it('menyaring hitungan pengajuan tertunda (pendingClosingBlocker) sesuai cakupan divisi Head dan menyertakan penanda isDirector & canReviewDaily', async () => {
+    prismaMock.organizationalAssignment.findFirst.mockResolvedValue({
+      role: CanonicalRole.HEAD,
+      function: CanonicalFunction.Engineering,
+    });
+    prismaMock.organizationalAssignment.findMany.mockImplementation(async ({ where }: any) => {
+      if (where?.directManagerId) return [];
+      const allRows = [
+        {
+          userId: 'head-eng',
+          role: CanonicalRole.HEAD,
+          function: CanonicalFunction.Engineering,
+          jobTitle: 'Head of Engineering',
+          effectiveDate: new Date('2026-01-01'),
+          endDate: null,
+          user: { id: 'head-eng', fullName: 'Arif Budiman', email: 'head.eng@dutamedia.com', isActive: true },
+        },
+        {
+          userId: 'emp-eng-1',
+          role: CanonicalRole.EMPLOYEE,
+          function: CanonicalFunction.Engineering,
+          jobTitle: 'Frontend Developer',
+          effectiveDate: new Date('2026-01-01'),
+          endDate: null,
+          user: { id: 'emp-eng-1', fullName: 'Aditya Nugroho', email: 'dev.frontend@dutamedia.com', isActive: true },
+        },
+        {
+          userId: 'emp-sales-1',
+          role: CanonicalRole.EMPLOYEE,
+          function: CanonicalFunction.BusinessDevelopment,
+          jobTitle: 'Sales Executive',
+          effectiveDate: new Date('2026-01-01'),
+          endDate: null,
+          user: { id: 'emp-sales-1', fullName: 'Bayu Santoso', email: 'sales@dutamedia.com', isActive: true },
+        },
+      ];
+      const allowedFns = where?.AND?.[0]?.OR?.[0]?.function?.in;
+      if (Array.isArray(allowedFns)) {
+        return allRows.filter((r) => allowedFns.includes(r.function));
+      }
+      return allRows;
+    });
+
+    const countCalls: any[] = [];
+    prismaMock.pointLedgerEntry.count.mockImplementation(async (args: any) => {
+      countCalls.push(args);
+      if (args?.where?.status === PointLedgerStatus.PENDING_DIRECTOR_APPROVAL) return 1;
+      return 0;
+    });
+
+    const recap = await service.getTeamPointsRecap('head-eng', { periodMonth: '2026-12' });
+    expect(recap.capabilities.isDirector).toBe(false);
+    expect(recap.capabilities.canReviewDaily).toBe(true);
+    expect(recap.pendingClosingBlocker).toEqual({
+      pendingManagerCount: 0,
+      pendingDirectorCount: 1,
+      totalPending: 1,
+    });
+
+    // Pastikan query count untuk Head memfilter userId khusus tim Engineering selain dirinya sendiri (tanpa Sales)
+    expect(countCalls.length).toBe(2);
+    for (const c of countCalls) {
+      expect(c.where.userId).toEqual({ in: ['emp-eng-1'] });
+    }
+  });
 });

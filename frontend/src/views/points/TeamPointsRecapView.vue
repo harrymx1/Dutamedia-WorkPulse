@@ -76,6 +76,8 @@ interface TeamRecapResponse {
   ledProjects: Array<{ projectCode: string; projectName: string }>;
   adjustableEmployees?: AdjustableEmployeeOption[];
   capabilities: {
+    isDirector?: boolean;
+    canReviewDaily?: boolean;
     canViewAllDivisions: boolean;
     canManualAdjust: boolean;
     maxManualLimit: number | null;
@@ -289,6 +291,8 @@ const recap = ref<TeamRecapResponse>({
   availableDivisions: [],
   ledProjects: [],
   capabilities: {
+    isDirector: false,
+    canReviewDaily: false,
     canViewAllDivisions: false,
     canManualAdjust: false,
     maxManualLimit: 30,
@@ -299,6 +303,64 @@ const recap = ref<TeamRecapResponse>({
     canClosePeriodNow: false,
   },
   rows: [],
+});
+
+const pendingBannerMeta = computed<{
+  title: string;
+  description: string;
+  actionTo: string | null;
+  actionLabel: string;
+}>(() => {
+  const blocker = recap.value.pendingClosingBlocker;
+  const pendingMgr = Number(blocker?.pendingManagerCount || 0);
+  const pendingDir = Number(blocker?.pendingDirectorCount || 0);
+  const total = Number(blocker?.totalPending || 0);
+  const period = recap.value.periodMonth;
+  const isDirector = Boolean(recap.value.capabilities.isDirector);
+  const canReviewDaily = Boolean(
+    recap.value.capabilities.canReviewDaily ?? recap.value.capabilities.canManualAdjust,
+  );
+
+  if (pendingMgr === 0 && pendingDir > 0) {
+    if (isDirector) {
+      return {
+        title: `Masih ada ${pendingDir} usulan pengurangan berat menunggu keputusan Direktur pada bulan ${period}`,
+        description: `Seluruh pengajuan harian sudah selesai (0). Tutup Buku Akhir Bulan hanya dapat dikunci setelah usulan Direktur (${pendingDir}) selesai diputuskan.`,
+        actionTo: '/points/reviews?tab=director',
+        actionLabel: 'Buka Keputusan Direktur',
+      };
+    }
+    return {
+      title: `Menunggu keputusan Direktur untuk ${pendingDir} usulan pengurangan berat pada bulan ${period}`,
+      description: `Seluruh pengajuan harian sudah selesai (0). Tutup Buku Akhir Bulan baru dapat dikunci setelah Direktur memutuskan usulan tersebut.`,
+      actionTo: null,
+      actionLabel: '',
+    };
+  }
+
+  if (pendingMgr > 0 && pendingDir === 0) {
+    return {
+      title: `Masih ada ${pendingMgr} item pengajuan harian menunggu persetujuan pada bulan ${period}`,
+      description: `Tutup Buku Akhir Bulan hanya dapat dikunci setelah seluruh pengajuan harian (${pendingMgr}) selesai diperiksa.`,
+      actionTo: canReviewDaily ? '/points/reviews' : null,
+      actionLabel: canReviewDaily ? 'Buka Pemeriksaan Poin Tim' : '',
+    };
+  }
+
+  return {
+    title: `Masih ada ${total} item poin menunggu persetujuan pada bulan ${period}`,
+    description: `Tutup Buku Akhir Bulan hanya dapat dikunci setelah seluruh pengajuan harian (${pendingMgr}) dan usulan Direktur (${pendingDir}) selesai diputuskan.`,
+    actionTo: canReviewDaily
+      ? '/points/reviews'
+      : isDirector
+        ? '/points/reviews?tab=director'
+        : null,
+    actionLabel: canReviewDaily
+      ? 'Buka Pemeriksaan Poin Tim'
+      : isDirector
+        ? 'Buka Keputusan Direktur'
+        : '',
+  };
 });
 
 // Toast
@@ -1018,15 +1080,20 @@ onMounted(() => {
           <AlertTriangle :size="18" class="text-amber" />
           <div>
             <div class="cwb-title">
-              Masih ada {{ recap.pendingClosingBlocker.totalPending }} item poin menunggu persetujuan pada bulan {{ recap.periodMonth }}
+              {{ pendingBannerMeta.title }}
             </div>
             <div class="cwb-desc">
-              Tutup Buku Akhir Bulan hanya dapat dikunci setelah seluruh pengajuan harian ({{ recap.pendingClosingBlocker.pendingManagerCount }}) dan usulan Direktur ({{ recap.pendingClosingBlocker.pendingDirectorCount }}) selesai diputuskan.
+              {{ pendingBannerMeta.description }}
             </div>
           </div>
         </div>
-        <AccessLink to="/points/reviews" class="btn btn-secondary btn-sm">
-          Buka Pemeriksaan Poin Tim
+        <AccessLink
+          v-if="pendingBannerMeta.actionTo"
+          :to="pendingBannerMeta.actionTo"
+          class="btn btn-secondary btn-sm"
+          data-testid="pending-closing-action-link"
+        >
+          {{ pendingBannerMeta.actionLabel }}
         </AccessLink>
       </section>
 

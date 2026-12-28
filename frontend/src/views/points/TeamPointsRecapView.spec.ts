@@ -495,4 +495,60 @@ describe('TeamPointsRecapView.vue (Fase 3.6 — Rekap Poin & Beban Kerja Tim)', 
     expect(sent.adjustmentMode).toBe('REVERSAL_WRONG_ENTRY');
     expect(sent.targetLedgerEntryId).toBe('le-nosub-99');
   });
+
+  it('menyembunyikan tombol buntu pada banner tertunda bagi Head saat hanya tersisa usulan Direktur, dan mengarahkan Direktur langsung ke tab keputusan Direktur', async () => {
+    const buildRecap = (isDirector: boolean) => ({
+      periodMonth: '2026-12',
+      isPeriodClosed: false,
+      lockedAt: null,
+      autoClosingDate: '2027-01-05',
+      isTrialPeriod: true,
+      pendingClosingBlocker: {
+        pendingManagerCount: 0,
+        pendingDirectorCount: 1,
+        totalPending: 1,
+      },
+      summary: {
+        totalEmployees: 1,
+        categoryCounts: { 'Sangat Baik': 0, Baik: 1, 'Perlu Pembinaan': 0, 'Di Bawah Standar': 0, Dikecualikan: 0 },
+        totalWeightDistribution: { LOW: 0, MEDIUM: 1, HIGH: 0, VERY_HIGH: 0 },
+      },
+      availableDivisions: [{ value: 'Engineering', label: 'Engineering' }],
+      ledProjects: [],
+      capabilities: {
+        isDirector,
+        canReviewDaily: true,
+        canViewAllDivisions: isDirector,
+        canManualAdjust: true,
+        maxManualLimit: isDirector ? null : 30,
+        canProjectAdjust: false,
+        maxProjectLimit: 20,
+        canClosePeriod: isDirector,
+        canClosePeriodNow: false,
+      },
+      rows: [],
+    });
+
+    // 1. Head Divisi (bukan Direktur): tidak melihat tombol buntu Buka Pemeriksaan Poin Tim
+    apiClientMock.mockResolvedValue({ data: buildRecap(false) });
+    const headWrapper = mount(TeamPointsRecapView, {
+      global: { stubs: { TopBar: true, ToastPopup: true, AccessLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+    });
+    await flushPromises();
+    expect(headWrapper.find('[data-testid="pending-closing-warning"]').text()).toContain(
+      'Menunggu keputusan Direktur untuk 1 usulan pengurangan berat',
+    );
+    expect(headWrapper.find('[data-testid="pending-closing-action-link"]').exists()).toBe(false);
+
+    // 2. Direktur: tombol langsung mengarah ke /points/reviews?tab=director
+    apiClientMock.mockResolvedValue({ data: buildRecap(true) });
+    const dirWrapper = mount(TeamPointsRecapView, {
+      global: { stubs: { TopBar: true, ToastPopup: true, AccessLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } },
+    });
+    await flushPromises();
+    const dirLink = dirWrapper.find('[data-testid="pending-closing-action-link"]');
+    expect(dirLink.exists()).toBe(true);
+    expect(dirLink.text()).toContain('Buka Keputusan Direktur');
+    expect(dirLink.attributes('href')).toBe('/points/reviews?tab=director');
+  });
 });
