@@ -839,4 +839,128 @@ describe('OvertimeReportService (Pemisahan Laporan Lembur — DEC-020)', () => {
     );
     expect(mockLedgerEngine.processOvertimeReportSubmitted).toHaveBeenCalledWith('ot-second');
   });
+
+  it('memperbarui Laporan Lembur yang belum diperiksa atasan dan memproses ulang catatan poin pending', async () => {
+    mockClock.todayString.mockReturnValue('2026-12-22');
+    mockClock.now.mockReturnValue(new Date('2026-12-22T01:45:00.000Z')); // 08:45 WIB (sebelum 09:30 WIB)
+
+    mockPrisma.overtimeReport.findUnique.mockResolvedValue({
+      id: 'ot-edit-1',
+      userId: 'usr-1',
+      dailyRecordId: 'rec-21',
+      workDate: new Date('2026-12-21T00:00:00.000Z'),
+      reportType: OvertimeReportType.NEW_OVERTIME_TASK,
+      taskText: 'Rilis perbaikan cepat antrean notifikasi',
+      projectCode: 'WP-CORE',
+      linkedBlockerId: null,
+      isOperationalIncident: false,
+      startTime: '18:00',
+      endTime: '19:30',
+      outcome: OvertimeOutcome.COMPLETED,
+      continuation: 'DO_NOT_CONTINUE',
+      overtimeNote: 'Catatan lama sebelum diedit.',
+      weight: WorkWeight.HIGH,
+      priorityLevel: TaskPriorityLevel.HIGH,
+      noBeforeEvidenceDeclared: true,
+      overtimeApprovalStatus: PointApprovalStatus.PENDING,
+      weightApprovalStatus: PointApprovalStatus.PENDING,
+    });
+    mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+      id: 'rec-21',
+      userId: 'usr-1',
+      workDate: new Date('2026-12-21T00:00:00.000Z'),
+      eodSubmittedAt: new Date('2026-12-21T10:30:00.000Z'),
+      orgContextSnapshot: { overtimeReportMeta: {} },
+      commitments: [],
+      additionalWorks: [],
+      overtimeReports: [{ id: 'ot-edit-1', reportType: OvertimeReportType.NEW_OVERTIME_TASK, priorityLevel: TaskPriorityLevel.HIGH }],
+    });
+    mockPrisma.overtimeReport.update.mockResolvedValue({
+      id: 'ot-edit-1',
+      workDate: new Date('2026-12-21T00:00:00.000Z'),
+      taskText: 'Rilis perbaikan cepat antrean notifikasi v2',
+      startTime: '18:00',
+      endTime: '19:45',
+      durationMinutes: 105,
+      outcome: OvertimeOutcome.COMPLETED,
+      overtimeNote: 'Diperbarui dengan tambahan verifikasi log produksi.',
+      weight: WorkWeight.HIGH,
+      priorityLevel: TaskPriorityLevel.HIGH,
+    });
+
+    const res = await service.updateOvertimeReport('usr-1', 'ot-edit-1', {
+      taskText: 'Rilis perbaikan cepat antrean notifikasi v2',
+      projectCode: 'WP-CORE',
+      weight: WorkWeight.HIGH,
+      priorityLevel: TaskPriorityLevel.HIGH,
+      isOperationalIncident: false,
+      isManagerAssigned: false,
+      startTime: '18:00',
+      endTime: '19:45',
+      outcome: OvertimeOutcome.COMPLETED,
+      overtimeNote: 'Diperbarui dengan tambahan verifikasi log produksi.',
+      noBeforeEvidenceDeclared: true,
+      afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/105'],
+    } as any);
+
+    expect(res.taskText).toBe('Rilis perbaikan cepat antrean notifikasi v2');
+    expect(mockPrisma.pointLedgerEntry.deleteMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          sourceEntityType: 'overtime_reports',
+          sourceEntityId: 'ot-edit-1',
+          status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
+        }),
+      }),
+    );
+    expect(mockLedgerEngine.processOvertimeReportSubmitted).toHaveBeenCalledWith('ot-edit-1');
+  });
+
+  it('menolak edit Laporan Lembur yang sudah diperiksa atasan atau melewati batas 09:30 WIB', async () => {
+    mockPrisma.overtimeReport.findUnique.mockResolvedValue({
+      id: 'ot-approved',
+      userId: 'usr-1',
+      dailyRecordId: 'rec-21',
+      workDate: new Date('2026-12-21T00:00:00.000Z'),
+      reportType: OvertimeReportType.NEW_OVERTIME_TASK,
+      overtimeApprovalStatus: PointApprovalStatus.APPROVED,
+      weightApprovalStatus: PointApprovalStatus.APPROVED,
+    });
+
+    await expect(
+      service.updateOvertimeReport('usr-1', 'ot-approved', {
+        taskText: 'Coba ubah laporan sudah disetujui',
+        startTime: '18:00',
+        endTime: '19:30',
+        outcome: OvertimeOutcome.COMPLETED,
+        overtimeNote: 'Mencoba ubah catatan setelah disetujui.',
+        noBeforeEvidenceDeclared: true,
+        afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/105'],
+      } as any),
+    ).rejects.toThrow(/sudah diperiksa atasan/i);
+
+    mockClock.todayString.mockReturnValue('2026-12-22');
+    mockClock.now.mockReturnValue(new Date('2026-12-22T02:35:00.000Z')); // 09:35 WIB (lewat 09:30 WIB)
+    mockPrisma.overtimeReport.findUnique.mockResolvedValue({
+      id: 'ot-late',
+      userId: 'usr-1',
+      dailyRecordId: 'rec-21',
+      workDate: new Date('2026-12-21T00:00:00.000Z'),
+      reportType: OvertimeReportType.NEW_OVERTIME_TASK,
+      overtimeApprovalStatus: PointApprovalStatus.PENDING,
+      weightApprovalStatus: PointApprovalStatus.PENDING,
+    });
+
+    await expect(
+      service.updateOvertimeReport('usr-1', 'ot-late', {
+        taskText: 'Coba ubah laporan lewat 09:30',
+        startTime: '18:00',
+        endTime: '19:30',
+        outcome: OvertimeOutcome.COMPLETED,
+        overtimeNote: 'Mencoba ubah catatan lewat pukul 09:30 WIB.',
+        noBeforeEvidenceDeclared: true,
+        afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/105'],
+      } as any),
+    ).rejects.toThrow(/09:30 WIB/i);
+  });
 });

@@ -36,7 +36,7 @@ import {
 } from './work-evidence.service';
 import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
 import { assertUserIsNotIntern } from '../../organization/utils/employment-status.util';
-import { CreateOvertimeReportDto } from '../dto/overtime-report.dto';
+import { CreateOvertimeReportDto, UpdateOvertimeReportDto } from '../dto/overtime-report.dto';
 import {
   canViewerAccessBlocker,
   filterBlockersByVisibilityScope,
@@ -1508,6 +1508,478 @@ export class OvertimeReportService {
       assignedByUserId: assignedManagerUser?.id || null,
       assignedByName: assignedManagerUser?.fullName || null,
       message: 'Laporan Lembur berhasil dikirim dan menunggu pemeriksaan atasan.',
+    };
+  }
+
+  /**
+   * Memperbarui Laporan Lembur milik sendiri selama belum diperiksa atasan
+   * dan masih berada dalam jendela waktu pengiriman tanggal lembur tersebut.
+   */
+  async updateOvertimeReport(
+    userId: string,
+    reportId: string,
+    dto: UpdateOvertimeReportDto,
+  ) {
+    const existing: any = await (this.prisma as any).overtimeReport.findUnique({
+      where: { id: reportId },
+    });
+    if (!existing || existing.userId !== userId) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Laporan Lembur tidak ditemukan atau bukan milik Anda.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    const isUnreviewed = (status?: PointApprovalStatus | null) =>
+      status === PointApprovalStatus.PENDING ||
+      status === PointApprovalStatus.NOT_REQUIRED ||
+      !status;
+    const stillPending =
+      isUnreviewed(existing.overtimeApprovalStatus) &&
+      isUnreviewed(existing.weightApprovalStatus);
+    if (!stillPending) {
+      throw new AppException({
+        code: ErrorCode.BUSINESS_RULE_ALREADY_SUBMITTED,
+        message: 'Laporan Lembur yang sudah diperiksa atasan tidak dapat diubah.',
+        statusCode: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+    }
+
+    const workDateStr = toIsoDate(new Date(existing.workDate));
+    const workDateObj = new Date(workDateStr);
+    const todayStr = this.clockService.todayString('Asia/Jakarta');
+    const todayDate = new Date(todayStr);
+
+    const pointCfg = await this.resolvePointSystemConfig(todayDate);
+    const windowWorkdays = Math.max(
+      1,
+      Math.min(5, Number(pointCfg.overtimeReportWindowWorkdays ?? 1)),
+    );
+    const { timingConfig } = await this.resolveTimingAndHolidayConfigs(workDateObj);
+    const scanStart = new Date(`${workDateStr}T12:00:00+07:00`);
+    const holidayMap = await this.loadHolidaysMap(toIsoDate(scanStart), todayStr);
+    const holidaySet = new Set<string>(Array.from(holidayMap.keys()));
+
+    const workdaysPassed = countWorkdaysAfter(workDateStr, todayStr, holidaySet);
+    const currentTimeStr = getJakartaTimeHHmm(this.clockService.now());
+    const nextWorkdayCutoff = String(timingConfig?.morningLockCutoff || '09:30');
+    if (
+      workdaysPassed > windowWorkdays ||
+      (workdaysPassed === windowWorkdays && currentTimeStr > nextWorkdayCutoff)
+    ) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: `Batas waktu perubahan Laporan Lembur untuk tanggal ${workDateStr} sudah lewat (maksimal pukul ${nextWorkdayCutoff} WIB pada hari kerja berikutnya).`,
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const cleanNote = (dto.overtimeNote || '').trim();
+    if (cleanNote.length < 10) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Ringkasan hasil & keterangan lembur wajib diisi minimal 10 karakter.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const durationMinutes = computeDurationMinutes(dto.startTime, dto.endTime);
+    if (durationMinutes < 15 || durationMinutes > 720) {
+      throw new AppException({
+        code: ErrorCode.VALIDATION_FAILED,
+        message: 'Durasi lembur harus berada di antara 15 menit hingga 12 jam.',
+        statusCode: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    assertOvertimeAfterEvidence({
+      afterEvidenceIds: dto.afterEvidenceIds,
+      afterEvidenceLinks: dto.afterEvidenceLinks,
+    });
+    normalizeEvidenceLinks(dto.afterEvidenceLinks);
+
+    const record: any = await (this.prisma as any).dailyAccountabilityRecord.findUnique({
+      where: { id: existing.dailyRecordId },
+      include: {
+        commitments: true,
+        additionalWorks: true,
+        overtimeReports: true,
+      },
+    });
+    const snap = (record?.orgContextSnapshot as any) || {};
+
+    let taskText = existing.taskText;
+    let projectCode: string | null = existing.projectCode || null;
+    let linkedBlockerId: string | null = existing.linkedBlockerId || null;
+    let isOperationalIncident = Boolean(existing.isOperationalIncident);
+    let isManagerAssigned = Boolean(snap.overtimeReportMeta?.[String(reportId)]?.isManagerAssigned);
+    let assignedManagerUser: { id: string; fullName: string } | null = isManagerAssigned
+      ? {
+          id: snap.overtimeReportMeta?.[String(reportId)]?.assignedByUserId || '',
+          fullName: snap.overtimeReportMeta?.[String(reportId)]?.assignedByName || 'Atasan',
+        }
+      : null;
+    let weight: WorkWeight = existing.weight || WorkWeight.MEDIUM;
+    let priorityLevel: TaskPriorityLevel = existing.priorityLevel || TaskPriorityLevel.NORMAL;
+    let noBeforeEvidenceDeclared = Boolean(existing.noBeforeEvidenceDeclared);
+    let weightApprovalStatus: PointApprovalStatus = PointApprovalStatus.NOT_REQUIRED;
+    let continuation: ContinuationStatus =
+      dto.outcome === OvertimeOutcome.COMPLETED
+        ? ContinuationStatus.DO_NOT_CONTINUE
+        : dto.continuation || ContinuationStatus.CONTINUE;
+
+    if (existing.reportType === OvertimeReportType.CONTINUE_COMMITMENT) {
+      const src = (record?.commitments || []).find(
+        (c: any) => c.id === existing.sourceCommitmentId,
+      );
+      if (
+        dto.outcome === OvertimeOutcome.COMPLETED ||
+        (dto.outcome === OvertimeOutcome.ADDITIONAL_PROGRESS && src?.outcome === 'NOT_COMPLETED')
+      ) {
+        weightApprovalStatus = PointApprovalStatus.PENDING;
+      }
+      continuation =
+        dto.outcome === OvertimeOutcome.COMPLETED
+          ? ContinuationStatus.DO_NOT_CONTINUE
+          : ContinuationStatus.CONTINUE;
+    } else if (existing.reportType === OvertimeReportType.CONTINUE_ADDITIONAL_WORK) {
+      const src = (record?.additionalWorks || []).find(
+        (aw: any) => aw.id === existing.sourceAdditionalWorkId,
+      );
+      if (
+        dto.outcome === OvertimeOutcome.COMPLETED ||
+        (dto.outcome === OvertimeOutcome.ADDITIONAL_PROGRESS && src?.outcome === 'NOT_COMPLETED')
+      ) {
+        weightApprovalStatus = PointApprovalStatus.PENDING;
+      }
+      continuation =
+        dto.outcome === OvertimeOutcome.COMPLETED
+          ? ContinuationStatus.DO_NOT_CONTINUE
+          : ContinuationStatus.CONTINUE;
+    } else {
+      // NEW_OVERTIME_TASK
+      const cleanTaskText = (dto.taskText ?? existing.taskText ?? '').trim();
+      if (cleanTaskText.length < 5) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Deskripsi tugas lembur baru wajib diisi minimal 5 karakter.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
+      }
+      assertSmartMandatoryBeforeEvidence({
+        itemLabel: 'Tugas lembur baru',
+        beforeEvidenceIds: dto.beforeEvidenceIds,
+        beforeEvidenceLinks: dto.beforeEvidenceLinks,
+        noBeforeEvidenceDeclared: Boolean(dto.noBeforeEvidenceDeclared),
+      });
+      normalizeEvidenceLinks(dto.beforeEvidenceLinks);
+
+      taskText = cleanTaskText;
+      projectCode = dto.projectCode?.trim() || null;
+      linkedBlockerId = dto.linkedBlockerId?.trim() || null;
+      weight = dto.weight || existing.weight || WorkWeight.MEDIUM;
+      isOperationalIncident = Boolean(dto.isOperationalIncident);
+      priorityLevel = isOperationalIncident
+        ? TaskPriorityLevel.HIGH
+        : dto.priorityLevel || TaskPriorityLevel.NORMAL;
+      isManagerAssigned = Boolean(dto.isManagerAssigned);
+      assignedManagerUser = null;
+
+      if (isManagerAssigned) {
+        const cleanAssignedByUserId = (dto.assignedByUserId || '').trim();
+        if (!cleanAssignedByUserId) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Pilih nama atasan, Lead, atau PM yang menugaskan pekerjaan lembur baru ini.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        if (cleanAssignedByUserId === userId) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Anda tidak dapat memilih diri sendiri sebagai atasan pemberi tugas lembur.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        const managerUser = (this.prisma as any).user?.findUnique
+          ? await (this.prisma as any).user.findUnique({
+              where: { id: cleanAssignedByUserId },
+              select: { id: true, fullName: true, status: true },
+            })
+          : null;
+        if (!managerUser || (managerUser.status && managerUser.status !== 'ACTIVE')) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: 'Atasan pemberi tugas lembur tidak ditemukan atau sudah tidak aktif.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+        await assertUserIsNotIntern(this.prisma, cleanAssignedByUserId, 'atasan penugas');
+        assignedManagerUser = {
+          id: managerUser.id,
+          fullName: managerUser.fullName || 'Atasan',
+        };
+      }
+
+      let isCriticalBlocker = false;
+      if (linkedBlockerId) {
+        if ((this.prisma as any).blockerTicket?.findUnique) {
+          const blk = await (this.prisma as any).blockerTicket.findUnique({
+            where: { id: linkedBlockerId },
+            select: {
+              id: true,
+              type: true,
+              status: true,
+              severity: true,
+              projectCodeReference: true,
+              waitingForFunction: true,
+              raisedByUserId: true,
+              assignedOwnerId: true,
+            },
+          });
+          if (!blk || (!ACTIVE_BLOCKER_STATUSES.includes(blk.status) && linkedBlockerId !== existing.linkedBlockerId)) {
+            throw new AppException({
+              code: ErrorCode.VALIDATION_FAILED,
+              message:
+                'Tiket Blocker yang dipilih pada Tugas Lembur Baru tidak ditemukan atau sudah tidak aktif.',
+              statusCode: HttpStatus.BAD_REQUEST,
+            });
+          }
+          const canSeeOtBlocker = await canViewerAccessBlocker({
+            prisma: this.prisma,
+            today: new Date(todayStr),
+            ticket: blk,
+            viewerUserId: userId,
+            mode: 'COLLABORATION_QUEUE',
+          });
+          if (!canSeeOtBlocker) {
+            throw new AppException({
+              code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+              message:
+                'Anda tidak memiliki wewenang mengakses tiket Blocker kategori sensitif tersebut.',
+              statusCode: HttpStatus.FORBIDDEN,
+            });
+          }
+          if (
+            blk.raisedByUserId &&
+            blk.raisedByUserId === userId &&
+            blk.assignedOwnerId !== userId
+          ) {
+            throw new AppException({
+              code: ErrorCode.VALIDATION_FAILED,
+              message:
+                'Tiket Blocker yang Anda laporkan sendiri tidak dapat dipilih sebagai Blocker yang Dikerjakan.',
+              statusCode: HttpStatus.BAD_REQUEST,
+            });
+          }
+          isCriticalBlocker = blk.severity === 'CRITICAL';
+        }
+
+        const cMetaMap = snap.commitmentMeta || {};
+        const usedInCommit = Object.values(cMetaMap).some(
+          (m: any) => m?.resolvingBlockerId === linkedBlockerId,
+        );
+        const usedInAw = (record?.additionalWorks || []).some(
+          (aw: any) => aw.linkedBlockerId === linkedBlockerId,
+        );
+        const usedInOtherOt = (record?.overtimeReports || []).some(
+          (ot: any) =>
+            ot.id !== reportId &&
+            ot.reportType === OvertimeReportType.NEW_OVERTIME_TASK &&
+            ot.linkedBlockerId === linkedBlockerId,
+        );
+        if (usedInCommit || usedInAw || usedInOtherOt) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message:
+              'Tiket Blocker ini sudah tercatat sebagai Blocker yang Dikerjakan pada tugas lain di tanggal kerja yang sama.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+      }
+
+      if (
+        priorityLevel === TaskPriorityLevel.HIGH &&
+        !isOperationalIncident &&
+        !isManagerAssigned &&
+        !isCriticalBlocker
+      ) {
+        const maxSelfHigh = Number(pointCfg.maxSelfHighPriorityPerDay ?? 2);
+        const cMetaMap = snap.commitmentMeta || {};
+        const otMetaMap = snap.overtimeReportMeta || {};
+        let usedSelfHigh = 0;
+
+        for (const c of record?.commitments || []) {
+          if (c.priorityLevel !== TaskPriorityLevel.HIGH) continue;
+          const cm = cMetaMap[String(c.sequenceNo)] || {};
+          const ids = [cm.linkedBlockerId, cm.resolvingBlockerId].filter(Boolean);
+          let crit = false;
+          if (ids.length > 0 && (this.prisma as any).blockerTicket?.findFirst) {
+            const hit = await (this.prisma as any).blockerTicket.findFirst({
+              where: { id: { in: ids }, severity: 'CRITICAL' },
+              select: { id: true },
+            });
+            crit = Boolean(hit);
+          }
+          if (!crit) usedSelfHigh += 1;
+        }
+        for (const aw of record?.additionalWorks || []) {
+          if (aw.priorityLevel !== TaskPriorityLevel.HIGH) continue;
+          if (aw.reason === 'NEWLY_ASSIGNED' || aw.reason === 'OPERATIONAL_INCIDENT') continue;
+          let crit = false;
+          if (aw.linkedBlockerId && (this.prisma as any).blockerTicket?.findUnique) {
+            const blk = await (this.prisma as any).blockerTicket.findUnique({
+              where: { id: aw.linkedBlockerId },
+              select: { severity: true },
+            });
+            crit = blk?.severity === 'CRITICAL';
+          }
+          if (!crit) usedSelfHigh += 1;
+        }
+        for (const ot of record?.overtimeReports || []) {
+          if (ot.id === reportId) continue;
+          if (ot.reportType !== OvertimeReportType.NEW_OVERTIME_TASK) continue;
+          if (ot.priorityLevel !== TaskPriorityLevel.HIGH) continue;
+          if (ot.isOperationalIncident) continue;
+          if (otMetaMap[String(ot.id)]?.isManagerAssigned) continue;
+          let crit = false;
+          if (ot.linkedBlockerId && (this.prisma as any).blockerTicket?.findUnique) {
+            const blk = await (this.prisma as any).blockerTicket.findUnique({
+              where: { id: ot.linkedBlockerId },
+              select: { severity: true },
+            });
+            crit = blk?.severity === 'CRITICAL';
+          }
+          if (!crit) usedSelfHigh += 1;
+        }
+
+        if (usedSelfHigh + 1 > maxSelfHigh) {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message: `Maksimal ${maxSelfHigh} tugas Prioritas Tinggi pilihan sendiri per hari telah tercapai (Penugasan Baru dari Atasan, Perbaikan Error / Bug Kritis, dan Blocker Critical dikecualikan).`,
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+      }
+
+      noBeforeEvidenceDeclared = Boolean(dto.noBeforeEvidenceDeclared);
+      if (dto.outcome !== OvertimeOutcome.UNRESOLVED_ATTEMPT) {
+        weightApprovalStatus = PointApprovalStatus.PENDING;
+      }
+    }
+
+    const updated = await this.prisma.$transaction(async (tx: any) => {
+      if (tx.pointLedgerEntry?.deleteMany) {
+        await tx.pointLedgerEntry.deleteMany({
+          where: {
+            sourceEntityType: 'overtime_reports',
+            sourceEntityId: reportId,
+            status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
+          },
+        });
+      }
+
+      const row = await tx.overtimeReport.update({
+        where: { id: reportId },
+        data: {
+          taskText,
+          projectCode,
+          linkedBlockerId,
+          isOperationalIncident,
+          startTime: dto.startTime,
+          endTime: dto.endTime,
+          durationMinutes,
+          outcome: dto.outcome,
+          continuation,
+          overtimeNote: cleanNote,
+          noBeforeEvidenceDeclared,
+          weight,
+          weightApprovalStatus,
+          priorityLevel,
+        },
+      });
+
+      if (existing.reportType === OvertimeReportType.NEW_OVERTIME_TASK) {
+        const keepBeforeIds = Array.from(new Set((dto.beforeEvidenceIds || []).filter(Boolean)));
+        if (tx.workEvidence?.updateMany) {
+          await tx.workEvidence.updateMany({
+            where: {
+              overtimeReportId: reportId,
+              stage: EvidenceStage.BEFORE,
+              evidenceType: 'FILE',
+              ...(keepBeforeIds.length > 0 ? { id: { notIn: keepBeforeIds } } : {}),
+            },
+            data: { overtimeReportId: null },
+          });
+        }
+        await this.workEvidenceService.attachEvidencesInTx(tx, {
+          userId,
+          stage: EvidenceStage.BEFORE,
+          overtimeReportId: reportId,
+          evidenceIds: dto.beforeEvidenceIds,
+          evidenceLinks: dto.beforeEvidenceLinks,
+          replaceExistingLinks: true,
+        });
+
+        if (existing.dailyRecordId && tx.dailyAccountabilityRecord?.update) {
+          const nextOtMeta = { ...(snap.overtimeReportMeta || {}) };
+          if (isManagerAssigned && assignedManagerUser) {
+            nextOtMeta[String(reportId)] = {
+              isManagerAssigned: true,
+              assignedByUserId: assignedManagerUser.id,
+              assignedByName: assignedManagerUser.fullName,
+            };
+          } else {
+            delete nextOtMeta[String(reportId)];
+          }
+          await tx.dailyAccountabilityRecord.update({
+            where: { id: existing.dailyRecordId },
+            data: {
+              orgContextSnapshot: {
+                ...snap,
+                overtimeReportMeta: nextOtMeta,
+              },
+            },
+          });
+        }
+      }
+
+      const keepAfterIds = Array.from(new Set((dto.afterEvidenceIds || []).filter(Boolean)));
+      if (tx.workEvidence?.updateMany) {
+        await tx.workEvidence.updateMany({
+          where: {
+            overtimeReportId: reportId,
+            stage: EvidenceStage.AFTER,
+            evidenceType: 'FILE',
+            ...(keepAfterIds.length > 0 ? { id: { notIn: keepAfterIds } } : {}),
+          },
+          data: { overtimeReportId: null },
+        });
+      }
+      await this.workEvidenceService.attachEvidencesInTx(tx, {
+        userId,
+        stage: EvidenceStage.AFTER,
+        overtimeReportId: reportId,
+        evidenceIds: dto.afterEvidenceIds,
+        evidenceLinks: dto.afterEvidenceLinks,
+        replaceExistingLinks: true,
+      });
+
+      return row;
+    });
+
+    if (this.pointLedgerEngine?.processOvertimeReportSubmitted) {
+      await this.pointLedgerEngine.processOvertimeReportSubmitted(reportId);
+    }
+
+    return {
+      ...updated,
+      workDate: workDateStr,
+      isManagerAssigned,
+      assignedByUserId: assignedManagerUser?.id || null,
+      assignedByName: assignedManagerUser?.fullName || null,
+      message: 'Laporan Lembur berhasil diperbarui.',
     };
   }
 

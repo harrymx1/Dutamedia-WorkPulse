@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import TopBar from '../../components/TopBar.vue';
 import ToastPopup from '../../components/ToastPopup.vue';
@@ -35,7 +35,9 @@ import {
   Clock,
   Info,
   Moon,
+  Pencil,
   Plus,
+  Save,
   Trash2,
 } from 'lucide-vue-next';
 
@@ -128,6 +130,7 @@ const loading = ref(true);
 const loadFailed = ref(false);
 const submitting = ref(false);
 const deletingId = ref<string | null>(null);
+const editingReportId = ref<string | null>(null);
 const toastMessage = ref<string | null>(null);
 const errorMessage = ref<string | null>(null);
 
@@ -138,6 +141,7 @@ const continuableTasks = ref<ContinuableTask[]>([]);
 const submittedReports = ref<SubmittedOvertimeReport[]>([]);
 const hasDailyOvertimeBonusClaimed = ref(false);
 const showAddForm = ref(true);
+const formPanelRef = ref<HTMLElement | null>(null);
 const availableProjects = ref<ProjectOption[]>([]);
 const availableManagers = ref<SimpleManagerOption[]>([]);
 const activeBlockers = ref<ActiveBlockerOption[]>([]);
@@ -248,6 +252,14 @@ function canDeleteSubmittedReport(r: SubmittedOvertimeReport): boolean {
   return unreviewed(r.overtimeApprovalStatus) && unreviewed(r.weightApprovalStatus);
 }
 
+function canEditSubmittedReport(r: SubmittedOvertimeReport): boolean {
+  return Boolean(selectedDateStatus.value?.isEligible) && canDeleteSubmittedReport(r);
+}
+
+const editingReport = computed(
+  () => submittedReports.value.find((r) => r.id === editingReportId.value) || null,
+);
+
 function formatApprovalLabel(status?: string | null): string {
   switch (status) {
     case 'APPROVED':
@@ -286,12 +298,27 @@ const maxSelfHighPriority = computed(
   () => pointSystem.value.maxSelfHighPriorityPerDay || 2,
 );
 
+const effectiveSelfHighPriorityUsed = computed(() => {
+  const editing = editingReport.value;
+  if (
+    editing &&
+    editing.reportType === 'NEW_OVERTIME_TASK' &&
+    editing.priorityLevel === 'HIGH' &&
+    !editing.isOperationalIncident &&
+    !editing.isManagerAssigned &&
+    !isCriticalBlockerId(editing.linkedBlockerId)
+  ) {
+    return Math.max(0, selfHighPriorityUsed.value - 1);
+  }
+  return selfHighPriorityUsed.value;
+});
+
 const isSelfHighQuotaBlocked = computed(
   () =>
     !formIsOperationalIncident.value &&
     !formIsManagerAssigned.value &&
     !isCriticalBlockerId(formLinkedBlockerId.value) &&
-    selfHighPriorityUsed.value >= maxSelfHighPriority.value,
+    effectiveSelfHighPriorityUsed.value >= maxSelfHighPriority.value,
 );
 
 const resolvingBlockerOptions = computed(() => {
@@ -349,6 +376,7 @@ function toggleManagerAssigned() {
 }
 
 function resetForm() {
+  editingReportId.value = null;
   formTaskText.value = '';
   formIsOperationalIncident.value = false;
   formIsManagerAssigned.value = false;
@@ -372,6 +400,52 @@ function resetForm() {
       ? `${continuableTasks.value[0].reportType}:${continuableTasks.value[0].sourceId}`
       : '';
   mode.value = continuableTasks.value.length > 0 ? 'CONTINUE' : 'NEW';
+}
+
+function toggleAddFormPanel() {
+  if (editingReportId.value) {
+    cancelEditReport();
+    return;
+  }
+  showAddForm.value = !showAddForm.value;
+}
+
+function startEditReport(r: SubmittedOvertimeReport) {
+  toastMessage.value = null;
+  errorMessage.value = null;
+  editingReportId.value = r.id;
+  showAddForm.value = true;
+  mode.value = r.reportType === 'NEW_OVERTIME_TASK' ? 'NEW' : 'CONTINUE';
+  formTaskText.value = r.taskText || '';
+  formIsOperationalIncident.value = Boolean(r.isOperationalIncident);
+  formIsManagerAssigned.value = Boolean(r.isManagerAssigned);
+  formAssignedByUserId.value = r.assignedByUserId || '';
+  formProjectCode.value = r.projectCode || '';
+  formLinkedBlockerId.value = r.linkedBlockerId || '';
+  formWeight.value = r.weight || 'MEDIUM';
+  formPriorityLevel.value = r.priorityLevel || 'NORMAL';
+  formStartTime.value = r.startTime || '17:30';
+  formEndTime.value = r.endTime || '19:30';
+  formOutcome.value = r.outcome || 'COMPLETED';
+  formContinuation.value = r.continuation || 'CONTINUE';
+  formOvertimeNote.value = r.overtimeNote || '';
+  formNoBeforeEvidenceDeclared.value = Boolean(r.noBeforeEvidenceDeclared);
+  formBeforeFiles.value = (r.beforeEvidences || []).filter((e) => e.evidenceType === 'FILE');
+  formBeforeLinks.value = (r.beforeEvidences || [])
+    .filter((e) => e.evidenceType === 'LINK' && e.externalUrl)
+    .map((e) => String(e.externalUrl));
+  formAfterFiles.value = (r.afterEvidences || []).filter((e) => e.evidenceType === 'FILE');
+  formAfterLinks.value = (r.afterEvidences || [])
+    .filter((e) => e.evidenceType === 'LINK' && e.externalUrl)
+    .map((e) => String(e.externalUrl));
+  void nextTick(() => {
+    formPanelRef.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  });
+}
+
+function cancelEditReport() {
+  resetForm();
+  showAddForm.value = submittedReports.value.length === 0;
 }
 
 async function loadContext(targetDate?: string) {
@@ -456,7 +530,9 @@ async function handleSubmit() {
     return;
   }
 
-  if (mode.value === 'CONTINUE' && !selectedSourceTask.value) {
+  const isEditing = Boolean(editingReportId.value);
+
+  if (!isEditing && mode.value === 'CONTINUE' && !selectedSourceTask.value) {
     errorMessage.value = 'Pilih tugas dari Evaluasi Sore yang dilanjutkan secara lembur.';
     return;
   }
@@ -505,38 +581,79 @@ async function handleSubmit() {
       afterEvidenceLinks: formAfterLinks.value,
     };
 
-    if (mode.value === 'CONTINUE' && selectedSourceTask.value) {
-      payload.reportType = selectedSourceTask.value.reportType;
-      if (selectedSourceTask.value.reportType === 'CONTINUE_COMMITMENT') {
-        payload.sourceCommitmentId = selectedSourceTask.value.sourceId;
-      } else {
-        payload.sourceAdditionalWorkId = selectedSourceTask.value.sourceId;
+    const isEditMode = Boolean(editingReportId.value);
+    if (isEditMode) {
+      if (mode.value === 'NEW') {
+        payload.taskText = formTaskText.value.trim();
+        payload.weight = formWeight.value;
+        payload.priorityLevel = formIsOperationalIncident.value ? 'HIGH' : formPriorityLevel.value;
+        payload.isOperationalIncident = formIsOperationalIncident.value;
+        payload.isManagerAssigned = formIsManagerAssigned.value;
+        payload.assignedByUserId =
+          formIsManagerAssigned.value && formAssignedByUserId.value ? formAssignedByUserId.value : '';
+        payload.projectCode = formProjectCode.value || '';
+        payload.linkedBlockerId = formLinkedBlockerId.value || '';
+        payload.noBeforeEvidenceDeclared = formNoBeforeEvidenceDeclared.value;
+        payload.beforeEvidenceIds = formBeforeFiles.value.map((f) => f.id);
+        payload.beforeEvidenceLinks = formBeforeLinks.value;
+      }
+      delete payload.workDate;
+
+      const res = await apiClient<{ message?: string }>(
+        `/daily/overtime/${editingReportId.value}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        },
+      );
+
+      toastMessage.value = res?.data?.message || 'Laporan Lembur berhasil diperbarui.';
+      editingReportId.value = null;
+      await loadContext(selectedWorkDate.value);
+      try {
+        window.scrollTo?.({ top: 0, behavior: 'smooth' });
+      } catch {
+        // Abaikan pada lingkungan tanpa implementasi scrollTo
       }
     } else {
-      payload.reportType = 'NEW_OVERTIME_TASK';
-      payload.taskText = formTaskText.value.trim();
-      payload.weight = formWeight.value;
-      payload.priorityLevel = formIsOperationalIncident.value ? 'HIGH' : formPriorityLevel.value;
-      payload.isOperationalIncident = formIsOperationalIncident.value;
-      payload.isManagerAssigned = formIsManagerAssigned.value;
-      if (formIsManagerAssigned.value && formAssignedByUserId.value) {
-        payload.assignedByUserId = formAssignedByUserId.value;
+      if (mode.value === 'CONTINUE' && selectedSourceTask.value) {
+        payload.reportType = selectedSourceTask.value.reportType;
+        if (selectedSourceTask.value.reportType === 'CONTINUE_COMMITMENT') {
+          payload.sourceCommitmentId = selectedSourceTask.value.sourceId;
+        } else {
+          payload.sourceAdditionalWorkId = selectedSourceTask.value.sourceId;
+        }
+      } else {
+        payload.reportType = 'NEW_OVERTIME_TASK';
+        payload.taskText = formTaskText.value.trim();
+        payload.weight = formWeight.value;
+        payload.priorityLevel = formIsOperationalIncident.value ? 'HIGH' : formPriorityLevel.value;
+        payload.isOperationalIncident = formIsOperationalIncident.value;
+        payload.isManagerAssigned = formIsManagerAssigned.value;
+        if (formIsManagerAssigned.value && formAssignedByUserId.value) {
+          payload.assignedByUserId = formAssignedByUserId.value;
+        }
+        if (formProjectCode.value) payload.projectCode = formProjectCode.value;
+        if (formLinkedBlockerId.value) payload.linkedBlockerId = formLinkedBlockerId.value;
+        payload.noBeforeEvidenceDeclared = formNoBeforeEvidenceDeclared.value;
+        payload.beforeEvidenceIds = formBeforeFiles.value.map((f) => f.id);
+        payload.beforeEvidenceLinks = formBeforeLinks.value;
       }
-      if (formProjectCode.value) payload.projectCode = formProjectCode.value;
-      if (formLinkedBlockerId.value) payload.linkedBlockerId = formLinkedBlockerId.value;
-      payload.noBeforeEvidenceDeclared = formNoBeforeEvidenceDeclared.value;
-      payload.beforeEvidenceIds = formBeforeFiles.value.map((f) => f.id);
-      payload.beforeEvidenceLinks = formBeforeLinks.value;
+
+      const res = await apiClient<{ message?: string }>('/daily/overtime', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+
+      toastMessage.value =
+        res?.data?.message || 'Laporan Lembur berhasil dikirim dan menunggu pemeriksaan atasan.';
+      await loadContext(selectedWorkDate.value);
+      try {
+        window.scrollTo?.({ top: 0, behavior: 'smooth' });
+      } catch {
+        // Abaikan pada lingkungan tanpa implementasi scrollTo
+      }
     }
-
-    const res = await apiClient<{ message?: string }>('/daily/overtime', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-
-    toastMessage.value =
-      res?.data?.message || 'Laporan Lembur berhasil dikirim dan menunggu pemeriksaan atasan.';
-    await loadContext(selectedWorkDate.value);
   } catch (err: any) {
     errorMessage.value = err?.message || 'Gagal mengirim Laporan Lembur.';
   } finally {
@@ -550,6 +667,9 @@ async function handleDelete(report: SubmittedOvertimeReport) {
   errorMessage.value = null;
   try {
     await apiClient(`/daily/overtime/${report.id}`, { method: 'DELETE' });
+    if (editingReportId.value === report.id) {
+      editingReportId.value = null;
+    }
     toastMessage.value = 'Laporan Lembur berhasil dihapus.';
     await loadContext(selectedWorkDate.value);
   } catch (err: any) {
@@ -737,26 +857,37 @@ onMounted(() => {
             <h2>Laporan Lembur Terkirim ({{ submittedReports.length }})</h2>
           </div>
           <button
-            v-if="selectedDateStatus?.isEligible && submittedReports.length < 5"
+            v-if="selectedDateStatus?.isEligible && (submittedReports.length < 5 || editingReportId)"
             type="button"
             class="btn btn-secondary btn-sm"
             data-testid="btn-toggle-add-overtime"
-            @click="showAddForm = !showAddForm"
+            @click="toggleAddFormPanel"
           >
-            <Plus v-if="!showAddForm" :size="15" />
-            <span>{{ showAddForm ? 'Tutup Formulir' : '+ Tambah Laporan Lembur Lain' }}</span>
+            <Plus v-if="!showAddForm && !editingReportId" :size="15" />
+            <span>
+              {{
+                editingReportId
+                  ? 'Batal Edit'
+                  : showAddForm
+                    ? 'Tutup Formulir'
+                    : 'Tambah Laporan Lembur Lain'
+              }}
+            </span>
           </button>
         </div>
         <div class="panel-body">
           <div class="report-list">
-            <article v-for="r in submittedReports" :key="r.id" class="report-card">
+            <article
+              v-for="r in submittedReports"
+              :key="r.id"
+              class="report-card"
+              :class="{ 'is-editing': editingReportId === r.id }"
+            >
               <div class="rc-top">
                 <div class="rc-badges">
-                  <span class="badge badge-neutral">{{ formatReportTypeLabel(r.reportType) }}</span>
                   <span class="badge" :class="getWorkWeightBadgeClass(r.approvedWeight || r.weight)">
                     {{ getWorkWeightLabel(r.approvedWeight || r.weight) }}
                   </span>
-                  <span class="badge badge-info">{{ r.startTime }}–{{ r.endTime }} WIB ({{ formatDurationMinutes(r.durationMinutes) }})</span>
                   <span class="badge" :class="r.outcome === 'COMPLETED' ? 'badge-active' : 'badge-warning'">
                     {{ formatOutcomeLabel(r.outcome) }}
                   </span>
@@ -770,26 +901,55 @@ onMounted(() => {
                   <span v-else class="badge" :class="getApprovalClass(r.overtimeApprovalStatus)">
                     Lembur: {{ formatApprovalLabel(r.overtimeApprovalStatus) }}
                   </span>
-                  <span
-                    v-if="r.isManagerAssigned && r.assignedByName"
-                    class="badge badge-info"
-                    data-testid="ot-submitted-assigned-by"
-                  >
-                    Penugasan Atasan: {{ r.assignedByName }}
-                  </span>
                 </div>
-                <button
-                  v-if="canDeleteSubmittedReport(r)"
-                  type="button"
-                  class="btn-del"
-                  :disabled="deletingId === r.id"
-                  @click="handleDelete(r)"
-                >
-                  <Trash2 :size="14" />
-                  <span>Hapus</span>
-                </button>
+                <div class="rc-actions">
+                  <button
+                    v-if="canEditSubmittedReport(r)"
+                    type="button"
+                    class="btn-edit"
+                    :disabled="deletingId === r.id || submitting"
+                    data-testid="btn-edit-overtime"
+                    @click="startEditReport(r)"
+                  >
+                    <Pencil :size="13" />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    v-if="canDeleteSubmittedReport(r)"
+                    type="button"
+                    class="btn-del"
+                    :disabled="deletingId === r.id || submitting"
+                    data-testid="btn-delete-overtime"
+                    @click="handleDelete(r)"
+                  >
+                    <Trash2 :size="13" />
+                    <span>Hapus</span>
+                  </button>
+                </div>
               </div>
               <h4>{{ r.taskText }}</h4>
+              <div class="rc-meta">
+                <span>{{ formatReportTypeLabel(r.reportType) }}</span>
+                <span class="rc-meta-sep" aria-hidden="true">&middot;</span>
+                <span class="rc-meta-time">
+                  <Clock :size="12" />
+                  <span>{{ r.startTime }}–{{ r.endTime }} WIB ({{ formatDurationMinutes(r.durationMinutes) }})</span>
+                </span>
+                <template v-if="r.priorityLevel === 'HIGH'">
+                  <span class="rc-meta-sep" aria-hidden="true">&middot;</span>
+                  <span class="rc-meta-priority">Prioritas Tinggi</span>
+                </template>
+                <template v-if="r.isManagerAssigned && r.assignedByName">
+                  <span class="rc-meta-sep" aria-hidden="true">&middot;</span>
+                  <span data-testid="ot-submitted-assigned-by">
+                    Ditugaskan oleh: <strong>{{ r.assignedByName }}</strong>
+                  </span>
+                </template>
+                <template v-if="r.projectCode">
+                  <span class="rc-meta-sep" aria-hidden="true">&middot;</span>
+                  <span>Proyek {{ r.projectCode }}</span>
+                </template>
+              </div>
               <p class="rc-note">{{ r.overtimeNote }}</p>
               <EvidenceBeforeAfterCard
                 :before-evidences="r.beforeEvidences || []"
@@ -819,20 +979,32 @@ onMounted(() => {
 
       <!-- Formulir Laporan Lembur -->
       <section
-        v-if="!loading && selectedDateStatus?.isEligible && (submittedReports.length === 0 || showAddForm)"
+        v-if="!loading && selectedDateStatus?.isEligible && (submittedReports.length === 0 || showAddForm || editingReportId)"
+        ref="formPanelRef"
         class="panel"
         data-testid="overtime-form-panel"
       >
-        <div class="panel-head">
+        <div class="panel-head panel-head-split">
           <div>
-            <span class="kicker">Langkah 2</span>
-            <h2>Isi Laporan Lembur — {{ formatDateWib(selectedWorkDate, selectedWorkDate) }}</h2>
+            <span class="kicker">{{ editingReportId ? 'Edit Laporan Lembur' : 'Langkah 2' }}</span>
+            <h2>
+              {{ editingReportId ? 'Ubah Laporan Lembur' : 'Isi Laporan Lembur' }} — {{ formatDateWib(selectedWorkDate, selectedWorkDate) }}
+            </h2>
           </div>
+          <button
+            v-if="editingReportId"
+            type="button"
+            class="btn btn-secondary btn-sm"
+            data-testid="btn-cancel-edit-overtime-top"
+            @click="cancelEditReport"
+          >
+            Batal Edit
+          </button>
         </div>
 
         <div class="panel-body">
           <div
-            v-if="hasDailyOvertimeBonusClaimed"
+            v-if="hasDailyOvertimeBonusClaimed && !editingReportId"
             class="ot-daily-bonus-info"
             data-testid="ot-daily-bonus-already-claimed-info"
           >
@@ -841,8 +1013,8 @@ onMounted(() => {
               Tambahan <strong>+{{ pointSystem.overtimeBonusPoints }} poin</strong> lembur untuk tanggal ini sudah diajukan pada laporan sebelumnya (maks. 1x per hari kerja). Laporan tambahan ini tetap menghitung poin dasar hasil kerja dan bonus prioritas tugas.
             </span>
           </div>
-          <!-- Pilihan 2 Jenis Laporan Lembur -->
-          <div class="mode-grid" data-testid="overtime-mode-grid">
+          <!-- Pilihan 2 Jenis Laporan Lembur (tersembunyi saat mode edit agar jenis tugas tidak berubah) -->
+          <div v-if="!editingReportId" class="mode-grid" data-testid="overtime-mode-grid">
             <button
               type="button"
               class="mode-card"
@@ -875,25 +1047,36 @@ onMounted(() => {
           <form class="ot-form" @submit.prevent="handleSubmit">
             <!-- Jenis A: Lanjutkan Tugas -->
             <div v-if="mode === 'CONTINUE'" class="form-group">
-              <label for="ot-source-select" class="form-label">Pilih Tugas dari Evaluasi Sore *</label>
-              <select
-                id="ot-source-select"
-                v-model="selectedSourceKey"
-                class="input-control"
-                data-testid="ot-source-select"
-                required
-              >
-                <option
-                  v-for="t in continuableTasks"
-                  :key="`${t.reportType}:${t.sourceId}`"
-                  :value="`${t.reportType}:${t.sourceId}`"
+              <template v-if="editingReport">
+                <span class="form-label">Tugas yang Dilanjutkan</span>
+                <div class="editing-source-box" data-testid="ot-editing-source-box">
+                  <strong>{{ editingReport.taskText }}</strong>
+                  <span>
+                    {{ formatReportTypeLabel(editingReport.reportType) }} &middot; Bobot {{ getWorkWeightLabel(editingReport.weight) }}
+                  </span>
+                </div>
+              </template>
+              <template v-else>
+                <label for="ot-source-select" class="form-label">Pilih Tugas dari Evaluasi Sore *</label>
+                <select
+                  id="ot-source-select"
+                  v-model="selectedSourceKey"
+                  class="input-control"
+                  data-testid="ot-source-select"
+                  required
                 >
-                  [{{ t.reportType === 'CONTINUE_COMMITMENT' ? `Komitmen #${t.sequenceNo}` : 'Pekerjaan Tambahan' }} · {{ formatOutcomeLabel(t.outcome) }} · {{ getWorkWeightLabel(t.weight) }}] {{ t.taskText }}
-                </option>
-              </select>
-              <p v-if="selectedSourceTask" class="field-hint">
-                Bobot mengikuti tugas asal (<strong>{{ getWorkWeightLabel(selectedSourceTask.weight) }}</strong>). Bila dituntaskan saat lembur, sistem otomatis menghitung selisih poin dasarnya saja (tidak ganda).
-              </p>
+                  <option
+                    v-for="t in continuableTasks"
+                    :key="`${t.reportType}:${t.sourceId}`"
+                    :value="`${t.reportType}:${t.sourceId}`"
+                  >
+                    [{{ t.reportType === 'CONTINUE_COMMITMENT' ? `Komitmen #${t.sequenceNo}` : 'Pekerjaan Tambahan' }} · {{ formatOutcomeLabel(t.outcome) }} · {{ getWorkWeightLabel(t.weight) }}] {{ t.taskText }}
+                  </option>
+                </select>
+                <p v-if="selectedSourceTask" class="field-hint">
+                  Bobot mengikuti tugas asal (<strong>{{ getWorkWeightLabel(selectedSourceTask.weight) }}</strong>). Bila dituntaskan saat lembur, sistem otomatis menghitung selisih poin dasarnya saja (tidak ganda).
+                </p>
+              </template>
             </div>
 
             <!-- Jenis B: Tugas Baru -->
@@ -1072,7 +1255,7 @@ onMounted(() => {
                       Penugasan Atasan (Tidak Mengurangi Batas Harian)
                     </span>
                     <span v-else class="priority-hint-inline">
-                      Batas Pilihan Sendiri: {{ selfHighPriorityUsed }}/{{ maxSelfHighPriority }}
+                      Batas Pilihan Sendiri: {{ effectiveSelfHighPriorityUsed }}/{{ maxSelfHighPriority }}
                     </span>
                   </div>
                   <div class="priority-options">
@@ -1244,13 +1427,34 @@ onMounted(() => {
 
             <div class="form-actions">
               <button
+                v-if="editingReportId"
+                type="button"
+                class="btn btn-secondary"
+                :disabled="submitting"
+                data-testid="btn-cancel-edit-overtime"
+                @click="cancelEditReport"
+              >
+                Batal Edit
+              </button>
+              <button
                 type="submit"
                 class="btn btn-primary"
                 :disabled="submitting"
                 data-testid="btn-submit-overtime"
               >
-                <Plus :size="16" />
-                <span>{{ submitting ? 'Mengirim...' : 'Kirim Laporan Lembur' }}</span>
+                <Save v-if="editingReportId" :size="16" />
+                <Plus v-else :size="16" />
+                <span>
+                  {{
+                    submitting
+                      ? editingReportId
+                        ? 'Menyimpan...'
+                        : 'Mengirim...'
+                      : editingReportId
+                        ? 'Simpan Perubahan'
+                        : 'Kirim Laporan Lembur'
+                  }}
+                </span>
               </button>
             </div>
           </form>
@@ -2115,9 +2319,14 @@ onMounted(() => {
   gap: 8px;
 }
 
+.report-card.is-editing {
+  border-color: var(--color-brand-primary);
+  box-shadow: 0 0 0 2px rgba(15, 107, 80, 0.12);
+}
+
 .rc-top {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   flex-wrap: nowrap;
   gap: 12px;
@@ -2129,6 +2338,14 @@ onMounted(() => {
   min-width: 0;
   gap: 6px;
   flex-wrap: wrap;
+  align-items: center;
+}
+
+.rc-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .report-card h4 {
@@ -2136,6 +2353,50 @@ onMounted(() => {
   font-size: 14px;
   font-weight: 700;
   color: var(--color-text-primary);
+}
+
+.rc-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  line-height: 1.4;
+}
+
+.rc-meta-sep {
+  color: var(--color-border-strong);
+}
+
+.rc-meta-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-text-primary);
+  font-weight: 600;
+}
+
+.rc-meta-priority {
+  color: #c2410c;
+  font-weight: 600;
+}
+
+.editing-source-box {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface-subtle);
+  font-size: 13px;
+  color: var(--color-text-primary);
+}
+
+.editing-source-box span {
+  font-size: 12px;
+  color: var(--color-text-secondary);
 }
 
 .rc-note {
@@ -2159,6 +2420,28 @@ onMounted(() => {
   color: var(--color-brand-primary);
   font-weight: 700;
   margin-left: 4px;
+}
+
+.btn-edit {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-edit:hover:not(:disabled) {
+  background: var(--color-brand-tint);
+  border-color: var(--color-brand-primary);
+  color: var(--color-brand-primary);
 }
 
 .btn-del {

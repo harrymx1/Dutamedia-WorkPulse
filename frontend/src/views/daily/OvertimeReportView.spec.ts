@@ -572,13 +572,22 @@ describe('OvertimeReportView.vue (Laporan Lembur Terpisah)', () => {
     });
     await new Promise((r) => setTimeout(r, 35));
 
-    // Saat sudah ada 1 laporan terkirim -> panel daftar tampil, formulir terlipat
+    // Saat sudah ada 1 laporan terkirim -> panel daftar tampil, formulir terlipat, tombol tambah tidak dobel '+'
     expect(wrapper.find('[data-testid="overtime-submitted-list"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="overtime-form-panel"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="btn-toggle-add-overtime"]').text().trim()).toBe(
+      'Tambah Laporan Lembur Lain',
+    );
+    expect(wrapper.find('[data-testid="btn-edit-overtime"]').exists()).toBe(true);
 
-    // Klik + Tambah Laporan Lembur Lain -> formulir terbuka & info +5 harian tampil
+    // Klik Tambah Laporan Lembur Lain -> formulir terbuka & info +5 harian tampil
     await wrapper.find('[data-testid="btn-toggle-add-overtime"]').trigger('click');
     expect(wrapper.find('[data-testid="overtime-form-panel"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="ot-daily-bonus-already-claimed-info"]').exists()).toBe(true);
+
+    // Klik Edit pada laporan terkirim -> formulir masuk mode edit dan mengirim PATCH saat disimpan
+    await wrapper.find('[data-testid="btn-edit-overtime"]').trigger('click');
+    expect(wrapper.find('[data-testid="btn-submit-overtime"]').text()).toContain('Simpan Perubahan');
+    expect(wrapper.find('[data-testid="ot-daily-bonus-already-claimed-info"]').exists()).toBe(false);
   });
 });

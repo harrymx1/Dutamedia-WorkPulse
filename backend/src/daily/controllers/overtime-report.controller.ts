@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -12,7 +13,7 @@ import {
 import { AuthGuard } from '../../auth/guards/auth.guard';
 import { CsrfGuard } from '../../auth/guards/csrf.guard';
 import { OvertimeReportService } from '../services/overtime-report.service';
-import { CreateOvertimeReportDto } from '../dto/overtime-report.dto';
+import { CreateOvertimeReportDto, UpdateOvertimeReportDto } from '../dto/overtime-report.dto';
 
 @Controller(['daily/overtime', 'api/daily/overtime', 'api/v1/daily/overtime'])
 @UseGuards(AuthGuard, CsrfGuard)
@@ -27,6 +28,15 @@ export class OvertimeReportController {
   @Post()
   async createOvertimeReport(@Req() req: any, @Body() dto: CreateOvertimeReportDto) {
     return this.overtimeReportService.createOvertimeReport(req.user.id, dto);
+  }
+
+  @Patch(':id')
+  async updateOvertimeReport(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: UpdateOvertimeReportDto,
+  ) {
+    return this.overtimeReportService.updateOvertimeReport(req.user.id, id, dto);
   }
 
   @Delete(':id')
