@@ -1190,12 +1190,21 @@ onMounted(() => {
   font-size: 13.5px;
   line-height: 1.5;
 }
-.alert-banner strong {
+.alert-banner > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.alert-banner > div > strong {
   display: block;
-  margin-bottom: 2px;
+  margin-bottom: 4px;
 }
 .alert-banner p {
   margin: 0;
+}
+.alert-banner p strong {
+  display: inline;
+  font-weight: 600;
+  margin-bottom: 0;
 }
 .alert-danger {
   background: #fef2f2;
