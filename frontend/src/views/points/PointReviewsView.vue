@@ -3147,7 +3147,7 @@ onMounted(async () => {
               </option>
             </select>
 
-            <div v-if="postReviewAdjustModal.item?.hasTimeBonusClaim">
+            <div v-if="postReviewAdjustModal.item?.hasTimeBonusClaim" class="modal-field-group">
               <label class="form-label" for="post-rev-time">Keputusan Klaim Lembur / Tanggal Merah</label>
               <select
                 id="post-rev-time"
@@ -5275,6 +5275,43 @@ onMounted(async () => {
   color: #FFFFFF;
 }
 
+.modal-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-strong, #B8CDC4);
+  border-radius: 8px;
+  padding: 9px 36px 9px 12px;
+  font-size: 13.5px;
+  font-weight: 500;
+  font-family: inherit;
+  color: var(--color-text-primary, #0E211B);
+  background-color: var(--color-surface, #FFFFFF);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235C6E68' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  background-size: 15px 15px;
+  appearance: none;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.form-input:hover {
+  border-color: var(--color-brand-primary, #00674D);
+}
+
+.form-input:focus,
+.form-textarea:focus {
+  outline: none;
+  border-color: var(--color-brand-primary, #00674D);
+  box-shadow: 0 0 0 3px rgba(0, 103, 77, 0.12);
+}
+
 .form-textarea {
   width: 100%;
   box-sizing: border-box;
@@ -5285,6 +5322,7 @@ onMounted(async () => {
   font-family: inherit;
   color: var(--color-text-primary, #0E211B);
   background: var(--color-surface, #FFFFFF);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .checkbox-row {
