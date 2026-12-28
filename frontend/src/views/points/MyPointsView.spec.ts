@@ -303,4 +303,159 @@ describe('MyPointsView.vue (Fase 3.5 — Rapor Poin Saya)', () => {
 
     expect(wrapper.find('[data-testid="pending-approval-banner"]').exists()).toBe(false);
   });
+
+  it('menampilkan pemberi/pemeriksa poin di setiap baris riwayat dan tidak menduplikasi badge Proyek yang sama', async () => {
+    apiClientMock.mockResolvedValue({
+      data: {
+        periodMonth: '2026-12',
+        isClosed: false,
+        lockedAt: null,
+        isTrialPeriod: true,
+        disputeWindowWorkdays: 2,
+        summary: {
+          grossPositivePoints: 15,
+          totalPenaltyPoints: 55,
+          penaltyCount: 2,
+          netPoints: -40,
+          monthlyTargetPoints: 500,
+          isExempt: false,
+          achievementPercent: 0,
+          performanceCategory: 'Di Bawah Standar',
+        },
+        targetDetails: {
+          targetTierSummary: 'Staf / Senior / Spesialis',
+          totalCalendarWorkdaysInMonth: 22,
+          holidayCountInMonth: 2,
+          leaveDaysCount: 0,
+          exemptionDaysCount: 0,
+          activeWorkdays: 20,
+        },
+        pendingApproval: {
+          pendingManagerCount: 0,
+          pendingManagerPotentialPoints: 0,
+          pendingDirectorCount: 0,
+        },
+        breakdown: {
+          dailyOutput: 10,
+          overtimeAndHoliday: 0,
+          blockerAndSupport: 0,
+          discipline: 0,
+          manualAndReversal: 5,
+          penalties: -55,
+        },
+        transactions: [
+          {
+            id: 'tx-pm',
+            workDate: '2026-12-28',
+            periodMonth: '2026-12',
+            sourceType: 'PROJECT_CONTRIBUTION',
+            pointsDelta: 5,
+            status: 'APPROVED',
+            projectCode: 'WP-CORE',
+            reasonCategory: 'PROJECT_DELIVERY_BONUS',
+            reasonNote: 'Kontribusi konsisten menyelesaikan komponen utama pada proyek WP-CORE',
+            objectContextLabel: 'Proyek WP-CORE',
+            actorName: 'Bambang Pratama',
+            approvedByName: 'Bambang Pratama',
+            approvedAt: '2026-12-28T04:51:00.000Z',
+            createdAt: '2026-12-28T04:51:00.000Z',
+            canDispute: true,
+            canEscalate: false,
+            disputeWindowWorkdays: 2,
+            existingDispute: null,
+          },
+          {
+            id: 'tx-out',
+            workDate: '2026-12-27',
+            periodMonth: '2026-12',
+            sourceType: 'OUTPUT_BASE',
+            pointsDelta: 10,
+            status: 'APPROVED',
+            projectCode: 'WP-CORE',
+            reasonCategory: 'DAILY_OUTPUT',
+            reasonNote: 'Bobot tugas ditetapkan Medium (+10 poin).',
+            objectContextLabel: 'Komitmen Pagi',
+            actorName: 'Aditya Nugroho',
+            approvedByName: 'Arif Budiman',
+            approvedAt: '2026-12-27T13:03:00.000Z',
+            createdAt: '2026-12-27T13:03:00.000Z',
+            canDispute: true,
+            canEscalate: false,
+            disputeWindowWorkdays: 2,
+            existingDispute: null,
+          },
+          {
+            id: 'tx-dir50',
+            workDate: '2026-12-24',
+            periodMonth: '2026-12',
+            sourceType: 'PENALTY_INTEGRITY',
+            pointsDelta: -50,
+            status: 'APPROVED',
+            projectCode: 'WP-CORE',
+            reasonCategory: 'HIDDEN_RISK_CRITICAL',
+            reasonNote: 'Pengurangan berat -50 atas risiko kritis tidak dilaporkan.',
+            objectContextLabel: null,
+            actorName: 'Arif Budiman',
+            approvedByName: 'Hendra Wijaya',
+            approvedAt: '2026-12-28T05:00:00.000Z',
+            createdAt: '2026-12-24T05:00:00.000Z',
+            canDispute: false,
+            canEscalate: false,
+            disputeWindowWorkdays: 2,
+            existingDispute: null,
+          },
+          {
+            id: 'tx-auto',
+            workDate: '2026-12-24',
+            periodMonth: '2026-12',
+            sourceType: 'PENALTY_CARRYOVER',
+            pointsDelta: -5,
+            status: 'APPROVED',
+            projectCode: null,
+            reasonCategory: 'CARRYOVER_WITHOUT_BLOCKER',
+            reasonNote: 'Tugas berlanjut tanpa Blocker aktif.',
+            objectContextLabel: 'Komitmen Pagi',
+            actorName: null,
+            approvedByName: null,
+            approvedAt: '2026-12-24T17:15:00.000Z',
+            createdAt: '2026-12-24T17:15:00.000Z',
+            canDispute: true,
+            canEscalate: false,
+            disputeWindowWorkdays: 2,
+            existingDispute: null,
+          },
+        ],
+        myDisputes: [],
+      },
+    });
+
+    const wrapper = mount(MyPointsView, {
+      global: { stubs: { TopBar: true, ToastPopup: true } },
+    });
+    await flushPromises();
+
+    // 1. PM bonus tampil "Diberikan oleh: Bambang Pratama" & badge Proyek WP-CORE tidak dobel
+    const pmRow = wrapper.find('[data-testid="tx-row-tx-pm"]');
+    expect(pmRow.find('[data-testid="tx-actor-tx-pm"]').text()).toContain('Diberikan oleh:');
+    expect(pmRow.find('[data-testid="tx-actor-tx-pm"]').text()).toContain('Bambang Pratama');
+    expect(pmRow.find('[data-testid="tx-object-context"]').exists()).toBe(false);
+
+    // 2. Hasil kerja harian menampilkan nama atasan penyetuju (Arif Budiman), bukan nama karyawan sendiri
+    const outActor = wrapper.find('[data-testid="tx-actor-tx-out"]').text();
+    expect(outActor).toContain('Disetujui oleh:');
+    expect(outActor).toContain('Arif Budiman');
+    expect(outActor).not.toContain('Aditya Nugroho');
+
+    // 3. Pengurangan -50 menampilkan pengusul dan penetap Direktur
+    const dirActor = wrapper.find('[data-testid="tx-actor-tx-dir50"]').text();
+    expect(dirActor).toContain('Diusulkan oleh:');
+    expect(dirActor).toContain('Arif Budiman');
+    expect(dirActor).toContain('Ditetapkan oleh:');
+    expect(dirActor).toContain('Hendra Wijaya');
+
+    // 4. Potongan otomatis menampilkan Dihitung otomatis oleh sistem
+    expect(wrapper.find('[data-testid="tx-actor-tx-auto"]').text()).toContain(
+      'Dihitung otomatis oleh sistem',
+    );
+  });
 });
