@@ -452,6 +452,64 @@ function selectDailyCard(dailyRecordId: string) {
   selectedDailyRecordId.value = dailyRecordId;
 }
 
+function isItemNeedsAttention(item: PendingTaskItem): boolean {
+  return Boolean(
+    (item.exceededSelfHighQuota && item.priorityLevel === 'HIGH') ||
+      item.hasRecurringOvertimeWarning,
+  );
+}
+
+function getAttentionItems(card: DailyReviewCard): Array<{
+  orderNo: number;
+  entityId: string;
+  reasonText: string;
+}> {
+  const result: Array<{ orderNo: number; entityId: string; reasonText: string }> = [];
+  (card.items || []).forEach((item, idx) => {
+    const reasons: string[] = [];
+    if (item.exceededSelfHighQuota && item.priorityLevel === 'HIGH') {
+      reasons.push('Melebihi batas harian Prioritas Tinggi pilihan sendiri');
+    }
+    if (item.hasRecurringOvertimeWarning) {
+      reasons.push('Lembur/Tanggal Merah berulang pada tugas berlanjut');
+    }
+    if (reasons.length > 0) {
+      result.push({
+        orderNo: idx + 1,
+        entityId: item.entityId,
+        reasonText: reasons.join(' & '),
+      });
+    }
+  });
+  return result;
+}
+
+const selectedAttentionItems = computed(() =>
+  selectedDailyCard.value ? getAttentionItems(selectedDailyCard.value) : [],
+);
+
+function formatTimeClaimPillLabel(card: DailyReviewCard): string {
+  const overtimeCount = (card.items || []).filter(
+    (i) => i.overtimeApprovalStatus === 'PENDING',
+  ).length;
+  const holidayCount = (card.items || []).filter(
+    (i) => i.holidayApprovalStatus === 'PENDING',
+  ).length;
+  if (overtimeCount > 0 && holidayCount === 0) {
+    return `${overtimeCount} Klaim Lembur`;
+  }
+  if (holidayCount > 0 && overtimeCount === 0) {
+    return `${holidayCount} Kerja Tanggal Merah`;
+  }
+  return `${card.pendingTimeClaimCount} Lembur/Tanggal Merah`;
+}
+
+function scrollToTaskItem(entityId: string) {
+  if (typeof document === 'undefined') return;
+  const el = document.querySelector(`[data-testid="task-item-${entityId}"]`);
+  el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+}
+
 function getEffectiveReviewReasons(item: PendingTaskItem): string[] {
   if (Array.isArray(item.reviewReasons) && item.reviewReasons.length > 0) {
     return item.reviewReasons;
@@ -465,7 +523,7 @@ function getEffectiveReviewReasons(item: PendingTaskItem): string[] {
       special = true;
     }
     if (item.exceededSelfHighQuota && item.priorityLevel === 'HIGH') {
-      reasons.push('Prioritas Tinggi melebihi kuota 2/hari mandiri');
+      reasons.push('Melebihi batas harian Prioritas Tinggi pilihan sendiri');
       special = true;
     }
     if (!special) {
@@ -1366,13 +1424,10 @@ onMounted(async () => {
                 <div class="mqi-pills">
                   <span class="pill neutral">{{ card.pendingWeightCount }} Bobot</span>
                   <span v-if="card.pendingTimeClaimCount > 0" class="pill amber">
-                    {{ card.pendingTimeClaimCount }} Lembur/Libur
+                    {{ formatTimeClaimPillLabel(card) }}
                   </span>
                   <span
-                    v-if="
-                      card.hasAnyRecurringOvertimeWarning ||
-                      card.items.some((i) => i.exceededSelfHighQuota && i.priorityLevel === 'HIGH')
-                    "
+                    v-if="getAttentionItems(card).length > 0"
                     class="pill red"
                   >
                     Perlu Perhatian
@@ -1398,10 +1453,14 @@ onMounted(async () => {
                 <div class="rc-badges">
                   <span class="pill neutral">{{ selectedDailyCard.pendingWeightCount }} Bobot Menunggu</span>
                   <span v-if="selectedDailyCard.pendingTimeClaimCount > 0" class="pill amber">
-                    {{ selectedDailyCard.pendingTimeClaimCount }} Klaim Lembur/Tanggal Merah
+                    {{ formatTimeClaimPillLabel(selectedDailyCard) }}
                   </span>
-                  <span v-if="selectedDailyCard.hasAnyRecurringOvertimeWarning" class="pill red">
-                    Ada Peringatan Lembur Berulang
+                  <span
+                    v-if="selectedAttentionItems.length > 0"
+                    class="pill red"
+                    data-testid="detail-attention-pill"
+                  >
+                    {{ selectedAttentionItems.length }} Perlu Perhatian
                   </span>
                 </div>
               </div>
@@ -1415,6 +1474,37 @@ onMounted(async () => {
                 <CheckCircle2 :size="15" />
                 <span>Setujui Sekaligus Pengajuan Hari Ini</span>
               </button>
+            </div>
+
+            <!-- Ringkasan Ringkas Alasan Perlu Perhatian + Tombol Lompat ke Kartu -->
+            <div
+              v-if="selectedAttentionItems.length > 0"
+              class="inline-attention-banner"
+              role="status"
+              data-testid="detail-attention-summary"
+            >
+              <div class="attention-summary-copy">
+                <AlertTriangle :size="14" class="attention-icon" />
+                <span>
+                  <strong>Perlu Perhatian:</strong>
+                  <template v-for="(att, aIdx) in selectedAttentionItems" :key="att.entityId">
+                    <span v-if="aIdx > 0"> · </span>
+                    Pengajuan #{{ att.orderNo }} ({{ att.reasonText }})
+                  </template>
+                </span>
+              </div>
+              <div class="attention-jump-actions">
+                <button
+                  v-for="att in selectedAttentionItems"
+                  :key="`jump-${att.entityId}`"
+                  type="button"
+                  class="btn-attention-jump"
+                  :data-testid="`jump-attention-btn-${att.entityId}`"
+                  @click="scrollToTaskItem(att.entityId)"
+                >
+                  Lihat Pengajuan #{{ att.orderNo }} &darr;
+                </button>
+              </div>
             </div>
 
             <div
@@ -1435,6 +1525,7 @@ onMounted(async () => {
                 v-for="(item, idx) in selectedDailyCard.items"
                 :key="`${item.entityType}-${item.entityId}`"
                 class="task-card"
+                :class="{ 'is-attention': isItemNeedsAttention(item) }"
                 :data-testid="`task-item-${item.entityId}`"
               >
                 <div class="task-head">
@@ -1445,6 +1536,13 @@ onMounted(async () => {
                         :data-testid="`task-order-badge-${item.entityId}`"
                       >
                         Pengajuan {{ idx + 1 }} dari {{ selectedDailyCard.items.length }}
+                      </span>
+                      <span
+                        v-if="isItemNeedsAttention(item)"
+                        class="pill red"
+                        :data-testid="`task-attention-badge-${item.entityId}`"
+                      >
+                        Perlu Perhatian
                       </span>
                       <span class="kicker-tag">
                         {{
@@ -1547,7 +1645,7 @@ onMounted(async () => {
                   <div class="quota-override-copy">
                     <AlertTriangle :size="15" />
                     <span>
-                      <strong>Melebihi kuota 2 Prioritas Tinggi mandiri — cek kewajaran alasan mendesak.</strong>
+                      <strong>Melebihi batas harian Prioritas Tinggi pilihan sendiri — cek kewajaran alasan mendesak.</strong>
                       <template v-if="item.highPriorityReason">
                         Alasan karyawan: "{{ item.highPriorityReason }}"
                       </template>
@@ -2771,6 +2869,11 @@ onMounted(async () => {
   gap: 10px;
 }
 
+.task-card.is-attention {
+  border-color: #fca5a5;
+  border-left: 3px solid #dc2626;
+}
+
 .order-tag {
   font-size: 11px;
   font-weight: 700;
@@ -2935,8 +3038,65 @@ onMounted(async () => {
   font-weight: 600;
 }
 
+.inline-attention-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #991b1b;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.attention-summary-copy {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.attention-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.attention-jump-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-attention-jump {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid #fca5a5;
+  background: #ffffff;
+  color: #991b1b;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-attention-jump:hover {
+  background: #fee2e2;
+  border-color: #dc2626;
+}
+
 .card-context-banner {
-  margin: 12px 18px 0;
+  margin: 0;
 }
 
 .quota-override-banner {
