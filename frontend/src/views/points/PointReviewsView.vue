@@ -3105,6 +3105,9 @@ onMounted(async () => {
 }
 
 .pill-link {
+  gap: 5px;
+  padding: 2px 9px;
+  border: 1px solid #cbd5e1;
   text-decoration: none;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
@@ -3463,10 +3466,15 @@ onMounted(async () => {
 .pill {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   padding: 2px 8px;
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 600;
+}
+
+.pill svg {
+  flex-shrink: 0;
 }
 
 .pill.green {
