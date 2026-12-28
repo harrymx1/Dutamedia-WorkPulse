@@ -137,6 +137,8 @@ const loadingStats = ref(false);
 
 const toastMessage = ref<string | null>(null);
 const errorMessage = ref<string | null>(null);
+const configActionError = ref<string | null>(null);
+const accuracyActionError = ref<string | null>(null);
 
 const configData = ref<AiConfigPayload | null>(null);
 const statsData = ref<AiStatsPayload | null>(null);
@@ -221,6 +223,7 @@ function showFeedback(msg: string, isError = false) {
 }
 
 function applyPreset(presetCode: string) {
+  configActionError.value = null;
   form.value.presetCode = presetCode;
   const found = presets.value.find((p) => p.code === presetCode);
   if (!found || found.code === 'CUSTOM') return;
@@ -279,6 +282,7 @@ async function loadAll() {
 async function handleSaveConfig() {
   saving.value = true;
   connectionTestResult.value = null;
+  configActionError.value = null;
   try {
     const payload: Record<string, any> = {
       presetCode: form.value.presetCode,
@@ -304,7 +308,9 @@ async function handleSaveConfig() {
     showFeedback('Konfigurasi layanan AI berhasil disimpan. Jalankan Uji Koneksi untuk memastikan sambungan siap dipakai.');
     await Promise.all([loadConfig(), loadStats()]);
   } catch (err: any) {
-    showFeedback(err?.message || 'Gagal menyimpan konfigurasi layanan AI.', true);
+    const msg = err?.message || 'Gagal menyimpan konfigurasi layanan AI.';
+    configActionError.value = msg;
+    showFeedback(msg, true);
   } finally {
     saving.value = false;
   }
@@ -313,13 +319,16 @@ async function handleSaveConfig() {
 async function handleDeleteApiKey() {
   if (!configData.value?.config?.hasApiKey) return;
   deletingKey.value = true;
+  configActionError.value = null;
   try {
     await apiClient('/admin/ai-config/api-key', { method: 'DELETE' });
     connectionTestResult.value = null;
     showFeedback('Kunci API tersimpan berhasil dihapus dan layanan AI dinonaktifkan.');
     await loadConfig();
   } catch (err: any) {
-    showFeedback(err?.message || 'Gagal menghapus Kunci API.', true);
+    const msg = err?.message || 'Gagal menghapus Kunci API.';
+    configActionError.value = msg;
+    showFeedback(msg, true);
   } finally {
     deletingKey.value = false;
   }
@@ -328,6 +337,7 @@ async function handleDeleteApiKey() {
 async function handleTestConnection() {
   testingConnection.value = true;
   connectionTestResult.value = null;
+  configActionError.value = null;
   try {
     const res = await apiClient<any>('/admin/ai-config/test-connection', {
       method: 'POST',
@@ -340,7 +350,9 @@ async function handleTestConnection() {
     }
     await loadConfig();
   } catch (err: any) {
-    showFeedback(err?.message || 'Uji Koneksi AI gagal dijalankan.', true);
+    const msg = err?.message || 'Uji Koneksi AI gagal dijalankan.';
+    configActionError.value = msg;
+    showFeedback(msg, true);
   } finally {
     testingConnection.value = false;
   }
@@ -349,6 +361,7 @@ async function handleTestConnection() {
 async function handleTestAccuracy() {
   testingAccuracy.value = true;
   accuracyResult.value = null;
+  accuracyActionError.value = null;
   try {
     const res = await apiClient<AccuracyResult>('/admin/ai-config/test-accuracy', {
       method: 'POST',
@@ -360,7 +373,9 @@ async function handleTestAccuracy() {
     );
     await loadConfig();
   } catch (err: any) {
-    showFeedback(err?.message || 'Gagal menjalankan Uji Akurasi.', true);
+    const msg = err?.message || 'Gagal menjalankan Uji Akurasi.';
+    accuracyActionError.value = msg;
+    showFeedback(msg, true);
   } finally {
     testingAccuracy.value = false;
   }
@@ -376,9 +391,10 @@ onMounted(() => {
     <TopBar breadcrumb="Administration / Pengaturan Layanan AI" />
 
     <ToastPopup
-      :message="toastMessage"
-      :error="errorMessage"
-      @clear="toastMessage = null; errorMessage = null"
+      :toast-message="toastMessage"
+      :error-message="errorMessage"
+      @clear-toast="toastMessage = null"
+      @clear-error="errorMessage = null"
     />
 
     <div class="page-body">
@@ -699,6 +715,20 @@ onMounted(() => {
             </button>
           </div>
 
+          <!-- Pesan Penolakan / Error Konfigurasi -->
+          <div
+            v-if="configActionError"
+            class="test-result-box result-fail"
+            role="alert"
+            data-testid="config-action-error"
+          >
+            <AlertCircle :size="18" />
+            <div>
+              <strong>Pengaturan Tidak Dapat Disimpan</strong>
+              <p>{{ configActionError }}</p>
+            </div>
+          </div>
+
           <!-- Hasil Uji Koneksi -->
           <div
             v-if="connectionTestResult"
@@ -769,6 +799,19 @@ onMounted(() => {
               <FlaskConical :size="15" />
               <span>{{ testingAccuracy ? 'Menjalankan Uji Akurasi...' : 'Jalankan Uji Akurasi Jujur' }}</span>
             </button>
+          </div>
+
+          <div
+            v-if="accuracyActionError"
+            class="test-result-box result-fail"
+            role="alert"
+            data-testid="accuracy-action-error"
+          >
+            <AlertCircle :size="18" />
+            <div>
+              <strong>Uji Akurasi Tidak Dapat Dijalankan</strong>
+              <p>{{ accuracyActionError }}</p>
+            </div>
           </div>
 
           <div v-if="accuracyResult" class="accuracy-result" data-testid="accuracy-test-result">

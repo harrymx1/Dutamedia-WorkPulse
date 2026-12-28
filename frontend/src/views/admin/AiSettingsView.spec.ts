@@ -202,4 +202,39 @@ describe('AiSettingsView (Siklus 4.5)', () => {
     await flushPromises();
     expect(wrapper.find('[data-testid="accuracy-test-result"]').text()).toContain('100%');
   });
+
+  it('menampilkan ToastPopup error dan kotak error langsung saat simpan URL lokal ditolak server', async () => {
+    mockedApi.mockImplementation(async (url: string, opts?: any) => {
+      if (url === '/admin/ai-config' && (!opts?.method || opts.method === 'GET')) {
+        return { data: sampleConfigPayload } as any;
+      }
+      if (url.startsWith('/admin/ai-config/stats')) {
+        return { data: sampleStatsPayload } as any;
+      }
+      if (url === '/admin/ai-config' && opts?.method === 'PUT') {
+        throw new Error('Alamat URL lokal atau jaringan privat tidak diizinkan demi keamanan server.');
+      }
+      return { data: {} } as any;
+    });
+
+    const wrapper = mount(AiSettingsView, {
+      global: {
+        stubs: {
+          TopBar: { template: '<div></div>' },
+          RouterLink: { template: '<a><slot /></a>' },
+        },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.find('[data-testid="input-ai-baseurl"]').setValue('http://127.0.0.1:8080/v1');
+    await wrapper.find('[data-testid="btn-save-ai-config"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="config-action-error"]').text()).toContain(
+      'Alamat URL lokal atau jaringan privat tidak diizinkan',
+    );
+    expect(wrapper.text()).toContain('Alamat URL lokal atau jaringan privat tidak diizinkan');
+  });
 });
