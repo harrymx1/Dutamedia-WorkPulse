@@ -35,11 +35,16 @@ export class SupabaseStorageAdapter implements ObjectStorageAdapter {
   }
 
   private buildHeaders(extra?: Record<string, string>): Record<string, string> {
-    return {
-      Authorization: `Bearer ${this.serviceRoleKey}`,
+    const headers: Record<string, string> = {
       apikey: this.serviceRoleKey,
       ...(extra || {}),
     };
+    // Format kunci baru Supabase (sb_secret_...) bukan JWT sehingga hanya dikirim lewat header apikey.
+    // Format kunci service_role lama (JWT eyJ...) tetap menyertakan Authorization: Bearer.
+    if (!this.serviceRoleKey.startsWith('sb_secret_')) {
+      headers.Authorization = `Bearer ${this.serviceRoleKey}`;
+    }
+    return headers;
   }
 
   async upload(
