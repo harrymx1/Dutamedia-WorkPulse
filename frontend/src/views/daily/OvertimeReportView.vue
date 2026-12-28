@@ -912,31 +912,44 @@ onMounted(() => {
               </div>
 
               <div class="form-group" data-testid="ot-special-context-group">
-                <span class="form-label">
-                  Kondisi Khusus (Opsional — biarkan kosong jika lembur karena kebutuhan klien, tenggat, atau inisiatif lainnya)
-                </span>
+                <span class="form-label">Kondisi Khusus (Opsional)</span>
+                <p class="field-hint">
+                  Biarkan kosong jika lembur karena kebutuhan klien, tenggat proyek, atau inisiatif lainnya.
+                </p>
                 <div class="special-context-grid">
-                  <label class="incident-toggle">
+                  <label
+                    class="special-context-card"
+                    :class="{ selected: formIsManagerAssigned }"
+                  >
                     <input
                       type="checkbox"
                       :checked="formIsManagerAssigned"
                       data-testid="ot-manager-assigned-checkbox"
                       @change="toggleManagerAssigned"
                     />
-                    <span>
-                      <strong>Penugasan Baru dari Atasan</strong> — mencatat nama pemberi tugas dan tidak mengurangi batas harian pilihan sendiri
+                    <span class="special-context-body">
+                      <span class="special-context-title">Penugasan Baru dari Atasan</span>
+                      <span class="special-context-desc">
+                        Mencatat nama pemberi tugas &amp; tidak mengurangi batas harian pilihan sendiri.
+                      </span>
                     </span>
                   </label>
 
-                  <label class="incident-toggle">
+                  <label
+                    class="special-context-card incident"
+                    :class="{ selected: formIsOperationalIncident }"
+                  >
                     <input
                       type="checkbox"
                       :checked="formIsOperationalIncident"
                       data-testid="ot-incident-checkbox"
                       @change="toggleOperationalIncident"
                     />
-                    <span>
-                      <strong>Perbaikan Error / Bug Kritis</strong> — otomatis Prioritas Tinggi dan tidak mengurangi batas harian pilihan sendiri
+                    <span class="special-context-body">
+                      <span class="special-context-title">Perbaikan Error / Bug Kritis</span>
+                      <span class="special-context-desc">
+                        Otomatis Prioritas Tinggi &amp; tidak mengurangi batas harian pilihan sendiri.
+                      </span>
                     </span>
                   </label>
                 </div>
@@ -1731,25 +1744,85 @@ onMounted(() => {
   line-height: 1.5;
 }
 
-.incident-toggle {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--color-text-primary);
-  cursor: pointer;
-}
-
-.incident-toggle input[type='checkbox'] {
-  margin-top: 3px;
-  flex-shrink: 0;
-}
-
 .special-context-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 16px;
+  gap: 12px;
+  margin-top: 2px;
+}
+
+.special-context-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-surface);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.special-context-card:hover:not(.selected) {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-subtle);
+}
+
+.special-context-card.incident:hover:not(.selected) {
+  border-color: #fb923c;
+  background: #fff7ed;
+}
+
+.special-context-card.selected {
+  background: var(--color-brand-tint);
+  border-color: var(--color-brand-primary);
+}
+
+.special-context-card.incident.selected {
+  background: #fff7ed;
+  border-color: #ea580c;
+}
+
+.special-context-card input[type='checkbox'] {
+  margin-top: 2px;
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--color-brand-primary);
+  cursor: pointer;
+}
+
+.special-context-card.incident input[type='checkbox'] {
+  accent-color: #ea580c;
+}
+
+.special-context-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.special-context-title {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--color-text-primary);
+}
+
+.special-context-card.selected .special-context-title {
+  color: var(--color-brand-primary);
+}
+
+.special-context-card.incident.selected .special-context-title,
+.special-context-card.incident:hover:not(.selected) .special-context-title {
+  color: #c2410c;
+}
+
+.special-context-desc {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-text-secondary);
 }
 
 @media (max-width: 768px) {
