@@ -1173,7 +1173,13 @@ onMounted(() => {
                 >
                   <input v-model="formOutcome" type="radio" name="ot-outcome" value="COMPLETED" />
                   <strong>Tuntas Selesai Penuh</strong>
-                  <span>Sisa poin dasar tugas + klaim lembur; tidak ditarik lagi ke besok pagi.</span>
+                  <span>
+                    {{
+                      mode === 'CONTINUE'
+                        ? 'Pekerjaan beres saat lembur. Mendapat sisa poin bobot tugas + tambahan lembur, dan tidak masuk draf besok.'
+                        : 'Pekerjaan beres penuh saat lembur. Mendapat poin bobot tugas penuh + tambahan lembur.'
+                    }}
+                  </span>
                 </label>
                 <label
                   class="outcome-card"
@@ -1182,7 +1188,13 @@ onMounted(() => {
                 >
                   <input v-model="formOutcome" type="radio" name="ot-outcome" value="ADDITIONAL_PROGRESS" />
                   <strong>Ada Progres Tambahan</strong>
-                  <span>Masih berlanjut besok; klaim tambahan lembur tetap diajukan ke atasan.</span>
+                  <span>
+                    {{
+                      mode === 'CONTINUE'
+                        ? 'Ada progres baru, tapi belum beres penuh. Bisa dilanjutkan besok dan tambahan lembur tetap diajukan ke atasan.'
+                        : 'Baru selesai sebagian saat lembur. Mendapat poin sebagian + tambahan lembur (bisa dilanjutkan besok).'
+                    }}
+                  </span>
                 </label>
                 <label
                   class="outcome-card"
@@ -1191,7 +1203,7 @@ onMounted(() => {
                 >
                   <input v-model="formOutcome" type="radio" name="ot-outcome" value="UNRESOLVED_ATTEMPT" />
                   <strong>Belum Tuntas (Ada Bukti Upaya)</strong>
-                  <span>Poin dasar 0, namun klaim tambahan lembur tetap diperiksa atasan.</span>
+                  <span>Sudah diupayakan tapi belum ada hasil selesai (mis. terkendala atau masih buntu). Poin bobot 0, tambahan lembur tetap diperiksa atasan.</span>
                 </label>
               </div>
             </div>
