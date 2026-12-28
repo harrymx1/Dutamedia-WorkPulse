@@ -862,4 +862,348 @@ describe('PointReviewsView.vue (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
     expect(wrapper.find('[data-testid="daily-card-rec-27"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="detail-attention-summary"]').exists()).toBe(true);
   });
+
+  it('menampilkan pop-up Ringkasan Hari Ini, Contoh Bobot Divisi, Detail & Perbandingan Lembur, serta konteks khusus (Blocker penghambat, pembanding Prioritas Tinggi, tanggal lembur sebelumnya, dan rincian irisan jam)', async () => {
+    apiClientMock.mockImplementation(async (url: string) => {
+      if (url === '/points/reviews/summary') {
+        return {
+          data: {
+            pendingCardsCount: 1,
+            pendingTasksCount: 3,
+            openAlertsCount: 0,
+            directorPendingCount: 0,
+            openDisputesCount: 0,
+            totalActionableCount: 1,
+            capabilities: {
+              canReviewDaily: true,
+              canViewAlerts: true,
+              canActionAlerts: true,
+              canDecideDirectorQueue: false,
+              canReviewDisputes: true,
+            },
+          },
+        };
+      }
+      if (url.startsWith('/points/examples')) {
+        return {
+          data: {
+            function: 'Engineering',
+            divisionLabel: 'Engineering',
+            basePoints: { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 },
+            totalCount: 2,
+            grouped: {
+              LOW: [{ id: 'ex-1', exampleText: 'Perbaikan typo label UI', roleTitleScope: 'Frontend Developer' }],
+              MEDIUM: [{ id: 'ex-2', exampleText: 'Tambah validasi formulir profil', roleTitleScope: 'Frontend Developer' }],
+              HIGH: [],
+              VERY_HIGH: [],
+            },
+            items: [],
+          },
+        };
+      }
+      if (url.startsWith('/points/reviews/pending')) {
+        return {
+          data: {
+            cards: [
+              {
+                dailyRecordId: 'rec-full-ctx',
+                workDate: '2026-12-24',
+                eodSubmittedAt: '2026-12-24T10:15:00.000Z',
+                employee: {
+                  userId: 'u-aditya',
+                  fullName: 'Aditya Nugroho',
+                  email: 'aditya@dutamedia.com',
+                  jobTitle: 'Frontend Developer',
+                  division: 'Engineering',
+                  divisionLabel: 'Engineering',
+                },
+                pendingWeightCount: 3,
+                pendingTimeClaimCount: 1,
+                totalPendingItems: 3,
+                hasAnyRecurringOvertimeWarning: true,
+                dailyOverview: {
+                  morningSubmittedAt: '2026-12-24T01:45:00.000Z',
+                  morningTiming: 'ON_TIME',
+                  eodSubmittedAt: '2026-12-24T10:15:00.000Z',
+                  eodTiming: 'ON_TIME',
+                  initialDailyStatus: 'GREEN',
+                  finalDailyStatus: 'AMBER',
+                  overrideReason: 'Terhambat gangguan WiFi lantai 2',
+                  zeroCommitmentReason: null,
+                  commitments: [
+                    {
+                      id: 'c-1',
+                      sequenceNo: 1,
+                      taskText: 'Integrasi dashboard notifikasi',
+                      outcome: 'PARTIALLY_COMPLETED',
+                      outcomeReason: 'UI selesai',
+                      continuation: 'CONTINUE',
+                      continuationReason: 'Menunggu jaringan pulih',
+                      weight: 'HIGH',
+                      priorityLevel: 'HIGH',
+                      weightApprovalStatus: 'PENDING',
+                      isCarryOver: false,
+                      carryOverDaysCount: 0,
+                    },
+                  ],
+                  additionalWorks: [
+                    {
+                      id: 'aw-3',
+                      taskText: 'Perbaiki ekspor CSV laporan',
+                      reason: 'PRIORITY_CHANGE',
+                      assignedByName: null,
+                      outcome: 'COMPLETED',
+                      outcomeReason: null,
+                      continuation: null,
+                      continuationReason: null,
+                      weight: 'MEDIUM',
+                      priorityLevel: 'HIGH',
+                      weightApprovalStatus: 'PENDING',
+                    },
+                  ],
+                  overtimeReports: [
+                    {
+                      id: 'ot-1',
+                      reportType: 'CONTINUE_COMMITMENT',
+                      taskText: 'Integrasi dashboard notifikasi',
+                      startTime: '18:30',
+                      endTime: '20:00',
+                      durationMinutes: 90,
+                      outcome: 'COMPLETED',
+                      weight: 'HIGH',
+                      priorityLevel: 'HIGH',
+                      overtimeApprovalStatus: 'PENDING',
+                      overtimeNote: 'Menyelesaikan pengujian realtime',
+                    },
+                    {
+                      id: 'ot-2',
+                      reportType: 'NEW_OVERTIME_TASK',
+                      taskText: 'Rilis cepat perbaikan klien',
+                      startTime: '19:30',
+                      endTime: '19:45',
+                      durationMinutes: 15,
+                      outcome: 'COMPLETED',
+                      weight: 'MEDIUM',
+                      priorityLevel: 'NORMAL',
+                      overtimeApprovalStatus: 'NOT_REQUIRED',
+                      overtimeNote: 'Rilis paralel',
+                    },
+                  ],
+                },
+                items: [
+                  {
+                    entityType: 'commitments',
+                    entityId: 'c-1',
+                    sequenceNo: 1,
+                    taskText: 'Integrasi dashboard notifikasi',
+                    reason: null,
+                    assignedByName: null,
+                    outcome: 'PARTIALLY_COMPLETED',
+                    outcomeReason: 'UI selesai',
+                    continuation: 'CONTINUE',
+                    continuationReason: 'Menunggu jaringan pulih',
+                    knownBlockerNote: 'VPN pagi lambat',
+                    supportNeeded: null,
+                    isCarryOver: false,
+                    carryOverDaysCount: 0,
+                    weight: 'HIGH',
+                    approvedWeight: null,
+                    weightApprovalStatus: 'PENDING',
+                    weightReviewNote: null,
+                    priorityLevel: 'HIGH',
+                    isOvertimeClaim: false,
+                    overtimeNote: null,
+                    overtimeWorkDate: null,
+                    overtimeApprovalStatus: null,
+                    isHolidayWorkClaim: false,
+                    holidayWorkNote: null,
+                    holidayApprovalStatus: null,
+                    timeBonusReviewNote: null,
+                    hasRecurringOvertimeWarning: false,
+                    recurringOvertimeCount: 0,
+                    priorOvertimeClaimDates: [],
+                    recurringOvertimeWarningText: null,
+                    linkedBlockerId: null,
+                    linkedBlockerCode: null,
+                    blockerPointsAlreadyEarned: 0,
+                    hasLinkedBlocker: false,
+                    hinderedByBlockerId: 'blk-wifi-01',
+                    hinderedByBlockerCode: '#BLK-BLK-WI',
+                    hinderedByBlockerTitle: 'WiFi Lantai 2 putus',
+                    projectCode: 'WP-CORE',
+                    estimatedPoints: { base: 6, priority: 0, timeBonus: 0 },
+                    noBeforeEvidenceDeclared: false,
+                    beforeEvidences: [],
+                    afterEvidences: [],
+                  },
+                  {
+                    entityType: 'additional_works',
+                    entityId: 'aw-3',
+                    sequenceNo: null,
+                    taskText: 'Perbaiki ekspor CSV laporan',
+                    reason: 'PRIORITY_CHANGE',
+                    assignedByName: null,
+                    outcome: 'COMPLETED',
+                    outcomeReason: null,
+                    isCarryOver: false,
+                    carryOverDaysCount: 0,
+                    weight: 'MEDIUM',
+                    approvedWeight: null,
+                    weightApprovalStatus: 'PENDING',
+                    weightReviewNote: null,
+                    priorityLevel: 'HIGH',
+                    exceededSelfHighQuota: true,
+                    highPriorityReason: 'Diminta sebelum demo pagi',
+                    sameDayHighPriorityTasks: [
+                      {
+                        entityType: 'commitments',
+                        entityId: 'c-1',
+                        label: 'Komitmen Pagi #1',
+                        taskText: 'Integrasi dashboard notifikasi',
+                        outcome: 'PARTIALLY_COMPLETED',
+                        isManagerOrIncident: false,
+                        assignedByName: null,
+                      },
+                    ],
+                    isOvertimeClaim: false,
+                    overtimeNote: null,
+                    overtimeWorkDate: null,
+                    overtimeApprovalStatus: null,
+                    isHolidayWorkClaim: false,
+                    holidayWorkNote: null,
+                    holidayApprovalStatus: null,
+                    timeBonusReviewNote: null,
+                    hasRecurringOvertimeWarning: false,
+                    recurringOvertimeCount: 0,
+                    priorOvertimeClaimDates: [],
+                    recurringOvertimeWarningText: null,
+                    linkedBlockerId: null,
+                    linkedBlockerCode: null,
+                    blockerPointsAlreadyEarned: 0,
+                    hasLinkedBlocker: false,
+                    projectCode: 'WP-CORE',
+                    estimatedPoints: { base: 10, priority: 5, timeBonus: 0 },
+                    noBeforeEvidenceDeclared: true,
+                    beforeEvidences: [],
+                    afterEvidences: [],
+                  },
+                  {
+                    entityType: 'overtime_reports',
+                    entityId: 'ot-1',
+                    sequenceNo: null,
+                    reportType: 'CONTINUE_COMMITMENT',
+                    startTime: '18:30',
+                    endTime: '20:00',
+                    durationMinutes: 90,
+                    taskText: 'Integrasi dashboard notifikasi',
+                    reason: null,
+                    assignedByName: null,
+                    outcome: 'COMPLETED',
+                    outcomeReason: null,
+                    isCarryOver: false,
+                    carryOverDaysCount: 0,
+                    weight: 'HIGH',
+                    approvedWeight: null,
+                    weightApprovalStatus: 'PENDING',
+                    weightReviewNote: null,
+                    priorityLevel: 'HIGH',
+                    isOvertimeClaim: true,
+                    overtimeNote: 'Menyelesaikan pengujian realtime',
+                    overtimeWorkDate: '2026-12-24',
+                    overtimeApprovalStatus: 'PENDING',
+                    isHolidayWorkClaim: false,
+                    holidayWorkNote: null,
+                    holidayApprovalStatus: null,
+                    timeBonusReviewNote: null,
+                    hasRecurringOvertimeWarning: true,
+                    recurringOvertimeCount: 1,
+                    priorOvertimeClaimDates: ['2026-12-23'],
+                    recurringOvertimeWarningText:
+                      'Perhatian: Tugas berlanjut ini sudah mengajukan klaim lembur/tanggal merah 1x pada hari sebelumnya.',
+                    hasOverlappingOvertimeHours: true,
+                    overlappingOvertimeNote:
+                      'Jam lembur (18:30–20:00 WIB) beririsan dengan laporan lembur lain di tanggal yang sama (dikerjakan paralel/bergantian).',
+                    overlappingOvertimePeers: [
+                      {
+                        entityId: 'ot-2',
+                        taskText: 'Rilis cepat perbaikan klien',
+                        startTime: '19:30',
+                        endTime: '19:45',
+                        durationMinutes: 15,
+                        reportType: 'NEW_OVERTIME_TASK',
+                      },
+                    ],
+                    sourceTaskContext: {
+                      entityType: 'commitments',
+                      label: 'Komitmen Pagi #1',
+                      taskText: 'Integrasi dashboard notifikasi',
+                      outcome: 'PARTIALLY_COMPLETED',
+                      outcomeReason: 'UI selesai',
+                      continuationReason: 'Menunggu jaringan pulih',
+                      weight: 'HIGH',
+                      priorityLevel: 'HIGH',
+                      noBeforeEvidenceDeclared: false,
+                      beforeEvidences: [],
+                      afterEvidences: [],
+                    },
+                    linkedBlockerId: null,
+                    linkedBlockerCode: null,
+                    blockerPointsAlreadyEarned: 0,
+                    hasLinkedBlocker: false,
+                    projectCode: 'WP-CORE',
+                    estimatedPoints: { base: 14, priority: 10, timeBonus: 5 },
+                    noBeforeEvidenceDeclared: false,
+                    beforeEvidences: [],
+                    afterEvidences: [],
+                  },
+                ],
+              },
+            ],
+          },
+        };
+      }
+      return { data: {} };
+    });
+
+    const wrapper = mount(PointReviewsView, {
+      global: { stubs: { TopBar: true, ToastPopup: true, EvidenceBeforeAfterCard: true } },
+    });
+    await flushPromises();
+
+    // 1. Konteks inline: Blocker penghambat, Alasan Lanjutan, pembanding Prioritas Tinggi, tanggal klaim sebelumnya, dan peer irisan jam
+    const hinderedLink = wrapper.find('[data-testid="review-hindered-blocker-pill"]');
+    expect(hinderedLink.exists()).toBe(true);
+    expect(hinderedLink.attributes('target')).toBe('_blank');
+    expect(wrapper.find('[data-testid="task-context-notes-c-1"]').text()).toContain('Menunggu jaringan pulih');
+    expect(wrapper.find('[data-testid="same-day-high-priority-list"]').text()).toContain('Komitmen Pagi #1');
+    expect(wrapper.find('[data-testid="k03c-recurring-warning"]').text()).toContain('23 Des 2026');
+    expect(wrapper.find('[data-testid="overtime-overlap-info"]').text()).toContain('Rilis cepat perbaikan klien');
+
+    // 2. Pop-up Ringkasan Hari Ini menampilkan YELLOW (bukan AMBER) dan seluruh daftar tugas
+    await wrapper.find('[data-testid="open-daily-overview-btn"]').trigger('click');
+    await flushPromises();
+    const overviewModal = wrapper.find('[data-testid="daily-overview-modal"]');
+    expect(overviewModal.exists()).toBe(true);
+    expect(overviewModal.find('[data-testid="overview-daily-status-pill"]').text()).toContain('YELLOW');
+    expect(overviewModal.text()).toContain('Terhambat gangguan WiFi lantai 2');
+    expect(overviewModal.text()).toContain('Laporan Lembur Tanggal Ini (2)');
+
+    // 3. Pop-up Detail Laporan Lembur menampilkan kotak perbandingan Evaluasi Sore & laporan lembur lain
+    await wrapper.find('[data-testid="open-overtime-detail-btn-ot-1"]').trigger('click');
+    await flushPromises();
+    const otModal = wrapper.find('[data-testid="overtime-detail-modal"]');
+    expect(otModal.exists()).toBe(true);
+    expect(otModal.find('[data-testid="overtime-source-comparison-box"]').text()).toContain(
+      'Kondisi Sebelum Lembur (Evaluasi Sore)',
+    );
+    expect(otModal.text()).toContain('Rilis cepat perbaikan klien');
+
+    // 4. Pop-up Contoh Bobot Divisi bisa dibuka dari header (dan memanggil /points/examples?function=Engineering)
+    await wrapper.find('[data-testid="open-division-examples-btn"]').trigger('click');
+    await flushPromises();
+    const exModal = wrapper.find('[data-testid="division-examples-modal"]');
+    expect(exModal.exists()).toBe(true);
+    expect(exModal.text()).toContain('Tambah validasi formulir profil');
+    expect(apiClientMock).toHaveBeenCalledWith('/points/examples?function=Engineering');
+  });
 });

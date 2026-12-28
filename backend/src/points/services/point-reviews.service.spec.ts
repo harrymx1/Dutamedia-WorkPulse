@@ -546,7 +546,9 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
     expect(otItem.isManagerAssigned).toBe(true);
     expect(otItem.assignedByName).toBe('Arif Budiman');
     expect(res.validationMode).toBe('MODE_1_MANUAL');
-    expect(awItem.reviewReasons).toContain('Prioritas Tinggi melebihi kuota 2/hari mandiri');
+    expect(awItem.reviewReasons).toContain(
+      'Melebihi batas harian Prioritas Tinggi pilihan sendiri',
+    );
     expect(otItem.reviewReasons).toContain('Klaim Lembur (+5 poin)');
   });
 
@@ -635,5 +637,152 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
     expect(res.totalReviewedItems).toBe(1);
     expect(res.cards[0].items[0].currentWeight).toBe(WorkWeight.HIGH);
     expect(res.cards[0].items[0].totalEarnedPointsForTask).toBe(20);
+  });
+
+  it('menyertakan konteks pengambilan keputusan lengkap: dailyOverview, hinderedByBlocker, sameDayHighPriorityTasks, priorOvertimeClaimDates, overlappingOvertimePeers, dan sourceTaskContext lembur lanjutan', async () => {
+    prismaMock.dailyAccountabilityRecord.findMany.mockResolvedValue([
+      {
+        id: 'rec-ctx-1',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-24'),
+        morningSubmittedAt: new Date('2026-12-24T01:45:00.000Z'),
+        morningTiming: 'ON_TIME',
+        eodSubmittedAt: new Date('2026-12-24T10:15:00.000Z'),
+        eodTiming: 'ON_TIME',
+        initialDailyStatus: 'GREEN',
+        finalDailyStatus: 'AMBER',
+        overrideReason: 'Sebagian komitmen terhambat gangguan jaringan ruang kerja',
+        orgContextSnapshot: {
+          function: CanonicalFunction.Engineering,
+          jobTitle: 'Frontend Developer',
+          commitmentMeta: {
+            1: { eodHindranceUpdated: true, eodHinderedByBlockerId: 'blk-wifi-99' },
+          },
+          additionalWorkMeta: {
+            'aw-quota-3': {
+              exceededSelfHighQuota: true,
+              highPriorityReason: 'Diminta siap sebelum demo klien besok pagi',
+            },
+          },
+          overtimeReportMeta: {},
+        },
+        user: { id: 'emp-1', fullName: 'Aditya Nugroho', email: 'aditya@dutamedia.com' },
+        commitments: [
+          {
+            id: 'c-src-1',
+            sequenceNo: 1,
+            taskText: 'Integrasi halaman dashboard notifikasi',
+            outcome: CommitmentOutcome.PARTIALLY_COMPLETED,
+            outcomeReason: 'UI utama selesai, pengujian realtime belum tuntas',
+            continuation: 'CONTINUE',
+            continuationReason: 'Menunggu jaringan stabil',
+            knownBlockerNote: 'VPN pagi sempat lambat',
+            supportNeeded: 'Butuh cek akses staging',
+            weight: WorkWeight.HIGH,
+            approvedWeight: null,
+            weightApprovalStatus: PointApprovalStatus.PENDING,
+            priorityLevel: TaskPriorityLevel.HIGH,
+            evidences: [
+              {
+                id: 'ev-sore-1',
+                stage: 'AFTER',
+                evidenceType: 'LINK',
+                externalUrl: 'https://github.com/dutamedia/workpulse/pull/201',
+                fileName: null,
+                mimeType: null,
+                fileSize: null,
+                caption: 'PR Sore',
+              },
+            ],
+            blockers: [
+              { id: 'blk-wifi-99', status: 'IN_PROGRESS', severity: 'HIGH', description: 'WiFi Lantai 2 putus' },
+            ],
+          },
+        ],
+        additionalWorks: [
+          {
+            id: 'aw-quota-3',
+            taskText: 'Perbaiki tampilan tabel rekap ekspor',
+            reason: 'PRIORITY_CHANGE',
+            outcome: CommitmentOutcome.COMPLETED,
+            weight: WorkWeight.MEDIUM,
+            approvedWeight: null,
+            weightApprovalStatus: PointApprovalStatus.PENDING,
+            priorityLevel: TaskPriorityLevel.HIGH,
+            evidences: [],
+          },
+        ],
+        overtimeReports: [
+          {
+            id: 'ot-cont-1',
+            workDate: new Date('2026-12-24'),
+            reportType: 'CONTINUE_COMMITMENT',
+            sourceCommitmentId: 'c-src-1',
+            chainRootId: 'c-src-1',
+            taskText: 'Integrasi halaman dashboard notifikasi',
+            startTime: '18:30',
+            endTime: '20:00',
+            durationMinutes: 90,
+            outcome: 'COMPLETED',
+            overtimeNote: 'Menyelesaikan pengujian realtime malam hari',
+            weight: WorkWeight.HIGH,
+            approvedWeight: null,
+            weightApprovalStatus: PointApprovalStatus.PENDING,
+            overtimeApprovalStatus: PointApprovalStatus.PENDING,
+            priorityLevel: TaskPriorityLevel.HIGH,
+            evidences: [],
+          },
+          {
+            id: 'ot-new-2',
+            workDate: new Date('2026-12-24'),
+            reportType: 'NEW_OVERTIME_TASK',
+            taskText: 'Rilis cepat perbaikan notifikasi klien',
+            startTime: '19:30',
+            endTime: '19:45',
+            durationMinutes: 15,
+            outcome: 'COMPLETED',
+            overtimeNote: 'Rilis paralel',
+            weight: WorkWeight.MEDIUM,
+            approvedWeight: null,
+            weightApprovalStatus: PointApprovalStatus.PENDING,
+            overtimeApprovalStatus: PointApprovalStatus.NOT_REQUIRED,
+            priorityLevel: TaskPriorityLevel.NORMAL,
+            evidences: [],
+          },
+        ],
+      },
+    ]);
+    prismaMock.overtimeReport = {
+      findMany: vi.fn().mockResolvedValue([
+        { id: 'ot-prev', chainRootId: 'c-src-1', workDate: new Date('2026-12-23') },
+      ]),
+    };
+
+    const res = await service.getPendingDailyReviewCards('head-eng');
+    const card = res.cards[0];
+
+    expect(card.dailyOverview).toBeDefined();
+    expect(card.dailyOverview.finalDailyStatus).toBe('AMBER');
+    expect(card.dailyOverview.commitments).toHaveLength(1);
+    expect(card.dailyOverview.overtimeReports).toHaveLength(2);
+
+    const commitItem = card.items.find((i: any) => i.entityId === 'c-src-1');
+    expect(commitItem.hinderedByBlockerId).toBe('blk-wifi-99');
+    expect(commitItem.hinderedByBlockerCode).toBe('#BLK-BLK-WI');
+    expect(commitItem.continuationReason).toBe('Menunggu jaringan stabil');
+    expect(commitItem.knownBlockerNote).toBe('VPN pagi sempat lambat');
+
+    const quotaAw = card.items.find((i: any) => i.entityId === 'aw-quota-3');
+    expect(quotaAw.reviewReasons).toContain('Melebihi batas harian Prioritas Tinggi pilihan sendiri');
+    expect(quotaAw.sameDayHighPriorityTasks).toHaveLength(1);
+    expect(quotaAw.sameDayHighPriorityTasks[0].label).toBe('Komitmen Pagi #1');
+
+    const otCont = card.items.find((i: any) => i.entityId === 'ot-cont-1');
+    expect(otCont.priorOvertimeClaimDates).toEqual(['2026-12-23']);
+    expect(otCont.overlappingOvertimePeers).toHaveLength(1);
+    expect(otCont.overlappingOvertimePeers[0].entityId).toBe('ot-new-2');
+    expect(otCont.sourceTaskContext).toBeDefined();
+    expect(otCont.sourceTaskContext.label).toBe('Komitmen Pagi #1');
+    expect(otCont.sourceTaskContext.afterEvidences).toHaveLength(1);
   });
 });

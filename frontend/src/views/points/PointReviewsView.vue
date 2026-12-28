@@ -5,12 +5,22 @@ import TopBar from '../../components/TopBar.vue';
 import ToastPopup from '../../components/ToastPopup.vue';
 import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
 import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
+import {
+  DEFAULT_POINT_SYSTEM_SUMMARY,
+  WORK_WEIGHT_OPTIONS,
+  getWorkWeightBasePoints,
+  type DivisionExamplesSummary,
+  type WorkWeightKey,
+} from '../../utils/workWeight';
 import { apiClient } from '../../api/client';
 import {
   AlertTriangle,
+  BookOpen,
   CheckCircle2,
   Clock,
   ExternalLink,
+  Eye,
+  FileText,
   Gavel,
   Link2,
   MessageSquareWarning,
@@ -40,6 +50,90 @@ interface ReviewSummary {
   };
 }
 
+interface SameDayHighPriorityPeer {
+  entityType: 'commitments' | 'additional_works';
+  entityId: string;
+  label: string;
+  taskText: string;
+  outcome: string | null;
+  isManagerOrIncident: boolean;
+  assignedByName: string | null;
+}
+
+interface OverlappingOvertimePeer {
+  entityId: string;
+  taskText: string;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+  reportType: string;
+}
+
+interface OvertimeSourceTaskContext {
+  entityType: 'commitments' | 'additional_works';
+  label: string;
+  taskText: string;
+  outcome: string | null;
+  outcomeReason: string | null;
+  continuationReason: string | null;
+  weight: WorkWeightCode;
+  priorityLevel: 'NORMAL' | 'HIGH';
+  noBeforeEvidenceDeclared: boolean;
+  beforeEvidences: WorkEvidenceItem[];
+  afterEvidences: WorkEvidenceItem[];
+}
+
+interface DailyOverviewData {
+  morningSubmittedAt: string | null;
+  morningTiming: string | null;
+  eodSubmittedAt: string | null;
+  eodTiming: string | null;
+  initialDailyStatus: string | null;
+  finalDailyStatus: string | null;
+  overrideReason: string | null;
+  zeroCommitmentReason: string | null;
+  commitments: Array<{
+    id: string;
+    sequenceNo: number;
+    taskText: string;
+    outcome: string | null;
+    outcomeReason: string | null;
+    continuation: string | null;
+    continuationReason: string | null;
+    weight: WorkWeightCode;
+    priorityLevel: 'NORMAL' | 'HIGH';
+    weightApprovalStatus: string | null;
+    isCarryOver: boolean;
+    carryOverDaysCount: number;
+  }>;
+  additionalWorks: Array<{
+    id: string;
+    taskText: string;
+    reason: string | null;
+    assignedByName: string | null;
+    outcome: string | null;
+    outcomeReason: string | null;
+    continuation: string | null;
+    continuationReason: string | null;
+    weight: WorkWeightCode;
+    priorityLevel: 'NORMAL' | 'HIGH';
+    weightApprovalStatus: string | null;
+  }>;
+  overtimeReports: Array<{
+    id: string;
+    reportType: string;
+    taskText: string;
+    startTime: string | null;
+    endTime: string | null;
+    durationMinutes: number;
+    outcome: string | null;
+    weight: WorkWeightCode;
+    priorityLevel: 'NORMAL' | 'HIGH';
+    overtimeApprovalStatus: string | null;
+    overtimeNote: string | null;
+  }>;
+}
+
 interface PendingTaskItem {
   entityType: 'commitments' | 'additional_works' | 'overtime_reports';
   entityId: string;
@@ -53,6 +147,10 @@ interface PendingTaskItem {
   assignedByName: string | null;
   outcome: string | null;
   outcomeReason: string | null;
+  continuation?: string | null;
+  continuationReason?: string | null;
+  knownBlockerNote?: string | null;
+  supportNeeded?: string | null;
   isCarryOver: boolean;
   carryOverDaysCount: number;
   weight: WorkWeightCode;
@@ -70,18 +168,26 @@ interface PendingTaskItem {
   timeBonusReviewNote: string | null;
   hasRecurringOvertimeWarning: boolean;
   recurringOvertimeCount: number;
+  priorOvertimeClaimDates?: string[];
   recurringOvertimeWarningText: string | null;
   hasOverlappingOvertimeHours?: boolean;
+  overlappingOvertimePeers?: OverlappingOvertimePeer[];
   overlappingOvertimeNote?: string | null;
   overtimeBonusCoveredByOtherReport?: boolean;
+  sourceTaskContext?: OvertimeSourceTaskContext | null;
   linkedBlockerId: string | null;
   linkedBlockerCode?: string | null;
+  linkedBlockerTitle?: string | null;
   blockerPointsAlreadyEarned?: number;
   hasLinkedBlocker: boolean;
+  hinderedByBlockerId?: string | null;
+  hinderedByBlockerCode?: string | null;
+  hinderedByBlockerTitle?: string | null;
   reviewReasons?: string[];
   exceededSelfHighQuota?: boolean;
   highPriorityReason?: string | null;
   priorityDowngradedToNormal?: boolean;
+  sameDayHighPriorityTasks?: SameDayHighPriorityPeer[];
   projectCode: string | null;
   estimatedPoints: {
     base: number;
@@ -158,6 +264,7 @@ interface DailyReviewCard {
   hasAnyRecurringOvertimeWarning: boolean;
   hasDisplacedCommitmentNotice?: boolean;
   displacedCommitmentNoticeText?: string | null;
+  dailyOverview?: DailyOverviewData | null;
   items: PendingTaskItem[];
 }
 
@@ -331,12 +438,35 @@ const integrityAlerts = ref<IntegrityAlertItem[]>([]);
 const directorItems = ref<DirectorQueueItem[]>([]);
 const disputes = ref<DisputeItem[]>([]);
 
-// Modal Revisi / Koreksi Poin Tugas Pasca-Persetujuan (Jenis 1A & 1B — Butir 2.14)
+const TIMING_STATUS_LABELS: Record<string, { label: string; cls: string }> = {
+  ON_TIME: { label: 'Tepat Waktu', cls: 'green' },
+  LATE: { label: 'Terlambat', cls: 'amber' },
+  NO_SUBMISSION: { label: 'Belum Kirim', cls: 'red' },
+  EXEMPTED: { label: 'Dispensasi', cls: 'neutral' },
+  APPROVED_LEAVE: { label: 'Cuti Resmi', cls: 'neutral' },
+};
+
+const DAILY_RISK_STATUS_LABELS: Record<string, { label: string; cls: string }> = {
+  GREEN: { label: 'GREEN (Aman)', cls: 'green' },
+  AMBER: { label: 'YELLOW (Waspada)', cls: 'amber' },
+  RED: { label: 'RED (Risiko Tinggi)', cls: 'red' },
+  NOT_APPLICABLE_NO_COMMITMENT: { label: 'Tanpa Komitmen', cls: 'neutral' },
+};
+
+const OVERTIME_APPROVAL_LABELS: Record<string, { label: string; cls: string }> = {
+  PENDING: { label: 'Menunggu Pemeriksaan', cls: 'amber' },
+  APPROVED: { label: 'Disetujui', cls: 'green' },
+  REJECTED: { label: 'Ditolak', cls: 'red' },
+  NOT_REQUIRED: { label: 'Tercakup Laporan Lain', cls: 'neutral' },
+};
+
 const postReviewAdjustModal = ref<{
   open: boolean;
   item: ReviewedTaskItem | null;
   employeeUserId: string;
   employeeName: string;
+  employeeDivision: string;
+  employeeDivisionLabel: string;
   mode: 'TASK_WEIGHT_OR_CLAIM_REVISION' | 'TASK_QUALITY_ADJUSTMENT';
   revisedWeight: WorkWeightCode;
   timeBonusDecision: 'KEEP' | 'APPROVE' | 'REJECT';
@@ -348,6 +478,8 @@ const postReviewAdjustModal = ref<{
   item: null,
   employeeUserId: '',
   employeeName: '',
+  employeeDivision: 'Engineering',
+  employeeDivisionLabel: 'Engineering',
   mode: 'TASK_WEIGHT_OR_CLAIM_REVISION',
   revisedWeight: 'MEDIUM',
   timeBonusDecision: 'KEEP',
@@ -369,12 +501,17 @@ const postReviewQualityOptions = computed<number[]>(() => {
   return opts;
 });
 
-function openPostReviewAdjustModal(item: ReviewedTaskItem, emp: { userId: string; fullName: string }) {
+function openPostReviewAdjustModal(
+  item: ReviewedTaskItem,
+  emp: { userId: string; fullName: string; division?: string; divisionLabel?: string },
+) {
   postReviewAdjustModal.value = {
     open: true,
     item,
     employeeUserId: emp.userId,
     employeeName: emp.fullName,
+    employeeDivision: emp.division || 'Engineering',
+    employeeDivisionLabel: emp.divisionLabel || emp.division || 'Engineering',
     mode: 'TASK_WEIGHT_OR_CLAIM_REVISION',
     revisedWeight: item.currentWeight,
     timeBonusDecision: 'KEEP',
@@ -740,6 +877,8 @@ const reviseModal = ref<{
   open: boolean;
   item: PendingTaskItem | null;
   employeeName: string;
+  employeeDivision: string;
+  employeeDivisionLabel: string;
   revisedWeight: WorkWeightCode;
   note: string;
   saveAsDivisionExample: boolean;
@@ -747,10 +886,167 @@ const reviseModal = ref<{
   open: false,
   item: null,
   employeeName: '',
+  employeeDivision: 'Engineering',
+  employeeDivisionLabel: 'Engineering',
   revisedWeight: 'MEDIUM',
   note: '',
   saveAsDivisionExample: false,
 });
+
+// Pop-up 1: Ringkasan Laporan Hari Ini
+const dailyOverviewModal = ref<{
+  open: boolean;
+  card: DailyReviewCard | null;
+}>({
+  open: false,
+  card: null,
+});
+
+function openDailyOverviewModal(card: DailyReviewCard) {
+  dailyOverviewModal.value = { open: true, card };
+}
+
+type DivisionExamplesResponse = DivisionExamplesSummary & {
+  basePoints?: Partial<Record<WorkWeightKey, number>> | null;
+};
+
+// Pop-up 2: Contoh Bobot Divisi (dengan cache per divisi agar buka ulang instan)
+const divisionExamplesCache = ref<Record<string, DivisionExamplesResponse>>({});
+const divisionExamplesModal = ref<{
+  open: boolean;
+  loading: boolean;
+  division: string;
+  divisionLabel: string;
+  activeTab: WorkWeightKey;
+  data: DivisionExamplesResponse | null;
+}>({
+  open: false,
+  loading: false,
+  division: 'Engineering',
+  divisionLabel: 'Engineering',
+  activeTab: 'MEDIUM',
+  data: null,
+});
+
+const divisionExamplesActiveOption = computed(
+  () =>
+    WORK_WEIGHT_OPTIONS.find((opt) => opt.value === divisionExamplesModal.value.activeTab) ||
+    WORK_WEIGHT_OPTIONS[1],
+);
+
+const divisionExamplesActiveItems = computed(() => {
+  const grouped = divisionExamplesModal.value.data?.grouped;
+  if (!grouped) return [];
+  return grouped[divisionExamplesModal.value.activeTab] || [];
+});
+
+function getExamplePointsFor(w: WorkWeightKey): number {
+  return getWorkWeightBasePoints(
+    w,
+    divisionExamplesModal.value.data?.basePoints || DEFAULT_POINT_SYSTEM_SUMMARY.basePoints,
+  );
+}
+
+async function openDivisionExamplesModal(
+  division: string,
+  divisionLabel?: string,
+  initialWeight?: WorkWeightKey,
+) {
+  const key = (division || 'Engineering').trim();
+  const cached = divisionExamplesCache.value[key] || null;
+  divisionExamplesModal.value = {
+    open: true,
+    loading: !cached,
+    division: key,
+    divisionLabel: divisionLabel || key,
+    activeTab: initialWeight || 'MEDIUM',
+    data: cached,
+  };
+  if (cached) return;
+  try {
+    const res = await apiClient<DivisionExamplesResponse>(
+      `/points/examples?function=${encodeURIComponent(key)}`,
+    );
+    if (res?.data) {
+      divisionExamplesCache.value = {
+        ...divisionExamplesCache.value,
+        [key]: res.data,
+      };
+      if (divisionExamplesModal.value.open && divisionExamplesModal.value.division === key) {
+        divisionExamplesModal.value.data = res.data;
+        if (res.data.divisionLabel) {
+          divisionExamplesModal.value.divisionLabel = res.data.divisionLabel;
+        }
+      }
+    }
+  } catch (err: any) {
+    showToast(err?.message || 'Gagal memuat contoh bobot divisi.', true);
+  } finally {
+    divisionExamplesModal.value.loading = false;
+  }
+}
+
+// Pop-up 3: Detail & Perbandingan Laporan Lembur
+const overtimeDetailModal = ref<{
+  open: boolean;
+  item: PendingTaskItem | null;
+  card: DailyReviewCard | null;
+}>({
+  open: false,
+  item: null,
+  card: null,
+});
+
+function openOvertimeDetailModal(item: PendingTaskItem, card: DailyReviewCard) {
+  overtimeDetailModal.value = { open: true, item, card };
+}
+
+const overtimeDetailOtherReports = computed(() => {
+  const item = overtimeDetailModal.value.item;
+  const all = overtimeDetailModal.value.card?.dailyOverview?.overtimeReports || [];
+  if (!item) return [];
+  const overlapSet = new Set((item.overlappingOvertimePeers || []).map((p) => p.entityId));
+  return all
+    .filter((ot) => ot.id !== item.entityId)
+    .map((ot) => ({
+      ...ot,
+      isOverlapping: overlapSet.has(ot.id),
+    }));
+});
+
+function formatTimeWib(iso?: string | null): string {
+  if (!iso) return '-';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '-';
+  const formatted = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(dt);
+  return `${formatted.replace('.', ':')} WIB`;
+}
+
+function getHinderedBlockerCode(item: PendingTaskItem): string {
+  if (item.hinderedByBlockerCode) return item.hinderedByBlockerCode;
+  if (item.hinderedByBlockerId) {
+    return `#BLK-${String(item.hinderedByBlockerId).slice(0, 6).toUpperCase()}`;
+  }
+  return '#BLK';
+}
+
+function hasDistinctContinuationReason(item: PendingTaskItem): boolean {
+  const cr = (item.continuationReason || '').trim();
+  if (!cr) return false;
+  return cr !== (item.outcomeReason || '').trim();
+}
+
+function formatOvertimeReportTypeLabel(reportType?: string | null): string {
+  if (reportType === 'NEW_OVERTIME_TASK') return 'Tugas Lembur Baru';
+  if (reportType === 'CONTINUE_COMMITMENT') return 'Lanjutan Komitmen Pagi';
+  if (reportType === 'CONTINUE_ADDITIONAL_WORK') return 'Lanjutan Pekerjaan Tambahan';
+  return 'Laporan Lembur';
+}
 
 // Modal Tolak Klaim Lembur / Tanggal Merah
 const rejectTimeModal = ref<{
@@ -957,11 +1253,16 @@ async function handleApproveWeight(item: PendingTaskItem) {
   }
 }
 
-function openReviseWeightModal(item: PendingTaskItem, employeeName: string) {
+function openReviseWeightModal(
+  item: PendingTaskItem,
+  employee: { fullName: string; division?: string; divisionLabel?: string },
+) {
   reviseModal.value = {
     open: true,
     item,
-    employeeName,
+    employeeName: employee.fullName,
+    employeeDivision: employee.division || 'Engineering',
+    employeeDivisionLabel: employee.divisionLabel || employee.division || 'Engineering',
     revisedWeight: item.approvedWeight || item.weight || 'MEDIUM',
     note: '',
     saveAsDivisionExample: false,
@@ -1739,16 +2040,41 @@ onMounted(async () => {
                   </span>
                 </div>
               </div>
-              <button
-                type="button"
-                class="btn btn-primary btn-sm"
-                :disabled="busyKey === `approve-all:${selectedDailyCard.dailyRecordId}`"
-                :data-testid="`approve-all-btn-${selectedDailyCard.dailyRecordId}`"
-                @click="handleApproveAllCard(selectedDailyCard)"
-              >
-                <CheckCircle2 :size="15" />
-                <span>Setujui Sekaligus Pengajuan Hari Ini</span>
-              </button>
+              <div class="detail-header-actions">
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  data-testid="open-daily-overview-btn"
+                  @click="openDailyOverviewModal(selectedDailyCard)"
+                >
+                  <FileText :size="14" />
+                  <span>Ringkasan Hari Ini</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  data-testid="open-division-examples-btn"
+                  @click="
+                    openDivisionExamplesModal(
+                      selectedDailyCard.employee.division,
+                      selectedDailyCard.employee.divisionLabel,
+                    )
+                  "
+                >
+                  <BookOpen :size="14" />
+                  <span>Contoh Bobot</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  :disabled="busyKey === `approve-all:${selectedDailyCard.dailyRecordId}`"
+                  :data-testid="`approve-all-btn-${selectedDailyCard.dailyRecordId}`"
+                  @click="handleApproveAllCard(selectedDailyCard)"
+                >
+                  <CheckCircle2 :size="15" />
+                  <span>Setujui Sekaligus Pengajuan Hari Ini</span>
+                </button>
+              </div>
             </div>
 
             <!-- Ringkasan Ringkas Alasan Perlu Perhatian + Tombol Lompat ke Kartu -->
@@ -1855,7 +2181,11 @@ onMounted(async () => {
                         target="_blank"
                         rel="noopener noreferrer"
                         class="pill neutral pill-link"
-                        title="Buka detail tiket Blocker di tab baru"
+                        :title="
+                          item.linkedBlockerTitle
+                            ? `Buka tiket Blocker di tab baru: ${item.linkedBlockerTitle}`
+                            : 'Buka detail tiket Blocker di tab baru'
+                        "
                         data-testid="review-blocker-pill"
                       >
                         <Link2 :size="11" />
@@ -1870,6 +2200,23 @@ onMounted(async () => {
                         <Link2 :size="11" />
                         <span>Blocker Dikerjakan: {{ getDisplayBlockerCode(item) }}</span>
                       </span>
+                      <a
+                        v-if="item.hinderedByBlockerId"
+                        :href="`/blockers?ticketId=${encodeURIComponent(item.hinderedByBlockerId)}`"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="pill amber pill-link pill-link-amber"
+                        :title="
+                          item.hinderedByBlockerTitle
+                            ? `Buka tiket Blocker penghambat di tab baru: ${item.hinderedByBlockerTitle}`
+                            : 'Buka detail tiket Blocker penghambat di tab baru'
+                        "
+                        data-testid="review-hindered-blocker-pill"
+                      >
+                        <AlertTriangle :size="11" />
+                        <span>Terhambat Blocker: {{ getHinderedBlockerCode(item) }}</span>
+                        <ExternalLink :size="10" />
+                      </a>
                       <span
                         v-if="item.assignedByName"
                         class="pill neutral"
@@ -1882,7 +2229,36 @@ onMounted(async () => {
                     <p v-if="item.outcomeReason" class="task-note">
                       Catatan Hasil: {{ item.outcomeReason }}
                     </p>
+                    <div
+                      v-if="
+                        hasDistinctContinuationReason(item) ||
+                        item.knownBlockerNote ||
+                        item.supportNeeded
+                      "
+                      class="task-context-notes"
+                      :data-testid="`task-context-notes-${item.entityId}`"
+                    >
+                      <p v-if="hasDistinctContinuationReason(item)" class="task-context-line">
+                        <strong>Alasan Lanjutan:</strong> {{ item.continuationReason }}
+                      </p>
+                      <p v-if="item.knownBlockerNote" class="task-context-line">
+                        <strong>Kendala Pagi:</strong> {{ item.knownBlockerNote }}
+                      </p>
+                      <p v-if="item.supportNeeded" class="task-context-line">
+                        <strong>Bantuan Diminta:</strong> {{ item.supportNeeded }}
+                      </p>
+                    </div>
                   </div>
+                  <button
+                    v-if="item.entityType === 'overtime_reports'"
+                    type="button"
+                    class="btn btn-secondary btn-xs btn-overtime-detail"
+                    :data-testid="`open-overtime-detail-btn-${item.entityId}`"
+                    @click="openOvertimeDetailModal(item, selectedDailyCard)"
+                  >
+                    <Eye :size="13" />
+                    <span>Detail Lembur</span>
+                  </button>
                 </div>
 
                 <!-- Baris Alasan Pemeriksaan (Perlu dicek) -->
@@ -1901,7 +2277,15 @@ onMounted(async () => {
                   data-testid="k03c-recurring-warning"
                 >
                   <AlertTriangle :size="15" />
-                  <span>{{ item.recurringOvertimeWarningText }}</span>
+                  <span>
+                    {{ item.recurringOvertimeWarningText }}
+                    <template v-if="item.priorOvertimeClaimDates && item.priorOvertimeClaimDates.length > 0">
+                      <span class="warn-sub-detail">
+                        Tanggal klaim sebelumnya:
+                        {{ item.priorOvertimeClaimDates.map((d) => formatDateId(d)).join(' · ') }}.
+                      </span>
+                    </template>
+                  </span>
                 </div>
 
                 <!-- Butir 2.7: Catatan info jam lembur beririsan & tambahan +5 tercakup laporan lain -->
@@ -1911,7 +2295,21 @@ onMounted(async () => {
                   data-testid="overtime-overlap-info"
                 >
                   <Clock :size="14" />
-                  <span>{{ item.overlappingOvertimeNote }}</span>
+                  <div class="overlap-info-body">
+                    <span>{{ item.overlappingOvertimeNote }}</span>
+                    <div
+                      v-if="item.overlappingOvertimePeers && item.overlappingOvertimePeers.length > 0"
+                      class="overlap-peers-list"
+                    >
+                      <span
+                        v-for="peer in item.overlappingOvertimePeers"
+                        :key="peer.entityId"
+                        class="overlap-peer-item"
+                      >
+                        Beririsan dengan: <strong>{{ peer.taskText }}</strong> ({{ peer.startTime }}–{{ peer.endTime }} WIB)
+                      </span>
+                    </div>
+                  </div>
                 </div>
                 <div
                   v-if="item.overtimeBonusCoveredByOtherReport"
@@ -1924,30 +2322,48 @@ onMounted(async () => {
                   </span>
                 </div>
 
-                <!-- Sorotan Prioritas Tinggi melebihi kuota 2/hari di Additional Work + tombol 1 klik Turunkan ke Normal -->
+                <!-- Sorotan Prioritas Tinggi melebihi batas harian pilihan sendiri + pembanding tugas Prioritas Tinggi lain -->
                 <div
                   v-if="item.exceededSelfHighQuota && item.priorityLevel === 'HIGH'"
                   class="inline-warn-banner quota-override-banner"
                   data-testid="exceeded-high-quota-warning"
                 >
-                  <div class="quota-override-copy">
-                    <AlertTriangle :size="15" />
-                    <span>
-                      <strong>Melebihi batas harian Prioritas Tinggi pilihan sendiri — cek kewajaran alasan mendesak.</strong>
-                      <template v-if="item.highPriorityReason">
-                        Alasan karyawan: "{{ item.highPriorityReason }}"
-                      </template>
-                    </span>
+                  <div class="quota-override-top">
+                    <div class="quota-override-copy">
+                      <AlertTriangle :size="15" />
+                      <span>
+                        <strong>Melebihi batas harian Prioritas Tinggi pilihan sendiri — cek kewajaran alasan mendesak.</strong>
+                        <template v-if="item.highPriorityReason">
+                          Alasan karyawan: "{{ item.highPriorityReason }}"
+                        </template>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-xs"
+                      :disabled="busyKey === `downgrade:${item.entityId}`"
+                      :data-testid="`downgrade-priority-btn-${item.entityId}`"
+                      @click="handleDowngradePriority(item)"
+                    >
+                      {{ busyKey === `downgrade:${item.entityId}` ? 'Menurunkan...' : 'Turunkan ke Normal' }}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    class="btn btn-secondary btn-xs"
-                    :disabled="busyKey === `downgrade:${item.entityId}`"
-                    :data-testid="`downgrade-priority-btn-${item.entityId}`"
-                    @click="handleDowngradePriority(item)"
+                  <div
+                    v-if="item.sameDayHighPriorityTasks && item.sameDayHighPriorityTasks.length > 0"
+                    class="quota-peer-list"
+                    data-testid="same-day-high-priority-list"
                   >
-                    {{ busyKey === `downgrade:${item.entityId}` ? 'Menurunkan...' : 'Turunkan ke Normal' }}
-                  </button>
+                    <div class="quota-peer-title">Prioritas Tinggi lain di hari yang sama (untuk perbandingan):</div>
+                    <ul>
+                      <li v-for="peer in item.sameDayHighPriorityTasks" :key="peer.entityId">
+                        <span class="quota-peer-label">{{ peer.label }}:</span>
+                        <span class="quota-peer-text">{{ peer.taskText }}</span>
+                        <span class="quota-peer-meta">
+                          ({{ peer.isManagerOrIncident ? (peer.assignedByName ? `Arahan ${peer.assignedByName}` : 'Darurat / Penugasan') : 'Pilihan sendiri' }}<template v-if="peer.outcome"> · {{ OUTCOME_LABELS[peer.outcome] || peer.outcome }}</template>)
+                        </span>
+                      </li>
+                    </ul>
+                  </div>
                 </div>
 
                 <!-- Bukti Before-After -->
@@ -1997,7 +2413,7 @@ onMounted(async () => {
                         type="button"
                         class="btn btn-secondary btn-xs"
                         :data-testid="`revise-weight-btn-${item.entityId}`"
-                        @click="openReviseWeightModal(item, selectedDailyCard.employee.fullName)"
+                        @click="openReviseWeightModal(item, selectedDailyCard.employee)"
                       >
                         <Sparkles :size="13" />
                         <span>Revisi Bobot</span>
@@ -2413,7 +2829,24 @@ onMounted(async () => {
         <div class="modal-body">
           <p class="modal-task-preview">"{{ reviseModal.item?.taskText }}"</p>
 
-          <label class="form-label">Pilih Bobot Pengganti</label>
+          <div class="label-with-helper">
+            <label class="form-label">Pilih Bobot Pengganti</label>
+            <button
+              type="button"
+              class="btn-inline-link"
+              data-testid="revise-modal-examples-btn"
+              @click="
+                openDivisionExamplesModal(
+                  reviseModal.employeeDivision,
+                  reviseModal.employeeDivisionLabel,
+                  reviseModal.revisedWeight,
+                )
+              "
+            >
+              <BookOpen :size="13" />
+              <span>Lihat Contoh Bobot Divisi</span>
+            </button>
+          </div>
           <div class="weight-picker-grid">
             <button
               v-for="w in WEIGHT_OPTIONS"
@@ -2640,7 +3073,24 @@ onMounted(async () => {
           </div>
 
           <template v-if="postReviewAdjustModal.mode === 'TASK_WEIGHT_OR_CLAIM_REVISION'">
-            <label class="form-label" for="post-rev-weight">Bobot Baru</label>
+            <div class="label-with-helper">
+              <label class="form-label" for="post-rev-weight">Bobot Baru</label>
+              <button
+                type="button"
+                class="btn-inline-link"
+                data-testid="post-adjust-examples-btn"
+                @click="
+                  openDivisionExamplesModal(
+                    postReviewAdjustModal.employeeDivision,
+                    postReviewAdjustModal.employeeDivisionLabel,
+                    postReviewAdjustModal.revisedWeight,
+                  )
+                "
+              >
+                <BookOpen :size="13" />
+                <span>Lihat Contoh Bobot Divisi</span>
+              </button>
+            </div>
             <select
               id="post-rev-weight"
               v-model="postReviewAdjustModal.revisedWeight"
@@ -2775,6 +3225,517 @@ onMounted(async () => {
             @click="submitDisputeDecision"
           >
             Simpan Keputusan
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- POP-UP 1: RINGKASAN LAPORAN HARI INI -->
+    <div
+      v-if="dailyOverviewModal.open && dailyOverviewModal.card"
+      class="modal-backdrop"
+      @click.self="dailyOverviewModal.open = false"
+    >
+      <div
+        class="modal-card modal-card-wide"
+        role="dialog"
+        aria-modal="true"
+        data-testid="daily-overview-modal"
+      >
+        <div class="modal-head">
+          <div>
+            <h3>Ringkasan Laporan Hari Ini — {{ dailyOverviewModal.card.employee.fullName }}</h3>
+            <p class="modal-head-sub">
+              {{ dailyOverviewModal.card.employee.jobTitle }} · {{ dailyOverviewModal.card.employee.divisionLabel }} ·
+              <strong>{{ formatDateId(dailyOverviewModal.card.workDate) }}</strong>
+            </p>
+          </div>
+          <button type="button" class="icon-close" @click="dailyOverviewModal.open = false">
+            <X :size="18" />
+          </button>
+        </div>
+
+        <div class="modal-body modal-body-scroll">
+          <div v-if="dailyOverviewModal.card.dailyOverview" class="overview-wrap">
+            <!-- Strip 3 Status Harian -->
+            <div class="overview-kpi-grid">
+              <div class="overview-kpi-box">
+                <span class="ok-label">Komitmen Pagi</span>
+                <strong class="ok-time">
+                  {{ formatTimeWib(dailyOverviewModal.card.dailyOverview.morningSubmittedAt) }}
+                </strong>
+                <span
+                  v-if="dailyOverviewModal.card.dailyOverview.morningTiming"
+                  class="pill"
+                  :class="
+                    TIMING_STATUS_LABELS[dailyOverviewModal.card.dailyOverview.morningTiming]?.cls ||
+                    'neutral'
+                  "
+                >
+                  {{
+                    TIMING_STATUS_LABELS[dailyOverviewModal.card.dailyOverview.morningTiming]?.label ||
+                    dailyOverviewModal.card.dailyOverview.morningTiming
+                  }}
+                </span>
+              </div>
+
+              <div class="overview-kpi-box">
+                <span class="ok-label">Evaluasi Sore</span>
+                <strong class="ok-time">
+                  {{ formatTimeWib(dailyOverviewModal.card.dailyOverview.eodSubmittedAt) }}
+                </strong>
+                <span
+                  v-if="dailyOverviewModal.card.dailyOverview.eodTiming"
+                  class="pill"
+                  :class="
+                    TIMING_STATUS_LABELS[dailyOverviewModal.card.dailyOverview.eodTiming]?.cls ||
+                    'neutral'
+                  "
+                >
+                  {{
+                    TIMING_STATUS_LABELS[dailyOverviewModal.card.dailyOverview.eodTiming]?.label ||
+                    dailyOverviewModal.card.dailyOverview.eodTiming
+                  }}
+                </span>
+              </div>
+
+              <div class="overview-kpi-box">
+                <span class="ok-label">Status Risiko Akhir Hari</span>
+                <span
+                  class="pill"
+                  :class="
+                    DAILY_RISK_STATUS_LABELS[
+                      dailyOverviewModal.card.dailyOverview.finalDailyStatus ||
+                        dailyOverviewModal.card.dailyOverview.initialDailyStatus ||
+                        ''
+                    ]?.cls || 'neutral'
+                  "
+                  data-testid="overview-daily-status-pill"
+                >
+                  {{
+                    DAILY_RISK_STATUS_LABELS[
+                      dailyOverviewModal.card.dailyOverview.finalDailyStatus ||
+                        dailyOverviewModal.card.dailyOverview.initialDailyStatus ||
+                        ''
+                    ]?.label || 'Tidak Tersedia'
+                  }}
+                </span>
+              </div>
+            </div>
+
+            <div
+              v-if="dailyOverviewModal.card.dailyOverview.overrideReason"
+              class="overview-note-box"
+            >
+              <strong>Penjelasan Risiko / Penyesuaian Status Hari Ini:</strong>
+              {{ dailyOverviewModal.card.dailyOverview.overrideReason }}
+            </div>
+            <div
+              v-if="dailyOverviewModal.card.dailyOverview.zeroCommitmentReason"
+              class="overview-note-box"
+            >
+              <strong>Alasan 0 Komitmen Pagi:</strong>
+              {{ dailyOverviewModal.card.dailyOverview.zeroCommitmentReason }}
+            </div>
+
+            <!-- Daftar Komitmen Pagi -->
+            <section class="overview-section">
+              <h4 class="overview-sec-title">
+                Komitmen Pagi ({{ dailyOverviewModal.card.dailyOverview.commitments.length }})
+              </h4>
+              <div
+                v-if="dailyOverviewModal.card.dailyOverview.commitments.length === 0"
+                class="overview-empty"
+              >
+                Tidak ada Komitmen Pagi pada tanggal ini.
+              </div>
+              <div v-else class="overview-list">
+                <div
+                  v-for="c in dailyOverviewModal.card.dailyOverview.commitments"
+                  :key="c.id"
+                  class="overview-row"
+                >
+                  <div class="overview-row-top">
+                    <span class="kicker-tag">Komitmen #{{ c.sequenceNo }}</span>
+                    <span class="weight-pill" :class="getWeightBadgeClass(c.weight)">
+                      {{ WEIGHT_LABELS[c.weight] }}
+                    </span>
+                    <span
+                      v-if="c.outcome"
+                      class="pill"
+                      :class="
+                        c.outcome === 'COMPLETED'
+                          ? 'green'
+                          : c.outcome === 'PARTIALLY_COMPLETED'
+                            ? 'amber'
+                            : 'red'
+                      "
+                    >
+                      {{ OUTCOME_LABELS[c.outcome] || c.outcome }}
+                    </span>
+                    <span v-if="c.priorityLevel === 'HIGH'" class="pill red">Prioritas Tinggi</span>
+                    <span v-if="c.isCarryOver" class="pill neutral">
+                      Carry-Over · Hari ke-{{ c.carryOverDaysCount }}
+                    </span>
+                  </div>
+                  <div class="overview-row-title">{{ c.taskText }}</div>
+                  <p v-if="c.outcomeReason" class="overview-row-sub">
+                    Hasil: {{ c.outcomeReason }}
+                  </p>
+                  <p
+                    v-if="c.continuationReason && c.continuationReason !== c.outcomeReason"
+                    class="overview-row-sub"
+                  >
+                    Alasan lanjutan: {{ c.continuationReason }}
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <!-- Daftar Pekerjaan Tambahan -->
+            <section
+              v-if="dailyOverviewModal.card.dailyOverview.additionalWorks.length > 0"
+              class="overview-section"
+            >
+              <h4 class="overview-sec-title">
+                Pekerjaan Tambahan ({{ dailyOverviewModal.card.dailyOverview.additionalWorks.length }})
+              </h4>
+              <div class="overview-list">
+                <div
+                  v-for="aw in dailyOverviewModal.card.dailyOverview.additionalWorks"
+                  :key="aw.id"
+                  class="overview-row"
+                >
+                  <div class="overview-row-top">
+                    <span class="kicker-tag">
+                      {{ ADDITIONAL_REASON_LABELS[aw.reason || ''] || aw.reason || 'Tambahan' }}
+                    </span>
+                    <span class="weight-pill" :class="getWeightBadgeClass(aw.weight)">
+                      {{ WEIGHT_LABELS[aw.weight] }}
+                    </span>
+                    <span
+                      v-if="aw.outcome"
+                      class="pill"
+                      :class="
+                        aw.outcome === 'COMPLETED'
+                          ? 'green'
+                          : aw.outcome === 'PARTIALLY_COMPLETED'
+                            ? 'amber'
+                            : 'red'
+                      "
+                    >
+                      {{ OUTCOME_LABELS[aw.outcome] || aw.outcome }}
+                    </span>
+                    <span v-if="aw.priorityLevel === 'HIGH'" class="pill red">Prioritas Tinggi</span>
+                    <span v-if="aw.assignedByName" class="pill neutral">
+                      Arahan: {{ aw.assignedByName }}
+                    </span>
+                  </div>
+                  <div class="overview-row-title">{{ aw.taskText }}</div>
+                  <p v-if="aw.outcomeReason" class="overview-row-sub">
+                    Hasil: {{ aw.outcomeReason }}
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <!-- Daftar Laporan Lembur Tanggal Ini -->
+            <section
+              v-if="dailyOverviewModal.card.dailyOverview.overtimeReports.length > 0"
+              class="overview-section"
+            >
+              <h4 class="overview-sec-title">
+                Laporan Lembur Tanggal Ini ({{ dailyOverviewModal.card.dailyOverview.overtimeReports.length }})
+              </h4>
+              <div class="overview-list">
+                <div
+                  v-for="ot in dailyOverviewModal.card.dailyOverview.overtimeReports"
+                  :key="ot.id"
+                  class="overview-row"
+                >
+                  <div class="overview-row-top">
+                    <span class="kicker-tag">{{ formatOvertimeReportTypeLabel(ot.reportType) }}</span>
+                    <span v-if="ot.startTime && ot.endTime" class="pill neutral">
+                      {{ ot.startTime }}–{{ ot.endTime }} WIB<template v-if="ot.durationMinutes"> ({{ ot.durationMinutes }} mnt)</template>
+                    </span>
+                    <span class="weight-pill" :class="getWeightBadgeClass(ot.weight)">
+                      {{ WEIGHT_LABELS[ot.weight] }}
+                    </span>
+                    <span
+                      v-if="ot.overtimeApprovalStatus"
+                      class="pill"
+                      :class="OVERTIME_APPROVAL_LABELS[ot.overtimeApprovalStatus]?.cls || 'neutral'"
+                    >
+                      {{ OVERTIME_APPROVAL_LABELS[ot.overtimeApprovalStatus]?.label || ot.overtimeApprovalStatus }}
+                    </span>
+                  </div>
+                  <div class="overview-row-title">{{ ot.taskText }}</div>
+                  <p v-if="ot.overtimeNote" class="overview-row-sub">
+                    Ringkasan lembur: {{ ot.overtimeNote }}
+                  </p>
+                </div>
+              </div>
+            </section>
+          </div>
+          <p v-else class="modal-helper">
+            Ringkasan laporan harian belum tersedia untuk tanggal ini.
+          </p>
+        </div>
+
+        <div class="modal-foot">
+          <button type="button" class="btn btn-primary" @click="dailyOverviewModal.open = false">
+            Tutup Ringkasan
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- POP-UP 2: DETAIL & PERBANDINGAN LAPORAN LEMBUR -->
+    <div
+      v-if="overtimeDetailModal.open && overtimeDetailModal.item && overtimeDetailModal.card"
+      class="modal-backdrop"
+      @click.self="overtimeDetailModal.open = false"
+    >
+      <div
+        class="modal-card modal-card-wide"
+        role="dialog"
+        aria-modal="true"
+        data-testid="overtime-detail-modal"
+      >
+        <div class="modal-head">
+          <div>
+            <h3>Detail Laporan Lembur — {{ overtimeDetailModal.card.employee.fullName }}</h3>
+            <p class="modal-head-sub">
+              {{ formatOvertimeReportTypeLabel(overtimeDetailModal.item.reportType) }} ·
+              <strong>
+                {{
+                  formatDateId(
+                    overtimeDetailModal.item.overtimeWorkDate || overtimeDetailModal.card.workDate,
+                  )
+                }}
+              </strong>
+              <template v-if="overtimeDetailModal.item.startTime && overtimeDetailModal.item.endTime">
+                · {{ overtimeDetailModal.item.startTime }}–{{ overtimeDetailModal.item.endTime }} WIB
+                <template v-if="overtimeDetailModal.item.durationMinutes">
+                  ({{ overtimeDetailModal.item.durationMinutes }} menit)
+                </template>
+              </template>
+            </p>
+          </div>
+          <button type="button" class="icon-close" @click="overtimeDetailModal.open = false">
+            <X :size="18" />
+          </button>
+        </div>
+
+        <div class="modal-body modal-body-scroll">
+          <!-- Bagian A: Rincian Sesi Lembur Ini -->
+          <div class="ot-detail-box">
+            <div class="overview-row-top">
+              <span class="kicker-tag">Sesi Lembur yang Diperiksa</span>
+              <span
+                class="weight-pill"
+                :class="
+                  getWeightBadgeClass(
+                    overtimeDetailModal.item.approvedWeight || overtimeDetailModal.item.weight,
+                  )
+                "
+              >
+                {{
+                  WEIGHT_LABELS[
+                    overtimeDetailModal.item.approvedWeight || overtimeDetailModal.item.weight
+                  ]
+                }}
+              </span>
+              <span
+                v-if="overtimeDetailModal.item.outcome"
+                class="pill"
+                :class="overtimeDetailModal.item.outcome === 'COMPLETED' ? 'green' : 'amber'"
+              >
+                {{ OUTCOME_LABELS[overtimeDetailModal.item.outcome] || overtimeDetailModal.item.outcome }}
+              </span>
+              <span v-if="overtimeDetailModal.item.priorityLevel === 'HIGH'" class="pill red">
+                Prioritas Tinggi
+              </span>
+              <span v-if="overtimeDetailModal.item.assignedByName" class="pill neutral">
+                Ditugaskan oleh: {{ overtimeDetailModal.item.assignedByName }}
+              </span>
+            </div>
+            <h4 class="ot-detail-title">{{ overtimeDetailModal.item.taskText }}</h4>
+            <p v-if="overtimeDetailModal.item.overtimeNote" class="ot-detail-note">
+              <strong>Ringkasan hasil &amp; alasan lembur:</strong>
+              {{ overtimeDetailModal.item.overtimeNote }}
+            </p>
+            <EvidenceBeforeAfterCard
+              :before-evidences="overtimeDetailModal.item.beforeEvidences"
+              :after-evidences="overtimeDetailModal.item.afterEvidences"
+              :no-before-evidence-declared="overtimeDetailModal.item.noBeforeEvidenceDeclared"
+              compact
+            />
+          </div>
+
+          <!-- Bagian B: Kondisi Sebelum Lembur (khusus Lanjutan Tugas) -->
+          <div
+            v-if="overtimeDetailModal.item.sourceTaskContext"
+            class="ot-source-box"
+            data-testid="overtime-source-comparison-box"
+          >
+            <div class="overview-row-top">
+              <span class="pill amber">Kondisi Sebelum Lembur (Evaluasi Sore)</span>
+              <span class="kicker-tag">{{ overtimeDetailModal.item.sourceTaskContext.label }}</span>
+              <span
+                v-if="overtimeDetailModal.item.sourceTaskContext.outcome"
+                class="pill neutral"
+              >
+                Hasil Sore:
+                {{
+                  OUTCOME_LABELS[overtimeDetailModal.item.sourceTaskContext.outcome] ||
+                  overtimeDetailModal.item.sourceTaskContext.outcome
+                }}
+              </span>
+            </div>
+            <h4 class="ot-detail-title">{{ overtimeDetailModal.item.sourceTaskContext.taskText }}</h4>
+            <p
+              v-if="overtimeDetailModal.item.sourceTaskContext.outcomeReason"
+              class="ot-detail-note"
+            >
+              <strong>Catatan hasil sore:</strong>
+              {{ overtimeDetailModal.item.sourceTaskContext.outcomeReason }}
+            </p>
+            <p
+              v-if="
+                overtimeDetailModal.item.sourceTaskContext.continuationReason &&
+                overtimeDetailModal.item.sourceTaskContext.continuationReason !==
+                  overtimeDetailModal.item.sourceTaskContext.outcomeReason
+              "
+              class="ot-detail-note"
+            >
+              <strong>Alasan lanjutan sore:</strong>
+              {{ overtimeDetailModal.item.sourceTaskContext.continuationReason }}
+            </p>
+            <EvidenceBeforeAfterCard
+              :before-evidences="overtimeDetailModal.item.sourceTaskContext.beforeEvidences"
+              :after-evidences="overtimeDetailModal.item.sourceTaskContext.afterEvidences"
+              :no-before-evidence-declared="
+                overtimeDetailModal.item.sourceTaskContext.noBeforeEvidenceDeclared
+              "
+              compact
+            />
+          </div>
+
+          <!-- Bagian C: Laporan Lembur Lain di Tanggal Sama -->
+          <section v-if="overtimeDetailOtherReports.length > 0" class="overview-section">
+            <h4 class="overview-sec-title">
+              Laporan Lembur Lain pada Tanggal yang Sama ({{ overtimeDetailOtherReports.length }})
+            </h4>
+            <div class="overview-list">
+              <div
+                v-for="other in overtimeDetailOtherReports"
+                :key="other.id"
+                class="overview-row"
+                :class="{ 'overview-row-overlap': other.isOverlapping }"
+              >
+                <div class="overview-row-top">
+                  <span class="kicker-tag">{{ formatOvertimeReportTypeLabel(other.reportType) }}</span>
+                  <span v-if="other.startTime && other.endTime" class="pill neutral">
+                    {{ other.startTime }}–{{ other.endTime }} WIB<template v-if="other.durationMinutes"> ({{ other.durationMinutes }} mnt)</template>
+                  </span>
+                  <span v-if="other.isOverlapping" class="pill amber">Jam Beririsan</span>
+                  <span class="weight-pill" :class="getWeightBadgeClass(other.weight)">
+                    {{ WEIGHT_LABELS[other.weight] }}
+                  </span>
+                </div>
+                <div class="overview-row-title">{{ other.taskText }}</div>
+                <p v-if="other.overtimeNote" class="overview-row-sub">
+                  {{ other.overtimeNote }}
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="modal-foot">
+          <button type="button" class="btn btn-primary" @click="overtimeDetailModal.open = false">
+            Tutup Detail Lembur
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- POP-UP 3: CONTOH BOBOT DIVISI (z-index lebih tinggi agar bisa dibuka dari atas Modal Revisi Bobot) -->
+    <div
+      v-if="divisionExamplesModal.open"
+      class="modal-backdrop modal-backdrop-top"
+      @click.self="divisionExamplesModal.open = false"
+    >
+      <div
+        class="modal-card modal-card-wide"
+        role="dialog"
+        aria-modal="true"
+        data-testid="division-examples-modal"
+      >
+        <div class="modal-head">
+          <div>
+            <h3>Acuan Contoh Bobot — Divisi {{ divisionExamplesModal.divisionLabel }}</h3>
+            <p class="modal-head-sub">
+              Gunakan standar contoh pekerjaan divisi ini sebagai acuan saat menyetujui atau merevisi bobot.
+            </p>
+          </div>
+          <button type="button" class="icon-close" @click="divisionExamplesModal.open = false">
+            <X :size="18" />
+          </button>
+        </div>
+
+        <div class="modal-body modal-body-scroll">
+          <div class="ex-tabs-row" role="tablist">
+            <button
+              v-for="opt in WORK_WEIGHT_OPTIONS"
+              :key="opt.value"
+              type="button"
+              role="tab"
+              class="ex-tab-btn"
+              :class="{ active: divisionExamplesModal.activeTab === opt.value }"
+              :data-testid="`examples-modal-tab-${opt.value}`"
+              @click="divisionExamplesModal.activeTab = opt.value"
+            >
+              <span>{{ opt.label }}</span>
+              <span class="ex-tab-pts">+{{ getExamplePointsFor(opt.value) }}</span>
+              <span class="ex-tab-cnt">
+                ({{ (divisionExamplesModal.data?.grouped?.[opt.value] || []).length }})
+              </span>
+            </button>
+          </div>
+
+          <div class="ex-criteria-box">
+            <strong>
+              {{ divisionExamplesActiveOption.label }} (+{{ getExamplePointsFor(divisionExamplesActiveOption.value) }} poin dasar):
+            </strong>
+            <span> {{ divisionExamplesActiveOption.shortDesc }}</span>
+          </div>
+
+          <div v-if="divisionExamplesModal.loading" class="overview-empty">
+            Memuat daftar contoh bobot divisi...
+          </div>
+          <div v-else-if="divisionExamplesActiveItems.length > 0" class="ex-modal-grid">
+            <div
+              v-for="(ex, idx) in divisionExamplesActiveItems"
+              :key="ex.id || idx"
+              class="ex-modal-card"
+            >
+              <div class="ex-modal-text">{{ ex.exampleText }}</div>
+              <div v-if="ex.roleTitleScope || ex.hintNote" class="ex-modal-meta">
+                <span v-if="ex.roleTitleScope" class="pill neutral">{{ ex.roleTitleScope }}</span>
+                <span v-if="ex.hintNote" class="ex-modal-hint">{{ ex.hintNote }}</span>
+              </div>
+            </div>
+          </div>
+          <div v-else class="overview-empty">
+            Belum ada contoh khusus untuk bobot <strong>{{ divisionExamplesActiveOption.label }}</strong> pada divisi ini. Gunakan patokan umum di atas.
+          </div>
+        </div>
+
+        <div class="modal-foot">
+          <button type="button" class="btn btn-primary" @click="divisionExamplesModal.open = false">
+            Tutup Acuan
           </button>
         </div>
       </div>
@@ -3157,12 +4118,91 @@ onMounted(async () => {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 16px;
+  gap: 12px 16px;
   padding: 16px 18px;
   background: var(--color-surface, #FFFFFF);
   border: 1px solid var(--color-border-subtle, #DCE7E2);
   border-radius: 12px;
   flex-wrap: wrap;
+}
+
+.detail-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.task-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.task-title-block {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.btn-overtime-detail {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.task-context-notes {
+  margin-top: 6px;
+  padding-left: 10px;
+  border-left: 2px solid #cbd5e1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.task-context-line {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--color-text-secondary, #5C6E68);
+  line-height: 1.45;
+}
+
+.task-context-line strong {
+  color: var(--color-text-primary, #0E211B);
+  font-weight: 600;
+}
+
+.pill-link-amber {
+  border-color: #fcd34d;
+}
+
+.pill-link-amber:hover {
+  background: #fde68a;
+  border-color: #d97706;
+  color: #78350f;
+}
+
+.warn-sub-detail {
+  display: inline-block;
+  margin-left: 4px;
+  font-weight: 500;
+}
+
+.overlap-info-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.overlap-peers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.overlap-peer-item {
+  color: #0c4a6e;
 }
 
 .task-cards-list {
@@ -3536,6 +4576,13 @@ onMounted(async () => {
 }
 
 .quota-override-banner {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.quota-override-top {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
@@ -3548,6 +4595,37 @@ onMounted(async () => {
   gap: 8px;
   flex: 1 1 280px;
   min-width: 0;
+}
+
+.quota-peer-list {
+  padding-top: 8px;
+  border-top: 1px dashed rgba(180, 83, 9, 0.35);
+  font-weight: 400;
+  font-size: 12px;
+  color: #78350f;
+}
+
+.quota-peer-title {
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.quota-peer-list ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.quota-peer-label {
+  font-weight: 700;
+  margin-right: 4px;
+}
+
+.quota-peer-meta {
+  color: #92400e;
+  margin-left: 4px;
 }
 
 .decision-grid {
@@ -3789,6 +4867,10 @@ onMounted(async () => {
   z-index: 80;
 }
 
+.modal-backdrop-top {
+  z-index: 120;
+}
+
 .modal-card {
   width: 100%;
   max-width: 520px;
@@ -3796,6 +4878,275 @@ onMounted(async () => {
   border-radius: 14px;
   overflow: hidden;
   box-shadow: 0 20px 40px rgba(0, 0, 0, 0.16);
+}
+
+.modal-card-wide {
+  max-width: 740px;
+}
+
+.modal-head-sub {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: var(--color-text-secondary, #5C6E68);
+}
+
+.modal-body-scroll {
+  max-height: 72vh;
+  overflow-y: auto;
+}
+
+.label-with-helper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-inline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border: none;
+  background: transparent;
+  color: var(--color-brand-primary, #00674D);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  border-radius: 6px;
+}
+
+.btn-inline-link:hover {
+  background: var(--color-brand-tint, #E6F4EE);
+}
+
+.overview-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.overview-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.overview-kpi-box {
+  background: var(--color-surface-subtle, #EFF5F2);
+  border: 1px solid var(--color-border-subtle, #DCE7E2);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.ok-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--color-text-secondary, #5C6E68);
+}
+
+.ok-time {
+  font-size: 14px;
+  color: var(--color-text-primary, #0E211B);
+}
+
+.overview-note-box {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 12.5px;
+  color: var(--color-text-primary, #0E211B);
+  line-height: 1.45;
+}
+
+.overview-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.overview-sec-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text-primary, #0E211B);
+}
+
+.overview-empty {
+  padding: 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  font-size: 12.5px;
+  color: var(--color-text-secondary, #5C6E68);
+}
+
+.overview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.overview-row {
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--color-border-subtle, #DCE7E2);
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.overview-row-overlap {
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+
+.overview-row-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.overview-row-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--color-text-primary, #0E211B);
+  line-height: 1.4;
+}
+
+.overview-row-sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-secondary, #5C6E68);
+  line-height: 1.45;
+}
+
+.ot-detail-box,
+.ot-source-box {
+  padding: 13px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border-subtle, #DCE7E2);
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ot-source-box {
+  background: #fffbeb;
+  border-color: #fcd34d;
+}
+
+.ot-detail-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--color-text-primary, #0E211B);
+  line-height: 1.4;
+}
+
+.ot-detail-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--color-text-secondary, #5C6E68);
+  line-height: 1.5;
+}
+
+.ex-tabs-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ex-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border-subtle, #DCE7E2);
+  background: #ffffff;
+  color: var(--color-text-primary, #0E211B);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.ex-tab-btn.active {
+  background: var(--color-brand-primary, #00674D);
+  border-color: var(--color-brand-primary, #00674D);
+  color: #ffffff;
+}
+
+.ex-tab-pts {
+  font-size: 11.5px;
+  opacity: 0.9;
+}
+
+.ex-tab-cnt {
+  font-size: 11.5px;
+  opacity: 0.78;
+}
+
+.ex-criteria-box {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--color-brand-tint, #E6F4EE);
+  border: 1px solid var(--color-border-strong, #A9C7BC);
+  font-size: 12.5px;
+  color: var(--color-text-primary, #0E211B);
+  line-height: 1.45;
+}
+
+.ex-modal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+}
+
+.ex-modal-card {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border-subtle, #DCE7E2);
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ex-modal-text {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-text-primary, #0E211B);
+  line-height: 1.4;
+}
+
+.ex-modal-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ex-modal-hint {
+  font-size: 11.5px;
+  color: var(--color-text-secondary, #5C6E68);
+}
+
+@media (max-width: 640px) {
+  .overview-kpi-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .modal-head {

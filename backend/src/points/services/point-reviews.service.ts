@@ -449,18 +449,32 @@ export class PointReviewsService {
     const allEntityIds: string[] = [];
     const chainRootsToCheckOvertime = new Set<string>();
     const blockerIdsToCheck = new Set<string>();
+    const allBlockerIdsForTitles = new Set<string>();
+    const blockerTitleMap = new Map<string, string>();
     const subjectUserIdsForBlockers = new Set<string>();
     for (const row of rawList) {
       const snapRow = (row.record?.orgContextSnapshot as any) || {};
       const cmtMetaRow = snapRow.commitmentMeta || {};
+      const awMetaRow = snapRow.additionalWorkMeta || {};
       if (row.record?.userId) subjectUserIdsForBlockers.add(row.record.userId);
       for (const c of row.pendingCommitments) {
         allEntityIds.push(c.id);
         if ((c.isOvertimeClaim || c.isHolidayWorkClaim) && c.chainRootId) {
           chainRootsToCheckOvertime.add(c.chainRootId);
         }
-        const cBlkId = cmtMetaRow[String(c.sequenceNo)]?.resolvingBlockerId;
-        if (cBlkId) blockerIdsToCheck.add(cBlkId);
+        const cMeta = cmtMetaRow[String(c.sequenceNo)] || {};
+        const cBlkId = cMeta.resolvingBlockerId;
+        if (cBlkId) {
+          blockerIdsToCheck.add(cBlkId);
+          allBlockerIdsForTitles.add(cBlkId);
+        }
+        const cHinderedId = cMeta.eodHindranceUpdated
+          ? cMeta.eodHinderedByBlockerId || null
+          : cMeta.linkedBlockerId || c.blockers?.[0]?.id || null;
+        if (cHinderedId) allBlockerIdsForTitles.add(cHinderedId);
+        for (const b of c.blockers || []) {
+          if (b?.id && b?.description) blockerTitleMap.set(b.id, String(b.description));
+        }
       }
       for (const aw of row.pendingAdditionalWorks) {
         allEntityIds.push(aw.id);
@@ -468,7 +482,15 @@ export class PointReviewsService {
           chainRootsToCheckOvertime.add(aw.chainRootId);
         }
         const awBlkId = aw.linkedBlockerId || aw.linkedBlocker?.id;
-        if (awBlkId) blockerIdsToCheck.add(awBlkId);
+        if (awBlkId) {
+          blockerIdsToCheck.add(awBlkId);
+          allBlockerIdsForTitles.add(awBlkId);
+        }
+        if (aw.linkedBlocker?.id && aw.linkedBlocker?.description) {
+          blockerTitleMap.set(aw.linkedBlocker.id, String(aw.linkedBlocker.description));
+        }
+        const awHinderedId = awMetaRow[String(aw.id)]?.eodHinderedByBlockerId || null;
+        if (awHinderedId) allBlockerIdsForTitles.add(awHinderedId);
       }
       for (const ot of row.pendingOvertimeReports || []) {
         allEntityIds.push(ot.id);
@@ -476,7 +498,35 @@ export class PointReviewsService {
           chainRootsToCheckOvertime.add(ot.chainRootId);
         }
         const otBlkId = ot.linkedBlockerId || ot.linkedBlocker?.id;
-        if (otBlkId) blockerIdsToCheck.add(otBlkId);
+        if (otBlkId) {
+          blockerIdsToCheck.add(otBlkId);
+          allBlockerIdsForTitles.add(otBlkId);
+        }
+        if (ot.linkedBlocker?.id && ot.linkedBlocker?.description) {
+          blockerTitleMap.set(ot.linkedBlocker.id, String(ot.linkedBlocker.description));
+        }
+      }
+    }
+
+    const missingBlockerTitleIds = Array.from(allBlockerIdsForTitles).filter(
+      (id) => !blockerTitleMap.has(id),
+    );
+    if (
+      missingBlockerTitleIds.length > 0 &&
+      (this.prisma as any).blockerTicket?.findMany
+    ) {
+      try {
+        const blkRows = await (this.prisma as any).blockerTicket.findMany({
+          where: { id: { in: missingBlockerTitleIds } },
+          select: { id: true, description: true },
+        });
+        for (const br of blkRows || []) {
+          if (br?.id && br?.description) {
+            blockerTitleMap.set(br.id, String(br.description));
+          }
+        }
+      } catch {
+        // Abaikan jika mock uji tidak menyediakan query blockerTicket
       }
     }
 
@@ -665,6 +715,9 @@ export class PointReviewsService {
         const priorClaimsOnChain = (priorChainClaimsMap.get(chainRoot) || []).filter(
           (p) => p.id !== item.id && p.workDate < workDateStr,
         );
+        const priorOvertimeClaimDates = Array.from(
+          new Set(priorClaimsOnChain.map((p) => p.workDate).filter(Boolean)),
+        ).sort();
         const isOvertimeReport = entityType === 'overtime_reports';
         const hasTimeClaim = isOvertimeReport
           ? true
@@ -682,15 +735,80 @@ export class PointReviewsService {
         const linkedBlockerCode = resolvingBlockerId
           ? `#BLK-${String(resolvingBlockerId).slice(0, 6).toUpperCase()}`
           : null;
+        const linkedBlockerTitle = resolvingBlockerId
+          ? blockerTitleMap.get(resolvingBlockerId) || null
+          : null;
         const blockerPointsAlreadyEarned = resolvingBlockerId
           ? blockerPointsByUserAndTicket.get(`${rec.userId}:${resolvingBlockerId}`) || 0
           : 0;
+
+        const rawHinderedBlockerId =
+          entityType === 'commitments'
+            ? meta.eodHindranceUpdated
+              ? meta.eodHinderedByBlockerId || null
+              : meta.linkedBlockerId || item.blockers?.[0]?.id || null
+            : entityType === 'additional_works'
+              ? meta.eodHinderedByBlockerId || null
+              : null;
+        const hinderedByBlockerId =
+          rawHinderedBlockerId && rawHinderedBlockerId !== resolvingBlockerId
+            ? rawHinderedBlockerId
+            : null;
+        const hinderedByBlockerCode = hinderedByBlockerId
+          ? `#BLK-${String(hinderedByBlockerId).slice(0, 6).toUpperCase()}`
+          : null;
+        const hinderedByBlockerTitle = hinderedByBlockerId
+          ? blockerTitleMap.get(hinderedByBlockerId) || null
+          : null;
 
         const exceededSelfHighQuota = Boolean(
           entityType === 'additional_works' &&
             item.priorityLevel === TaskPriorityLevel.HIGH &&
             meta.exceededSelfHighQuota,
         );
+
+        const sameDayHighPriorityTasks = exceededSelfHighQuota
+          ? [
+              ...(rec.commitments || [])
+                .filter(
+                  (c: any) =>
+                    c.id !== item.id &&
+                    (c.priorityLevel || TaskPriorityLevel.NORMAL) === TaskPriorityLevel.HIGH,
+                )
+                .map((c: any) => ({
+                  entityType: 'commitments' as const,
+                  entityId: c.id,
+                  label: `Komitmen Pagi #${c.sequenceNo || 1}`,
+                  taskText: c.taskText,
+                  outcome: c.outcome || null,
+                  isManagerOrIncident: false,
+                  assignedByName: null as string | null,
+                })),
+              ...(rec.additionalWorks || [])
+                .filter(
+                  (aw: any) =>
+                    aw.id !== item.id &&
+                    (aw.priorityLevel || TaskPriorityLevel.NORMAL) === TaskPriorityLevel.HIGH,
+                )
+                .map((aw: any) => {
+                  const peerMeta = awMeta[String(aw.id)] || {};
+                  const peerAssignedBy =
+                    aw.assignedByUser?.fullName || peerMeta.assignedByName || null;
+                  const isManagerOrIncident =
+                    aw.reason === 'OPERATIONAL_INCIDENT' ||
+                    (aw.reason === 'NEWLY_ASSIGNED' && Boolean(aw.assignedByUserId || peerAssignedBy));
+                  return {
+                    entityType: 'additional_works' as const,
+                    entityId: aw.id,
+                    label: 'Pekerjaan Tambahan',
+                    taskText: aw.taskText,
+                    outcome: aw.outcome || null,
+                    isManagerOrIncident,
+                    assignedByName: peerAssignedBy,
+                  };
+                }),
+            ]
+          : [];
 
         const reviewReasons: string[] = [];
         const effectiveWeight = item.approvedWeight || item.weight || WorkWeight.MEDIUM;
@@ -701,7 +819,7 @@ export class PointReviewsService {
             hasSpecialWeightReason = true;
           }
           if (exceededSelfHighQuota) {
-            reviewReasons.push('Prioritas Tinggi melebihi kuota 2/hari mandiri');
+            reviewReasons.push('Melebihi batas harian Prioritas Tinggi pilihan sendiri');
             hasSpecialWeightReason = true;
           }
           if (!hasSpecialWeightReason) {
@@ -732,6 +850,10 @@ export class PointReviewsService {
           assignedByName: item.assignedByUser?.fullName || meta.assignedByName || null,
           outcome: item.outcome,
           outcomeReason: item.outcomeReason || null,
+          continuation: item.continuation || null,
+          continuationReason: item.continuationReason || null,
+          knownBlockerNote: entityType === 'commitments' ? item.knownBlockerNote || null : null,
+          supportNeeded: entityType === 'commitments' ? item.supportNeeded || null : null,
           isCarryOver: Boolean(item.isCarryOver),
           carryOverDaysCount: Number(item.carryOverDaysCount || 0),
           weight: item.weight || WorkWeight.MEDIUM,
@@ -749,17 +871,23 @@ export class PointReviewsService {
           timeBonusReviewNote: item.timeBonusReviewNote || null,
           hasRecurringOvertimeWarning,
           recurringOvertimeCount: priorClaimsOnChain.length,
+          priorOvertimeClaimDates,
           recurringOvertimeWarningText: hasRecurringOvertimeWarning
             ? `Perhatian: Tugas berlanjut ini sudah mengajukan klaim lembur/tanggal merah ${priorClaimsOnChain.length}x pada hari sebelumnya.`
             : null,
           linkedBlockerId: resolvingBlockerId,
           linkedBlockerCode,
+          linkedBlockerTitle,
           blockerPointsAlreadyEarned,
           hasLinkedBlocker: Boolean(resolvingBlockerId),
+          hinderedByBlockerId,
+          hinderedByBlockerCode,
+          hinderedByBlockerTitle,
           reviewReasons,
           exceededSelfHighQuota,
           highPriorityReason: meta.highPriorityReason || null,
           priorityDowngradedToNormal: Boolean(meta.priorityDowngradedToNormal),
+          sameDayHighPriorityTasks,
           projectCode: meta.projectCode || item.projectCode || null,
           estimatedPoints: {
             base: Number(baseEntry?.pointsDelta || 0),
@@ -801,17 +929,72 @@ export class PointReviewsService {
         ...row.pendingAdditionalWorks.map((aw: any) => buildItemPayload(aw, 'additional_works')),
         ...(row.pendingOvertimeReports || []).map((ot: any) => {
           const curRange = parseOvertimeRangeMinutes(ot.startTime, ot.endTime);
-          const hasOverlappingOvertimeHours = Boolean(
-            curRange &&
-              allDayOvertimeReports.some((other: any) => {
-                if (!other || other.id === ot.id) return false;
-                const otherRange = parseOvertimeRangeMinutes(other.startTime, other.endTime);
-                if (!otherRange) return false;
-                return curRange.start < otherRange.end && otherRange.start < curRange.end;
-              }),
-          );
+          const overlappingOvertimePeers = curRange
+            ? allDayOvertimeReports
+                .filter((other: any) => {
+                  if (!other || other.id === ot.id) return false;
+                  const otherRange = parseOvertimeRangeMinutes(other.startTime, other.endTime);
+                  if (!otherRange) return false;
+                  return curRange.start < otherRange.end && otherRange.start < curRange.end;
+                })
+                .map((other: any) => ({
+                  entityId: other.id,
+                  taskText: other.taskText,
+                  startTime: other.startTime,
+                  endTime: other.endTime,
+                  durationMinutes: Number(other.durationMinutes || 0),
+                  reportType: other.reportType,
+                }))
+            : [];
+          const hasOverlappingOvertimeHours = overlappingOvertimePeers.length > 0;
           const overtimeBonusCoveredByOtherReport =
             ot.overtimeApprovalStatus === PointApprovalStatus.NOT_REQUIRED;
+
+          let sourceTaskContext: any = null;
+          if (ot.reportType === 'CONTINUE_COMMITMENT' && ot.sourceCommitmentId) {
+            const srcC = (rec.commitments || []).find((c: any) => c.id === ot.sourceCommitmentId);
+            if (srcC) {
+              const srcEnriched = enrichWorkItemWithEvidences(srcC, srcC.referenceLink);
+              sourceTaskContext = {
+                entityType: 'commitments',
+                label: `Komitmen Pagi #${srcC.sequenceNo || 1}`,
+                taskText: srcC.taskText,
+                outcome: srcC.outcome || null,
+                outcomeReason: srcC.outcomeReason || null,
+                continuationReason: srcC.continuationReason || null,
+                weight: srcC.approvedWeight || srcC.weight || WorkWeight.MEDIUM,
+                priorityLevel: srcC.priorityLevel || TaskPriorityLevel.NORMAL,
+                noBeforeEvidenceDeclared: Boolean(srcC.noBeforeEvidenceDeclared),
+                beforeEvidences: srcEnriched.beforeEvidences || [],
+                afterEvidences: srcEnriched.afterEvidences || [],
+              };
+            }
+          } else if (ot.reportType === 'CONTINUE_ADDITIONAL_WORK' && ot.sourceAdditionalWorkId) {
+            const srcAw = (rec.additionalWorks || []).find(
+              (aw: any) => aw.id === ot.sourceAdditionalWorkId,
+            );
+            if (srcAw) {
+              const srcMeta = awMeta[String(srcAw.id)] || {};
+              const srcEnriched = enrichWorkItemWithEvidences(
+                srcAw,
+                srcMeta.referenceLink || null,
+              );
+              sourceTaskContext = {
+                entityType: 'additional_works',
+                label: 'Pekerjaan Tambahan',
+                taskText: srcAw.taskText,
+                outcome: srcAw.outcome || null,
+                outcomeReason: srcAw.outcomeReason || null,
+                continuationReason: srcAw.continuationReason || null,
+                weight: srcAw.approvedWeight || srcAw.weight || WorkWeight.MEDIUM,
+                priorityLevel: srcAw.priorityLevel || TaskPriorityLevel.NORMAL,
+                noBeforeEvidenceDeclared: Boolean(srcAw.noBeforeEvidenceDeclared),
+                beforeEvidences: srcEnriched.beforeEvidences || [],
+                afterEvidences: srcEnriched.afterEvidences || [],
+              };
+            }
+          }
+
           return {
             ...buildItemPayload(ot, 'overtime_reports'),
             reportType: ot.reportType,
@@ -821,9 +1004,11 @@ export class PointReviewsService {
             isOvertimeClaim: !overtimeBonusCoveredByOtherReport,
             overtimeBonusCoveredByOtherReport,
             hasOverlappingOvertimeHours,
+            overlappingOvertimePeers,
             overlappingOvertimeNote: hasOverlappingOvertimeHours
               ? `Jam lembur (${ot.startTime}–${ot.endTime} WIB) beririsan dengan laporan lembur lain di tanggal yang sama (dikerjakan paralel/bergantian).`
               : null,
+            sourceTaskContext,
             overtimeNote: ot.overtimeNote,
             overtimeWorkDate: toIsoDate(new Date(ot.workDate)),
             isHolidayWorkClaim: false,
@@ -863,6 +1048,57 @@ export class PointReviewsService {
       );
       const hasDisplacedCommitmentNotice = hasQualifyingUrgentAw && hasIncompleteCommitment;
 
+      const dailyOverview = {
+        morningSubmittedAt: rec.morningSubmittedAt || null,
+        morningTiming: rec.morningTiming || null,
+        eodSubmittedAt: rec.eodSubmittedAt || null,
+        eodTiming: rec.eodTiming || null,
+        initialDailyStatus: rec.initialDailyStatus || null,
+        finalDailyStatus: rec.finalDailyStatus || null,
+        overrideReason: rec.overrideReason || null,
+        zeroCommitmentReason: rec.zeroCommitmentReason || null,
+        commitments: (rec.commitments || []).map((c: any) => ({
+          id: c.id,
+          sequenceNo: c.sequenceNo,
+          taskText: c.taskText,
+          outcome: c.outcome || null,
+          outcomeReason: c.outcomeReason || null,
+          continuation: c.continuation || null,
+          continuationReason: c.continuationReason || null,
+          weight: c.approvedWeight || c.weight || WorkWeight.MEDIUM,
+          priorityLevel: c.priorityLevel || TaskPriorityLevel.NORMAL,
+          weightApprovalStatus: c.weightApprovalStatus || null,
+          isCarryOver: Boolean(c.isCarryOver),
+          carryOverDaysCount: Number(c.carryOverDaysCount || 0),
+        })),
+        additionalWorks: (rec.additionalWorks || []).map((aw: any) => ({
+          id: aw.id,
+          taskText: aw.taskText,
+          reason: aw.reason || null,
+          assignedByName: aw.assignedByUser?.fullName || awMeta[String(aw.id)]?.assignedByName || null,
+          outcome: aw.outcome || null,
+          outcomeReason: aw.outcomeReason || null,
+          continuation: aw.continuation || null,
+          continuationReason: aw.continuationReason || null,
+          weight: aw.approvedWeight || aw.weight || WorkWeight.MEDIUM,
+          priorityLevel: aw.priorityLevel || TaskPriorityLevel.NORMAL,
+          weightApprovalStatus: aw.weightApprovalStatus || null,
+        })),
+        overtimeReports: allDayOvertimeReports.map((ot: any) => ({
+          id: ot.id,
+          reportType: ot.reportType,
+          taskText: ot.taskText,
+          startTime: ot.startTime || null,
+          endTime: ot.endTime || null,
+          durationMinutes: Number(ot.durationMinutes || 0),
+          outcome: ot.outcome || null,
+          weight: ot.approvedWeight || ot.weight || WorkWeight.MEDIUM,
+          priorityLevel: ot.priorityLevel || TaskPriorityLevel.NORMAL,
+          overtimeApprovalStatus: ot.overtimeApprovalStatus || null,
+          overtimeNote: ot.overtimeNote || null,
+        })),
+      };
+
       cards.push({
         dailyRecordId: rec.id,
         workDate: workDateStr,
@@ -883,6 +1119,7 @@ export class PointReviewsService {
         displacedCommitmentNoticeText: hasDisplacedCommitmentNotice
           ? 'Konteks harian: Terdapat komitmen pagi yang belum selesai penuh bersamaan dengan pengerjaan tugas darurat / penugasan atasan berbukti hari ini (bebas potongan keterlambatan -5 hari ini & kelonggaran +1 hari Bonus Prioritas).'
           : null,
+        dailyOverview,
         items,
       });
     }
