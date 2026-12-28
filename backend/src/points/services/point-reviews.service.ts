@@ -1808,11 +1808,18 @@ export class PointReviewsService {
       take: 100,
     });
 
+    const contextByAlertId = await this.buildAlertContextMap(rows || []);
+
     return {
       canActionAlerts: ctx.canActionAlerts,
       isDirector: ctx.isDirector,
       alerts: (rows || []).map((a: any) => {
         const org = a.subjectUser?.orgAssignments?.[0];
+        const ctxData = contextByAlertId.get(a.id) || {
+          dailyOverview: null,
+          resolvedBlocker: null,
+          resolvedPairUsers: null,
+        };
         return {
           id: a.id,
           alertType: a.alertType,
@@ -1823,6 +1830,9 @@ export class PointReviewsService {
           relatedEntityId: a.relatedEntityId,
           summaryTitle: a.summaryTitle,
           detailPayload: a.detailPayload || {},
+          dailyOverview: ctxData.dailyOverview,
+          resolvedBlocker: ctxData.resolvedBlocker,
+          resolvedPairUsers: ctxData.resolvedPairUsers,
           reviewNote: a.reviewNote || null,
           reviewedAt: a.reviewedAt || null,
           reviewedByName: a.reviewedBy?.fullName || null,
@@ -1840,6 +1850,189 @@ export class PointReviewsService {
         };
       }),
     };
+  }
+
+  /**
+   * Memperkaya daftar peringatan integritas / antrean Direktur dengan laporan harian tanggal kerja terkait,
+   * judul Blocker (bila tertaut di detailPayload), dan nama pasangan rekan (khusus SUPPORT_PAIR_4X).
+   */
+  private async buildAlertContextMap(rows: any[]): Promise<
+    Map<
+      string,
+      {
+        dailyOverview: any | null;
+        resolvedBlocker: { id: string; code: string; title: string } | null;
+        resolvedPairUsers: { reporterName: string | null; supporterName: string | null } | null;
+      }
+    >
+  > {
+    const map = new Map<
+      string,
+      {
+        dailyOverview: any | null;
+        resolvedBlocker: { id: string; code: string; title: string } | null;
+        resolvedPairUsers: { reporterName: string | null; supporterName: string | null } | null;
+      }
+    >();
+    if (!Array.isArray(rows) || rows.length === 0) return map;
+
+    const subjectIds = Array.from(new Set(rows.map((a) => a?.subjectUserId).filter(Boolean)));
+    const workDateObjs = Array.from(
+      new Set(rows.map((a) => (a?.workDate ? toIsoDate(a.workDate) : '')).filter(Boolean)),
+    ).map((ds) => new Date(ds));
+
+    const blockerIds = new Set<string>();
+    const pairUserIds = new Set<string>();
+    for (const a of rows) {
+      const p = (a?.detailPayload as any) || {};
+      if (p.linkedBlockerId) blockerIds.add(String(p.linkedBlockerId));
+      if (p.reporterUserId) pairUserIds.add(String(p.reporterUserId));
+      if (p.supporterUserId) pairUserIds.add(String(p.supporterUserId));
+    }
+
+    const [dailyRecords, blockerRows, pairUserRows] = await Promise.all([
+      subjectIds.length > 0 &&
+      workDateObjs.length > 0 &&
+      (this.prisma as any).dailyAccountabilityRecord?.findMany
+        ? (this.prisma as any).dailyAccountabilityRecord
+            .findMany({
+              where: {
+                userId: { in: subjectIds },
+                workDate: { in: workDateObjs },
+              },
+              include: {
+                commitments: { orderBy: { sequenceNo: 'asc' } },
+                additionalWorks: {
+                  orderBy: { createdAt: 'asc' },
+                  include: { assignedByUser: { select: { id: true, fullName: true } } },
+                },
+                overtimeReports: { orderBy: { createdAt: 'asc' } },
+              },
+            })
+            .catch(() => [])
+        : Promise.resolve([]),
+      blockerIds.size > 0 && (this.prisma as any).blockerTicket?.findMany
+        ? (this.prisma as any).blockerTicket
+            .findMany({
+              where: { id: { in: Array.from(blockerIds) } },
+              select: { id: true, description: true },
+            })
+            .catch(() => [])
+        : Promise.resolve([]),
+      pairUserIds.size > 0 && (this.prisma as any).user?.findMany
+        ? (this.prisma as any).user
+            .findMany({
+              where: { id: { in: Array.from(pairUserIds) } },
+              select: { id: true, fullName: true },
+            })
+            .catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
+    const recordByUserDate = new Map<string, any>();
+    for (const rec of dailyRecords || []) {
+      if (!rec?.userId || !rec?.workDate) continue;
+      recordByUserDate.set(`${rec.userId}:${toIsoDate(rec.workDate)}`, rec);
+    }
+
+    const blockerById = new Map<string, { id: string; code: string; title: string }>();
+    for (const b of blockerRows || []) {
+      if (!b?.id) continue;
+      blockerById.set(b.id, {
+        id: b.id,
+        code: `#BLK-${String(b.id).slice(0, 6).toUpperCase()}`,
+        title: String(b.description || '').trim() || 'Tiket Blocker',
+      });
+    }
+
+    const userNameById = new Map<string, string>();
+    for (const u of pairUserRows || []) {
+      if (u?.id && u?.fullName) userNameById.set(u.id, u.fullName);
+    }
+
+    for (const a of rows) {
+      const workDateStr = a?.workDate ? toIsoDate(a.workDate) : '';
+      const rec = recordByUserDate.get(`${a.subjectUserId}:${workDateStr}`) || null;
+      const snap = (rec?.orgContextSnapshot as any) || {};
+      const awMeta = snap.additionalWorkMeta || {};
+
+      const dailyOverview = rec
+        ? {
+            morningSubmittedAt: rec.morningSubmittedAt || null,
+            morningTiming: rec.morningTiming || null,
+            eodSubmittedAt: rec.eodSubmittedAt || null,
+            eodTiming: rec.eodTiming || null,
+            initialDailyStatus: rec.initialDailyStatus || null,
+            finalDailyStatus: rec.finalDailyStatus || null,
+            overrideReason: rec.overrideReason || null,
+            zeroCommitmentReason: rec.zeroCommitmentReason || null,
+            commitments: (rec.commitments || []).map((c: any) => ({
+              id: c.id,
+              sequenceNo: c.sequenceNo,
+              taskText: c.taskText,
+              outcome: c.outcome || null,
+              outcomeReason: c.outcomeReason || null,
+              continuation: c.continuation || null,
+              continuationReason: c.continuationReason || null,
+              weight: c.approvedWeight || c.weight || WorkWeight.MEDIUM,
+              priorityLevel: c.priorityLevel || TaskPriorityLevel.NORMAL,
+              weightApprovalStatus: c.weightApprovalStatus || null,
+              isCarryOver: Boolean(c.isCarryOver),
+              carryOverDaysCount: Number(c.carryOverDaysCount || 0),
+            })),
+            additionalWorks: (rec.additionalWorks || []).map((aw: any) => ({
+              id: aw.id,
+              taskText: aw.taskText,
+              reason: aw.reason || null,
+              assignedByName:
+                aw.assignedByUser?.fullName || awMeta[String(aw.id)]?.assignedByName || null,
+              outcome: aw.outcome || null,
+              outcomeReason: aw.outcomeReason || null,
+              continuation: aw.continuation || null,
+              continuationReason: aw.continuationReason || null,
+              weight: aw.approvedWeight || aw.weight || WorkWeight.MEDIUM,
+              priorityLevel: aw.priorityLevel || TaskPriorityLevel.NORMAL,
+              weightApprovalStatus: aw.weightApprovalStatus || null,
+            })),
+            overtimeReports: (rec.overtimeReports || []).map((ot: any) => ({
+              id: ot.id,
+              reportType: ot.reportType,
+              taskText: ot.taskText,
+              startTime: ot.startTime || null,
+              endTime: ot.endTime || null,
+              durationMinutes: Number(ot.durationMinutes || 0),
+              outcome: ot.outcome || null,
+              weight: ot.approvedWeight || ot.weight || WorkWeight.MEDIUM,
+              priorityLevel: ot.priorityLevel || TaskPriorityLevel.NORMAL,
+              overtimeApprovalStatus: ot.overtimeApprovalStatus || null,
+              overtimeNote: ot.overtimeNote || null,
+            })),
+          }
+        : null;
+
+      const p = (a?.detailPayload as any) || {};
+      const resolvedBlocker = p.linkedBlockerId
+        ? blockerById.get(String(p.linkedBlockerId)) || {
+            id: String(p.linkedBlockerId),
+            code: `#BLK-${String(p.linkedBlockerId).slice(0, 6).toUpperCase()}`,
+            title: 'Tiket Blocker',
+          }
+        : null;
+
+      const resolvedPairUsers =
+        p.reporterUserId || p.supporterUserId
+          ? {
+              reporterName: p.reporterUserId ? userNameById.get(String(p.reporterUserId)) || null : null,
+              supporterName: p.supporterUserId
+                ? userNameById.get(String(p.supporterUserId)) || null
+                : null,
+            }
+          : null;
+
+      map.set(a.id, { dailyOverview, resolvedBlocker, resolvedPairUsers });
+    }
+
+    return map;
   }
 
   /**
@@ -2179,9 +2372,16 @@ export class PointReviewsService {
       orderBy: { reviewedAt: 'asc' },
     });
 
+    const contextByAlertId = await this.buildAlertContextMap(rows || []);
+
     return {
       items: (rows || []).map((a: any) => {
         const org = a.subjectUser?.orgAssignments?.[0];
+        const ctxData = contextByAlertId.get(a.id) || {
+          dailyOverview: null,
+          resolvedBlocker: null,
+          resolvedPairUsers: null,
+        };
         return {
           id: a.id,
           alertType: a.alertType,
@@ -2189,6 +2389,9 @@ export class PointReviewsService {
           workDate: toIsoDate(a.workDate),
           summaryTitle: a.summaryTitle,
           detailPayload: a.detailPayload || {},
+          dailyOverview: ctxData.dailyOverview,
+          resolvedBlocker: ctxData.resolvedBlocker,
+          resolvedPairUsers: ctxData.resolvedPairUsers,
           proposedByName: a.reviewedBy?.fullName || 'Head Divisi',
           proposedAt: a.reviewedAt,
           headReviewNote: a.reviewNote || '',

@@ -785,4 +785,82 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
     expect(otCont.sourceTaskContext.label).toBe('Komitmen Pagi #1');
     expect(otCont.sourceTaskContext.afterEvidences).toHaveLength(1);
   });
+
+  it('memperkaya daftar Peringatan & Sorotan Integritas dengan laporan harian tanggal kerja terkait (dailyOverview) dan rincian Blocker', async () => {
+    prismaMock.pointIntegrityAlert.findMany.mockResolvedValue([
+      {
+        id: 'al-bagas-1',
+        alertType: IntegrityAlertType.HIDDEN_RISK,
+        status: IntegrityAlertStatus.OPEN,
+        subjectUserId: 'emp-1',
+        workDate: new Date('2026-12-24'),
+        periodMonth: '2026-12',
+        relatedEntityType: 'commitments',
+        relatedEntityId: 'c-bagas-1',
+        summaryTitle: 'Indikasi Risiko Disembunyikan pada spesifikasi penagihan PRJ-PORTAL',
+        detailPayload: {
+          note: 'Tugas berlanjut berulang dalam kondisi Aman lalu mendadak terkendala tanpa Blocker sejak awal.',
+          consecutiveGreenDays: 2,
+          linkedBlockerId: 'blk-123456',
+        },
+        reviewNote: null,
+        reviewedAt: null,
+        reviewedBy: null,
+        directorDecisionNote: null,
+        directorDecidedAt: null,
+        directorDecidedBy: null,
+        createdAt: new Date('2026-12-24T11:00:00.000Z'),
+        subjectUser: {
+          id: 'emp-1',
+          fullName: 'Bagas Saputra',
+          email: 'product@dutamedia.com',
+          orgAssignments: [{ jobTitle: 'Product Manager', function: CanonicalFunction.Delivery }],
+        },
+      },
+    ]);
+    prismaMock.dailyAccountabilityRecord.findMany.mockResolvedValue([
+      {
+        id: 'rec-bagas-24',
+        userId: 'emp-1',
+        workDate: new Date('2026-12-24'),
+        morningSubmittedAt: new Date('2026-12-24T01:30:00.000Z'),
+        morningTiming: 'ON_TIME',
+        eodSubmittedAt: new Date('2026-12-24T10:00:00.000Z'),
+        eodTiming: 'ON_TIME',
+        initialDailyStatus: 'AMBER',
+        finalDailyStatus: 'AMBER',
+        orgContextSnapshot: {},
+        commitments: [
+          {
+            id: 'c-bagas-1',
+            sequenceNo: 1,
+            taskText: 'Finalisasi spesifikasi penagihan PRJ-PORTAL',
+            outcome: CommitmentOutcome.PARTIALLY_COMPLETED,
+            continuationReason: 'Menunggu tabel tarif pajak final dari Finance',
+            weight: WorkWeight.MEDIUM,
+            priorityLevel: TaskPriorityLevel.NORMAL,
+          },
+        ],
+        additionalWorks: [],
+        overtimeReports: [],
+      },
+    ]);
+    prismaMock.blockerTicket = {
+      findMany: vi.fn().mockResolvedValue([
+        { id: 'blk-123456', description: 'Menunggu konfirmasi skema pajak Finance' },
+      ]),
+    };
+
+    const res = await service.getIntegrityAlerts('head-eng', 'OPEN');
+    expect(res.alerts).toHaveLength(1);
+    const alert = res.alerts[0];
+    expect(alert.dailyOverview).toBeDefined();
+    expect(alert.dailyOverview.finalDailyStatus).toBe('AMBER');
+    expect(alert.dailyOverview.commitments).toHaveLength(1);
+    expect(alert.resolvedBlocker).toEqual({
+      id: 'blk-123456',
+      code: '#BLK-BLK-12',
+      title: 'Menunggu konfirmasi skema pajak Finance',
+    });
+  });
 });

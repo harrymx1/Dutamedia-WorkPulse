@@ -268,6 +268,17 @@ interface DailyReviewCard {
   items: PendingTaskItem[];
 }
 
+interface AlertResolvedBlocker {
+  id: string;
+  code: string;
+  title: string;
+}
+
+interface AlertResolvedPairUsers {
+  reporterName: string | null;
+  supporterName: string | null;
+}
+
 interface IntegrityAlertItem {
   id: string;
   alertType: string;
@@ -276,6 +287,9 @@ interface IntegrityAlertItem {
   periodMonth: string;
   summaryTitle: string;
   detailPayload: Record<string, any>;
+  dailyOverview?: DailyOverviewData | null;
+  resolvedBlocker?: AlertResolvedBlocker | null;
+  resolvedPairUsers?: AlertResolvedPairUsers | null;
   reviewNote: string | null;
   reviewedAt: string | null;
   reviewedByName: string | null;
@@ -298,6 +312,9 @@ interface DirectorQueueItem {
   workDate: string;
   summaryTitle: string;
   detailPayload: Record<string, any>;
+  dailyOverview?: DailyOverviewData | null;
+  resolvedBlocker?: AlertResolvedBlocker | null;
+  resolvedPairUsers?: AlertResolvedPairUsers | null;
   proposedByName: string;
   proposedAt: string | null;
   headReviewNote: string;
@@ -376,6 +393,129 @@ const ALERT_TYPE_LABELS: Record<string, string> = {
   ABNORMAL_HEAVY_RATIO: 'Porsi Bobot Tinggi Tidak Wajar',
   SUPPORT_PAIR_4X: 'Pasangan Bantuan Berulang (≥ 4x/Bulan)',
 };
+
+const ALERT_RULE_EXPLANATIONS: Record<string, string> = {
+  HIDDEN_RISK:
+    'Dipicu otomatis apabila tugas berlanjut dilaporkan aman (GREEN) selama ≥2 hari kerja berturut-turut tanpa tanda YELLOW/RED dan tanpa Blocker aktif, lalu tiba-tiba gagal/RED atau menautkan Blocker High/Critical di hari berikutnya. Peringatan ini belum memotong poin — keputusan sepenuhnya di tangan pimpinan.',
+  CANCELLED_AFTER_PARTIAL_3X:
+    'Dipicu saat tugas yang sebelumnya sudah menerima cicilan poin Sebagian dibatalkan atau tidak dilanjutkan. Peringatan ini belum memotong poin — periksa apakah pembatalan berasal dari arahan kerja yang sah.',
+  LOW_TASK_SPLITTING:
+    'Dipicu saat jumlah tugas Ringan (Low) buatan sendiri dalam 1 hari melebihi batas wajar atau menumpuk pada topik/proyek yang sama. Peringatan ini belum memotong poin — cek apakah pekerjaan memang terpisah secara nyata.',
+  ABNORMAL_HEAVY_RATIO:
+    'Dipicu saat jumlah tugas bobot High baru dalam 1 hari atau porsi bobot tinggi mingguan melampaui pola wajar. Peringatan ini belum memotong poin — periksa kesesuaian bobot tugasnya.',
+  SUPPORT_PAIR_4X:
+    'Dipicu saat pasangan pelapor dan penolong tiket Blocker yang sama tercatat berulang ≥4 kali dalam 1 bulan. Peringatan ini belum memotong poin — pastikan bantuan benar-benar nyata.',
+};
+
+const ALERT_ACTION_GUIDANCE: Record<string, string> = {
+  DISMISS_REASONABLE:
+    'Menutup peringatan sebagai kondisi kerja yang wajar (0 poin potongan).',
+  PENALTY_HIDDEN_RISK_25:
+    'Memotong -25 poin langsung (untuk kasus menyembunyikan risiko dengan dampak sedang).',
+  PROPOSE_HIDDEN_RISK_50:
+    'Mengajukan pengurangan berat -50 poin ke Direktur (untuk risiko yang berdampak berat ke proyek/klien). Poin baru terpotong setelah disetujui Direktur.',
+  PENALTY_INTEGRITY_20:
+    'Membatalkan poin tugas terkait dan memotong -20 poin (khusus pelanggaran bukti palsu, pecah tugas berulang, atau Blocker mengada-ada).',
+};
+
+const DIRECTOR_DECISION_GUIDANCE: Record<string, string> = {
+  APPROVE_50:
+    'Mengesahkan pengurangan berat -50 poin secara permanen pada Rapor Poin karyawan beserta notifikasi resmi.',
+  DOWNGRADE_TO_25:
+    'Menurunkan sanksi menjadi pengurangan -25 poin dan mencatatnya langsung pada Rapor Poin karyawan.',
+  REJECT_DISMISS:
+    'Menolak usulan pengurangan -50 poin dan menutup kasus sebagai wajar (0 poin potongan).',
+};
+
+interface AlertEvidenceFact {
+  label: string;
+  value: string;
+  blockerId?: string;
+}
+
+function getAlertEvidenceFacts(
+  item: Pick<IntegrityAlertItem, 'detailPayload' | 'resolvedBlocker' | 'resolvedPairUsers'>,
+): AlertEvidenceFact[] {
+  const p = item?.detailPayload || {};
+  const facts: AlertEvidenceFact[] = [];
+
+  if (typeof p.note === 'string' && p.note.trim()) {
+    facts.push({ label: 'Indikasi terdeteksi', value: p.note.trim() });
+  }
+  if (typeof p.taskText === 'string' && p.taskText.trim()) {
+    facts.push({ label: 'Tugas terkait', value: p.taskText.trim() });
+  }
+  if (typeof p.consecutiveGreenDays === 'number' && p.consecutiveGreenDays > 0) {
+    facts.push({
+      label: 'Durasi dilaporkan GREEN tanpa Blocker',
+      value: `${p.consecutiveGreenDays} hari kerja berturut-turut`,
+    });
+  }
+  if (typeof p.todayOutcome === 'string' && p.todayOutcome.trim()) {
+    facts.push({
+      label: 'Hasil pada hari kejadian',
+      value: OUTCOME_LABELS[p.todayOutcome] || p.todayOutcome,
+    });
+  }
+  if (typeof p.todayFinalStatus === 'string' && p.todayFinalStatus.trim()) {
+    facts.push({
+      label: 'Status akhir hari kejadian',
+      value: DAILY_RISK_STATUS_LABELS[p.todayFinalStatus]?.label || p.todayFinalStatus,
+    });
+  }
+  if (item.resolvedBlocker) {
+    facts.push({
+      label: 'Blocker terkait',
+      value: `${item.resolvedBlocker.code} — ${item.resolvedBlocker.title}`,
+      blockerId: item.resolvedBlocker.id,
+    });
+  } else if (typeof p.linkedBlockerId === 'string' && p.linkedBlockerId.trim()) {
+    const code = `#BLK-${p.linkedBlockerId.slice(0, 6).toUpperCase()}`;
+    facts.push({
+      label: 'Blocker terkait',
+      value: code,
+      blockerId: p.linkedBlockerId,
+    });
+  }
+  if (typeof p.priorBasePoints === 'number' && p.priorBasePoints > 0) {
+    facts.push({
+      label: 'Cicilan poin Sebagian yang sudah diterima',
+      value: `+${p.priorBasePoints} poin`,
+    });
+  }
+  if (typeof p.monthlyOccurrenceCount === 'number' && p.monthlyOccurrenceCount > 0) {
+    facts.push({
+      label: 'Frekuensi kejadian bulan ini',
+      value: `Ke-${p.monthlyOccurrenceCount} dalam bulan ini`,
+    });
+  }
+  if (typeof p.selfLowCount === 'number' && p.selfLowCount > 0) {
+    facts.push({
+      label: 'Jumlah tugas Low buatan sendiri hari itu',
+      value: `${p.selfLowCount} tugas${
+        typeof p.maxSameProjectLow === 'number' && p.maxSameProjectLow > 0
+          ? ` (maks. ${p.maxSameProjectLow} pada proyek yang sama)`
+          : ''
+      }`,
+    });
+  }
+  if (typeof p.newHighToday === 'number' && p.newHighToday > 0) {
+    facts.push({
+      label: 'Jumlah tugas High baru hari itu',
+      value: `${p.newHighToday} tugas${
+        typeof p.threshold === 'number' ? ` (batas sorotan: ${p.threshold} tugas/hari)` : ''
+      }`,
+    });
+  }
+  if (typeof p.pairCount === 'number' && p.pairCount > 0) {
+    const rep = item.resolvedPairUsers?.reporterName;
+    const sup = item.resolvedPairUsers?.supporterName;
+    const pairText = rep && sup ? `${sup} membantu ${rep} sebanyak ${p.pairCount}x` : `${p.pairCount}x dalam 1 bulan`;
+    facts.push({ label: 'Frekuensi pasangan bantuan', value: pairText });
+  }
+
+  return facts;
+}
 
 const ALERT_STATUS_LABELS: Record<string, { label: string; cls: string }> = {
   OPEN: { label: 'Menunggu Tindak Lanjut', cls: 'amber' },
@@ -910,17 +1050,53 @@ const reviseModal = ref<{
   saveAsDivisionExample: false,
 });
 
-// Pop-up 1: Ringkasan Laporan Hari Ini
+interface DailyOverviewModalPayload {
+  employee: {
+    fullName: string;
+    jobTitle: string;
+    divisionLabel: string;
+  };
+  workDate: string;
+  dailyOverview: DailyOverviewData | null;
+}
+
+// Pop-up 1: Ringkasan Laporan Hari Ini (dipakai bersama oleh Tab 1, Tab 2 Peringatan, & Tab 3 Direktur)
 const dailyOverviewModal = ref<{
   open: boolean;
-  card: DailyReviewCard | null;
+  card: DailyOverviewModalPayload | null;
 }>({
   open: false,
   card: null,
 });
 
 function openDailyOverviewModal(card: DailyReviewCard) {
-  dailyOverviewModal.value = { open: true, card };
+  dailyOverviewModal.value = {
+    open: true,
+    card: {
+      employee: card.employee,
+      workDate: card.workDate,
+      dailyOverview: card.dailyOverview || null,
+    },
+  };
+}
+
+function openAlertDailyOverviewModal(item: {
+  subject: { fullName: string; jobTitle: string; divisionLabel: string };
+  workDate: string;
+  dailyOverview?: DailyOverviewData | null;
+}) {
+  dailyOverviewModal.value = {
+    open: true,
+    card: {
+      employee: {
+        fullName: item.subject.fullName,
+        jobTitle: item.subject.jobTitle,
+        divisionLabel: item.subject.divisionLabel,
+      },
+      workDate: item.workDate,
+      dailyOverview: item.dailyOverview || null,
+    },
+  };
 }
 
 type DivisionExamplesResponse = DivisionExamplesSummary & {
@@ -2618,6 +2794,40 @@ onMounted(async () => {
                   <strong>{{ a.subject.fullName }}</strong> · {{ a.subject.jobTitle }} ({{ a.subject.divisionLabel }}) · Tanggal kerja {{ formatDateId(a.workDate) }}
                 </div>
               </div>
+              <button
+                v-if="a.dailyOverview"
+                type="button"
+                class="btn btn-secondary btn-xs btn-alert-overview"
+                :data-testid="`alert-overview-btn-${a.id}`"
+                @click="openAlertDailyOverviewModal(a)"
+              >
+                <FileText :size="13" />
+                <span>Lihat Laporan Harian Terkait</span>
+              </button>
+            </div>
+
+            <!-- Dasar Pemicu & Fakta Indikasi dari Sistem -->
+            <div class="alert-evidence-box" :data-testid="`alert-evidence-${a.id}`">
+              <div class="aeb-rule">
+                <strong>Mengapa peringatan ini muncul:</strong>
+                <span>{{ ALERT_RULE_EXPLANATIONS[a.alertType] || 'Sorotan otomatis sistem untuk ditinjau pimpinan. Peringatan ini belum memotong poin.' }}</span>
+              </div>
+              <ul v-if="getAlertEvidenceFacts(a).length > 0" class="aeb-facts">
+                <li v-for="(fact, fIdx) in getAlertEvidenceFacts(a)" :key="fIdx">
+                  <span class="aeb-fact-label">{{ fact.label }}:</span>
+                  <a
+                    v-if="fact.blockerId"
+                    :href="`/blockers?ticketId=${encodeURIComponent(fact.blockerId)}`"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="aeb-blocker-link"
+                  >
+                    {{ fact.value }}
+                    <ExternalLink :size="11" />
+                  </a>
+                  <span v-else>{{ fact.value }}</span>
+                </li>
+              </ul>
             </div>
 
             <div v-if="a.reviewNote" class="ac-history-note">
@@ -2714,13 +2924,49 @@ onMounted(async () => {
             class="alert-card"
             :data-testid="`director-card-${item.id}`"
           >
-            <div class="ac-kicker-row">
-              <span class="pill red">Usulan Pengurangan Berat (-50 Poin)</span>
-              <span class="pill amber">{{ ALERT_TYPE_LABELS[item.alertType] || item.alertType }}</span>
+            <div class="ac-top">
+              <div>
+                <div class="ac-kicker-row">
+                  <span class="pill red">Usulan Pengurangan Berat (-50 Poin)</span>
+                  <span class="pill amber">{{ ALERT_TYPE_LABELS[item.alertType] || item.alertType }}</span>
+                </div>
+                <h3 class="ac-title">{{ item.summaryTitle }}</h3>
+                <div class="ac-meta">
+                  Karyawan: <strong>{{ item.subject.fullName }}</strong> · {{ item.subject.jobTitle }} ({{ item.subject.divisionLabel }}) · Tanggal kerja {{ formatDateId(item.workDate) }}
+                </div>
+              </div>
+              <button
+                v-if="item.dailyOverview"
+                type="button"
+                class="btn btn-secondary btn-xs btn-alert-overview"
+                :data-testid="`director-overview-btn-${item.id}`"
+                @click="openAlertDailyOverviewModal(item)"
+              >
+                <FileText :size="13" />
+                <span>Lihat Laporan Harian Terkait</span>
+              </button>
             </div>
-            <h3 class="ac-title">{{ item.summaryTitle }}</h3>
-            <div class="ac-meta">
-              Karyawan: <strong>{{ item.subject.fullName }}</strong> · {{ item.subject.jobTitle }} ({{ item.subject.divisionLabel }}) · Tanggal kerja {{ formatDateId(item.workDate) }}
+            <div class="alert-evidence-box" :data-testid="`director-evidence-${item.id}`">
+              <div class="aeb-rule">
+                <strong>Dasar aturan:</strong>
+                <span>{{ ALERT_RULE_EXPLANATIONS[item.alertType] || 'Usulan pengurangan berat dari Head Divisi yang memerlukan keputusan final Direktur.' }}</span>
+              </div>
+              <ul v-if="getAlertEvidenceFacts(item).length > 0" class="aeb-facts">
+                <li v-for="(fact, fIdx) in getAlertEvidenceFacts(item)" :key="fIdx">
+                  <span class="aeb-fact-label">{{ fact.label }}:</span>
+                  <a
+                    v-if="fact.blockerId"
+                    :href="`/blockers?ticketId=${encodeURIComponent(fact.blockerId)}`"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="aeb-blocker-link"
+                  >
+                    {{ fact.value }}
+                    <ExternalLink :size="11" />
+                  </a>
+                  <span v-else>{{ fact.value }}</span>
+                </li>
+              </ul>
             </div>
             <div class="ac-history-note">
               <strong>Usulan dari {{ item.proposedByName }}:</strong> {{ item.headReviewNote }}
@@ -3003,6 +3249,9 @@ onMounted(async () => {
             <strong>{{ alertActionModal.alert?.subject.fullName }}</strong> —
             {{ alertActionModal.alert?.summaryTitle }}
           </p>
+          <p v-if="ALERT_ACTION_GUIDANCE[alertActionModal.action]" class="modal-helper">
+            {{ ALERT_ACTION_GUIDANCE[alertActionModal.action] }}
+          </p>
           <label class="form-label" for="alert-action-note">
             Catatan Alasan Keputusan (Wajib min. 10 karakter)
           </label>
@@ -3044,6 +3293,9 @@ onMounted(async () => {
           <p class="modal-task-preview">
             <strong>{{ directorModal.item?.subject.fullName }}</strong> —
             {{ directorModal.item?.summaryTitle }}
+          </p>
+          <p v-if="DIRECTOR_DECISION_GUIDANCE[directorModal.decision]" class="modal-helper">
+            {{ DIRECTOR_DECISION_GUIDANCE[directorModal.decision] }}
           </p>
           <label class="form-label" for="director-note-input">
             Catatan Keputusan Direktur (Wajib min. 10 karakter)
@@ -4738,6 +4990,71 @@ onMounted(async () => {
 .settled-note {
   font-size: 12px;
   color: var(--color-text-secondary, #5C6E68);
+}
+
+.ac-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.btn-alert-overview {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.alert-evidence-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 12.5px;
+  color: #334155;
+  line-height: 1.5;
+}
+
+.aeb-rule {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.aeb-rule strong {
+  color: var(--color-text-primary, #0E211B);
+}
+
+.aeb-facts {
+  margin: 0;
+  padding: 7px 0 0 18px;
+  border-top: 1px dashed #cbd5e1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.aeb-fact-label {
+  font-weight: 600;
+  color: var(--color-text-primary, #0E211B);
+  margin-right: 4px;
+}
+
+.aeb-blocker-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-brand-primary, #00674D);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.aeb-blocker-link:hover {
+  text-decoration: underline;
 }
 
 .ac-title {

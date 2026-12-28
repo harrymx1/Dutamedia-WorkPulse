@@ -1331,4 +1331,116 @@ describe('PointReviewsView.vue (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
       'Prioritas diturunkan ke Normal',
     );
   });
+
+  it('menampilkan dasar pemicu, fakta detailPayload, dan pop-up Lihat Laporan Harian Terkait pada tab Peringatan & Sorotan', async () => {
+    apiClientMock.mockImplementation(async (url: string) => {
+      if (url === '/points/reviews/summary') {
+        return {
+          data: {
+            pendingCardsCount: 0,
+            pendingTasksCount: 0,
+            openAlertsCount: 1,
+            directorPendingCount: 0,
+            openDisputesCount: 0,
+            totalActionableCount: 1,
+            capabilities: {
+              canReviewDaily: true,
+              canViewAlerts: true,
+              canActionAlerts: true,
+              canDecideDirectorQueue: false,
+              canReviewDisputes: true,
+            },
+          },
+        };
+      }
+      if (url.startsWith('/points/reviews/pending')) {
+        return { data: { cards: [] } };
+      }
+      if (url.startsWith('/points/reviews/alerts')) {
+        return {
+          data: {
+            alerts: [
+              {
+                id: 'al-bagas-1',
+                alertType: 'HIDDEN_RISK',
+                status: 'OPEN',
+                workDate: '2026-12-24',
+                periodMonth: '2026-12',
+                summaryTitle: 'Indikasi Risiko Disembunyikan pada spesifikasi penagihan PRJ-PORTAL',
+                detailPayload: {
+                  note: 'Tugas berlanjut berulang dalam kondisi Aman lalu mendadak terkendala tanpa Blocker sejak awal.',
+                },
+                dailyOverview: {
+                  morningSubmittedAt: '2026-12-24T01:30:00.000Z',
+                  morningTiming: 'ON_TIME',
+                  eodSubmittedAt: '2026-12-24T10:00:00.000Z',
+                  eodTiming: 'ON_TIME',
+                  initialDailyStatus: 'AMBER',
+                  finalDailyStatus: 'AMBER',
+                  overrideReason: null,
+                  zeroCommitmentReason: null,
+                  commitments: [
+                    {
+                      id: 'c-bagas-1',
+                      sequenceNo: 1,
+                      taskText: 'Finalisasi spesifikasi penagihan PRJ-PORTAL',
+                      outcome: 'PARTIALLY_COMPLETED',
+                      outcomeReason: null,
+                      continuation: 'CONTINUE',
+                      continuationReason: 'Masih menunggu tabel tarif pajak final dari Finance',
+                      weight: 'MEDIUM',
+                      priorityLevel: 'NORMAL',
+                      weightApprovalStatus: 'APPROVED',
+                      isCarryOver: true,
+                      carryOverDaysCount: 1,
+                    },
+                  ],
+                  additionalWorks: [],
+                  overtimeReports: [],
+                },
+                reviewNote: null,
+                reviewedAt: null,
+                reviewedByName: null,
+                directorDecisionNote: null,
+                directorDecidedAt: null,
+                directorDecidedByName: null,
+                subject: {
+                  userId: 'u-bagas',
+                  fullName: 'Bagas Saputra',
+                  jobTitle: 'Product Manager',
+                  division: 'Delivery',
+                  divisionLabel: 'Delivery',
+                },
+              },
+            ],
+          },
+        };
+      }
+      return { data: {} };
+    });
+
+    const wrapper = mount(PointReviewsView, {
+      global: { stubs: { TopBar: true, ToastPopup: true, EvidenceBeforeAfterCard: true } },
+    });
+    await flushPromises();
+
+    await wrapper.find('[data-testid="tab-alerts"]').trigger('click');
+    await flushPromises();
+
+    const evidenceBox = wrapper.find('[data-testid="alert-evidence-al-bagas-1"]');
+    expect(evidenceBox.exists()).toBe(true);
+    expect(evidenceBox.text()).toContain('Mengapa peringatan ini muncul:');
+    expect(evidenceBox.text()).toContain('Peringatan ini belum memotong poin');
+    expect(evidenceBox.text()).toContain(
+      'Tugas berlanjut berulang dalam kondisi Aman lalu mendadak terkendala tanpa Blocker sejak awal.',
+    );
+
+    await wrapper.find('[data-testid="alert-overview-btn-al-bagas-1"]').trigger('click');
+    await flushPromises();
+    const overviewModal = wrapper.find('[data-testid="daily-overview-modal"]');
+    expect(overviewModal.exists()).toBe(true);
+    expect(overviewModal.text()).toContain('Bagas Saputra');
+    expect(overviewModal.text()).toContain('YELLOW (Waspada)');
+    expect(overviewModal.text()).toContain('Masih menunggu tabel tarif pajak final dari Finance');
+  });
 });
