@@ -324,6 +324,7 @@ const reviewedPeriodMonth = ref<string>(
     .slice(0, 7),
 );
 const reviewedCards = ref<ReviewedDailyCard[]>([]);
+const selectedReviewedDailyRecordId = ref<string | null>(null);
 const activeValidationMode = ref<'MODE_1_MANUAL' | 'MODE_2_AI'>('MODE_1_MANUAL');
 const selectedDailyRecordId = ref<string | null>(null);
 const integrityAlerts = ref<IntegrityAlertItem[]>([]);
@@ -516,6 +517,81 @@ function selectEmployeeGroup(group: EmployeeReviewGroup) {
   if (!alreadySelectedInGroup && group.cards[0]) {
     selectedDailyRecordId.value = group.cards[0].dailyRecordId;
   }
+}
+
+interface ReviewedEmployeeGroup {
+  userId: string;
+  employee: ReviewedDailyCard['employee'];
+  cards: ReviewedDailyCard[];
+  totalReviewedItems: number;
+  totalPointsEarned: number;
+}
+
+const groupedReviewedEmployees = computed<ReviewedEmployeeGroup[]>(() => {
+  const map = new Map<string, ReviewedEmployeeGroup>();
+  for (const card of reviewedCards.value) {
+    const uid = card.employee.userId;
+    const cardPoints = (card.items || []).reduce(
+      (sum, item) => sum + Number(item.totalEarnedPointsForTask || 0),
+      0,
+    );
+    const existing = map.get(uid);
+    if (existing) {
+      existing.cards.push(card);
+      existing.totalReviewedItems += card.totalReviewedItems || card.items.length;
+      existing.totalPointsEarned += cardPoints;
+    } else {
+      map.set(uid, {
+        userId: uid,
+        employee: card.employee,
+        cards: [card],
+        totalReviewedItems: card.totalReviewedItems || card.items.length,
+        totalPointsEarned: cardPoints,
+      });
+    }
+  }
+  return Array.from(map.values());
+});
+
+const selectedReviewedCard = computed<ReviewedDailyCard | null>(() => {
+  if (reviewedCards.value.length === 0) return null;
+  if (selectedReviewedDailyRecordId.value) {
+    const found = reviewedCards.value.find(
+      (c) => c.dailyRecordId === selectedReviewedDailyRecordId.value,
+    );
+    if (found) return found;
+  }
+  return reviewedCards.value[0] || null;
+});
+
+const selectedReviewedEmployeeGroup = computed<ReviewedEmployeeGroup | null>(() => {
+  const current = selectedReviewedCard.value;
+  if (!current) return groupedReviewedEmployees.value[0] || null;
+  return (
+    groupedReviewedEmployees.value.find((g) => g.userId === current.employee.userId) ||
+    groupedReviewedEmployees.value[0] ||
+    null
+  );
+});
+
+function selectReviewedDailyCard(dailyRecordId: string) {
+  selectedReviewedDailyRecordId.value = dailyRecordId;
+}
+
+function selectReviewedEmployeeGroup(group: ReviewedEmployeeGroup) {
+  const alreadySelectedInGroup = group.cards.some(
+    (c) => c.dailyRecordId === selectedReviewedCard.value?.dailyRecordId,
+  );
+  if (!alreadySelectedInGroup && group.cards[0]) {
+    selectedReviewedDailyRecordId.value = group.cards[0].dailyRecordId;
+  }
+}
+
+function getReviewedCardPoints(card: ReviewedDailyCard): number {
+  return (card.items || []).reduce(
+    (sum, item) => sum + Number(item.totalEarnedPointsForTask || 0),
+    0,
+  );
 }
 
 function formatGroupTimeClaimPillLabel(group: EmployeeReviewGroup): string {
@@ -787,6 +863,12 @@ async function loadActiveTabData() {
           policyTimeBonus?: { overtimeBonusPoints: number; holidayWorkBonusPoints: number };
         }>(`/points/reviews/reviewed?${qs.toString()}`);
         reviewedCards.value = Array.isArray(res?.data?.cards) ? res.data.cards : [];
+        if (
+          !selectedReviewedDailyRecordId.value ||
+          !reviewedCards.value.some((c) => c.dailyRecordId === selectedReviewedDailyRecordId.value)
+        ) {
+          selectedReviewedDailyRecordId.value = reviewedCards.value[0]?.dailyRecordId || null;
+        }
         if (res?.data?.policyTimeBonus) {
           policyTimeBonus.value = {
             overtimeBonusPoints: Number(res.data.policyTimeBonus.overtimeBonusPoints ?? 5),
@@ -1333,7 +1415,9 @@ onMounted(async () => {
           </div>
 
           <div v-if="dailyViewMode === 'reviewed'" class="reviewed-filter-controls">
+            <label class="reviewed-month-label" for="reviewed-month-picker">Periode:</label>
             <input
+              id="reviewed-month-picker"
               v-model="reviewedPeriodMonth"
               type="month"
               class="input-control-sm"
@@ -1341,18 +1425,6 @@ onMounted(async () => {
               data-testid="reviewed-month-input"
               @change="loadActiveTabData"
             />
-            <div class="search-box">
-              <Search :size="14" />
-              <input
-                v-model="searchQuery"
-                type="text"
-                placeholder="Cari nama karyawan..."
-                @keyup.enter="loadActiveTabData"
-              />
-            </div>
-            <button type="button" class="btn btn-secondary btn-sm" @click="loadActiveTabData">
-              Cari
-            </button>
           </div>
         </div>
 
@@ -1361,42 +1433,131 @@ onMounted(async () => {
           <p>Memuat daftar pengajuan poin harian...</p>
         </div>
 
-        <!-- MODE SUDAH DIPERIKSA (BULAN INI) — BUTIR 2.14 -->
+        <!-- MODE SUDAH DIPERIKSA (BULAN INI) — TATA LETAK 2 KOLOM SERAGAM -->
         <template v-else-if="dailyViewMode === 'reviewed'">
           <div v-if="reviewedCards.length === 0" class="empty-state" data-testid="empty-reviewed-cards">
+            <div v-if="searchQuery.trim()" class="empty-search-bar">
+              <input
+                v-model="searchQuery"
+                type="text"
+                class="input-control"
+                placeholder="Cari nama karyawan, jabatan, atau divisi..."
+                @keyup.enter="loadActiveTabData"
+              />
+              <button type="button" class="btn btn-secondary btn-sm" @click="loadActiveTabData">
+                Cari
+              </button>
+            </div>
             <CheckCircle2 :size="28" class="text-green" />
             <h3>Belum Ada Tugas yang Sudah Diperiksa</h3>
             <p>Belum ditemukan tugas tim yang sudah selesai diputuskan pada bulan {{ reviewedPeriodMonth }}.</p>
           </div>
 
-          <div v-else class="cards-stack" data-testid="reviewed-daily-list">
-            <section
-              v-for="rc in reviewedCards"
-              :key="rc.dailyRecordId"
-              class="reviewed-day-card"
-              :data-testid="`reviewed-card-${rc.dailyRecordId}`"
+          <div v-else class="daily-split-layout" data-testid="reviewed-daily-list">
+            <!-- Kolom Kiri: Pencarian + Daftar Karyawan (1 Baris Unik per Karyawan) -->
+            <aside class="daily-master-col" data-testid="reviewed-master-list">
+              <div class="master-search-row">
+                <div class="search-box">
+                  <Search :size="15" />
+                  <input
+                    v-model="searchQuery"
+                    type="text"
+                    placeholder="Cari nama, jabatan, divisi..."
+                    @keyup.enter="loadActiveTabData"
+                  />
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" @click="loadActiveTabData">
+                  Cari
+                </button>
+              </div>
+
+              <div class="master-list-scroll">
+                <button
+                  v-for="group in groupedReviewedEmployees"
+                  :key="group.userId"
+                  type="button"
+                  class="master-queue-item"
+                  :class="{ active: selectedReviewedEmployeeGroup?.userId === group.userId }"
+                  :data-testid="`reviewed-queue-item-${group.cards[0].dailyRecordId}`"
+                  @click="selectReviewedEmployeeGroup(group)"
+                >
+                  <div class="mqi-top">
+                    <strong class="mqi-name">{{ group.employee.fullName }}</strong>
+                    <span class="mqi-date">
+                      {{
+                        group.cards.length > 1
+                          ? `${group.cards.length} Hari`
+                          : formatDateId(group.cards[0].workDate)
+                      }}
+                    </span>
+                  </div>
+                  <div class="mqi-sub">
+                    {{ group.employee.jobTitle }} · {{ group.employee.divisionLabel }}
+                  </div>
+                  <div class="mqi-pills">
+                    <span class="pill neutral">{{ group.totalReviewedItems }} Tugas</span>
+                    <span class="pill green">+{{ group.totalPointsEarned }} Poin</span>
+                  </div>
+                </button>
+              </div>
+            </aside>
+
+            <!-- Kolom Kanan: Pemilih Tanggal (bila >1 hari) + Header + Kartu Tugas Sudah Diperiksa -->
+            <div
+              v-if="selectedReviewedCard"
+              class="daily-detail-col"
+              :data-testid="`reviewed-card-${selectedReviewedCard.dailyRecordId}`"
             >
+              <div
+                v-if="selectedReviewedEmployeeGroup && selectedReviewedEmployeeGroup.cards.length > 1"
+                class="emp-date-switcher"
+                data-testid="reviewed-date-switcher"
+              >
+                <span class="emp-date-switcher-label">
+                  Pilih Tanggal ({{ selectedReviewedEmployeeGroup.cards.length }} Hari Diperiksa):
+                </span>
+                <div class="emp-date-chips">
+                  <button
+                    v-for="dateCard in selectedReviewedEmployeeGroup.cards"
+                    :key="dateCard.dailyRecordId"
+                    type="button"
+                    class="emp-date-chip"
+                    :class="{ active: selectedReviewedCard.dailyRecordId === dateCard.dailyRecordId }"
+                    :data-testid="`reviewed-date-switch-${dateCard.dailyRecordId}`"
+                    @click="selectReviewedDailyCard(dateCard.dailyRecordId)"
+                  >
+                    <span class="edc-date">{{ formatDateId(dateCard.workDate) }}</span>
+                    <span class="edc-meta">
+                      {{ dateCard.totalReviewedItems }} Tugas · +{{ getReviewedCardPoints(dateCard) }} Poin
+                    </span>
+                  </button>
+                </div>
+              </div>
+
               <div class="detail-emp-header">
                 <div class="rc-emp">
-                  <div class="rc-emp-name">{{ rc.employee.fullName }}</div>
+                  <div class="rc-emp-name">{{ selectedReviewedCard.employee.fullName }}</div>
                   <div class="rc-emp-meta">
-                    {{ rc.employee.jobTitle }} · {{ rc.employee.divisionLabel }} ·
-                    <strong>{{ formatDateId(rc.workDate) }}</strong>
+                    {{ selectedReviewedCard.employee.jobTitle }} · {{ selectedReviewedCard.employee.divisionLabel }} ·
+                    <strong>{{ formatDateId(selectedReviewedCard.workDate) }}</strong>
                   </div>
                 </div>
-                <span class="pill neutral">{{ rc.totalReviewedItems }} Tugas Sudah Diperiksa</span>
+                <span class="pill neutral">{{ selectedReviewedCard.totalReviewedItems }} Tugas Sudah Diperiksa</span>
               </div>
 
               <div class="task-cards-list">
                 <article
-                  v-for="item in rc.items"
+                  v-for="(item, idx) in selectedReviewedCard.items"
                   :key="`${item.entityType}-${item.entityId}`"
                   class="task-card"
                   :data-testid="`reviewed-task-${item.entityId}`"
                 >
-                  <div class="task-head">
+                  <div class="task-head reviewed-task-head">
                     <div class="task-title-block">
                       <div class="task-kicker-row">
+                        <span class="order-tag">
+                          Tugas {{ idx + 1 }} dari {{ selectedReviewedCard.items.length }}
+                        </span>
                         <span class="kicker-tag">
                           {{
                             item.entityType === 'overtime_reports'
@@ -1423,9 +1584,9 @@ onMounted(async () => {
                     </div>
                     <button
                       type="button"
-                      class="btn btn-secondary btn-xs"
+                      class="btn btn-secondary btn-xs btn-revise-task"
                       :data-testid="`post-review-adjust-btn-${item.entityId}`"
-                      @click="openPostReviewAdjustModal(item, rc.employee)"
+                      @click="openPostReviewAdjustModal(item, selectedReviewedCard.employee)"
                     >
                       Revisi / Koreksi Poin Tugas
                     </button>
@@ -1439,7 +1600,7 @@ onMounted(async () => {
                   />
                 </article>
               </div>
-            </section>
+            </div>
           </div>
         </template>
 
@@ -2851,10 +3012,28 @@ onMounted(async () => {
   color: var(--color-text-primary, #0E211B);
 }
 
-.reviewed-day-card {
+.reviewed-month-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-text-secondary, #5c6e68);
+}
+
+.reviewed-task-head {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.reviewed-task-head .task-title-block {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.btn-revise-task {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .validation-mode-banner {
