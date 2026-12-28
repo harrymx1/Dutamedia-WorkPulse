@@ -74,16 +74,21 @@ interface AccuracySample {
   reason: string;
   latencyMs: number;
   passed: boolean;
+  connectionError?: boolean;
 }
 
 interface AccuracyResult {
   division: string;
   divisionLabel: string;
   totalExampleSamples: number;
+  answeredExampleSamples?: number;
   matchedExampleSamples: number;
   accuracyPercent: number;
   totalAmbiguousSamples: number;
+  answeredAmbiguousSamples?: number;
   ambiguousHandledCount: number;
+  connectionErrorCount?: number;
+  testIncomplete?: boolean;
   avgLatencyMs: number;
   meetsRecommendedThreshold: boolean;
   samples: AccuracySample[];
@@ -383,9 +388,16 @@ async function handleTestAccuracy() {
       body: JSON.stringify({ division: selectedAccuracyDivision.value }),
     });
     accuracyResult.value = res.data;
-    await showFeedback(
-      `Uji Akurasi Divisi ${res.data.divisionLabel} selesai: kecocokan ${res.data.accuracyPercent}%.`,
-    );
+    if (res.data.testIncomplete) {
+      await showFeedback(
+        `Uji Akurasi Divisi ${res.data.divisionLabel} belum lengkap: ${res.data.connectionErrorCount ?? 0} sampel mengalami gangguan sambungan sementara. Silakan ulangi beberapa saat lagi.`,
+        true,
+      );
+    } else {
+      await showFeedback(
+        `Uji Akurasi Divisi ${res.data.divisionLabel} selesai: kecocokan ${res.data.accuracyPercent}%.`,
+      );
+    }
     await loadConfig();
   } catch (err: any) {
     await showFeedback(err?.message || 'Gagal menjalankan Uji Akurasi.', true);
@@ -851,7 +863,7 @@ onMounted(() => {
               @click="handleTestAccuracy"
             >
               <FlaskConical :size="15" />
-              <span>{{ testingAccuracy ? 'Menjalankan Uji Akurasi...' : 'Jalankan Uji Akurasi Jujur' }}</span>
+              <span>{{ testingAccuracy ? 'Menjalankan Uji Akurasi (±15–30 dtk)...' : 'Jalankan Uji Akurasi Jujur' }}</span>
             </button>
           </div>
 
@@ -859,14 +871,27 @@ onMounted(() => {
             <div class="accuracy-summary-row">
               <div class="mini-stat">
                 <span>Kecocokan Contoh Divisi</span>
-                <strong>
+                <strong v-if="accuracyResult.testIncomplete">
+                  <template v-if="(accuracyResult.answeredExampleSamples ?? 0) > 0">
+                    {{ accuracyResult.accuracyPercent }}%
+                    <small>({{ accuracyResult.matchedExampleSamples }}/{{ accuracyResult.answeredExampleSamples }} terjawab)</small>
+                  </template>
+                  <template v-else>
+                    -
+                    <small>(0/{{ accuracyResult.totalExampleSamples }} terjawab)</small>
+                  </template>
+                </strong>
+                <strong v-else>
                   {{ accuracyResult.accuracyPercent }}%
                   <small>({{ accuracyResult.matchedExampleSamples }}/{{ accuracyResult.totalExampleSamples }})</small>
                 </strong>
               </div>
               <div class="mini-stat">
                 <span>Penanganan Kalimat Kabur (&lt;75%)</span>
-                <strong>
+                <strong v-if="accuracyResult.testIncomplete">
+                  {{ accuracyResult.ambiguousHandledCount }}/{{ accuracyResult.answeredAmbiguousSamples ?? accuracyResult.totalAmbiguousSamples }} Terjawab Lulus
+                </strong>
+                <strong v-else>
                   {{ accuracyResult.ambiguousHandledCount }}/{{ accuracyResult.totalAmbiguousSamples }} Lulus
                 </strong>
               </div>
@@ -878,14 +903,39 @@ onMounted(() => {
                 <span>Kesimpulan</span>
                 <span
                   class="badge"
-                  :class="accuracyResult.meetsRecommendedThreshold ? 'badge-ok' : 'badge-warn'"
+                  :class="
+                    accuracyResult.testIncomplete
+                      ? 'badge-warn'
+                      : accuracyResult.meetsRecommendedThreshold
+                        ? 'badge-ok'
+                        : 'badge-warn'
+                  "
+                  data-testid="accuracy-conclusion-badge"
                 >
                   {{
-                    accuracyResult.meetsRecommendedThreshold
-                      ? 'Memenuhi Rekomendasi (>=80%)'
-                      : 'Perlu Lengkapi Contoh Divisi'
+                    accuracyResult.testIncomplete
+                      ? `Belum Lengkap (${accuracyResult.connectionErrorCount ?? 0} Gangguan Sambungan)`
+                      : accuracyResult.meetsRecommendedThreshold
+                        ? 'Memenuhi Rekomendasi (>=80%)'
+                        : 'Perlu Lengkapi Contoh Divisi'
                   }}
                 </span>
+              </div>
+            </div>
+
+            <div
+              v-if="accuracyResult.testIncomplete"
+              class="alert-banner alert-warning"
+              data-testid="accuracy-incomplete-banner"
+            >
+              <AlertTriangle :size="18" />
+              <div>
+                <strong>Pengujian Belum Lengkap Karena Gangguan Sambungan Penyedia AI</strong>
+                <p>
+                  {{ accuracyResult.connectionErrorCount }} sampel belum sempat dijawab karena server penyedia
+                  sedang sibuk sementara. Hal ini tidak menandakan contoh divisi salah — silakan jalankan ulang
+                  pengujian beberapa saat lagi.
+                </p>
               </div>
             </div>
 
@@ -918,8 +968,23 @@ onMounted(() => {
                     <td>{{ formatWeightLabel(s.recommendedWeight) }}</td>
                     <td class="mono">{{ s.confidence !== null ? `${s.confidence}%` : '-' }}</td>
                     <td>
-                      <span class="badge" :class="s.passed ? 'badge-ok' : 'badge-fail'">
-                        {{ s.passed ? 'Lulus' : 'Belum Cocok' }}
+                      <span
+                        class="badge"
+                        :class="
+                          s.connectionError || (s.recommendedWeight === null && !s.passed)
+                            ? 'badge-warn'
+                            : s.passed
+                              ? 'badge-ok'
+                              : 'badge-fail'
+                        "
+                      >
+                        {{
+                          s.connectionError || (s.recommendedWeight === null && !s.passed)
+                            ? 'Gagal Sambungan'
+                            : s.passed
+                              ? 'Lulus'
+                              : 'Belum Cocok'
+                        }}
                       </span>
                     </td>
                   </tr>

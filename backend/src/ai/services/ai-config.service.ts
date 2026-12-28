@@ -27,12 +27,16 @@ import {
 import { validateAiEndpointUrl } from '../utils/ai-url-guard.util';
 import { buildAiWeightPrompt } from '../utils/ai-prompt-builder.util';
 import { UpdateAiProviderConfigDto } from '../dto/ai-config.dto';
+import { AiAdapterInvocationResult } from '../adapters/ai-provider.adapter.interface';
 import { AiWeightRecommendationService } from './ai-weight-recommendation.service';
 
 const AMBIGUOUS_TEST_CASES = [
   'Kerjakan laporan harian',
   'Lanjutkan tugas kemarin',
 ];
+
+const ACCURACY_INTER_SAMPLE_DELAY_MS = 350;
+const ACCURACY_RETRY_BACKOFF_MS = [1500, 3000];
 
 const WEIGHT_RANK: Record<WorkWeight, number> = {
   [WorkWeight.LOW]: 1,
@@ -41,24 +45,20 @@ const WEIGHT_RANK: Record<WorkWeight, number> = {
   [WorkWeight.VERY_HIGH]: 4,
 };
 
-async function runWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  worker: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let cursor = 0;
+function isTransientAccuracyError(res: AiAdapterInvocationResult): boolean {
+  if (res.ok) return false;
+  if (res.status === 'FALLBACK_TIMEOUT') return true;
+  return (
+    res.httpStatus === 429 ||
+    res.httpStatus === 502 ||
+    res.httpStatus === 503 ||
+    res.httpStatus === 504
+  );
+}
 
-  async function next() {
-    while (cursor < items.length) {
-      const idx = cursor++;
-      results[idx] = await worker(items[idx]);
-    }
-  }
-
-  const workers = Array.from({ length: Math.min(limit, items.length) }, () => next());
-  await Promise.all(workers);
-  return results;
+async function pauseMs(ms: number): Promise<void> {
+  if (ms <= 0 || process.env.VITEST) return;
+  await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 @Injectable()
@@ -520,7 +520,26 @@ export class AiConfigService {
       ...AMBIGUOUS_TEST_CASES.map((text) => ({ kind: 'AMBIGUOUS' as const, text })),
     ];
 
-    const results = await runWithConcurrency(cases, 3, async (tc) => {
+    // Jalankan berurutan dengan jeda ringan + coba ulang terbatas untuk HTTP 429/503/timeout
+    // agar ramah batas permintaan penyedia AI jalur gratis maupun berbayar
+    const results: Array<{
+      kind: 'EXAMPLE' | 'AMBIGUOUS';
+      sampleText: string;
+      expectedWeight: WorkWeight | null;
+      recommendedWeight: WorkWeight | null;
+      confidence: number | null;
+      reason: string;
+      latencyMs: number;
+      passed: boolean;
+      connectionError: boolean;
+    }> = [];
+
+    for (let i = 0; i < cases.length; i++) {
+      if (i > 0) {
+        await pauseMs(ACCURACY_INTER_SAMPLE_DELAY_MS);
+      }
+
+      const tc = cases[i];
       // LEAVE-ONE-OUT: keluarkan contoh yang sedang diuji dari daftar referensi!
       const referenceExamples =
         tc.kind === 'EXAMPLE' ? allExamples.filter((ex) => ex.id !== tc.id) : allExamples;
@@ -532,7 +551,7 @@ export class AiConfigService {
         examples: referenceExamples,
       });
 
-      const res = await adapter.invoke({
+      let res: AiAdapterInvocationResult = await adapter.invoke({
         baseUrl: normalizedUrl,
         modelName: cfg.modelName,
         apiKey,
@@ -543,17 +562,37 @@ export class AiConfigService {
         userPrompt: prompt.userPrompt,
       });
 
+      for (
+        let retryIdx = 0;
+        !res.ok && isTransientAccuracyError(res) && retryIdx < ACCURACY_RETRY_BACKOFF_MS.length;
+        retryIdx++
+      ) {
+        await pauseMs(ACCURACY_RETRY_BACKOFF_MS[retryIdx]);
+        res = await adapter.invoke({
+          baseUrl: normalizedUrl,
+          modelName: cfg.modelName,
+          apiKey,
+          timeoutMs: cfg.timeoutMs,
+          useStrictJsonMode: cfg.useStrictJsonMode,
+          useZeroTemperature: cfg.useZeroTemperature,
+          systemPrompt: prompt.systemPrompt,
+          userPrompt: prompt.userPrompt,
+        });
+      }
+
       if (!res.ok) {
-        return {
+        results.push({
           kind: tc.kind,
           sampleText: tc.text,
           expectedWeight: tc.kind === 'EXAMPLE' ? tc.expectedWeight : null,
-          recommendedWeight: null as WorkWeight | null,
-          confidence: null as number | null,
+          recommendedWeight: null,
+          confidence: null,
           reason: res.errorSummary,
           latencyMs: res.latencyMs,
           passed: false,
-        };
+          connectionError: true,
+        });
+        continue;
       }
 
       const passed =
@@ -561,7 +600,7 @@ export class AiConfigService {
           ? res.data.recommendedWeight === tc.expectedWeight
           : res.data.confidence < 75;
 
-      return {
+      results.push({
         kind: tc.kind,
         sampleText: tc.text,
         expectedWeight: tc.kind === 'EXAMPLE' ? tc.expectedWeight : null,
@@ -570,38 +609,59 @@ export class AiConfigService {
         reason: res.data.reason,
         latencyMs: res.latencyMs,
         passed,
-      };
-    });
+        connectionError: false,
+      });
+    }
 
     const exampleResults = results.filter((r) => r.kind === 'EXAMPLE');
     const ambiguousResults = results.filter((r) => r.kind === 'AMBIGUOUS');
+    const answeredExampleResults = exampleResults.filter((r) => !r.connectionError);
+    const answeredAmbiguousResults = ambiguousResults.filter((r) => !r.connectionError);
+    const connectionErrorCount = results.filter((r) => r.connectionError).length;
     const matchedExamples = exampleResults.filter((r) => r.passed).length;
-    const accuracyPercent =
-      exampleResults.length > 0 ? Math.round((matchedExamples / exampleResults.length) * 100) : 0;
     const ambiguousHandledCount = ambiguousResults.filter((r) => r.passed).length;
+
+    // Hitung akurasi dari sampel yang benar-benar terjawab agar gangguan sambungan tidak disalahartikan sebagai salah tebak
+    const accuracyPercent =
+      answeredExampleResults.length > 0
+        ? Math.round((matchedExamples / answeredExampleResults.length) * 100)
+        : 0;
     const avgLatencyMs =
       results.length > 0
         ? Math.round(results.reduce((acc, r) => acc + r.latencyMs, 0) / results.length)
         : 0;
 
-    await this.prisma.aiProviderConfig.update({
-      where: { id: cfg.id },
-      data: {
-        lastTestAccuracyPercent: accuracyPercent,
-        lastTestedAt: this.clockService.now(),
-      },
-    });
+    const testIncomplete = connectionErrorCount > 0;
+    const meetsRecommendedThreshold =
+      !testIncomplete &&
+      accuracyPercent >= 80 &&
+      ambiguousHandledCount === ambiguousResults.length;
+
+    // Hanya perbarui catatan akurasi terakhir bila seluruh sampel selesai tanpa gangguan sambungan
+    if (!testIncomplete) {
+      await this.prisma.aiProviderConfig.update({
+        where: { id: cfg.id },
+        data: {
+          lastTestAccuracyPercent: accuracyPercent,
+          lastTestedAt: this.clockService.now(),
+        },
+      });
+    }
 
     return {
       division,
       divisionLabel,
       totalExampleSamples: exampleResults.length,
+      answeredExampleSamples: answeredExampleResults.length,
       matchedExampleSamples: matchedExamples,
       accuracyPercent,
       totalAmbiguousSamples: ambiguousResults.length,
+      answeredAmbiguousSamples: answeredAmbiguousResults.length,
       ambiguousHandledCount,
+      connectionErrorCount,
+      testIncomplete,
       avgLatencyMs,
-      meetsRecommendedThreshold: accuracyPercent >= 80 && ambiguousHandledCount === ambiguousResults.length,
+      meetsRecommendedThreshold,
       samples: results,
     };
   }

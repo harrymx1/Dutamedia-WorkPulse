@@ -295,4 +295,74 @@ describe('AiSettingsView (Siklus 4.5)', () => {
     expect(sentBody.useStrictJsonMode).toBe(true);
     expect(sentBody.useZeroTemperature).toBe(false);
   });
+
+  it('memisahkan status Gagal Sambungan dari Belum Cocok dan menampilkan banner belum lengkap saat uji terkena HTTP 503', async () => {
+    mockedApi.mockImplementation(async (url: string, opts?: any) => {
+      if (url === '/admin/ai-config' && (!opts?.method || opts.method === 'GET')) {
+        return { data: sampleConfigPayload } as any;
+      }
+      if (url.startsWith('/admin/ai-config/stats')) {
+        return { data: sampleStatsPayload } as any;
+      }
+      if (url === '/admin/ai-config/test-accuracy' && opts?.method === 'POST') {
+        return {
+          data: {
+            division: 'Engineering',
+            divisionLabel: 'Engineering',
+            totalExampleSamples: 4,
+            answeredExampleSamples: 2,
+            matchedExampleSamples: 2,
+            accuracyPercent: 100,
+            totalAmbiguousSamples: 2,
+            answeredAmbiguousSamples: 1,
+            ambiguousHandledCount: 1,
+            connectionErrorCount: 3,
+            testIncomplete: true,
+            avgLatencyMs: 1200,
+            meetsRecommendedThreshold: false,
+            samples: [
+              {
+                kind: 'EXAMPLE',
+                sampleText: 'Perbaikan label tombol',
+                expectedWeight: 'LOW',
+                recommendedWeight: 'LOW',
+                confidence: 95,
+                reason: 'Ringan.',
+                latencyMs: 900,
+                passed: true,
+                connectionError: false,
+              },
+              {
+                kind: 'EXAMPLE',
+                sampleText: 'Migrasi database besar',
+                expectedWeight: 'VERY_HIGH',
+                recommendedWeight: null,
+                confidence: null,
+                reason: 'Server penyedia layanan AI sedang mengalami gangguan sementara (HTTP 503).',
+                latencyMs: 1500,
+                passed: false,
+                connectionError: true,
+              },
+            ],
+          },
+        } as any;
+      }
+      return { data: {} } as any;
+    });
+
+    const wrapper = mountView();
+    await flushPromises();
+
+    await wrapper.find('[data-testid="btn-run-accuracy-test"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="accuracy-incomplete-banner"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="accuracy-conclusion-badge"]').text()).toContain(
+      'Belum Lengkap (3 Gangguan Sambungan)',
+    );
+    expect(wrapper.find('[data-testid="accuracy-test-result"]').text()).toContain('Gagal Sambungan');
+    expect(wrapper.find('[data-testid="accuracy-test-result"]').text()).not.toContain(
+      'Perlu Lengkapi Contoh Divisi',
+    );
+  });
 });
