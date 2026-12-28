@@ -408,6 +408,11 @@ function toggleAddFormPanel() {
     return;
   }
   showAddForm.value = !showAddForm.value;
+  if (showAddForm.value) {
+    void nextTick(() => {
+      formPanelRef.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    });
+  }
 }
 
 function startEditReport(r: SubmittedOvertimeReport) {
