@@ -22,7 +22,10 @@ import {
 import { OpenAiCompatibleAdapter } from '../adapters/openai-compatible.adapter';
 import { GeminiAiAdapter } from '../adapters/gemini.adapter';
 import { AnthropicAiAdapter } from '../adapters/anthropic.adapter';
-import { AiWeightProviderAdapter } from '../adapters/ai-provider.adapter.interface';
+import {
+  AiAdapterInvocationResult,
+  AiWeightProviderAdapter,
+} from '../adapters/ai-provider.adapter.interface';
 import {
   computeEncryptionKeyFingerprint,
   decryptAiApiKey,
@@ -35,12 +38,28 @@ import { SuggestTaskWeightDto } from '../dto/ai-suggest-weight.dto';
 const CIRCUIT_BREAKER_THRESHOLD = 5;
 const CIRCUIT_OPEN_DURATION_MS = 10 * 60 * 1000; // 10 menit
 const CIRCUIT_ALERT_COOLDOWN_MS = 30 * 60 * 1000; // maks. 1 notifikasi / 30 menit
+const TRANSIENT_RETRY_DELAY_MS = 1200; // 1x coba ulang singkat khusus HTTP 429/502/503/504
 const DRAFT_SOURCE_STAGES = [
   'FORM_DRAFT',
   'MORNING_DRAFT',
   'ADDITIONAL_WORK_DRAFT',
   'OVERTIME_DRAFT',
 ];
+
+function isTransientProviderHttpError(res: AiAdapterInvocationResult): boolean {
+  if (res.ok) return false;
+  return (
+    res.httpStatus === 429 ||
+    res.httpStatus === 502 ||
+    res.httpStatus === 503 ||
+    res.httpStatus === 504
+  );
+}
+
+async function pauseTransientRetry(ms: number): Promise<void> {
+  if (ms <= 0 || process.env.VITEST) return;
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export interface EvaluateTaskWeightParams {
   userId: string;
@@ -468,9 +487,9 @@ export class AiWeightRecommendationService {
       }
     }
 
-    // 3. Panggil Adapter AI
+    // 3. Panggil Adapter AI (dengan 1x coba ulang singkat khusus gangguan sementara HTTP 429/502/503/504)
     const adapter = this.resolveAdapter(cfg.adapterType);
-    const invokeRes = await adapter.invoke({
+    const invokePayload = {
       baseUrl: urlCheck.normalizedUrl,
       modelName: cfg.modelName,
       apiKey: decrypted.apiKey,
@@ -479,7 +498,12 @@ export class AiWeightRecommendationService {
       useZeroTemperature: Boolean(cfg.useZeroTemperature),
       systemPrompt: builtPrompt.systemPrompt,
       userPrompt: builtPrompt.userPrompt,
-    });
+    };
+    let invokeRes = await adapter.invoke(invokePayload);
+    if (!invokeRes.ok && isTransientProviderHttpError(invokeRes)) {
+      await pauseTransientRetry(TRANSIENT_RETRY_DELAY_MS);
+      invokeRes = await adapter.invoke(invokePayload);
+    }
 
     if (invokeRes.ok) {
       if (cfg.consecutiveFailures > 0 || cfg.circuitOpenUntil) {

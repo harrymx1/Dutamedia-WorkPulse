@@ -236,4 +236,62 @@ describe('AiWeightRecommendationService (Siklus 4.3)', () => {
       },
     });
   });
+
+  it('mencoba ulang 1 kali saat HTTP 503 sementara dan tidak mengulang saat HTTP 401', async () => {
+    openAiAdapter.invoke
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 'FALLBACK_PROVIDER_ERROR',
+        httpStatus: 503,
+        errorSummary: 'Server penyedia layanan AI sedang mengalami gangguan sementara (HTTP 503).',
+        latencyMs: 900,
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        latencyMs: 650,
+        data: {
+          analysis: { complexity: 'Menengah', dependencies: '-', impact: 'Fitur' },
+          closestExample: 'Validasi formulir',
+          recommendedWeight: WorkWeight.MEDIUM,
+          confidence: 88,
+          reason: 'Pekerjaan standar pengembangan fitur.',
+        },
+      });
+
+    const recovered = await service.evaluateTaskWeight({
+      userId: 'usr-1',
+      workDateStr: '2026-12-29',
+      division: CanonicalFunction.Engineering,
+      jobTitle: 'Frontend Developer',
+      taskText: 'Membangun validasi tanggal pada halaman profil',
+      sourceStage: 'EOD_SHADOW_EVALUATION',
+    });
+
+    expect(recovered.ok).toBe(true);
+    expect(openAiAdapter.invoke).toHaveBeenCalledTimes(2);
+    expect(activeCfg.consecutiveFailures).toBe(0);
+
+    // Error permanen HTTP 401 tidak boleh dicoba ulang
+    openAiAdapter.invoke.mockReset();
+    openAiAdapter.invoke.mockResolvedValueOnce({
+      ok: false,
+      status: 'FALLBACK_PROVIDER_ERROR',
+      httpStatus: 401,
+      errorSummary: 'Kunci API ditolak oleh penyedia layanan AI (HTTP 401).',
+      latencyMs: 250,
+    });
+
+    const authErr = await service.evaluateTaskWeight({
+      userId: 'usr-1',
+      workDateStr: '2026-12-29',
+      division: CanonicalFunction.Engineering,
+      jobTitle: 'Frontend Developer',
+      taskText: 'Tugas dengan kunci API salah',
+      sourceStage: 'EOD_AUTO',
+    });
+
+    expect(authErr.ok).toBe(false);
+    expect(openAiAdapter.invoke).toHaveBeenCalledTimes(1);
+    expect(activeCfg.consecutiveFailures).toBe(1);
+  });
 });
