@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick } from 'vue';
+import { ref, computed, onMounted, nextTick, watch } from 'vue';
 import TopBar from '../../components/TopBar.vue';
 import ToastPopup from '../../components/ToastPopup.vue';
 import { apiClient } from '../../api/client';
@@ -157,6 +157,13 @@ const form = ref({
   useZeroTemperature: true,
   isEnabled: false,
 });
+
+watch(
+  () => form.value.apiKey,
+  (val) => {
+    if (!val) showApiKey.value = false;
+  },
+);
 
 const connectionTestResult = ref<{
   passed: boolean;
@@ -625,9 +632,11 @@ onMounted(() => {
                   data-testid="input-ai-apikey"
                 />
                 <button
+                  v-if="form.apiKey.length > 0"
                   type="button"
                   class="btn-icon"
-                  :title="showApiKey ? 'Sembunyikan kunci' : 'Tampilkan kunci'"
+                  data-testid="btn-toggle-apikey-visibility"
+                  :title="showApiKey ? 'Sembunyikan teks yang diketik' : 'Tampilkan teks yang diketik'"
                   @click="showApiKey = !showApiKey"
                 >
                   <EyeOff v-if="showApiKey" :size="16" />

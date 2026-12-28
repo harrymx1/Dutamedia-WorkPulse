@@ -187,6 +187,12 @@ describe('AiSettingsView (Siklus 4.5)', () => {
 
     expect(wrapper.find('[data-testid="banner-shadow-mode"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="masked-key-badge"]').text()).toContain('****1234');
+    // Tombol mata hanya muncul saat kotak input Kunci API sedang diisi teks baru
+    expect(wrapper.find('[data-testid="btn-toggle-apikey-visibility"]').exists()).toBe(false);
+    await wrapper.find('[data-testid="input-ai-apikey"]').setValue('AIza-test-key');
+    expect(wrapper.find('[data-testid="btn-toggle-apikey-visibility"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="input-ai-apikey"]').setValue('');
+    expect(wrapper.find('[data-testid="btn-toggle-apikey-visibility"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="stat-ready-divisions"]').text()).toContain('1 / 10');
     expect(wrapper.find('[data-testid="stat-real-accuracy"]').text()).toContain('85%');
   });
