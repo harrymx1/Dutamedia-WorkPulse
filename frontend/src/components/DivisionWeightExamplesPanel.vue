@@ -286,7 +286,6 @@ defineExpose({ focusWeight, isExpanded, selectedTab });
 
 .weight-examples-panel.is-compact {
   border-radius: var(--radius-sm);
-  margin-top: 8px;
 }
 
 .weight-examples-panel.is-compact .panel-head {

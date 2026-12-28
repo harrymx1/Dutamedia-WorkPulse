@@ -1805,6 +1805,7 @@ onUnmounted(() => {
         :division-examples="divisionExamples"
         :base-points="pointSystem.basePoints"
         :active-weight="activeExampleWeight"
+        compact
       />
 
       <!-- Commitment Slots Form (Dinamis per Divisi) -->
