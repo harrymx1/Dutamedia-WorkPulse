@@ -2855,15 +2855,15 @@ onMounted(async () => {
 .task-cards-list {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 24px;
 }
 
 .task-card {
   background: #ffffff;
-  border: 1px solid #c5d6cf;
+  border: 1.5px solid #b9cdc5;
   border-radius: 12px;
-  padding: 16px 18px;
-  box-shadow: 0 1px 3px rgba(14, 33, 27, 0.05);
+  padding: 18px 20px;
+  box-shadow: 0 3px 10px rgba(14, 33, 27, 0.07);
   display: flex;
   flex-direction: column;
   gap: 10px;
