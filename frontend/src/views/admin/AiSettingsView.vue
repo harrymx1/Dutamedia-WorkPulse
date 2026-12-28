@@ -20,6 +20,7 @@ import {
   Sliders,
   BarChart3,
   Info,
+  ChevronDown,
 } from 'lucide-vue-next';
 
 interface AiPreset {
@@ -143,6 +144,7 @@ const statsData = ref<AiStatsPayload | null>(null);
 const statsPeriodMonth = ref(getTodayIsoWib().slice(0, 7));
 
 const showApiKey = ref(false);
+const showAdvancedSettings = ref(false);
 const form = ref({
   presetCode: 'GEMINI',
   adapterType: 'GEMINI' as 'OPENAI_COMPATIBLE' | 'GEMINI' | 'ANTHROPIC',
@@ -195,6 +197,15 @@ const isCustomProvider = computed(() => form.value.presetCode === 'CUSTOM');
 const selectedPresetNotes = computed(() => {
   const found = presets.value.find((p) => p.code === form.value.presetCode);
   return found?.recommendedNote || '';
+});
+
+const advancedSummary = computed(() => {
+  const parts = [
+    `Batas tunggu ${form.value.timeoutMs} ms`,
+    form.value.useStrictJsonMode ? 'Format terstruktur aktif' : 'Format terstruktur nonaktif',
+    form.value.useZeroTemperature ? 'Jawaban konsisten aktif' : 'Jawaban konsisten nonaktif',
+  ];
+  return parts.join(' · ');
 });
 
 function formatWeightLabel(w?: string | null): string {
@@ -637,20 +648,6 @@ onMounted(() => {
             </div>
 
             <div class="form-field">
-              <label for="ai-timeout">Batas Waktu Tunggu (milidetik)</label>
-              <input
-                id="ai-timeout"
-                v-model.number="form.timeoutMs"
-                type="number"
-                min="2000"
-                max="20000"
-                step="500"
-                class="input-control"
-              />
-              <small class="field-hint">Rekomendasi: 8000 ms (8 detik) agar formulir tetap responsif.</small>
-            </div>
-
-            <div class="form-field">
               <label for="ai-quota">Batas Panggilan Harian Perusahaan</label>
               <input
                 id="ai-quota"
@@ -660,32 +657,98 @@ onMounted(() => {
                 max="10000"
                 class="input-control"
               />
-              <small class="field-hint">Batas pengaman biaya per hari (tidak termasuk jawaban dari cache).</small>
+              <small class="field-hint">
+                Batas pengaman biaya per hari (tidak termasuk jawaban ulang dari simpanan sementara).
+              </small>
+            </div>
+
+            <div class="form-field">
+              <span class="field-label-text">Status Sambungan</span>
+              <label class="checkbox-card primary-toggle" :class="{ 'is-active': form.isEnabled }">
+                <input v-model="form.isEnabled" type="checkbox" data-testid="checkbox-ai-enabled" />
+                <div>
+                  <strong>Aktifkan Sambungan Layanan AI</strong>
+                  <span>Harus aktif dan lulus Uji Koneksi sebelum Shadow Mode atau Mode 2 dapat dinyalakan.</span>
+                </div>
+              </label>
             </div>
           </div>
 
-          <div class="toggle-grid">
-            <label class="checkbox-card">
-              <input v-model="form.isEnabled" type="checkbox" data-testid="checkbox-ai-enabled" />
-              <div>
-                <strong>Aktifkan Sambungan Layanan AI</strong>
-                <span>Harus aktif dan lulus Uji Koneksi sebelum Shadow Mode atau Mode 2 dapat dinyalakan.</span>
+          <div class="advanced-section">
+            <button
+              type="button"
+              class="advanced-toggle"
+              :aria-expanded="showAdvancedSettings"
+              data-testid="btn-toggle-advanced"
+              @click="showAdvancedSettings = !showAdvancedSettings"
+            >
+              <div class="advanced-toggle-left">
+                <Sliders :size="15" class="advanced-icon" />
+                <div class="advanced-toggle-text">
+                  <strong>Pengaturan Teknis Lanjutan (Opsional)</strong>
+                  <span>{{ advancedSummary }}</span>
+                </div>
               </div>
-            </label>
-            <label class="checkbox-card">
-              <input v-model="form.useStrictJsonMode" type="checkbox" />
-              <div>
-                <strong>Mode Jawaban JSON Ketat</strong>
-                <span>Meminta penyedia AI mengembalikan struktur JSON terstandar (hemat kegagalan pembacaan).</span>
+              <ChevronDown
+                :size="16"
+                class="advanced-chevron"
+                :class="{ 'is-open': showAdvancedSettings }"
+              />
+            </button>
+
+            <div
+              v-if="showAdvancedSettings"
+              class="advanced-body"
+              data-testid="advanced-settings-panel"
+            >
+              <div class="form-field advanced-timeout-field">
+                <label for="ai-timeout">Batas Waktu Tunggu (milidetik)</label>
+                <input
+                  id="ai-timeout"
+                  v-model.number="form.timeoutMs"
+                  type="number"
+                  min="2000"
+                  max="20000"
+                  step="500"
+                  class="input-control"
+                  data-testid="input-ai-timeout"
+                />
+                <small class="field-hint">
+                  Rekomendasi: 8000 ms (8 detik) agar formulir tetap responsif.
+                </small>
               </div>
-            </label>
-            <label class="checkbox-card">
-              <input v-model="form.useZeroTemperature" type="checkbox" />
-              <div>
-                <strong>Konsistensi Tinggi (Suhu Nol)</strong>
-                <span>Menjaga jawaban AI tetap stabil untuk deskripsi tugas yang serupa.</span>
+
+              <div class="toggle-grid">
+                <label class="checkbox-card">
+                  <input
+                    v-model="form.useStrictJsonMode"
+                    type="checkbox"
+                    data-testid="checkbox-strict-json"
+                  />
+                  <div>
+                    <strong>Format Jawaban Terstruktur</strong>
+                    <span>
+                      Meminta AI menjawab dalam format baku sistem agar selalu terbaca rapi. Biarkan aktif
+                      kecuali penyedia AI kustom menolaknya.
+                    </span>
+                  </div>
+                </label>
+                <label class="checkbox-card">
+                  <input
+                    v-model="form.useZeroTemperature"
+                    type="checkbox"
+                    data-testid="checkbox-zero-temp"
+                  />
+                  <div>
+                    <strong>Jawaban Konsisten (Tanpa Variasi Acak)</strong>
+                    <span>
+                      Menjaga AI memberi bobot yang sama untuk pekerjaan yang serupa. Biarkan aktif kecuali
+                      model AI yang dipilih tidak mendukungnya.
+                    </span>
+                  </div>
+                </label>
               </div>
-            </label>
+            </div>
           </div>
 
           <div class="card-actions">
@@ -1159,7 +1222,8 @@ onMounted(() => {
   flex-direction: column;
   gap: 6px;
 }
-.form-field label {
+.form-field label,
+.field-label-text {
   font-size: 13px;
   font-weight: 600;
   color: #1e293b;
@@ -1221,6 +1285,81 @@ select.input-control {
   font-size: 12px;
   color: #64748b;
   line-height: 1.4;
+}
+.checkbox-card.primary-toggle {
+  padding: 10px 12px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.checkbox-card.primary-toggle.is-active {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+}
+.advanced-section {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #f8fafc;
+  overflow: hidden;
+}
+.advanced-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: #1e293b;
+  transition: background-color 0.15s ease;
+}
+.advanced-toggle:hover {
+  background: #f1f5f9;
+}
+.advanced-toggle-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.advanced-icon {
+  color: #475569;
+  flex-shrink: 0;
+}
+.advanced-toggle-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.advanced-toggle-text strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: #1e293b;
+}
+.advanced-toggle-text span {
+  font-size: 12px;
+  color: #64748b;
+}
+.advanced-chevron {
+  color: #64748b;
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
+}
+.advanced-chevron.is-open {
+  transform: rotate(180deg);
+}
+.advanced-body {
+  padding: 14px;
+  border-top: 1px solid #e2e8f0;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.advanced-timeout-field {
+  max-width: 360px;
 }
 .card-actions {
   display: flex;

@@ -251,4 +251,42 @@ describe('AiSettingsView (Siklus 4.5)', () => {
     expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(false);
     expect(wrapper.text()).toContain('Alamat URL lokal atau jaringan privat tidak diizinkan');
   });
+
+  it('menyembunyikan Pengaturan Teknis Lanjutan secara bawaan dan menampilkannya dengan bahasa baru saat dibuka', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+
+    // Tertutup secara bawaan, ringkasan tetap terlihat
+    expect(wrapper.find('[data-testid="advanced-settings-panel"]').exists()).toBe(false);
+    const toggleBtn = wrapper.find('[data-testid="btn-toggle-advanced"]');
+    expect(toggleBtn.text()).toContain('Pengaturan Teknis Lanjutan (Opsional)');
+    expect(toggleBtn.text()).toContain('Batas tunggu 8000 ms');
+
+    // Klik buka -> menampilkan Batas Waktu Tunggu & 2 pilihan teknis berbahasa jelas
+    await toggleBtn.trigger('click');
+    const panel = wrapper.find('[data-testid="advanced-settings-panel"]');
+    expect(panel.exists()).toBe(true);
+    expect(panel.find('[data-testid="input-ai-timeout"]').exists()).toBe(true);
+    expect(panel.text()).toContain('Format Jawaban Terstruktur');
+    expect(panel.text()).toContain('Jawaban Konsisten (Tanpa Variasi Acak)');
+    expect(panel.text()).not.toContain('Suhu Nol');
+    expect(panel.text()).not.toContain('Mode Jawaban JSON Ketat');
+
+    // Ubah pilihan dan pastikan tersimpan saat Simpan Konfigurasi diklik (bahkan setelah ditutup kembali)
+    await panel.find('[data-testid="checkbox-zero-temp"]').setValue(false);
+    await toggleBtn.trigger('click');
+    expect(wrapper.find('[data-testid="advanced-settings-panel"]').exists()).toBe(false);
+    expect(toggleBtn.text()).toContain('Jawaban konsisten nonaktif');
+
+    await wrapper.find('[data-testid="btn-save-ai-config"]').trigger('click');
+    await flushPromises();
+    const putCall = mockedApi.mock.calls.find(
+      ([url, opts]) => url === '/admin/ai-config' && (opts as any)?.method === 'PUT',
+    );
+    expect(putCall).toBeDefined();
+    const sentBody = JSON.parse((putCall![1] as any).body);
+    expect(sentBody.timeoutMs).toBe(8000);
+    expect(sentBody.useStrictJsonMode).toBe(true);
+    expect(sentBody.useZeroTemperature).toBe(false);
+  });
 });
