@@ -1704,15 +1704,17 @@ onUnmounted(() => {
       <section v-if="!isZeroCommitment && availableCarryOvers.length > 0" class="panel copy-forward-panel">
         <div class="panel-head clickable" @click="isCopyForwardOpen = !isCopyForwardOpen">
           <div>
-            <div class="kicker">Lanjutan Hari Kerja Sebelumnya</div>
-            <h2>Draf Tugas Berlanjut dari Kemarin</h2>
+            <h2>
+              <Copy :size="14" class="copy-forward-inline-icon" />
+              <span>Draf Tugas Berlanjut dari Kemarin</span>
+            </h2>
           </div>
           <div class="head-right">
             <span class="badge badge-info">{{ availableCarryOvers.length }} Tersedia</span>
             <button type="button" class="btn btn-secondary icon-text-btn">
               <span>{{ isCopyForwardOpen ? 'Tutup' : 'Lihat Draf' }}</span>
-              <ChevronUp v-if="isCopyForwardOpen" :size="16" />
-              <ChevronDown v-else :size="16" />
+              <ChevronUp v-if="isCopyForwardOpen" :size="15" />
+              <ChevronDown v-else :size="15" />
             </button>
           </div>
         </div>
@@ -2484,6 +2486,57 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.copy-forward-panel {
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.copy-forward-panel .panel-head {
+  padding: 8px 12px;
+  gap: 10px;
+  background: var(--color-surface-subtle);
+  border-bottom: none;
+  transition: background-color 0.15s ease;
+}
+
+.copy-forward-panel .panel-head:hover {
+  background: var(--color-brand-tint);
+}
+
+.copy-forward-panel .panel-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-text-primary);
+}
+
+.copy-forward-inline-icon {
+  color: var(--color-brand-primary);
+  flex-shrink: 0;
+}
+
+.copy-forward-panel .head-right {
+  gap: 8px;
+}
+
+.copy-forward-panel .badge {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.copy-forward-panel .btn-secondary.icon-text-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  height: auto;
+}
+
+.copy-forward-panel .panel-body {
+  border-top: 1px solid var(--color-border-subtle);
 }
 
 .kicker {
