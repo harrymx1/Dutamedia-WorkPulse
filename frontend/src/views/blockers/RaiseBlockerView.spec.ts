@@ -1908,6 +1908,8 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     expect(wrapper.text()).toContain('Mode Waktu SLA Diubah');
     expect(wrapper.text()).toContain('Diubah ke Darurat 24/7 (Non-Stop)');
     expect(wrapper.text()).not.toContain('[SLA_MODE_CHANGED]');
+    expect(wrapper.text()).toContain('Alasan: Jadwal rilis klien mendesak');
+    expect(wrapper.text()).not.toContain('Alasan: Alasan:');
     expect(wrapper.find('[data-testid="support-response-panel-sc-sla-1"]').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('Bagaimana tanggapan Anda terhadap bantuan ini?');
 

@@ -961,7 +961,10 @@ export function formatBlockerHistoryEntry(
       primaryText = entry.actionTaken || '-';
     }
   }
-  const rawSecondary = entry.resultNote || '-';
+  const rawSecondary =
+    entryType === 'SLA_MODE_CHANGED'
+      ? (entry.resultNote || '').replace(/^(?:Alasan\s*:\s*)+/i, '').trim() || '-'
+      : entry.resultNote || '-';
   const detailLines = parseStructuredDetailLines(rawSecondary, entryType);
   return {
     entryType,
