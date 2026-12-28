@@ -266,6 +266,34 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
     prismaMock.projectAuthorityMapping.findMany.mockResolvedValue([
       { projectCode: 'PRJ-01', projectName: 'Portal Klien', involvedFunctions: [CanonicalFunction.Engineering] },
     ]);
+    // emp-1 memiliki tugas tercatat pada proyek PRJ-01 bulan 2026-12; emp-no-proj tidak memiliki tugas di PRJ-01
+    prismaMock.dailyAccountabilityRecord.findMany.mockImplementation(async ({ where }: any) => {
+      if (where?.userId === 'emp-no-proj') return [];
+      return [
+        {
+          id: 'rec-prj-1',
+          userId: 'emp-1',
+          workDate: new Date('2026-12-15'),
+          orgContextSnapshot: { commitmentMeta: { 1: { projectCode: 'PRJ-01' } } },
+          commitments: [{ id: 'c-prj-1', sequenceNo: 1, outcome: 'COMPLETED', weight: WorkWeight.MEDIUM, approvedWeight: WorkWeight.MEDIUM, blockers: [] }],
+          additionalWorks: [],
+          overtimeReports: [],
+        },
+      ];
+    });
+
+    // PM ditolak 403 bila karyawan target tidak memiliki tugas tercatat di proyek PRJ-01 bulan tersebut
+    await expect(
+      service.createManualPointAdjustment('pm-1', {
+        targetUserId: 'emp-no-proj',
+        workDate: '2026-12-18',
+        adjustmentType: 'PROJECT_CONTRIBUTION',
+        pointsDelta: 10,
+        projectCode: 'PRJ-01',
+        reasonCategory: 'PROJECT_DELIVERY_BONUS',
+        reasonNote: 'Mencoba memberi apresiasi proyek pada karyawan tanpa tugas di proyek ini.',
+      }),
+    ).rejects.toMatchObject({ status: 403 });
 
     await expect(
       service.createManualPointAdjustment('pm-1', {
@@ -703,5 +731,152 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
     for (const c of countCalls) {
       expect(c.where.userId).toEqual({ in: ['emp-eng-1'] });
     }
+  });
+
+  it('membatasi Rekap Poin Tim, konteks penyesuaian, dan ekspor CSV milik PM khusus ke karyawan & poin tugas pada proyek yang dipimpinnya', async () => {
+    // Bambang (PM WP-CORE & PRJ-CORE, bukan Head dan tanpa bawahan struktural)
+    prismaMock.organizationalAssignment.findFirst.mockImplementation(async ({ where }: any) => {
+      if (where?.userId === 'pm-bambang') {
+        return { role: CanonicalRole.SUPERVISOR, function: CanonicalFunction.Engineering };
+      }
+      if (where?.userId === 'emp-aditya') {
+        return {
+          role: CanonicalRole.EMPLOYEE,
+          function: CanonicalFunction.Engineering,
+          jobTitle: 'Frontend Developer',
+          user: { id: 'emp-aditya', fullName: 'Aditya Nugroho', email: 'dev.frontend@dutamedia.com' },
+        };
+      }
+      return {
+        role: CanonicalRole.EMPLOYEE,
+        function: CanonicalFunction.Engineering,
+        jobTitle: 'Backend Developer',
+        user: { id: 'emp-siti', fullName: 'Siti Rahma', email: 'dev.backend@dutamedia.com' },
+      };
+    });
+
+    prismaMock.projectAuthorityMapping.findMany.mockResolvedValue([
+      { projectCode: 'WP-CORE', projectName: 'WorkPulse Core', involvedFunctions: [CanonicalFunction.Engineering] },
+      { projectCode: 'PRJ-CORE', projectName: 'Core Banking', involvedFunctions: [CanonicalFunction.Engineering] },
+    ]);
+
+    // Hanya Aditya yang punya tugas di WP-CORE; Siti hanya mengerjakan PRJ-MOBILE (bukan proyek Bambang)
+    prismaMock.dailyAccountabilityRecord.findMany.mockImplementation(async ({ where }: any) => {
+      const all = [
+        {
+          id: 'rec-adit-1',
+          userId: 'emp-aditya',
+          workDate: new Date('2026-12-24'),
+          orgContextSnapshot: {
+            commitmentMeta: {
+              1: { projectCode: 'WP-CORE', eodHindranceUpdated: true, eodHinderedByBlockerId: 'blk-wifi' },
+              2: { projectCode: 'PRJ-MOBILE' },
+            },
+            additionalWorkMeta: {
+              'aw-wp-1': { projectCode: 'WP-CORE' },
+            },
+          },
+          commitments: [
+            { id: 'c-wp-1', sequenceNo: 1, outcome: 'COMPLETED', weight: WorkWeight.HIGH, approvedWeight: WorkWeight.HIGH, blockers: [] },
+            { id: 'c-mob-2', sequenceNo: 2, outcome: 'COMPLETED', weight: WorkWeight.LOW, approvedWeight: WorkWeight.LOW, blockers: [] },
+          ],
+          additionalWorks: [
+            { id: 'aw-wp-1', outcome: 'COMPLETED', weight: WorkWeight.MEDIUM, approvedWeight: WorkWeight.MEDIUM },
+          ],
+          overtimeReports: [
+            { id: 'ot-wp-1', projectCode: 'WP-CORE', reportType: 'NEW_OVERTIME_TASK', outcome: 'COMPLETED', weight: WorkWeight.HIGH, approvedWeight: WorkWeight.HIGH },
+          ],
+        },
+        {
+          id: 'rec-siti-1',
+          userId: 'emp-siti',
+          workDate: new Date('2026-12-24'),
+          orgContextSnapshot: { commitmentMeta: { 1: { projectCode: 'PRJ-MOBILE' } } },
+          commitments: [
+            { id: 'c-siti-mob', sequenceNo: 1, outcome: 'COMPLETED', weight: WorkWeight.HIGH, approvedWeight: WorkWeight.HIGH, blockers: [] },
+          ],
+          additionalWorks: [],
+          overtimeReports: [],
+        },
+      ];
+      if (where?.userId) return all.filter((r) => r.userId === where.userId);
+      return all;
+    });
+
+    prismaMock.organizationalAssignment.findMany.mockImplementation(async ({ where }: any) => {
+      if (where?.directManagerId) return [];
+      const rows = [
+        {
+          userId: 'emp-aditya',
+          role: CanonicalRole.EMPLOYEE,
+          function: CanonicalFunction.Engineering,
+          jobTitle: 'Frontend Developer',
+          effectiveDate: new Date('2026-01-01'),
+          endDate: null,
+          user: { id: 'emp-aditya', fullName: 'Aditya Nugroho', email: 'dev.frontend@dutamedia.com', status: 'ACTIVE' },
+        },
+        {
+          userId: 'emp-siti',
+          role: CanonicalRole.EMPLOYEE,
+          function: CanonicalFunction.Engineering,
+          jobTitle: 'Backend Developer',
+          effectiveDate: new Date('2026-01-01'),
+          endDate: null,
+          user: { id: 'emp-siti', fullName: 'Siti Rahma', email: 'dev.backend@dutamedia.com', status: 'ACTIVE' },
+        },
+      ];
+      const allowedIds = where?.AND?.[0]?.OR?.[0]?.userId?.in;
+      if (Array.isArray(allowedIds)) {
+        return rows.filter((r) => allowedIds.includes(r.userId));
+      }
+      return rows;
+    });
+
+    // Campuran poin Aditya: tugas WP-CORE (+20, +10, +5 lembur, +15 bonus PM Bambang) vs poin luar proyek (+5 tugas PRJ-MOBILE, +2 disiplin, +20 blocker, -5 penalti, +10 bonus Head)
+    prismaMock.pointLedgerEntry.findMany.mockResolvedValue([
+      { userId: 'emp-aditya', sourceType: 'OUTPUT_BASE', sourceEntityId: 'c-wp-1', pointsDelta: 20, status: PointLedgerStatus.APPROVED },
+      { userId: 'emp-aditya', sourceType: 'OUTPUT_BASE', sourceEntityId: 'aw-wp-1', pointsDelta: 10, status: PointLedgerStatus.APPROVED },
+      { userId: 'emp-aditya', sourceType: 'OVERTIME_BONUS', sourceEntityId: 'ot-wp-1', pointsDelta: 5, status: PointLedgerStatus.APPROVED },
+      { userId: 'emp-aditya', sourceType: 'PROJECT_CONTRIBUTION', projectCode: 'WP-CORE', actorUserId: 'pm-bambang', pointsDelta: 15, status: PointLedgerStatus.APPROVED },
+      { userId: 'emp-aditya', sourceType: 'OUTPUT_BASE', sourceEntityId: 'c-mob-2', pointsDelta: 5, status: PointLedgerStatus.APPROVED },
+      { userId: 'emp-aditya', sourceType: 'DISCIPLINE_ONTIME', sourceEntityId: 'rec-adit-1', pointsDelta: 2, status: PointLedgerStatus.APPROVED },
+      { userId: 'emp-aditya', sourceType: 'BLOCKER_PIC', sourceEntityId: 'blk-1', pointsDelta: 20, status: PointLedgerStatus.APPROVED },
+      { userId: 'emp-aditya', sourceType: 'PENALTY_CARRYOVER', sourceEntityId: 'c-wp-1', pointsDelta: -5, status: PointLedgerStatus.APPROVED },
+      { userId: 'emp-aditya', sourceType: 'MANUAL_ADJUSTMENT', sourceEntityId: 'emp-aditya', pointsDelta: 10, status: PointLedgerStatus.APPROVED },
+    ]);
+
+    const recap = await service.getTeamPointsRecap('pm-bambang', { periodMonth: '2026-12' });
+    // Siti tidak muncul karena tidak punya tugas di WP-CORE / PRJ-CORE
+    expect(recap.rows).toHaveLength(1);
+    const aditRow = recap.rows[0];
+    expect(aditRow.userId).toBe('emp-aditya');
+    expect(aditRow.isProjectScopedOnly).toBe(true);
+    expect(aditRow.scopedProjectCodes).toEqual(['WP-CORE']);
+    expect(aditRow.projectTasksCount).toBe(3); // c-wp-1 + aw-wp-1 + ot-wp-1
+    // Poin hanya dari WP-CORE: 20 + 10 + 5 + 15 = 50 (tidak termasuk +5 PRJ-MOBILE, +2 disiplin, +20 blocker, -5 penalti, +10 manual Head!)
+    expect(aditRow.grossPositivePoints).toBe(50);
+    expect(aditRow.totalPenaltyPoints).toBe(0);
+    expect(aditRow.netPoints).toBe(50);
+    expect(aditRow.achievementPercent).toBeNull();
+    expect(aditRow.weightDistribution).toEqual({ LOW: 0, MEDIUM: 1, HIGH: 2, VERY_HIGH: 0 });
+    expect(aditRow.blockedTasksCount).toBe(1);
+    expect(aditRow.blockedWorkdaysCount).toBe(1);
+    // Tidak membocorkan banner pending/penalti karyawan non-struktural
+    expect(recap.pendingClosingBlocker.totalPending).toBe(0);
+
+    // Konteks Sesuaikan Poin untuk PM hanya membuka mode PROJECT_CONTRIBUTION dan hanya proyek WP-CORE (bukan PRJ-CORE)
+    const ctx = await service.getAdjustmentContext('pm-bambang', 'emp-aditya', '2026-12');
+    expect(ctx.allowedModes).toEqual(['PROJECT_CONTRIBUTION']);
+    expect(ctx.ledProjects.map((p: any) => p.projectCode)).toEqual(['WP-CORE']);
+
+    // Konteks Sesuaikan Poin ditolak 403 untuk Siti yang tidak punya tugas di proyek Bambang
+    await expect(
+      service.getAdjustmentContext('pm-bambang', 'emp-siti', '2026-12'),
+    ).rejects.toMatchObject({ status: 403 });
+
+    // Ekspor CSV mengikuti pembatasan proyek (tidak membocorkan target/persen/penalti)
+    const csv = await service.exportTeamPointsCsv('pm-bambang', { periodMonth: '2026-12' });
+    expect(csv.csvContent).toContain('Hanya poin proyek WP-CORE (3 tugas proyek)');
+    expect(csv.csvContent).not.toContain('Siti Rahma');
   });
 });

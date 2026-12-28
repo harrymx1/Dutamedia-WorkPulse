@@ -32,6 +32,9 @@ interface TeamRecapRow {
   jobTitle: string;
   division: string;
   divisionLabel: string;
+  isProjectScopedOnly?: boolean;
+  scopedProjectCodes?: string[];
+  projectTasksCount?: number;
   targetTierSummary: string;
   activeWorkdays: number;
   monthlyTargetPoints: number;
@@ -39,7 +42,7 @@ interface TeamRecapRow {
   grossPositivePoints: number;
   totalPenaltyPoints: number;
   netPoints: number;
-  achievementPercent: number;
+  achievementPercent: number | null;
   performanceCategory: string;
   weightDistribution: WeightDistribution;
   blockedTasksCount?: number;
@@ -54,6 +57,8 @@ interface AdjustableEmployeeOption {
   jobTitle: string;
   division: string;
   divisionLabel: string;
+  isProjectScopedOnly?: boolean;
+  eligibleProjectCodes?: string[];
 }
 
 interface TeamRecapResponse {
@@ -69,6 +74,7 @@ interface TeamRecapResponse {
   };
   summary: {
     totalEmployees: number;
+    projectScopedEmployeesCount?: number;
     categoryCounts: Record<string, number>;
     totalWeightDistribution: WeightDistribution;
   };
@@ -443,9 +449,49 @@ const canOpenAnyAdjustment = computed(
     adjustableEmployees.value.length > 0,
 );
 
+const isPureProjectScopedRecap = computed(
+  () =>
+    recap.value.rows.length > 0 &&
+    recap.value.rows.every((r) => Boolean(r.isProjectScopedOnly)),
+);
+
+const isProjectManagerEmptyState = computed(
+  () =>
+    recap.value.rows.length === 0 &&
+    !recap.value.capabilities.canViewAllDivisions &&
+    recap.value.capabilities.canProjectAdjust &&
+    (recap.value.ledProjects?.length || 0) > 0 &&
+    !searchQuery.value.trim() &&
+    selectedDivision.value === 'ALL' &&
+    selectedCategory.value === 'ALL',
+);
+
+const selectedAdjustableEmployee = computed<AdjustableEmployeeOption | null>(() => {
+  if (!adjustModal.value.targetUserId) return null;
+  return (
+    adjustableEmployees.value.find((e) => e.userId === adjustModal.value.targetUserId) || null
+  );
+});
+
+const modalSelectableEmployees = computed<AdjustableEmployeeOption[]>(() => {
+  if (
+    adjustModal.value.adjustmentMode === 'PROJECT_CONTRIBUTION' &&
+    !recap.value.capabilities.isDirector
+  ) {
+    const withProject = adjustableEmployees.value.filter(
+      (e) => !Array.isArray(e.eligibleProjectCodes) || e.eligibleProjectCodes.length > 0,
+    );
+    if (withProject.length > 0) return withProject;
+  }
+  return adjustableEmployees.value;
+});
+
 const availableModesInModal = computed<PointAdjustmentMode[]>(() => {
   if (adjustContext.value && adjustContext.value.allowedModes.length > 0) {
     return adjustContext.value.allowedModes;
+  }
+  if (selectedAdjustableEmployee.value?.isProjectScopedOnly) {
+    return ['PROJECT_CONTRIBUTION'];
   }
   const fallback: PointAdjustmentMode[] = [];
   if (recap.value.capabilities.canManualAdjust) {
@@ -483,8 +529,12 @@ const selectedReversibleEntry = computed<ReversibleEntryOption | null>(() => {
 });
 
 const effectiveLedProjects = computed(() => {
-  if (adjustContext.value?.ledProjects && adjustContext.value.ledProjects.length > 0) {
-    return adjustContext.value.ledProjects;
+  if (adjustContext.value) {
+    return adjustContext.value.ledProjects || [];
+  }
+  const empProjects = selectedAdjustableEmployee.value?.eligibleProjectCodes;
+  if (Array.isArray(empProjects) && empProjects.length > 0 && !recap.value.capabilities.isDirector) {
+    return (recap.value.ledProjects || []).filter((p) => empProjects.includes(p.projectCode));
   }
   return recap.value.ledProjects || [];
 });
@@ -611,8 +661,15 @@ function syncDefaultsFromContext(ctx: AdjustmentContextResponse | null) {
   const firstAvailBlocker = ctx.hinderingBlockers.find((b) => !b.alreadyCompensated);
   adjustModal.value.blockerId = firstAvailBlocker?.blockerId || '';
   adjustModal.value.targetLedgerEntryId = ctx.reversibleEntries[0]?.entryId || '';
-  if (ctx.ledProjects.length > 0 && !adjustModal.value.projectCode) {
-    adjustModal.value.projectCode = ctx.ledProjects[0].projectCode;
+  if (ctx.ledProjects.length > 0) {
+    const stillValid = ctx.ledProjects.some(
+      (p) => p.projectCode === adjustModal.value.projectCode,
+    );
+    if (!stillValid) {
+      adjustModal.value.projectCode = ctx.ledProjects[0].projectCode;
+    }
+  } else if (adjustModal.value.adjustmentMode === 'PROJECT_CONTRIBUTION') {
+    adjustModal.value.projectCode = '';
   }
 }
 
@@ -727,12 +784,20 @@ async function loadTeamRecap() {
 
 async function openAdjustmentModal(targetUserId?: string) {
   const uid = targetUserId || adjustableEmployees.value[0]?.userId || '';
+  const targetEmp = adjustableEmployees.value.find((e) => e.userId === uid) || null;
   const defaultMode: PointAdjustmentMode = recap.value.capabilities.canHrgaReversal
     ? 'REVERSAL_WRONG_ENTRY'
-    : !recap.value.capabilities.canManualAdjust && recap.value.capabilities.canProjectAdjust
+    : targetEmp?.isProjectScopedOnly ||
+        (!recap.value.capabilities.canManualAdjust && recap.value.capabilities.canProjectAdjust)
       ? 'PROJECT_CONTRIBUTION'
       : 'PERFORMANCE_SCALE_BONUS';
 
+  const initialProjectCode =
+    targetEmp?.eligibleProjectCodes && targetEmp.eligibleProjectCodes.length > 0
+      ? targetEmp.eligibleProjectCodes[0]
+      : recap.value.ledProjects[0]?.projectCode || '';
+
+  adjustContext.value = null;
   adjustModal.value = {
     open: true,
     targetUserId: uid,
@@ -743,7 +808,7 @@ async function openAdjustmentModal(targetUserId?: string) {
     timeBonusDecision: 'KEEP',
     qualityDirection: 'ADD',
     pointsDelta: 10,
-    projectCode: recap.value.ledProjects[0]?.projectCode || '',
+    projectCode: initialProjectCode,
     blockerId: '',
     targetLedgerEntryId: '',
     reasonNote: '',
@@ -1102,26 +1167,44 @@ onMounted(() => {
         <div class="sum-card">
           <span class="sum-label">Total Karyawan</span>
           <strong class="sum-val">{{ recap.summary.totalEmployees }}</strong>
-          <span class="sum-sub">Urut alfabetis divisi &amp; nama</span>
+          <span class="sum-sub">
+            {{
+              isPureProjectScopedRecap
+                ? 'Kontributor aktif proyek Anda (urut alfabetis)'
+                : 'Urut alfabetis divisi & nama'
+            }}
+          </span>
         </div>
         <div class="sum-card">
           <span class="sum-label">Sangat Baik / Baik</span>
-          <strong class="sum-val text-green">
+          <strong v-if="isPureProjectScopedRecap" class="sum-val text-muted">—</strong>
+          <strong v-else class="sum-val text-green">
             {{ (recap.summary.categoryCounts['Sangat Baik'] || 0) + (recap.summary.categoryCounts['Baik'] || 0) }}
           </strong>
           <span class="sum-sub">
-            {{ recap.summary.categoryCounts['Sangat Baik'] || 0 }} Sangat Baik ·
-            {{ recap.summary.categoryCounts['Baik'] || 0 }} Baik
+            <template v-if="isPureProjectScopedRecap">
+              Hanya untuk cakupan atasan struktural
+            </template>
+            <template v-else>
+              {{ recap.summary.categoryCounts['Sangat Baik'] || 0 }} Sangat Baik ·
+              {{ recap.summary.categoryCounts['Baik'] || 0 }} Baik
+            </template>
           </span>
         </div>
         <div class="sum-card">
           <span class="sum-label">Perlu Pembinaan / Di Bawah Standar</span>
-          <strong class="sum-val text-amber">
+          <strong v-if="isPureProjectScopedRecap" class="sum-val text-muted">—</strong>
+          <strong v-else class="sum-val text-amber">
             {{ (recap.summary.categoryCounts['Perlu Pembinaan'] || 0) + (recap.summary.categoryCounts['Di Bawah Standar'] || 0) }}
           </strong>
           <span class="sum-sub">
-            {{ recap.summary.categoryCounts['Perlu Pembinaan'] || 0 }} Pembinaan ·
-            {{ recap.summary.categoryCounts['Di Bawah Standar'] || 0 }} Di Bawah Standar
+            <template v-if="isPureProjectScopedRecap">
+              Hanya untuk cakupan atasan struktural
+            </template>
+            <template v-else>
+              {{ recap.summary.categoryCounts['Perlu Pembinaan'] || 0 }} Pembinaan ·
+              {{ recap.summary.categoryCounts['Di Bawah Standar'] || 0 }} Di Bawah Standar
+            </template>
           </span>
         </div>
         <div class="sum-card">
@@ -1132,7 +1215,13 @@ onMounted(() => {
             <span class="wchip w-high">High {{ recap.summary.totalWeightDistribution.HIGH }}</span>
             <span class="wchip w-vh">Very High {{ recap.summary.totalWeightDistribution.VERY_HIGH }}</span>
           </div>
-          <span class="sum-sub">Seluruh tugas selesai &amp; sebagian</span>
+          <span class="sum-sub">
+            {{
+              isPureProjectScopedRecap
+                ? 'Seluruh tugas proyek selesai & sebagian'
+                : 'Seluruh tugas selesai & sebagian'
+            }}
+          </span>
         </div>
       </section>
 
@@ -1143,9 +1232,17 @@ onMounted(() => {
           <p>Memuat rekap poin dan beban kerja tim...</p>
         </div>
 
-        <div v-else-if="recap.rows.length === 0" class="empty-box">
+        <div v-else-if="recap.rows.length === 0" class="empty-box" data-testid="team-recap-empty-state">
           <CheckCircle2 :size="24" class="text-green" />
-          <p>Tidak ada data karyawan yang sesuai dengan filter saat ini.</p>
+          <template v-if="isProjectManagerEmptyState">
+            <p class="empty-title">
+              Belum ada anggota proyek yang memiliki tugas tercatat pada proyek yang Anda pimpin di bulan {{ recap.periodMonth }}.
+            </p>
+            <p class="empty-sub">
+              Karyawan akan otomatis tampil di daftar ini setelah mencatat Komitmen Pagi, Pekerjaan Tambahan, atau Laporan Lembur dengan kode proyek Anda ({{ recap.ledProjects.map((p) => p.projectCode).join(', ') }}).
+            </p>
+          </template>
+          <p v-else>Tidak ada data karyawan yang sesuai dengan filter saat ini.</p>
         </div>
 
         <div v-else class="table-scroll">
@@ -1188,25 +1285,60 @@ onMounted(() => {
                   <span class="div-label">{{ row.divisionLabel }}</span>
                 </td>
                 <td>
-                  <div class="target-main">
-                    {{ row.isExempt ? 'Dikecualikan' : `${row.monthlyTargetPoints} poin` }}
-                  </div>
-                  <div class="target-sub">
-                    {{ row.activeWorkdays }} hari aktif · {{ row.targetTierSummary }}
-                  </div>
+                  <template v-if="row.isProjectScopedOnly">
+                    <div class="target-main">Cakupan Proyek</div>
+                    <div class="target-sub">
+                      Proyek {{ (row.scopedProjectCodes || []).join(', ') }}
+                    </div>
+                  </template>
+                  <template v-else>
+                    <div class="target-main">
+                      {{ row.isExempt ? 'Dikecualikan' : `${row.monthlyTargetPoints} poin` }}
+                    </div>
+                    <div class="target-sub">
+                      {{ row.activeWorkdays }} hari aktif · {{ row.targetTierSummary }}
+                    </div>
+                  </template>
                 </td>
                 <td class="num text-green fw-bold">+{{ row.grossPositivePoints }}</td>
-                <td class="num" :class="row.totalPenaltyPoints > 0 ? 'text-red fw-bold' : 'text-muted'">
-                  {{ row.totalPenaltyPoints > 0 ? `-${row.totalPenaltyPoints}` : '0' }}
+                <td
+                  class="num"
+                  :class="
+                    !row.isProjectScopedOnly && row.totalPenaltyPoints > 0
+                      ? 'text-red fw-bold'
+                      : 'text-muted'
+                  "
+                >
+                  {{
+                    row.isProjectScopedOnly
+                      ? '—'
+                      : row.totalPenaltyPoints > 0
+                        ? `-${row.totalPenaltyPoints}`
+                        : '0'
+                  }}
                 </td>
                 <td class="num">
                   <div class="net-val">{{ row.netPoints }}</div>
                   <div class="pct-sub">
-                    {{ row.isExempt ? 'Dikecualikan' : `${row.achievementPercent}%` }}
+                    {{
+                      row.isProjectScopedOnly
+                        ? 'Poin proyek'
+                        : row.isExempt
+                          ? 'Dikecualikan'
+                          : `${row.achievementPercent}%`
+                    }}
                   </div>
                 </td>
                 <td>
-                  <span class="cat-pill" :class="getCategoryClass(row.performanceCategory)">
+                  <div v-if="row.isProjectScopedOnly" class="project-scope-cat-cell" :data-testid="`project-scope-cat-${row.userId}`">
+                    <span class="cat-pill cat-project">
+                      Hanya poin proyek {{ (row.scopedProjectCodes || []).join(', ') }}
+                    </span>
+                    <span class="project-tasks-sub">
+                      {{ row.projectTasksCount || 0 }} tugas proyek
+                    </span>
+                  </div>
+                  <span v-else class="cat-pill" :class="getCategoryClass(row.performanceCategory)">
                     {{ row.performanceCategory }}
                   </span>
                 </td>
@@ -1262,8 +1394,8 @@ onMounted(() => {
             <div class="step-title">Langkah 1 — Pilih Karyawan &amp; Tujuan Penyesuaian</div>
             <label class="form-label" for="adj-user-select">Karyawan</label>
             <select id="adj-user-select" v-model="adjustModal.targetUserId" class="form-input">
-              <option v-for="emp in adjustableEmployees" :key="emp.userId" :value="emp.userId">
-                {{ emp.fullName }} ({{ emp.divisionLabel }} — {{ emp.jobTitle }})
+              <option v-for="emp in modalSelectableEmployees" :key="emp.userId" :value="emp.userId">
+                {{ emp.fullName }} ({{ emp.divisionLabel }} — {{ emp.jobTitle }}<template v-if="emp.isProjectScopedOnly && emp.eligibleProjectCodes?.length"> · Proyek: {{ emp.eligibleProjectCodes.join(', ') }}</template>)
               </option>
             </select>
 
@@ -2065,6 +2197,38 @@ onMounted(() => {
 .empty-box {
   padding: 36px 20px;
   text-align: center;
+  color: var(--color-text-secondary, #5C6E68);
+}
+
+.empty-title {
+  margin: 8px 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-primary, #0E211B);
+}
+
+.empty-sub {
+  margin: 0 auto;
+  max-width: 560px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--color-text-secondary, #5C6E68);
+}
+
+.project-scope-cat-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.cat-project {
+  background: var(--color-brand-tint, #E6F4EE);
+  color: var(--color-brand-primary, #00674D);
+}
+
+.project-tasks-sub {
+  font-size: 11.5px;
   color: var(--color-text-secondary, #5C6E68);
 }
 

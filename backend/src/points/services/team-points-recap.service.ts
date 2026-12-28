@@ -71,6 +71,15 @@ function escapeCsvCell(val: unknown): string {
   return raw;
 }
 
+interface UserProjectContributionSummary {
+  projectCodes: Set<string>;
+  taskEntityIds: Set<string>;
+  projectTasksCount: number;
+  weightDistribution: Record<WorkWeight, number>;
+  blockedTasksCount: number;
+  blockedWorkdayDates: Set<string>;
+}
+
 export interface TeamRecapActorScope {
   actorUserId: string;
   role: CanonicalRole | null;
@@ -296,7 +305,19 @@ export class TeamPointsRecapService {
     const { firstDate, lastDate } = getMonthDateBounds(periodMonth);
     const pointCfg = await this.targetCalculator.resolvePointPolicy(firstDate);
 
-    // Tentukan filter user berdasarkan cakupan wewenang
+    // Muat kontribusi nyata pada proyek yang dipimpin PM (khusus non-Director/HRGA/Admin yang memimpin proyek)
+    const ledProjectCodes = scope.ledProjects.map((p) => p.projectCode).filter(Boolean);
+    const ledProjectCodeSet = new Set<string>(ledProjectCodes);
+    const projectContribMap =
+      !scope.canViewAllDivisions && ledProjectCodes.length > 0
+        ? await this.loadProjectContributionsForMonth(ledProjectCodes, periodMonth)
+        : new Map<string, UserProjectContributionSummary>();
+
+    const projectContributorUserIds = Array.from(projectContribMap.keys()).filter(
+      (uid) => uid !== actorUserId,
+    );
+
+    // Tentukan filter user berdasarkan cakupan wewenang struktural + kontributor nyata proyek yang dipimpin PM
     const orgWhere: any = {
       effectiveDate: { lte: lastDate },
       OR: [{ endDate: null }, { endDate: { gte: firstDate } }],
@@ -308,10 +329,8 @@ export class TeamPointsRecapService {
       if (scope.isHead && scope.functionName) {
         allowedFunctions.add(scope.functionName);
       }
-      for (const lp of scope.ledProjects) {
-        for (const fn of lp.involvedFunctions) {
-          allowedFunctions.add(fn);
-        }
+      for (const df of scope.delegatedFunctions) {
+        allowedFunctions.add(df);
       }
 
       const orFilters: any[] = [];
@@ -320,6 +339,9 @@ export class TeamPointsRecapService {
       }
       if (scope.directSubordinateIds.size > 0) {
         orFilters.push({ userId: { in: Array.from(scope.directSubordinateIds) } });
+      }
+      if (projectContributorUserIds.length > 0) {
+        orFilters.push({ userId: { in: projectContributorUserIds } });
       }
       if (orFilters.length === 0) {
         orgWhere.userId = { in: [] };
@@ -331,6 +353,8 @@ export class TeamPointsRecapService {
     const divFilter = (params?.division || '').trim();
     if (divFilter && divFilter !== 'ALL') {
       if (scope.canViewAllDivisions || allowedFunctions.has(divFilter as CanonicalFunction)) {
+        orgWhere.function = divFilter as CanonicalFunction;
+      } else if (projectContributorUserIds.length > 0) {
         orgWhere.function = divFilter as CanonicalFunction;
       }
     }
@@ -356,14 +380,18 @@ export class TeamPointsRecapService {
     }
 
     const userIds = Array.from(userOrgMap.keys());
-    const scopedPendingUserIds = userIds.filter((id) => id !== actorUserId);
+    const structuralPendingUserIds = userIds.filter((uid) => {
+      if (uid === actorUserId) return false;
+      const div = userOrgMap.get(uid)?.function || null;
+      return this.isTargetInManagerScope(scope, uid, div);
+    });
     const shouldSkipScopedPendingCount =
-      !scope.canViewAllDivisions && scopedPendingUserIds.length === 0;
+      !scope.canViewAllDivisions && structuralPendingUserIds.length === 0;
     const pendingUserFilter = scope.canViewAllDivisions
       ? {}
-      : { userId: { in: scopedPendingUserIds } };
+      : { userId: { in: structuralPendingUserIds } };
 
-    // Cek status Tutup Buku & item tertunda di periode ini (disaring sesuai cakupan tim pembaca)
+    // Cek status Tutup Buku & item tertunda di periode ini (disaring sesuai cakupan struktural pembaca)
     const [closings, pendingManagerInPeriod, pendingDirectorInPeriod] = await Promise.all([
       (this.prisma as any).monthlyPointClosing?.findMany
         ? (this.prisma as any).monthlyPointClosing.findMany({
@@ -414,7 +442,16 @@ export class TeamPointsRecapService {
                       ],
                     },
                   },
-                  select: { userId: true, pointsDelta: true, status: true },
+                  select: {
+                    userId: true,
+                    pointsDelta: true,
+                    status: true,
+                    sourceType: true,
+                    sourceEntityType: true,
+                    sourceEntityId: true,
+                    projectCode: true,
+                    actorUserId: true,
+                  },
                 })
               : Promise.resolve([]),
             (this.prisma as any).commitment?.findMany
@@ -462,11 +499,16 @@ export class TeamPointsRecapService {
           ])
         : [[], [], []];
 
+    const ledgerEntriesByUser = new Map<string, any[]>();
     const ledgerAggByUser = new Map<
       string,
       { gross: number; penalty: number; pendingCount: number }
     >();
     for (const le of allLedgerEntries || []) {
+      const list = ledgerEntriesByUser.get(le.userId) || [];
+      list.push(le);
+      ledgerEntriesByUser.set(le.userId, list);
+
       const cur = ledgerAggByUser.get(le.userId) || {
         gross: 0,
         penalty: 0,
@@ -527,6 +569,14 @@ export class TeamPointsRecapService {
       }
     }
 
+    const PROJECT_TASK_POINT_SOURCES = new Set<string>([
+      PointSourceType.OUTPUT_BASE,
+      PointSourceType.OUTPUT_PARTIAL,
+      PointSourceType.PRIORITY_BONUS,
+      PointSourceType.OVERTIME_BONUS,
+      PointSourceType.HOLIDAY_WORK_BONUS,
+    ]);
+
     const rows: any[] = [];
     const adjustableEmployees: Array<{
       userId: string;
@@ -534,7 +584,10 @@ export class TeamPointsRecapService {
       jobTitle: string;
       division: string;
       divisionLabel: string;
+      isProjectScopedOnly: boolean;
+      eligibleProjectCodes: string[];
     }> = [];
+    const visibleDivisionsSet = new Set<CanonicalFunction>(allowedFunctions);
 
     for (const uid of userIds) {
       const org = userOrgMap.get(uid);
@@ -543,15 +596,35 @@ export class TeamPointsRecapService {
       const division = org?.function || 'Engineering';
       const divisionLabel = formatCanonicalDivisionLabel(division);
 
+      const isStructuralMember =
+        scope.canViewAllDivisions ||
+        this.isTargetInManagerScope(scope, uid, division as CanonicalFunction);
+      const isProjectScopedOnly = !isStructuralMember;
+      const userProjContrib = projectContribMap.get(uid) || null;
+      const eligibleProjectCodes = userProjContrib
+        ? Array.from(userProjContrib.projectCodes).sort()
+        : [];
+
+      // Pengaman ganda: karyawan di luar garis struktural WAJIB punya >= 1 tugas pada proyek yang dipimpin PM
+      if (isProjectScopedOnly && eligibleProjectCodes.length === 0) {
+        continue;
+      }
+
+      if (division && CANONICAL_DIVISION_KEYS.includes(division as CanonicalFunction)) {
+        visibleDivisionsSet.add(division as CanonicalFunction);
+      }
+
       const canAdjustThisUser =
         uid !== actorUserId &&
-        ((scope.canManualAdjust &&
-          (scope.isDirector ||
-            (scope.isHead && scope.functionName === division) ||
-            scope.directSubordinateIds.has(uid) ||
-            scope.delegatedFunctions.has(division as CanonicalFunction))) ||
-          scope.canProjectAdjust ||
-          scope.canHrgaReversal);
+        (isProjectScopedOnly
+          ? scope.canProjectAdjust && eligibleProjectCodes.length > 0
+          : (scope.canManualAdjust &&
+              (scope.isDirector ||
+                (scope.isHead && scope.functionName === division) ||
+                scope.directSubordinateIds.has(uid) ||
+                scope.delegatedFunctions.has(division as CanonicalFunction))) ||
+            (scope.canProjectAdjust && (scope.isDirector || eligibleProjectCodes.length > 0)) ||
+            scope.canHrgaReversal);
 
       if (canAdjustThisUser) {
         adjustableEmployees.push({
@@ -560,6 +633,8 @@ export class TeamPointsRecapService {
           jobTitle,
           division,
           divisionLabel,
+          isProjectScopedOnly,
+          eligibleProjectCodes,
         });
       }
 
@@ -569,6 +644,62 @@ export class TeamPointsRecapService {
         !jobTitle.toLowerCase().includes(searchNorm) &&
         !divisionLabel.toLowerCase().includes(searchNorm)
       ) {
+        continue;
+      }
+
+      if (isProjectScopedOnly && userProjContrib) {
+        let projectGrossPoints = 0;
+        let projectPendingCount = 0;
+        const userEntries = ledgerEntriesByUser.get(uid) || [];
+        for (const le of userEntries) {
+          const isAllowedProjectTaskEntry =
+            PROJECT_TASK_POINT_SOURCES.has(String(le.sourceType || '')) &&
+            Boolean(le.sourceEntityId && userProjContrib.taskEntityIds.has(le.sourceEntityId));
+          const isOwnPmBonusEntry =
+            le.sourceType === PointSourceType.PROJECT_CONTRIBUTION &&
+            Boolean(le.projectCode && ledProjectCodeSet.has(le.projectCode)) &&
+            le.actorUserId === actorUserId;
+
+          if (!isAllowedProjectTaskEntry && !isOwnPmBonusEntry) continue;
+
+          if (le.status === PointLedgerStatus.APPROVED) {
+            const d = Number(le.pointsDelta || 0);
+            if (d > 0) projectGrossPoints += d;
+          } else if (le.status === PointLedgerStatus.PENDING_MANAGER_REVIEW) {
+            projectPendingCount += 1;
+          }
+        }
+
+        const performanceCategory = 'Cakupan Proyek';
+        if (categoryFilter && categoryFilter !== 'ALL' && performanceCategory !== categoryFilter) {
+          continue;
+        }
+
+        rows.push({
+          userId: uid,
+          fullName,
+          email: org?.user?.email || '',
+          jobTitle,
+          division,
+          divisionLabel,
+          isProjectScopedOnly: true,
+          scopedProjectCodes: eligibleProjectCodes,
+          projectTasksCount: userProjContrib.projectTasksCount,
+          targetTierSummary: `Hanya poin proyek ${eligibleProjectCodes.join(', ')}`,
+          activeWorkdays: 0,
+          monthlyTargetPoints: 0,
+          isExempt: false,
+          grossPositivePoints: projectGrossPoints,
+          totalPenaltyPoints: 0,
+          netPoints: projectGrossPoints,
+          achievementPercent: null,
+          performanceCategory,
+          weightDistribution: userProjContrib.weightDistribution,
+          pendingReviewCount: projectPendingCount,
+          blockedTasksCount: userProjContrib.blockedTasksCount,
+          blockedWorkdaysCount: userProjContrib.blockedWorkdayDates.size,
+          canAdjustThisUser,
+        });
         continue;
       }
 
@@ -639,6 +770,9 @@ export class TeamPointsRecapService {
         jobTitle,
         division,
         divisionLabel,
+        isProjectScopedOnly: false,
+        scopedProjectCodes: [],
+        projectTasksCount: 0,
         targetTierSummary,
         activeWorkdays,
         monthlyTargetPoints,
@@ -681,9 +815,12 @@ export class TeamPointsRecapService {
       [WorkWeight.HIGH]: 0,
       [WorkWeight.VERY_HIGH]: 0,
     };
+    let projectScopedEmployeesCount = 0;
 
     for (const r of rows) {
-      if (categoryCounts[r.performanceCategory] !== undefined) {
+      if (r.isProjectScopedOnly) {
+        projectScopedEmployeesCount += 1;
+      } else if (categoryCounts[r.performanceCategory] !== undefined) {
         categoryCounts[r.performanceCategory] += 1;
       }
       totalWeightDistribution.LOW += Number(r.weightDistribution?.LOW || 0);
@@ -699,7 +836,7 @@ export class TeamPointsRecapService {
     const availableDivisions = scope.canViewAllDivisions
       ? allDivisionOptions
       : allDivisionOptions.filter((opt) =>
-          allowedFunctions.has(opt.value as CanonicalFunction),
+          visibleDivisionsSet.has(opt.value as CanonicalFunction),
         );
 
     const currentMonth = todayStr.slice(0, 7);
@@ -725,6 +862,7 @@ export class TeamPointsRecapService {
       },
       summary: {
         totalEmployees: rows.length,
+        projectScopedEmployeesCount,
         categoryCounts,
         totalWeightDistribution,
       },
@@ -747,6 +885,175 @@ export class TeamPointsRecapService {
     };
   }
 
+  /**
+   * Memuat kontribusi nyata (Komitmen Pagi, Pekerjaan Tambahan, & Laporan Lembur)
+   * yang memiliki kode proyek dalam `projectCodes` pada bulan `periodMonth`.
+   */
+  private async loadProjectContributionsForMonth(
+    projectCodes: string[],
+    periodMonth: string,
+    targetUserId?: string,
+  ): Promise<Map<string, UserProjectContributionSummary>> {
+    const result = new Map<string, UserProjectContributionSummary>();
+    const cleanCodes = projectCodes.map((c) => String(c || '').trim()).filter(Boolean);
+    if (cleanCodes.length === 0) return result;
+    if (!(this.prisma as any).dailyAccountabilityRecord?.findMany) return result;
+
+    const codeSet = new Set<string>(cleanCodes);
+    const { firstDate, lastDate } = getMonthDateBounds(periodMonth);
+
+    const records: any[] = await (this.prisma as any).dailyAccountabilityRecord.findMany({
+      where: {
+        ...(targetUserId ? { userId: targetUserId } : {}),
+        workDate: { gte: firstDate, lte: lastDate },
+      },
+      include: {
+        commitments: {
+          select: {
+            id: true,
+            sequenceNo: true,
+            outcome: true,
+            weight: true,
+            approvedWeight: true,
+            blockers: { select: { id: true } },
+          },
+        },
+        additionalWorks: {
+          select: {
+            id: true,
+            outcome: true,
+            weight: true,
+            approvedWeight: true,
+          },
+        },
+        overtimeReports: {
+          select: {
+            id: true,
+            projectCode: true,
+            reportType: true,
+            sourceCommitmentId: true,
+            sourceAdditionalWorkId: true,
+            outcome: true,
+            weight: true,
+            approvedWeight: true,
+          },
+        },
+      },
+    });
+
+    const getOrInit = (uid: string): UserProjectContributionSummary => {
+      let cur = result.get(uid);
+      if (!cur) {
+        cur = {
+          projectCodes: new Set<string>(),
+          taskEntityIds: new Set<string>(),
+          projectTasksCount: 0,
+          weightDistribution: {
+            [WorkWeight.LOW]: 0,
+            [WorkWeight.MEDIUM]: 0,
+            [WorkWeight.HIGH]: 0,
+            [WorkWeight.VERY_HIGH]: 0,
+          },
+          blockedTasksCount: 0,
+          blockedWorkdayDates: new Set<string>(),
+        };
+        result.set(uid, cur);
+      }
+      return cur;
+    };
+
+    for (const rec of records || []) {
+      const uid = rec?.userId;
+      if (!uid) continue;
+      const wd = rec.workDate ? toIsoDateOnly(new Date(rec.workDate)) : '';
+      const snap = (rec.orgContextSnapshot as any) || {};
+      const cMeta = snap.commitmentMeta || {};
+      const awMeta = snap.additionalWorkMeta || {};
+      const otMeta = snap.overtimeReportMeta || {};
+
+      const commitProjectById = new Map<string, string>();
+      const awProjectById = new Map<string, string>();
+
+      for (const c of rec.commitments || []) {
+        const meta = cMeta[String(c.sequenceNo)] || {};
+        const pc = String(meta.projectCode || c.projectCode || '').trim();
+        if (pc && c.id) commitProjectById.set(c.id, pc);
+        if (!pc || !codeSet.has(pc)) continue;
+
+        const entry = getOrInit(uid);
+        entry.projectCodes.add(pc);
+        if (c.id) entry.taskEntityIds.add(c.id);
+        entry.projectTasksCount += 1;
+
+        if (
+          c.outcome === CommitmentOutcome.COMPLETED ||
+          c.outcome === CommitmentOutcome.PARTIALLY_COMPLETED
+        ) {
+          const w = (c.approvedWeight || c.weight || WorkWeight.MEDIUM) as WorkWeight;
+          if (entry.weightDistribution[w] !== undefined) entry.weightDistribution[w] += 1;
+        }
+
+        const hinderedId = meta.eodHindranceUpdated
+          ? meta.eodHinderedByBlockerId || null
+          : meta.linkedBlockerId || c.blockers?.[0]?.id || null;
+        if (hinderedId) {
+          entry.blockedTasksCount += 1;
+          if (wd) entry.blockedWorkdayDates.add(wd);
+        }
+      }
+
+      for (const aw of rec.additionalWorks || []) {
+        const meta = awMeta[String(aw.id)] || {};
+        const pc = String(meta.projectCode || aw.projectCode || '').trim();
+        if (pc && aw.id) awProjectById.set(aw.id, pc);
+        if (!pc || !codeSet.has(pc)) continue;
+
+        const entry = getOrInit(uid);
+        entry.projectCodes.add(pc);
+        if (aw.id) entry.taskEntityIds.add(aw.id);
+        entry.projectTasksCount += 1;
+
+        if (
+          aw.outcome === CommitmentOutcome.COMPLETED ||
+          aw.outcome === CommitmentOutcome.PARTIALLY_COMPLETED
+        ) {
+          const w = (aw.approvedWeight || aw.weight || WorkWeight.MEDIUM) as WorkWeight;
+          if (entry.weightDistribution[w] !== undefined) entry.weightDistribution[w] += 1;
+        }
+
+        if (meta.eodHinderedByBlockerId) {
+          entry.blockedTasksCount += 1;
+          if (wd) entry.blockedWorkdayDates.add(wd);
+        }
+      }
+
+      for (const ot of rec.overtimeReports || []) {
+        const meta = otMeta[String(ot.id)] || {};
+        const pc = String(
+          ot.projectCode ||
+            meta.projectCode ||
+            (ot.sourceCommitmentId ? commitProjectById.get(ot.sourceCommitmentId) : '') ||
+            (ot.sourceAdditionalWorkId ? awProjectById.get(ot.sourceAdditionalWorkId) : '') ||
+            '',
+        ).trim();
+        if (!pc || !codeSet.has(pc)) continue;
+
+        const entry = getOrInit(uid);
+        entry.projectCodes.add(pc);
+        if (ot.id) entry.taskEntityIds.add(ot.id);
+        if (ot.reportType === 'NEW_OVERTIME_TASK') {
+          entry.projectTasksCount += 1;
+          if (ot.outcome === 'COMPLETED' || ot.outcome === 'ADDITIONAL_PROGRESS') {
+            const w = (ot.approvedWeight || ot.weight || WorkWeight.MEDIUM) as WorkWeight;
+            if (entry.weightDistribution[w] !== undefined) entry.weightDistribution[w] += 1;
+          }
+        }
+      }
+    }
+
+    return result;
+  }
+
   private isTargetInManagerScope(
     scope: TeamRecapActorScope,
     targetUserId: string,
@@ -763,6 +1070,7 @@ export class TeamPointsRecapService {
     scope: TeamRecapActorScope,
     targetUserId: string,
     targetFunction?: CanonicalFunction | null,
+    hasEligibleLedProject = true,
   ): PointAdjustmentMode[] {
     if (targetUserId === scope.actorUserId) return [];
     if (scope.isDirector) {
@@ -791,7 +1099,7 @@ export class TeamPointsRecapService {
         modes.push('REVERSAL_WRONG_ENTRY');
       }
     }
-    if (scope.canProjectAdjust && scope.ledProjects.length > 0) {
+    if (scope.canProjectAdjust && scope.ledProjects.length > 0 && hasEligibleLedProject) {
       modes.push('PROJECT_CONTRIBUTION');
     }
     return modes;
@@ -1008,15 +1316,31 @@ export class TeamPointsRecapService {
       });
     }
 
+    // Bagi PM non-Direktur, saring proyek aktif hanya ke proyek yang benar-benar dikerjakan karyawan ini di bulan terpilih
+    let eligibleLedProjectsForTarget = scope.ledProjects;
+    if (!scope.isDirector && scope.canProjectAdjust && scope.ledProjects.length > 0) {
+      const targetProjContrib = await this.loadProjectContributionsForMonth(
+        scope.ledProjects.map((p) => p.projectCode),
+        periodMonth,
+        targetUserId,
+      );
+      const workedCodes = targetProjContrib.get(targetUserId)?.projectCodes || new Set<string>();
+      eligibleLedProjectsForTarget = scope.ledProjects.filter((p) =>
+        workedCodes.has(p.projectCode),
+      );
+    }
+
     const allowedModes = this.resolveAllowedAdjustmentModes(
       scope,
       targetUserId,
       targetOrg.function,
+      scope.isDirector || eligibleLedProjectsForTarget.length > 0,
     );
     if (allowedModes.length === 0) {
       throw new AppException({
         code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
-        message: 'Anda tidak memiliki wewenang menyesuaikan poin untuk karyawan ini.',
+        message:
+          'Anda tidak memiliki wewenang menyesuaikan poin untuk karyawan ini (karyawan bukan bawahan struktural dan belum memiliki tugas tercatat pada proyek yang Anda pimpin pada bulan ini).',
         statusCode: HttpStatus.FORBIDDEN,
       });
     }
@@ -1210,7 +1534,7 @@ export class TeamPointsRecapService {
             ]),
           ).values(),
         )
-      : scope.ledProjects.map((p) => ({
+      : eligibleLedProjectsForTarget.map((p) => ({
           projectCode: p.projectCode,
           projectName: p.projectName,
         }));
@@ -1626,6 +1950,20 @@ export class TeamPointsRecapService {
               'Anda hanya dapat memberikan apresiasi kontribusi untuk proyek aktif yang Anda pimpin.',
             statusCode: HttpStatus.FORBIDDEN,
           });
+        }
+        if (!scope.isDirector) {
+          const targetProjectContrib = await this.loadProjectContributionsForMonth(
+            [resolvedProjectCode],
+            targetPeriodMonth,
+            dto.targetUserId,
+          );
+          if (!targetProjectContrib.has(dto.targetUserId)) {
+            throw new AppException({
+              code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
+              message: `Karyawan ini belum memiliki tugas tercatat pada proyek ${resolvedProjectCode} di bulan ${targetPeriodMonth}, sehingga belum dapat menerima Apresiasi Kontribusi Proyek.`,
+              statusCode: HttpStatus.FORBIDDEN,
+            });
+          }
         }
       } else {
         if (!scope.canManualAdjust || !inManagerScope) {
@@ -2148,19 +2486,24 @@ export class TeamPointsRecapService {
 
     const lines = [headers.map(escapeCsvCell).join(',')];
     for (const r of recap.rows) {
+      const projectCodesLabel = Array.isArray(r.scopedProjectCodes)
+        ? r.scopedProjectCodes.join(', ')
+        : '';
       lines.push(
         [
           r.fullName,
           r.jobTitle,
           r.divisionLabel,
-          r.targetTierSummary,
-          r.activeWorkdays,
-          r.isExempt ? 'Dikecualikan' : r.monthlyTargetPoints,
+          r.isProjectScopedOnly ? `Hanya poin proyek ${projectCodesLabel}` : r.targetTierSummary,
+          r.isProjectScopedOnly ? '-' : r.activeWorkdays,
+          r.isProjectScopedOnly ? '-' : r.isExempt ? 'Dikecualikan' : r.monthlyTargetPoints,
           r.grossPositivePoints,
-          r.totalPenaltyPoints > 0 ? -r.totalPenaltyPoints : 0,
+          r.isProjectScopedOnly ? '-' : r.totalPenaltyPoints > 0 ? -r.totalPenaltyPoints : 0,
           r.netPoints,
-          r.isExempt ? 'Dikecualikan' : `${r.achievementPercent}%`,
-          r.performanceCategory,
+          r.isProjectScopedOnly ? '-' : r.isExempt ? 'Dikecualikan' : `${r.achievementPercent}%`,
+          r.isProjectScopedOnly
+            ? `Hanya poin proyek ${projectCodesLabel} (${r.projectTasksCount || 0} tugas proyek)`
+            : r.performanceCategory,
           r.weightDistribution?.LOW || 0,
           r.weightDistribution?.MEDIUM || 0,
           r.weightDistribution?.HIGH || 0,

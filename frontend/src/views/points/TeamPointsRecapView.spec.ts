@@ -551,4 +551,133 @@ describe('TeamPointsRecapView.vue (Fase 3.6 — Rekap Poin & Beban Kerja Tim)', 
     expect(dirLink.text()).toContain('Buka Keputusan Direktur');
     expect(dirLink.attributes('href')).toBe('/points/reviews?tab=director');
   });
+
+  it('menampilkan baris khusus cakupan proyek PM tanpa target/persen/kategori rapor serta pesan kosong informatif saat belum ada kontributor proyek', async () => {
+    // 1. PM dengan 1 kontributor proyek (Bambang melihat Aditya di WP-CORE)
+    apiClientMock.mockResolvedValue({
+      data: {
+        periodMonth: '2026-12',
+        isPeriodClosed: false,
+        lockedAt: null,
+        autoClosingDate: '2027-01-05',
+        isTrialPeriod: true,
+        pendingClosingBlocker: { pendingManagerCount: 0, pendingDirectorCount: 0, totalPending: 0 },
+        summary: {
+          totalEmployees: 1,
+          projectScopedEmployeesCount: 1,
+          categoryCounts: { 'Sangat Baik': 0, Baik: 0, 'Perlu Pembinaan': 0, 'Di Bawah Standar': 0, Dikecualikan: 0 },
+          totalWeightDistribution: { LOW: 0, MEDIUM: 2, HIGH: 3, VERY_HIGH: 0 },
+        },
+        availableDivisions: [{ value: 'Engineering', label: 'Engineering' }],
+        ledProjects: [{ projectCode: 'WP-CORE', projectName: 'WorkPulse Platform Core 2026' }],
+        adjustableEmployees: [
+          {
+            userId: 'emp-adit',
+            fullName: 'Aditya Nugroho',
+            jobTitle: 'Frontend Developer',
+            division: 'Engineering',
+            divisionLabel: 'Engineering',
+            isProjectScopedOnly: true,
+            eligibleProjectCodes: ['WP-CORE'],
+          },
+        ],
+        capabilities: {
+          isDirector: false,
+          canReviewDaily: false,
+          canViewAllDivisions: false,
+          canManualAdjust: false,
+          maxManualLimit: 20,
+          canProjectAdjust: true,
+          maxProjectLimit: 20,
+          canClosePeriod: false,
+          canClosePeriodNow: false,
+        },
+        rows: [
+          {
+            userId: 'emp-adit',
+            fullName: 'Aditya Nugroho',
+            email: 'dev.frontend@dutamedia.com',
+            jobTitle: 'Frontend Developer',
+            division: 'Engineering',
+            divisionLabel: 'Engineering',
+            isProjectScopedOnly: true,
+            scopedProjectCodes: ['WP-CORE'],
+            projectTasksCount: 5,
+            targetTierSummary: 'Hanya poin proyek WP-CORE',
+            activeWorkdays: 0,
+            monthlyTargetPoints: 0,
+            isExempt: false,
+            grossPositivePoints: 85,
+            totalPenaltyPoints: 0,
+            netPoints: 85,
+            achievementPercent: null,
+            performanceCategory: 'Cakupan Proyek',
+            weightDistribution: { LOW: 0, MEDIUM: 2, HIGH: 3, VERY_HIGH: 0 },
+            pendingReviewCount: 0,
+            canAdjustThisUser: true,
+          },
+        ],
+      },
+    });
+
+    const pmWrapper = mount(TeamPointsRecapView, {
+      global: { stubs: { TopBar: true, ToastPopup: true, AccessLink: true } },
+    });
+    await flushPromises();
+
+    const catCell = pmWrapper.find('[data-testid="project-scope-cat-emp-adit"]');
+    expect(catCell.exists()).toBe(true);
+    expect(catCell.text()).toContain('Hanya poin proyek WP-CORE');
+    expect(catCell.text()).toContain('5 tugas proyek');
+    expect(pmWrapper.find('[data-testid="recap-row-emp-adit"]').text()).not.toContain('%');
+    expect(pmWrapper.find('[data-testid="recap-summary-grid"]').text()).toContain(
+      'Hanya untuk cakupan atasan struktural',
+    );
+
+    // 2. PM tanpa kontributor proyek di bulan ini (Dimas di PRJ-PORTAL / PRJ-MOBILE)
+    apiClientMock.mockResolvedValue({
+      data: {
+        periodMonth: '2026-12',
+        isPeriodClosed: false,
+        lockedAt: null,
+        autoClosingDate: '2027-01-05',
+        isTrialPeriod: true,
+        pendingClosingBlocker: { pendingManagerCount: 0, pendingDirectorCount: 0, totalPending: 0 },
+        summary: {
+          totalEmployees: 0,
+          projectScopedEmployeesCount: 0,
+          categoryCounts: { 'Sangat Baik': 0, Baik: 0, 'Perlu Pembinaan': 0, 'Di Bawah Standar': 0, Dikecualikan: 0 },
+          totalWeightDistribution: { LOW: 0, MEDIUM: 0, HIGH: 0, VERY_HIGH: 0 },
+        },
+        availableDivisions: [],
+        ledProjects: [
+          { projectCode: 'PRJ-PORTAL', projectName: 'Client Portal' },
+          { projectCode: 'PRJ-MOBILE', projectName: 'SuperApp Mobile' },
+        ],
+        adjustableEmployees: [],
+        capabilities: {
+          isDirector: false,
+          canReviewDaily: false,
+          canViewAllDivisions: false,
+          canManualAdjust: false,
+          maxManualLimit: 20,
+          canProjectAdjust: true,
+          maxProjectLimit: 20,
+          canClosePeriod: false,
+          canClosePeriodNow: false,
+        },
+        rows: [],
+      },
+    });
+
+    const emptyPmWrapper = mount(TeamPointsRecapView, {
+      global: { stubs: { TopBar: true, ToastPopup: true, AccessLink: true } },
+    });
+    await flushPromises();
+
+    expect(emptyPmWrapper.find('[data-testid="team-recap-empty-state"]').text()).toContain(
+      'Belum ada anggota proyek yang memiliki tugas tercatat pada proyek yang Anda pimpin di bulan 2026-12',
+    );
+    expect(emptyPmWrapper.find('[data-testid="open-manual-adjust-btn"]').exists()).toBe(false);
+  });
 });
