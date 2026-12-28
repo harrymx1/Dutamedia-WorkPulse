@@ -4052,36 +4052,6 @@ h1 {
   font-weight: 700;
 }
 
-.support-item.variant-paused {
-  background: #F8FAFC;
-  border-color: #CBD5E1;
-}
-
-.support-item.variant-resumed {
-  background: #ECFDF5;
-  border-color: #6EE7B7;
-}
-
-.support-item.variant-paused .sup-meta {
-  color: #334155;
-}
-
-.support-item.variant-resumed .sup-meta {
-  color: #047857;
-}
-
-.sup-type-badge.variant-paused {
-  background: #E2E8F0;
-  color: #334155;
-  border: 1px solid #CBD5E1;
-}
-
-.sup-type-badge.variant-resumed {
-  background: #D1FAE5;
-  color: #047857;
-  border: 1px solid #6EE7B7;
-}
-
 .detail-body {
   padding: 20px;
   display: flex;
@@ -4318,59 +4288,55 @@ h1 {
   gap: 10px;
 }
 
-.support-item {
-  background: #F4FBF7;
-  border: 1px solid #C4EBD8;
+/* 3 warna makna baku Riwayat Penanganan & Kontribusi:
+   - Hijau seragam (normal/selesai): support, resolution, closed, resumed
+   - Kuning lembut (jeda/menunggu/mitigasi): paused, risk
+   - Merah lembut (ditolak/dikembalikan): reopen */
+.support-item,
+.support-item.variant-support,
+.support-item.variant-resolution,
+.support-item.variant-closed,
+.support-item.variant-resumed {
+  background: #F0FDF4;
+  border: 1px solid #86EFAC;
   padding: 10px 14px;
   border-radius: 8px;
   font-size: 12.5px;
   line-height: 1.45;
 }
 
-.support-item.variant-reopen {
-  background: #FFFBEB;
-  border-color: #FDE68A;
-}
-
-.support-item.variant-resolution {
-  background: #F0FDFA;
-  border-color: #5EEAD4;
-}
-
+.support-item.variant-paused,
 .support-item.variant-risk {
-  background: #FFF7ED;
-  border-color: #FDBA74;
+  background: #FFFBEB;
+  border-color: #FCD34D;
 }
 
-.support-item.variant-closed {
-  background: #F0FDF4;
-  border-color: #86EFAC;
+.support-item.variant-reopen {
+  background: #FEF2F2;
+  border-color: #FECACA;
 }
 
-.sup-meta {
+.sup-meta,
+.support-item.variant-support .sup-meta,
+.support-item.variant-resolution .sup-meta,
+.support-item.variant-closed .sup-meta,
+.support-item.variant-resumed .sup-meta {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 8px;
   flex-wrap: wrap;
   margin-bottom: 6px;
-  color: #00674D;
+  color: #166534;
 }
 
-.support-item.variant-reopen .sup-meta {
+.support-item.variant-paused .sup-meta,
+.support-item.variant-risk .sup-meta {
   color: #92400E;
 }
 
-.support-item.variant-resolution .sup-meta {
-  color: #0F766E;
-}
-
-.support-item.variant-risk .sup-meta {
-  color: #9A3412;
-}
-
-.support-item.variant-closed .sup-meta {
-  color: #166534;
+.support-item.variant-reopen .sup-meta {
+  color: #991B1B;
 }
 
 .sup-actor-group {
@@ -4390,34 +4356,26 @@ h1 {
   white-space: nowrap;
 }
 
-.sup-type-badge.variant-support {
+.sup-type-badge.variant-support,
+.sup-type-badge.variant-resolution,
+.sup-type-badge.variant-closed,
+.sup-type-badge.variant-resumed {
   background: #DCFCE7;
   color: #166534;
   border: 1px solid #86EFAC;
 }
 
-.sup-type-badge.variant-reopen {
+.sup-type-badge.variant-paused,
+.sup-type-badge.variant-risk {
   background: #FEF3C7;
   color: #92400E;
   border: 1px solid #FCD34D;
 }
 
-.sup-type-badge.variant-resolution {
-  background: #CCFBF1;
-  color: #0F766E;
-  border: 1px solid #5EEAD4;
-}
-
-.sup-type-badge.variant-risk {
-  background: #FFEDD5;
-  color: #9A3412;
-  border: 1px solid #FDBA74;
-}
-
-.sup-type-badge.variant-closed {
-  background: #DCFCE7;
-  color: #166534;
-  border: 1px solid #86EFAC;
+.sup-type-badge.variant-reopen {
+  background: #FEE2E2;
+  color: #991B1B;
+  border: 1px solid #FCA5A5;
 }
 
 .sup-time {

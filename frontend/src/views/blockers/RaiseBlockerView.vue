@@ -4495,59 +4495,55 @@ textarea:focus {
   gap: 8px;
 }
 
-.my-history-item {
-  background: #F4FBF7;
-  border: 1px solid #C4EBD8;
+/* 3 warna makna baku Riwayat Penanganan & Kontribusi:
+   - Hijau seragam (normal/selesai): support, resolution, closed, resumed
+   - Kuning lembut (jeda/menunggu/mitigasi): paused, risk
+   - Merah lembut (ditolak/dikembalikan): reopen */
+.my-history-item,
+.my-history-item.variant-support,
+.my-history-item.variant-resolution,
+.my-history-item.variant-closed,
+.my-history-item.variant-resumed {
+  background: #F0FDF4;
+  border: 1px solid #86EFAC;
   border-radius: 8px;
   padding: 9px 12px;
   font-size: 12.5px;
   line-height: 1.45;
 }
 
-.my-history-item.variant-reopen {
-  background: #FFFBEB;
-  border-color: #FDE68A;
-}
-
-.my-history-item.variant-resolution {
-  background: #F0FDFA;
-  border-color: #5EEAD4;
-}
-
+.my-history-item.variant-paused,
 .my-history-item.variant-risk {
-  background: #FFF7ED;
-  border-color: #FDBA74;
+  background: #FFFBEB;
+  border-color: #FCD34D;
 }
 
-.my-history-item.variant-closed {
-  background: #F0FDF4;
-  border-color: #86EFAC;
+.my-history-item.variant-reopen {
+  background: #FEF2F2;
+  border-color: #FECACA;
 }
 
-.my-hist-meta {
+.my-hist-meta,
+.my-history-item.variant-support .my-hist-meta,
+.my-history-item.variant-resolution .my-hist-meta,
+.my-history-item.variant-closed .my-hist-meta,
+.my-history-item.variant-resumed .my-hist-meta {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 8px;
   flex-wrap: wrap;
   margin-bottom: 4px;
-  color: #00674D;
+  color: #166534;
 }
 
-.my-history-item.variant-reopen .my-hist-meta {
+.my-history-item.variant-paused .my-hist-meta,
+.my-history-item.variant-risk .my-hist-meta {
   color: #92400E;
 }
 
-.my-history-item.variant-resolution .my-hist-meta {
-  color: #0F766E;
-}
-
-.my-history-item.variant-risk .my-hist-meta {
-  color: #9A3412;
-}
-
-.my-history-item.variant-closed .my-hist-meta {
-  color: #166534;
+.my-history-item.variant-reopen .my-hist-meta {
+  color: #991B1B;
 }
 
 .my-hist-actor-group {
@@ -4567,34 +4563,26 @@ textarea:focus {
   white-space: nowrap;
 }
 
-.my-hist-badge.variant-support {
+.my-hist-badge.variant-support,
+.my-hist-badge.variant-resolution,
+.my-hist-badge.variant-closed,
+.my-hist-badge.variant-resumed {
   background: #DCFCE7;
   color: #166534;
   border: 1px solid #86EFAC;
 }
 
-.my-hist-badge.variant-reopen {
+.my-hist-badge.variant-paused,
+.my-hist-badge.variant-risk {
   background: #FEF3C7;
   color: #92400E;
   border: 1px solid #FCD34D;
 }
 
-.my-hist-badge.variant-resolution {
-  background: #CCFBF1;
-  color: #0F766E;
-  border: 1px solid #5EEAD4;
-}
-
-.my-hist-badge.variant-risk {
-  background: #FFEDD5;
-  color: #9A3412;
-  border: 1px solid #FDBA74;
-}
-
-.my-hist-badge.variant-closed {
-  background: #DCFCE7;
-  color: #166534;
-  border: 1px solid #86EFAC;
+.my-hist-badge.variant-reopen {
+  background: #FEE2E2;
+  color: #991B1B;
+  border: 1px solid #FCA5A5;
 }
 
 .my-hist-time {
