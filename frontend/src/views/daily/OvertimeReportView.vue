@@ -472,7 +472,7 @@ async function handleSubmit() {
   }
 
   if (formOvertimeNote.value.trim().length < 10) {
-    errorMessage.value = 'Catatan pekerjaan lembur wajib diisi minimal 10 karakter.';
+    errorMessage.value = 'Alasan lembur & ringkasan hasil wajib diisi minimal 10 karakter.';
     return;
   }
 
@@ -1204,13 +1204,13 @@ onMounted(() => {
             </div>
 
             <div class="form-group">
-              <label for="ot-note" class="form-label">Catatan Pekerjaan Lembur * (min. 10 karakter)</label>
+              <label for="ot-note" class="form-label">Alasan Lembur &amp; Ringkasan Hasil * (min. 10 karakter)</label>
               <textarea
                 id="ot-note"
                 v-model="formOvertimeNote"
                 rows="3"
                 class="input-control"
-                placeholder="Ringkas hasil atau upaya yang sudah dikerjakan selama lembur..."
+                placeholder="Jelaskan alasan dikerjakan di luar jam kantor serta ringkasan hasil atau upaya selama lembur..."
                 data-testid="ot-note"
                 required
               ></textarea>
