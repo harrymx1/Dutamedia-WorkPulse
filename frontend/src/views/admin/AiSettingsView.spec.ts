@@ -17,23 +17,33 @@ const sampleConfigPayload = {
   presets: [
     {
       code: 'GEMINI',
-      label: 'Google Gemini (Flash)',
+      label: 'Google Gemini (AI Studio)',
       adapterType: 'GEMINI',
-      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-      defaultModel: 'gemini-2.5-flash',
-      useStrictJsonMode: true,
-      useZeroTemperature: true,
-      notes: 'Cepat dan ekonomis.',
+      defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      defaultModelName: 'gemini-2.5-flash',
+      supportsStrictJsonMode: true,
+      supportsZeroTemperature: true,
+      recommendedNote: 'Cepat dan ekonomis.',
     },
     {
       code: 'DEEPSEEK',
-      label: 'DeepSeek Chat',
+      label: 'DeepSeek API',
       adapterType: 'OPENAI_COMPATIBLE',
-      baseUrl: 'https://api.deepseek.com/v1',
-      defaultModel: 'deepseek-chat',
-      useStrictJsonMode: true,
-      useZeroTemperature: true,
-      notes: 'Kompatibel OpenAI.',
+      defaultBaseUrl: 'https://api.deepseek.com/v1',
+      defaultModelName: 'deepseek-chat',
+      supportsStrictJsonMode: true,
+      supportsZeroTemperature: true,
+      recommendedNote: 'Kompatibel OpenAI.',
+    },
+    {
+      code: 'CUSTOM',
+      label: 'Penyedia Kustom / Server Lokal',
+      adapterType: 'OPENAI_COMPATIBLE',
+      defaultBaseUrl: '',
+      defaultModelName: '',
+      supportsStrictJsonMode: true,
+      supportsZeroTemperature: true,
+      recommendedNote: 'Untuk server internal atau penyedia OpenAI-Compatible lain.',
     },
   ],
   config: {
@@ -186,6 +196,9 @@ describe('AiSettingsView (Siklus 4.5)', () => {
     await flushPromises();
 
     const presetSelect = wrapper.find('[data-testid="select-ai-preset"]');
+    // Format Sambungan API tersembunyi untuk penyedia resmi, hanya muncul pada Kustom
+    expect(wrapper.find('[data-testid="select-ai-adapter"]').exists()).toBe(false);
+
     await presetSelect.setValue('DEEPSEEK');
     expect((wrapper.find('[data-testid="input-ai-baseurl"]').element as HTMLInputElement).value).toBe(
       'https://api.deepseek.com/v1',
@@ -193,6 +206,10 @@ describe('AiSettingsView (Siklus 4.5)', () => {
     expect((wrapper.find('[data-testid="input-ai-model"]').element as HTMLInputElement).value).toBe(
       'deepseek-chat',
     );
+    expect(wrapper.find('[data-testid="select-ai-adapter"]').exists()).toBe(false);
+
+    await presetSelect.setValue('CUSTOM');
+    expect(wrapper.find('[data-testid="select-ai-adapter"]').exists()).toBe(true);
 
     await wrapper.find('[data-testid="btn-test-ai-connection"]').trigger('click');
     await flushPromises();
@@ -203,7 +220,7 @@ describe('AiSettingsView (Siklus 4.5)', () => {
     expect(wrapper.find('[data-testid="accuracy-test-result"]').text()).toContain('100%');
   });
 
-  it('menampilkan ToastPopup error dan kotak error langsung saat simpan URL lokal ditolak server', async () => {
+  it('menampilkan ToastPopup error tanpa kotak merah statis ganda saat simpan URL lokal ditolak server', async () => {
     mockedApi.mockImplementation(async (url: string, opts?: any) => {
       if (url === '/admin/ai-config' && (!opts?.method || opts.method === 'GET')) {
         return { data: sampleConfigPayload } as any;
@@ -231,10 +248,7 @@ describe('AiSettingsView (Siklus 4.5)', () => {
     await wrapper.find('[data-testid="btn-save-ai-config"]').trigger('click');
     await flushPromises();
 
-    expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="config-action-error"]').text()).toContain(
-      'Alamat URL lokal atau jaringan privat tidak diizinkan',
-    );
+    expect(wrapper.find('[data-testid="config-action-error"]').exists()).toBe(false);
     expect(wrapper.text()).toContain('Alamat URL lokal atau jaringan privat tidak diizinkan');
   });
 });

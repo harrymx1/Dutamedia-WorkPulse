@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, nextTick } from 'vue';
 import TopBar from '../../components/TopBar.vue';
 import ToastPopup from '../../components/ToastPopup.vue';
 import { apiClient } from '../../api/client';
@@ -26,11 +26,11 @@ interface AiPreset {
   code: string;
   label: string;
   adapterType: 'OPENAI_COMPATIBLE' | 'GEMINI' | 'ANTHROPIC';
-  baseUrl: string;
-  defaultModel: string;
-  useStrictJsonMode: boolean;
-  useZeroTemperature: boolean;
-  notes: string;
+  defaultBaseUrl: string;
+  defaultModelName: string;
+  supportsStrictJsonMode: boolean;
+  supportsZeroTemperature: boolean;
+  recommendedNote: string;
 }
 
 interface AiConfigPayload {
@@ -137,8 +137,6 @@ const loadingStats = ref(false);
 
 const toastMessage = ref<string | null>(null);
 const errorMessage = ref<string | null>(null);
-const configActionError = ref<string | null>(null);
-const accuracyActionError = ref<string | null>(null);
 
 const configData = ref<AiConfigPayload | null>(null);
 const statsData = ref<AiStatsPayload | null>(null);
@@ -192,9 +190,11 @@ const activeModeLabel = computed(() => {
   return 'Mode 1 — Pemeriksaan Penuh Atasan (Tanpa AI)';
 });
 
+const isCustomProvider = computed(() => form.value.presetCode === 'CUSTOM');
+
 const selectedPresetNotes = computed(() => {
   const found = presets.value.find((p) => p.code === form.value.presetCode);
-  return found?.notes || '';
+  return found?.recommendedNote || '';
 });
 
 function formatWeightLabel(w?: string | null): string {
@@ -212,26 +212,33 @@ function formatWeightLabel(w?: string | null): string {
   }
 }
 
-function showFeedback(msg: string, isError = false) {
+async function showFeedback(msg: string, isError = false) {
   if (isError) {
-    errorMessage.value = msg;
-    toastMessage.value = null;
-  } else {
-    toastMessage.value = msg;
     errorMessage.value = null;
+    toastMessage.value = null;
+    await nextTick();
+    errorMessage.value = msg;
+  } else {
+    toastMessage.value = null;
+    errorMessage.value = null;
+    await nextTick();
+    toastMessage.value = msg;
   }
 }
 
 function applyPreset(presetCode: string) {
-  configActionError.value = null;
   form.value.presetCode = presetCode;
   const found = presets.value.find((p) => p.code === presetCode);
-  if (!found || found.code === 'CUSTOM') return;
+  if (!found) return;
+  if (found.code === 'CUSTOM') {
+    form.value.adapterType = found.adapterType || 'OPENAI_COMPATIBLE';
+    return;
+  }
   form.value.adapterType = found.adapterType;
-  form.value.baseUrl = found.baseUrl;
-  form.value.modelName = found.defaultModel;
-  form.value.useStrictJsonMode = found.useStrictJsonMode;
-  form.value.useZeroTemperature = found.useZeroTemperature;
+  form.value.baseUrl = found.defaultBaseUrl;
+  form.value.modelName = found.defaultModelName;
+  form.value.useStrictJsonMode = found.supportsStrictJsonMode;
+  form.value.useZeroTemperature = found.supportsZeroTemperature;
 }
 
 async function loadConfig() {
@@ -282,7 +289,6 @@ async function loadAll() {
 async function handleSaveConfig() {
   saving.value = true;
   connectionTestResult.value = null;
-  configActionError.value = null;
   try {
     const payload: Record<string, any> = {
       presetCode: form.value.presetCode,
@@ -305,12 +311,10 @@ async function handleSaveConfig() {
     });
     form.value.apiKey = '';
     showApiKey.value = false;
-    showFeedback('Konfigurasi layanan AI berhasil disimpan. Jalankan Uji Koneksi untuk memastikan sambungan siap dipakai.');
+    await showFeedback('Konfigurasi layanan AI berhasil disimpan. Jalankan Uji Koneksi untuk memastikan sambungan siap dipakai.');
     await Promise.all([loadConfig(), loadStats()]);
   } catch (err: any) {
-    const msg = err?.message || 'Gagal menyimpan konfigurasi layanan AI.';
-    configActionError.value = msg;
-    showFeedback(msg, true);
+    await showFeedback(err?.message || 'Gagal menyimpan konfigurasi layanan AI.', true);
   } finally {
     saving.value = false;
   }
@@ -319,16 +323,13 @@ async function handleSaveConfig() {
 async function handleDeleteApiKey() {
   if (!configData.value?.config?.hasApiKey) return;
   deletingKey.value = true;
-  configActionError.value = null;
   try {
     await apiClient('/admin/ai-config/api-key', { method: 'DELETE' });
     connectionTestResult.value = null;
-    showFeedback('Kunci API tersimpan berhasil dihapus dan layanan AI dinonaktifkan.');
+    await showFeedback('Kunci API tersimpan berhasil dihapus dan layanan AI dinonaktifkan.');
     await loadConfig();
   } catch (err: any) {
-    const msg = err?.message || 'Gagal menghapus Kunci API.';
-    configActionError.value = msg;
-    showFeedback(msg, true);
+    await showFeedback(err?.message || 'Gagal menghapus Kunci API.', true);
   } finally {
     deletingKey.value = false;
   }
@@ -337,22 +338,19 @@ async function handleDeleteApiKey() {
 async function handleTestConnection() {
   testingConnection.value = true;
   connectionTestResult.value = null;
-  configActionError.value = null;
   try {
     const res = await apiClient<any>('/admin/ai-config/test-connection', {
       method: 'POST',
     });
     connectionTestResult.value = res.data;
     if (res.data?.passed) {
-      showFeedback('Uji Koneksi AI lulus. Format jawaban terverifikasi sah.');
+      await showFeedback('Uji Koneksi AI lulus. Format jawaban terverifikasi sah.');
     } else {
-      showFeedback(res.data?.message || 'Uji Koneksi AI gagal.', true);
+      await showFeedback(res.data?.message || 'Uji Koneksi AI gagal.', true);
     }
     await loadConfig();
   } catch (err: any) {
-    const msg = err?.message || 'Uji Koneksi AI gagal dijalankan.';
-    configActionError.value = msg;
-    showFeedback(msg, true);
+    await showFeedback(err?.message || 'Uji Koneksi AI gagal dijalankan.', true);
   } finally {
     testingConnection.value = false;
   }
@@ -361,21 +359,18 @@ async function handleTestConnection() {
 async function handleTestAccuracy() {
   testingAccuracy.value = true;
   accuracyResult.value = null;
-  accuracyActionError.value = null;
   try {
     const res = await apiClient<AccuracyResult>('/admin/ai-config/test-accuracy', {
       method: 'POST',
       body: JSON.stringify({ division: selectedAccuracyDivision.value }),
     });
     accuracyResult.value = res.data;
-    showFeedback(
+    await showFeedback(
       `Uji Akurasi Divisi ${res.data.divisionLabel} selesai: kecocokan ${res.data.accuracyPercent}%.`,
     );
     await loadConfig();
   } catch (err: any) {
-    const msg = err?.message || 'Gagal menjalankan Uji Akurasi.';
-    accuracyActionError.value = msg;
-    showFeedback(msg, true);
+    await showFeedback(err?.message || 'Gagal menjalankan Uji Akurasi.', true);
   } finally {
     testingAccuracy.value = false;
   }
@@ -547,7 +542,7 @@ onMounted(() => {
         <div class="card-body">
           <div class="form-grid-2">
             <div class="form-field">
-              <label for="ai-preset">Pilih Penyedia AI (Preset Cepat)</label>
+              <label for="ai-preset">Penyedia Layanan AI</label>
               <select
                 id="ai-preset"
                 :value="form.presetCode"
@@ -563,20 +558,18 @@ onMounted(() => {
             </div>
 
             <div class="form-field">
-              <label for="ai-adapter">Jenis Protokol Penyedia</label>
-              <select
-                id="ai-adapter"
-                v-model="form.adapterType"
-                class="input-control"
-                data-testid="select-ai-adapter"
-              >
-                <option value="GEMINI">Google Gemini API</option>
-                <option value="OPENAI_COMPATIBLE">OpenAI-Compatible (OpenAI, DeepSeek, Groq, OpenRouter, Lokal)</option>
-                <option value="ANTHROPIC">Anthropic Messages API (Claude)</option>
-              </select>
+              <label for="ai-model">Nama Model AI *</label>
+              <input
+                id="ai-model"
+                v-model="form.modelName"
+                type="text"
+                class="input-control mono"
+                placeholder="gemini-2.5-flash"
+                data-testid="input-ai-model"
+              />
             </div>
 
-            <div class="form-field">
+            <div class="form-field" :class="{ 'span-2': !isCustomProvider }">
               <label for="ai-base-url">Alamat Endpoint (Base URL) *</label>
               <input
                 id="ai-base-url"
@@ -588,16 +581,19 @@ onMounted(() => {
               />
             </div>
 
-            <div class="form-field">
-              <label for="ai-model">Nama Model AI *</label>
-              <input
-                id="ai-model"
-                v-model="form.modelName"
-                type="text"
-                class="input-control mono"
-                placeholder="gemini-2.5-flash"
-                data-testid="input-ai-model"
-              />
+            <div v-if="isCustomProvider" class="form-field">
+              <label for="ai-adapter">Format Sambungan API</label>
+              <select
+                id="ai-adapter"
+                v-model="form.adapterType"
+                class="input-control"
+                data-testid="select-ai-adapter"
+              >
+                <option value="OPENAI_COMPATIBLE">Standar OpenAI (OpenAI-Compatible)</option>
+                <option value="GEMINI">Google Gemini API</option>
+                <option value="ANTHROPIC">Anthropic Messages API (Claude)</option>
+              </select>
+              <small class="field-hint">Pilih format komunikasi yang dipakai oleh server AI kustom Anda.</small>
             </div>
 
             <div class="form-field span-2">
@@ -715,20 +711,6 @@ onMounted(() => {
             </button>
           </div>
 
-          <!-- Pesan Penolakan / Error Konfigurasi -->
-          <div
-            v-if="configActionError"
-            class="test-result-box result-fail"
-            role="alert"
-            data-testid="config-action-error"
-          >
-            <AlertCircle :size="18" />
-            <div>
-              <strong>Pengaturan Tidak Dapat Disimpan</strong>
-              <p>{{ configActionError }}</p>
-            </div>
-          </div>
-
           <!-- Hasil Uji Koneksi -->
           <div
             v-if="connectionTestResult"
@@ -799,19 +781,6 @@ onMounted(() => {
               <FlaskConical :size="15" />
               <span>{{ testingAccuracy ? 'Menjalankan Uji Akurasi...' : 'Jalankan Uji Akurasi Jujur' }}</span>
             </button>
-          </div>
-
-          <div
-            v-if="accuracyActionError"
-            class="test-result-box result-fail"
-            role="alert"
-            data-testid="accuracy-action-error"
-          >
-            <AlertCircle :size="18" />
-            <div>
-              <strong>Uji Akurasi Tidak Dapat Dijalankan</strong>
-              <p>{{ accuracyActionError }}</p>
-            </div>
           </div>
 
           <div v-if="accuracyResult" class="accuracy-result" data-testid="accuracy-test-result">
@@ -1202,7 +1171,11 @@ onMounted(() => {
   border-radius: 8px;
   font-size: 13.5px;
   color: #0f172a;
-  background: #ffffff;
+  background-color: #ffffff;
+}
+select.input-control {
+  padding-right: 36px;
+  cursor: pointer;
 }
 .input-control:focus {
   outline: none;
