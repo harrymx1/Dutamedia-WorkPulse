@@ -455,6 +455,14 @@ const isPureProjectScopedRecap = computed(
     recap.value.rows.every((r) => Boolean(r.isProjectScopedOnly)),
 );
 
+const totalProjectTasksCount = computed(() =>
+  recap.value.rows.reduce((sum, r) => sum + Number(r.projectTasksCount || 0), 0),
+);
+
+const totalProjectPointsSum = computed(() =>
+  recap.value.rows.reduce((sum, r) => sum + Number(r.grossPositivePoints || 0), 0),
+);
+
 const isProjectManagerEmptyState = computed(
   () =>
     recap.value.rows.length === 0 &&
@@ -1085,6 +1093,7 @@ onMounted(() => {
         </select>
 
         <select
+          v-if="!isPureProjectScopedRecap && !isProjectManagerEmptyState"
           v-model="selectedCategory"
           class="filter-select"
           aria-label="Filter Kategori Rapor"
@@ -1163,48 +1172,55 @@ onMounted(() => {
       </section>
 
       <!-- Ringkasan Kategori & Distribusi Beban Kerja (Non-Peringkat) -->
-      <section class="summary-grid" data-testid="recap-summary-grid">
+      <section v-if="isPureProjectScopedRecap" class="summary-grid" data-testid="recap-summary-grid">
         <div class="sum-card">
-          <span class="sum-label">Total Karyawan</span>
+          <span class="sum-label">Kontributor Proyek</span>
           <strong class="sum-val">{{ recap.summary.totalEmployees }}</strong>
+          <span class="sum-sub">Urut alfabetis divisi &amp; nama</span>
+        </div>
+        <div class="sum-card">
+          <span class="sum-label">Total Tugas &amp; Poin Proyek</span>
+          <strong class="sum-val text-green">+{{ totalProjectPointsSum }} poin</strong>
           <span class="sum-sub">
-            {{
-              isPureProjectScopedRecap
-                ? 'Kontributor aktif proyek Anda (urut alfabetis)'
-                : 'Urut alfabetis divisi & nama'
-            }}
+            Dari {{ totalProjectTasksCount }} tugas tercatat pada proyek Anda
           </span>
         </div>
         <div class="sum-card">
+          <span class="sum-label">Komposisi Beban Tugas Proyek</span>
+          <div class="weight-chips">
+            <span class="wchip w-low">Low {{ recap.summary.totalWeightDistribution.LOW }}</span>
+            <span class="wchip w-med">Medium {{ recap.summary.totalWeightDistribution.MEDIUM }}</span>
+            <span class="wchip w-high">High {{ recap.summary.totalWeightDistribution.HIGH }}</span>
+            <span class="wchip w-vh">Very High {{ recap.summary.totalWeightDistribution.VERY_HIGH }}</span>
+          </div>
+          <span class="sum-sub">Seluruh tugas proyek selesai &amp; sebagian</span>
+        </div>
+      </section>
+
+      <section v-else class="summary-grid" data-testid="recap-summary-grid">
+        <div class="sum-card">
+          <span class="sum-label">Total Karyawan</span>
+          <strong class="sum-val">{{ recap.summary.totalEmployees }}</strong>
+          <span class="sum-sub">Urut alfabetis divisi &amp; nama</span>
+        </div>
+        <div class="sum-card">
           <span class="sum-label">Sangat Baik / Baik</span>
-          <strong v-if="isPureProjectScopedRecap" class="sum-val text-muted">—</strong>
-          <strong v-else class="sum-val text-green">
+          <strong class="sum-val text-green">
             {{ (recap.summary.categoryCounts['Sangat Baik'] || 0) + (recap.summary.categoryCounts['Baik'] || 0) }}
           </strong>
           <span class="sum-sub">
-            <template v-if="isPureProjectScopedRecap">
-              Hanya untuk cakupan atasan struktural
-            </template>
-            <template v-else>
-              {{ recap.summary.categoryCounts['Sangat Baik'] || 0 }} Sangat Baik ·
-              {{ recap.summary.categoryCounts['Baik'] || 0 }} Baik
-            </template>
+            {{ recap.summary.categoryCounts['Sangat Baik'] || 0 }} Sangat Baik ·
+            {{ recap.summary.categoryCounts['Baik'] || 0 }} Baik
           </span>
         </div>
         <div class="sum-card">
           <span class="sum-label">Perlu Pembinaan / Di Bawah Standar</span>
-          <strong v-if="isPureProjectScopedRecap" class="sum-val text-muted">—</strong>
-          <strong v-else class="sum-val text-amber">
+          <strong class="sum-val text-amber">
             {{ (recap.summary.categoryCounts['Perlu Pembinaan'] || 0) + (recap.summary.categoryCounts['Di Bawah Standar'] || 0) }}
           </strong>
           <span class="sum-sub">
-            <template v-if="isPureProjectScopedRecap">
-              Hanya untuk cakupan atasan struktural
-            </template>
-            <template v-else>
-              {{ recap.summary.categoryCounts['Perlu Pembinaan'] || 0 }} Pembinaan ·
-              {{ recap.summary.categoryCounts['Di Bawah Standar'] || 0 }} Di Bawah Standar
-            </template>
+            {{ recap.summary.categoryCounts['Perlu Pembinaan'] || 0 }} Pembinaan ·
+            {{ recap.summary.categoryCounts['Di Bawah Standar'] || 0 }} Di Bawah Standar
           </span>
         </div>
         <div class="sum-card">
@@ -1215,13 +1231,7 @@ onMounted(() => {
             <span class="wchip w-high">High {{ recap.summary.totalWeightDistribution.HIGH }}</span>
             <span class="wchip w-vh">Very High {{ recap.summary.totalWeightDistribution.VERY_HIGH }}</span>
           </div>
-          <span class="sum-sub">
-            {{
-              isPureProjectScopedRecap
-                ? 'Seluruh tugas proyek selesai & sebagian'
-                : 'Seluruh tugas selesai & sebagian'
-            }}
-          </span>
+          <span class="sum-sub">Seluruh tugas selesai &amp; sebagian</span>
         </div>
       </section>
 
@@ -1245,6 +1255,80 @@ onMounted(() => {
           <p v-else>Tidak ada data karyawan yang sesuai dengan filter saat ini.</p>
         </div>
 
+        <!-- Tabel 6 Kolom Bersih Khusus Tampilan PM Proyek -->
+        <div v-else-if="isPureProjectScopedRecap" class="table-scroll">
+          <table class="recap-table" data-testid="team-recap-table">
+            <thead>
+              <tr>
+                <th>Karyawan &amp; Jabatan</th>
+                <th>Divisi</th>
+                <th>Proyek &amp; Jumlah Tugas</th>
+                <th class="num">Poin Proyek (+)</th>
+                <th>Komposisi Bobot (Low / Medium / High / Very High)</th>
+                <th v-if="canOpenAnyAdjustment" class="no-print action-cell">Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="row in recap.rows"
+                :key="row.userId"
+                :data-testid="`recap-row-${row.userId}`"
+              >
+                <td>
+                  <div class="emp-name">{{ row.fullName }}</div>
+                  <div class="emp-job">{{ row.jobTitle }}</div>
+                  <div v-if="(row.blockedTasksCount ?? 0) > 0" class="pending-mini" data-testid="recap-blocked-tasks-note">
+                    <template v-if="(row.blockedWorkdaysCount ?? 0) > 0">
+                      {{ row.blockedTasksCount }} tugas tertahan Blocker ({{ row.blockedWorkdaysCount }} hari kerja terdampak) bulan ini
+                    </template>
+                    <template v-else>
+                      {{ row.blockedTasksCount }} tugas tertahan Blocker bulan ini
+                    </template>
+                  </div>
+                  <div v-if="row.pendingReviewCount > 0" class="pending-mini">
+                    {{ row.pendingReviewCount }} item menunggu pemeriksaan
+                  </div>
+                </td>
+                <td>
+                  <span class="div-label">{{ row.divisionLabel }}</span>
+                </td>
+                <td>
+                  <div class="project-scope-cat-cell" :data-testid="`project-scope-cat-${row.userId}`">
+                    <span class="cat-pill cat-project">
+                      Proyek {{ (row.scopedProjectCodes || []).join(', ') }}
+                    </span>
+                    <span class="project-tasks-sub">
+                      {{ row.projectTasksCount || 0 }} tugas proyek
+                    </span>
+                  </div>
+                </td>
+                <td class="num text-green fw-bold">+{{ row.grossPositivePoints }}</td>
+                <td>
+                  <div class="weight-chips">
+                    <span class="wchip w-low" title="Low">{{ row.weightDistribution.LOW }}</span>
+                    <span class="wchip w-med" title="Medium">{{ row.weightDistribution.MEDIUM }}</span>
+                    <span class="wchip w-high" title="High">{{ row.weightDistribution.HIGH }}</span>
+                    <span class="wchip w-vh" title="Very High">{{ row.weightDistribution.VERY_HIGH }}</span>
+                  </div>
+                </td>
+                <td v-if="canOpenAnyAdjustment" class="no-print action-cell">
+                  <button
+                    v-if="row.canAdjustThisUser"
+                    type="button"
+                    class="btn btn-secondary btn-xs"
+                    :data-testid="`row-adjust-btn-${row.userId}`"
+                    @click="openAdjustmentModal(row.userId)"
+                  >
+                    Sesuaikan Poin
+                  </button>
+                  <span v-else class="text-muted">-</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Tabel Penuh untuk Atasan Struktural / HRGA / Direktur (atau Campuran) -->
         <div v-else class="table-scroll">
           <table class="recap-table" data-testid="team-recap-table">
             <thead>
@@ -1254,7 +1338,7 @@ onMounted(() => {
                 <th>Target &amp; Hari Aktif</th>
                 <th class="num">Poin (+)</th>
                 <th class="num">Pengurangan (-)</th>
-                <th class="num">Skor Bersih &amp; %</th>
+                <th class="num">Skor Bersih (%)</th>
                 <th>Kategori Rapor</th>
                 <th>Komposisi Bobot (Low / Medium / High / Very High)</th>
                 <th v-if="canOpenAnyAdjustment" class="no-print action-cell">Aksi</th>
@@ -1285,12 +1369,7 @@ onMounted(() => {
                   <span class="div-label">{{ row.divisionLabel }}</span>
                 </td>
                 <td>
-                  <template v-if="row.isProjectScopedOnly">
-                    <div class="target-main">Cakupan Proyek</div>
-                    <div class="target-sub">
-                      Proyek {{ (row.scopedProjectCodes || []).join(', ') }}
-                    </div>
-                  </template>
+                  <span v-if="row.isProjectScopedOnly" class="text-muted">—</span>
                   <template v-else>
                     <div class="target-main">
                       {{ row.isExempt ? 'Dikecualikan' : `${row.monthlyTargetPoints} poin` }}

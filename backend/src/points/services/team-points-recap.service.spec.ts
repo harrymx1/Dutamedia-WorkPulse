@@ -874,9 +874,12 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
       service.getAdjustmentContext('pm-bambang', 'emp-siti', '2026-12'),
     ).rejects.toMatchObject({ status: 403 });
 
-    // Ekspor CSV mengikuti pembatasan proyek (tidak membocorkan target/persen/penalti)
+    // Ekspor CSV khusus PM proyek memakai kolom bersih tanpa kolom kosong target/persen/penalti
     const csv = await service.exportTeamPointsCsv('pm-bambang', { periodMonth: '2026-12' });
-    expect(csv.csvContent).toContain('Hanya poin proyek WP-CORE (3 tugas proyek)');
+    expect(csv.filename).toBe('rekap-poin-proyek-2026-12.csv');
+    expect(csv.csvContent).toContain('Nama Karyawan,Jabatan,Divisi,Proyek,Jumlah Tugas Proyek,Poin Proyek (+)');
+    expect(csv.csvContent).toContain('WP-CORE,3,50');
+    expect(csv.csvContent).not.toContain('Target Bulanan');
     expect(csv.csvContent).not.toContain('Siti Rahma');
   });
 });

@@ -2463,6 +2463,58 @@ export class TeamPointsRecapService {
     params?: { periodMonth?: string; division?: string; search?: string; category?: string },
   ) {
     const recap = await this.getTeamPointsRecap(actorUserId, params);
+    const isPureProjectScoped =
+      recap.rows.length > 0 && recap.rows.every((r: any) => Boolean(r.isProjectScopedOnly));
+
+    if (isPureProjectScoped) {
+      const pmHeaders = [
+        'Nama Karyawan',
+        'Jabatan',
+        'Divisi',
+        'Proyek',
+        'Jumlah Tugas Proyek',
+        'Poin Proyek (+)',
+        'Tugas Low',
+        'Tugas Medium',
+        'Tugas High',
+        'Tugas Very High',
+        'Tugas Tertahan Blocker',
+        'Hari Kerja Terdampak Blocker',
+        'Menunggu Pemeriksaan',
+      ];
+      const pmLines = [pmHeaders.map(escapeCsvCell).join(',')];
+      for (const r of recap.rows) {
+        const projectCodesLabel = Array.isArray(r.scopedProjectCodes)
+          ? r.scopedProjectCodes.join(', ')
+          : '';
+        pmLines.push(
+          [
+            r.fullName,
+            r.jobTitle,
+            r.divisionLabel,
+            projectCodesLabel,
+            r.projectTasksCount || 0,
+            r.grossPositivePoints,
+            r.weightDistribution?.LOW || 0,
+            r.weightDistribution?.MEDIUM || 0,
+            r.weightDistribution?.HIGH || 0,
+            r.weightDistribution?.VERY_HIGH || 0,
+            r.blockedTasksCount || 0,
+            r.blockedWorkdaysCount || 0,
+            r.pendingReviewCount || 0,
+          ]
+            .map(escapeCsvCell)
+            .join(','),
+        );
+      }
+      return {
+        filename: `rekap-poin-proyek-${recap.periodMonth}.csv`,
+        mimeType: 'text/csv;charset=utf-8',
+        csvContent: `\uFEFF${pmLines.join('\r\n')}`,
+        rowCount: recap.rows.length,
+      };
+    }
+
     const headers = [
       'Nama Karyawan',
       'Jabatan',
@@ -2494,7 +2546,7 @@ export class TeamPointsRecapService {
           r.fullName,
           r.jobTitle,
           r.divisionLabel,
-          r.isProjectScopedOnly ? `Hanya poin proyek ${projectCodesLabel}` : r.targetTierSummary,
+          r.isProjectScopedOnly ? '-' : r.targetTierSummary,
           r.isProjectScopedOnly ? '-' : r.activeWorkdays,
           r.isProjectScopedOnly ? '-' : r.isExempt ? 'Dikecualikan' : r.monthlyTargetPoints,
           r.grossPositivePoints,

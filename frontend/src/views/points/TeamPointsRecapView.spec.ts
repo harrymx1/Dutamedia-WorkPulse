@@ -627,12 +627,19 @@ describe('TeamPointsRecapView.vue (Fase 3.6 — Rekap Poin & Beban Kerja Tim)', 
 
     const catCell = pmWrapper.find('[data-testid="project-scope-cat-emp-adit"]');
     expect(catCell.exists()).toBe(true);
-    expect(catCell.text()).toContain('Hanya poin proyek WP-CORE');
+    expect(catCell.text()).toContain('Proyek WP-CORE');
     expect(catCell.text()).toContain('5 tugas proyek');
+    const headersText = pmWrapper.findAll('th').map((th) => th.text());
+    expect(headersText).toContain('Proyek & Jumlah Tugas');
+    expect(headersText).toContain('Poin Proyek (+)');
+    expect(headersText).not.toContain('Target & Hari Aktif');
+    expect(headersText).not.toContain('Pengurangan (-)');
+    expect(headersText).not.toContain('Kategori Rapor');
     expect(pmWrapper.find('[data-testid="recap-row-emp-adit"]').text()).not.toContain('%');
     expect(pmWrapper.find('[data-testid="recap-summary-grid"]').text()).toContain(
-      'Hanya untuk cakupan atasan struktural',
+      'Total Tugas & Poin Proyek',
     );
+    expect(pmWrapper.find('[data-testid="recap-summary-grid"]').text()).toContain('+85 poin');
 
     // 2. PM tanpa kontributor proyek di bulan ini (Dimas di PRJ-PORTAL / PRJ-MOBILE)
     apiClientMock.mockResolvedValue({
