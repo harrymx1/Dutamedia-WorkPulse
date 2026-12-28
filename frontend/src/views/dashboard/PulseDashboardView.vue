@@ -583,6 +583,54 @@ const pointReviewSummary = ref<PointReviewSummaryBanner>({
   totalActionableCount: 0,
 });
 
+const pointReviewBannerMeta = computed<{
+  detailText: string;
+  actionTo: string;
+  actionLabel: string;
+}>(() => {
+  const s = pointReviewSummary.value;
+  const parts: string[] = [];
+  if (s.pendingCardsCount > 0) {
+    parts.push(`${s.pendingCardsCount} kartu harian (${s.pendingTasksCount} tugas)`);
+  }
+  if (s.openAlertsCount > 0) {
+    parts.push(`${s.openAlertsCount} peringatan & sorotan`);
+  }
+  if (s.directorPendingCount > 0) {
+    parts.push(`${s.directorPendingCount} usulan pengurangan -50 Direktur`);
+  }
+  if (s.openDisputesCount > 0) {
+    parts.push(`${s.openDisputesCount} klarifikasi/banding`);
+  }
+
+  let actionTo = '/points/reviews';
+  let actionLabel = 'Buka Pemeriksaan Poin Tim';
+  if (s.pendingCardsCount === 0) {
+    if (s.directorPendingCount > 0 && s.openAlertsCount === 0 && s.openDisputesCount === 0) {
+      actionTo = '/points/reviews?tab=director';
+      actionLabel = 'Buka Keputusan Direktur';
+    } else if (s.openAlertsCount > 0 && s.directorPendingCount === 0 && s.openDisputesCount === 0) {
+      actionTo = '/points/reviews?tab=alerts';
+      actionLabel = 'Buka Peringatan & Sorotan';
+    } else if (s.openDisputesCount > 0 && s.openAlertsCount === 0 && s.directorPendingCount === 0) {
+      actionTo = '/points/reviews?tab=disputes';
+      actionLabel = 'Buka Klarifikasi & Banding';
+    } else if (s.directorPendingCount > 0) {
+      actionTo = '/points/reviews?tab=director';
+    } else if (s.openAlertsCount > 0) {
+      actionTo = '/points/reviews?tab=alerts';
+    } else if (s.openDisputesCount > 0) {
+      actionTo = '/points/reviews?tab=disputes';
+    }
+  }
+
+  return {
+    detailText: parts.join(' · '),
+    actionTo,
+    actionLabel,
+  };
+});
+
 async function loadPointReviewSummary() {
   try {
     const res = await apiClient<PointReviewSummaryBanner>('/points/reviews/summary');
@@ -884,24 +932,17 @@ onMounted(() => {
             <div class="prrb-title">
               {{ pointReviewSummary.totalActionableCount }} Pengajuan Poin Menunggu Pemeriksaan Anda
             </div>
-            <div class="prrb-meta">
-              <template v-if="pointReviewSummary.pendingCardsCount > 0">
-                {{ pointReviewSummary.pendingCardsCount }} kartu harian ({{ pointReviewSummary.pendingTasksCount }} tugas)
-              </template>
-              <template v-if="pointReviewSummary.openAlertsCount > 0">
-                · {{ pointReviewSummary.openAlertsCount }} sorotan integritas
-              </template>
-              <template v-if="pointReviewSummary.directorPendingCount > 0">
-                · {{ pointReviewSummary.directorPendingCount }} usulan -50 Direktur
-              </template>
-              <template v-if="pointReviewSummary.openDisputesCount > 0">
-                · {{ pointReviewSummary.openDisputesCount }} klarifikasi/banding
-              </template>
+            <div class="prrb-meta" data-testid="point-review-reminder-meta">
+              {{ pointReviewBannerMeta.detailText }}
             </div>
           </div>
         </div>
-        <AccessLink to="/points/reviews" class="btn btn-primary btn-sm">
-          <span>Buka Pemeriksaan Poin Tim</span>
+        <AccessLink
+          :to="pointReviewBannerMeta.actionTo"
+          class="btn btn-primary btn-sm"
+          data-testid="point-review-reminder-link"
+        >
+          <span>{{ pointReviewBannerMeta.actionLabel }}</span>
           <ArrowRight :size="14" />
         </AccessLink>
       </section>

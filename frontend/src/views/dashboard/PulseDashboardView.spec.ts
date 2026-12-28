@@ -705,4 +705,58 @@ describe('PulseDashboardView.vue (Prototipe 08 / EP12 - Pulse Dashboard & Except
       note: 'Pelatihan baru mulai jam 13.00, silakan isi komitmen pagi',
     });
   });
+
+  it('merapikan teks banner pengingat poin tanpa tanda titik di awal dan mengarahkan langsung ke tab keputusan Direktur bila hanya ada usulan Direktur', async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/points/reviews/summary')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: {
+              pendingCardsCount: 0,
+              pendingTasksCount: 0,
+              openAlertsCount: 0,
+              directorPendingCount: 1,
+              openDisputesCount: 0,
+              totalActionableCount: 1,
+            },
+          }),
+        });
+      }
+      if (url.includes('/dashboard/metrics')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ success: true, data: {} }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ success: true, data: [] }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(PulseDashboardView, {
+      global: {
+        plugins: [router],
+        stubs: {
+          RouterLink: true,
+          AccessLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
+        },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    const metaText = wrapper.find('[data-testid="point-review-reminder-meta"]').text().trim();
+    expect(metaText).toBe('1 usulan pengurangan -50 Direktur');
+    expect(metaText.startsWith('·')).toBe(false);
+
+    const link = wrapper.find('[data-testid="point-review-reminder-link"]');
+    expect(link.text()).toContain('Buka Keputusan Direktur');
+    expect(link.attributes('href')).toBe('/points/reviews?tab=director');
+  });
 });
