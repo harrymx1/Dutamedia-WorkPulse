@@ -584,6 +584,7 @@ const pointReviewSummary = ref<PointReviewSummaryBanner>({
 });
 
 const pointReviewBannerMeta = computed<{
+  title: string;
   detailText: string;
   actionTo: string;
   actionLabel: string;
@@ -597,22 +598,26 @@ const pointReviewBannerMeta = computed<{
     parts.push(`${s.openAlertsCount} peringatan & sorotan`);
   }
   if (s.directorPendingCount > 0) {
-    parts.push(`${s.directorPendingCount} usulan pengurangan -50 Direktur`);
+    parts.push(`${s.directorPendingCount} usulan pengurangan -50 poin menunggu keputusan Direktur`);
   }
   if (s.openDisputesCount > 0) {
     parts.push(`${s.openDisputesCount} klarifikasi/banding`);
   }
 
+  let title = `${s.totalActionableCount} Pengajuan Poin Menunggu Pemeriksaan Anda`;
   let actionTo = '/points/reviews';
   let actionLabel = 'Buka Pemeriksaan Poin Tim';
   if (s.pendingCardsCount === 0) {
     if (s.directorPendingCount > 0 && s.openAlertsCount === 0 && s.openDisputesCount === 0) {
+      title = `${s.directorPendingCount} Usulan Pengurangan Berat Menunggu Keputusan Anda`;
       actionTo = '/points/reviews?tab=director';
       actionLabel = 'Buka Keputusan Direktur';
     } else if (s.openAlertsCount > 0 && s.directorPendingCount === 0 && s.openDisputesCount === 0) {
+      title = `${s.openAlertsCount} Peringatan & Sorotan Poin Menunggu Tindak Lanjut`;
       actionTo = '/points/reviews?tab=alerts';
       actionLabel = 'Buka Peringatan & Sorotan';
     } else if (s.openDisputesCount > 0 && s.openAlertsCount === 0 && s.directorPendingCount === 0) {
+      title = `${s.openDisputesCount} Klarifikasi Poin Menunggu Pemeriksaan Anda`;
       actionTo = '/points/reviews?tab=disputes';
       actionLabel = 'Buka Klarifikasi & Banding';
     } else if (s.directorPendingCount > 0) {
@@ -625,6 +630,7 @@ const pointReviewBannerMeta = computed<{
   }
 
   return {
+    title,
     detailText: parts.join(' · '),
     actionTo,
     actionLabel,
@@ -927,10 +933,10 @@ onMounted(() => {
         data-testid="point-review-reminder-banner"
       >
         <div class="prrb-left">
-          <CheckCircle2 :size="18" class="prrb-icon" />
+          <Clock :size="18" class="prrb-icon" />
           <div>
-            <div class="prrb-title">
-              {{ pointReviewSummary.totalActionableCount }} Pengajuan Poin Menunggu Pemeriksaan Anda
+            <div class="prrb-title" data-testid="point-review-reminder-title">
+              {{ pointReviewBannerMeta.title }}
             </div>
             <div class="prrb-meta" data-testid="point-review-reminder-meta">
               {{ pointReviewBannerMeta.detailText }}
@@ -2816,8 +2822,8 @@ h1 {
   padding: 14px 18px;
   margin-bottom: 18px;
   border-radius: 12px;
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
+  background: var(--color-status-amber-bg, #FEF3C7);
+  border: 1px solid var(--color-status-amber-border, #FCD34D);
 }
 
 .prrb-left {
@@ -2827,7 +2833,7 @@ h1 {
 }
 
 .prrb-icon {
-  color: #0f766e;
+  color: #b45309;
   flex-shrink: 0;
   margin-top: 2px;
 }
@@ -2835,12 +2841,12 @@ h1 {
 .prrb-title {
   font-size: 14px;
   font-weight: 700;
-  color: #065f46;
+  color: var(--color-status-amber-fg, #92400E);
 }
 
 .prrb-meta {
   font-size: 12.5px;
-  color: #047857;
+  color: #78350f;
   margin-top: 2px;
 }
 </style>

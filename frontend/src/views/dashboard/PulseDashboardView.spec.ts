@@ -751,8 +751,11 @@ describe('PulseDashboardView.vue (Prototipe 08 / EP12 - Pulse Dashboard & Except
     });
     await new Promise((resolve) => setTimeout(resolve, 60));
 
+    expect(wrapper.find('[data-testid="point-review-reminder-title"]').text().trim()).toBe(
+      '1 Usulan Pengurangan Berat Menunggu Keputusan Anda',
+    );
     const metaText = wrapper.find('[data-testid="point-review-reminder-meta"]').text().trim();
-    expect(metaText).toBe('1 usulan pengurangan -50 Direktur');
+    expect(metaText).toBe('1 usulan pengurangan -50 poin menunggu keputusan Direktur');
     expect(metaText.startsWith('·')).toBe(false);
 
     const link = wrapper.find('[data-testid="point-review-reminder-link"]');
