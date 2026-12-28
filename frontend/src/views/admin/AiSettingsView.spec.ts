@@ -365,4 +365,35 @@ describe('AiSettingsView (Siklus 4.5)', () => {
       'Perlu Lengkapi Contoh Divisi',
     );
   });
+
+  it('menampilkan status koneksi Belum Diatur saat konfigurasi ada tetapi Kunci API kosong / sudah dihapus', async () => {
+    mockedApi.mockImplementation(async (url: string, opts?: any) => {
+      if (url === '/admin/ai-config' && (!opts?.method || opts.method === 'GET')) {
+        return {
+          data: {
+            ...sampleConfigPayload,
+            activeValidationMode: 'MODE_1_MANUAL',
+            config: {
+              ...sampleConfigPayload.config,
+              hasApiKey: false,
+              maskedApiKey: null,
+              isEnabled: false,
+              lastTestStatus: null,
+              lastTestMessage: null,
+              lastTestedAt: null,
+            },
+          },
+        } as any;
+      }
+      if (url.startsWith('/admin/ai-config/stats')) {
+        return { data: sampleStatsPayload } as any;
+      }
+      return { data: {} } as any;
+    });
+
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="ai-connection-status"]').text()).toBe('Belum Diatur');
+  });
 });

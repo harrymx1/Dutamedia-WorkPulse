@@ -524,7 +524,7 @@ onMounted(() => {
             data-testid="ai-connection-status"
           >
             {{
-              !configData?.config
+              !configData?.config || !configData.config.hasApiKey
                 ? 'Belum Diatur'
                 : configData.needsRekey
                   ? 'Perlu Masukkan Ulang Kunci API'
