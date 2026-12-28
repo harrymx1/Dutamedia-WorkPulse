@@ -1690,4 +1690,101 @@ describe('PointReviewsView.vue (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
     expect(wrapper.find('[data-testid="approve-weight-btn-cmt-ai-hol"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="time-claim-box-cmt-ai-hol"]').exists()).toBe(true);
   });
+
+  it('fallback reviewReasons untuk laporan lembur pada MODE_2_AI tidak menulis Mode Manual Atasan', async () => {
+    apiClientMock.mockImplementation(async (url: string) => {
+      if (url === '/points/reviews/summary') {
+        return {
+          data: {
+            pendingCardsCount: 1,
+            pendingTasksCount: 1,
+            openAlertsCount: 0,
+            directorPendingCount: 0,
+            openDisputesCount: 0,
+            totalActionableCount: 1,
+            capabilities: {
+              canReviewDaily: true,
+              canViewAlerts: true,
+              canActionAlerts: true,
+              canDecideDirectorQueue: false,
+              canReviewDisputes: true,
+            },
+          },
+        };
+      }
+      if (url.startsWith('/points/reviews/pending')) {
+        return {
+          data: {
+            validationMode: 'MODE_2_AI',
+            aiFallbackActive: false,
+            cards: [
+              {
+                dailyRecordId: 'rec-ot-fe',
+                workDate: '2026-12-29',
+                employee: {
+                  userId: 'emp-1',
+                  fullName: 'Aditya Nugroho',
+                  jobTitle: 'Frontend Developer',
+                  function: 'Engineering',
+                },
+                items: [
+                  {
+                    entityType: 'overtime_reports',
+                    entityId: 'ot-fe-1',
+                    sequenceNo: null,
+                    taskText: 'Perbaikan error tombol unduh di ponsel',
+                    reason: null,
+                    assignedByName: null,
+                    outcome: 'COMPLETED',
+                    outcomeReason: 'Selesai',
+                    isCarryOver: false,
+                    carryOverDaysCount: 0,
+                    weight: 'LOW',
+                    approvedWeight: null,
+                    weightApprovalStatus: 'PENDING',
+                    weightAutoApprovedByAi: false,
+                    aiRecommendedWeight: 'LOW',
+                    aiConfidence: 95,
+                    aiReason: 'Tugas ringan.',
+                    aiReviewTriggers: [],
+                    weightReviewNote: null,
+                    priorityLevel: 'NORMAL',
+                    isOvertimeClaim: true,
+                    overtimeNote: 'Mendesak',
+                    overtimeWorkDate: '2026-12-29',
+                    overtimeApprovalStatus: 'PENDING',
+                    isHolidayWorkClaim: false,
+                    holidayWorkNote: null,
+                    holidayApprovalStatus: null,
+                    timeBonusReviewNote: null,
+                    hasRecurringOvertimeWarning: false,
+                    recurringOvertimeCount: 0,
+                    recurringOvertimeWarningText: null,
+                    linkedBlockerId: null,
+                    hasLinkedBlocker: false,
+                    reviewReasons: [],
+                    projectCode: null,
+                    estimatedPoints: { base: 5, priority: 0, timeBonus: 5 },
+                    noBeforeEvidenceDeclared: true,
+                    beforeEvidences: [],
+                    afterEvidences: [],
+                  },
+                ],
+              },
+            ],
+          },
+        };
+      }
+      return { data: {} };
+    });
+
+    const wrapper = mount(PointReviewsView, {
+      global: { stubs: { TopBar: true, ToastPopup: true, EvidenceBeforeAfterCard: true } },
+    });
+    await flushPromises();
+
+    const reasonText = wrapper.find('[data-testid="task-review-reasons-ot-fe-1"]').text();
+    expect(reasonText).toContain('Kesesuaian bobot laporan lembur (selalu diperiksa atasan)');
+    expect(reasonText).not.toContain('Mode Manual Atasan');
+  });
 });

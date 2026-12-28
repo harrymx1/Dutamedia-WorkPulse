@@ -1066,7 +1066,13 @@ function getEffectiveReviewReasons(item: PendingTaskItem): string[] {
       special = true;
     }
     if (!special) {
-      reasons.push('Kesesuaian bobot harian (Mode Manual Atasan)');
+      if (activeValidationMode.value === 'MODE_2_AI' && item.entityType === 'overtime_reports') {
+        reasons.push('Kesesuaian bobot laporan lembur (selalu diperiksa atasan)');
+      } else if (activeValidationMode.value === 'MODE_2_AI') {
+        reasons.push('Kesesuaian bobot harian');
+      } else {
+        reasons.push('Kesesuaian bobot harian (Mode Manual Atasan)');
+      }
     }
   }
   if (item.overtimeApprovalStatus === 'PENDING') {

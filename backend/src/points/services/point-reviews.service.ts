@@ -897,7 +897,13 @@ export class PointReviewsService {
               hasSpecialWeightReason = true;
             }
             if (!hasSpecialWeightReason) {
-              addReasonUnique('Kesesuaian bobot harian (Mode Manual Atasan)');
+              if (validationMode === 'MODE_2_AI' && entityType === 'overtime_reports') {
+                addReasonUnique('Kesesuaian bobot laporan lembur (selalu diperiksa atasan)');
+              } else if (validationMode === 'MODE_2_AI') {
+                addReasonUnique('Kesesuaian bobot harian');
+              } else {
+                addReasonUnique('Kesesuaian bobot harian (Mode Manual Atasan)');
+              }
             }
           }
         }

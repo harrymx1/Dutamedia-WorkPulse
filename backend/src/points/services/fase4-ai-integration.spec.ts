@@ -548,6 +548,83 @@ describe('Fase 4 Siklus 4.4 — Integrasi AI pada Sistem Poin', () => {
         'Bobot pilihan karyawan berbeda dari saran pembanding AI',
       );
     });
+
+    it('menampilkan alasan khusus laporan lembur pada MODE_2_AI tanpa label Mode Manual Atasan', async () => {
+      const prisma: any = {
+        organizationalAssignment: {
+          findFirst: vi.fn().mockResolvedValue({
+            role: CanonicalRole.HEAD,
+            function: CanonicalFunction.Engineering,
+          }),
+          findMany: vi.fn().mockResolvedValue([{ userId: 'emp-1' }]),
+        },
+        temporaryReviewerAssignment: { findMany: vi.fn().mockResolvedValue([]) },
+        dailyAccountabilityRecord: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: 'rec-ot-mode2',
+              userId: 'emp-1',
+              workDate: new Date('2026-12-29'),
+              eodSubmittedAt: fixedNow,
+              orgContextSnapshot: { function: CanonicalFunction.Engineering, jobTitle: 'Dev' },
+              user: { id: 'emp-1', fullName: 'Adit', email: 'adit@dutamedia.com' },
+              commitments: [],
+              additionalWorks: [],
+              overtimeReports: [
+                {
+                  id: 'ot-1',
+                  workDate: new Date('2026-12-29'),
+                  reportType: 'NEW_TASK',
+                  taskText: 'Perbaikan tombol unduh laporan di layar ponsel',
+                  outcome: CommitmentOutcome.COMPLETED,
+                  weight: WorkWeight.LOW,
+                  weightApprovalStatus: PointApprovalStatus.PENDING,
+                  overtimeApprovalStatus: PointApprovalStatus.PENDING,
+                  overtimeNote: 'Mendesak',
+                  isOvertimeClaim: true,
+                  aiRecommendedWeight: WorkWeight.LOW,
+                  aiConfidence: 95,
+                  aiReason: 'Perbaikan tampilan ringan.',
+                  aiReviewTriggers: [],
+                  evidences: [],
+                  blockers: [],
+                  startTime: '18:30',
+                  endTime: '19:45',
+                  durationMinutes: 75,
+                },
+              ],
+            },
+          ]),
+        },
+        pointLedgerEntry: { findMany: vi.fn().mockResolvedValue([]) },
+      };
+      const engine: any = {
+        resolvePointPolicy: vi.fn().mockResolvedValue({
+          ...basePointCfg,
+          validationMode: 'MODE_2_AI',
+        }),
+      };
+      const aiService: any = {
+        getRuntimeStatusSummary: vi.fn().mockResolvedValue({
+          configured: true,
+          isEnabled: true,
+          isCircuitOpen: false,
+          circuitOpenUntil: null,
+          needsRekey: false,
+          lastTestStatus: 'PASSED',
+          activeValidationMode: 'MODE_2_AI',
+          aiSuggestEnabled: true,
+        }),
+      };
+
+      const svc = new PointReviewsService(prisma, mockClock, engine, aiService);
+      const res = await svc.getPendingDailyReviewCards('head-1');
+
+      expect(res.cards[0].items[0].reviewReasons).toContain(
+        'Kesesuaian bobot laporan lembur (selalu diperiksa atasan)',
+      );
+      expect(res.cards[0].items[0].reviewReasons.join(' ')).not.toContain('Mode Manual Atasan');
+    });
   });
 
   describe('TeamPointsRecapService — Feedback Loop & Save Example pada Revisi Pasca-Persetujuan', () => {
