@@ -1054,6 +1054,7 @@ onMounted(() => {
                   </div>
                   <DivisionWeightExamplesPanel
                     ref="examplesPanelRef"
+                    class="inline-examples-bar"
                     :division-examples="divisionExamples"
                     :base-points="pointSystem.basePoints"
                     :active-weight="formWeight"
@@ -1887,6 +1888,10 @@ onMounted(() => {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
+}
+
+.inline-examples-bar {
+  margin-top: 8px;
 }
 
 .weight-option-card {
