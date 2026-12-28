@@ -911,30 +911,35 @@ onMounted(() => {
                 ></textarea>
               </div>
 
-              <div class="special-context-grid">
-                <label class="incident-toggle">
-                  <input
-                    type="checkbox"
-                    :checked="formIsOperationalIncident"
-                    data-testid="ot-incident-checkbox"
-                    @change="toggleOperationalIncident"
-                  />
-                  <span>
-                    <strong>Perbaikan Error / Bug Kritis</strong> — otomatis berstatus Prioritas Tinggi
-                  </span>
-                </label>
+              <div class="form-group" data-testid="ot-special-context-group">
+                <span class="form-label">
+                  Kondisi Khusus (Opsional — biarkan kosong jika lembur karena kebutuhan klien, tenggat, atau inisiatif lainnya)
+                </span>
+                <div class="special-context-grid">
+                  <label class="incident-toggle">
+                    <input
+                      type="checkbox"
+                      :checked="formIsManagerAssigned"
+                      data-testid="ot-manager-assigned-checkbox"
+                      @change="toggleManagerAssigned"
+                    />
+                    <span>
+                      <strong>Penugasan Baru dari Atasan</strong> — mencatat nama pemberi tugas dan tidak mengurangi batas harian pilihan sendiri
+                    </span>
+                  </label>
 
-                <label class="incident-toggle">
-                  <input
-                    type="checkbox"
-                    :checked="formIsManagerAssigned"
-                    data-testid="ot-manager-assigned-checkbox"
-                    @change="toggleManagerAssigned"
-                  />
-                  <span>
-                    <strong>Penugasan Baru dari Atasan</strong> — bebas kuota Prioritas Tinggi mandiri
-                  </span>
-                </label>
+                  <label class="incident-toggle">
+                    <input
+                      type="checkbox"
+                      :checked="formIsOperationalIncident"
+                      data-testid="ot-incident-checkbox"
+                      @change="toggleOperationalIncident"
+                    />
+                    <span>
+                      <strong>Perbaikan Error / Bug Kritis</strong> — otomatis Prioritas Tinggi dan tidak mengurangi batas harian pilihan sendiri
+                    </span>
+                  </label>
+                </div>
               </div>
 
               <div v-if="formIsManagerAssigned" class="form-group">
@@ -1043,10 +1048,10 @@ onMounted(() => {
                       Otomatis Prioritas Tinggi
                     </span>
                     <span v-else-if="formIsManagerAssigned" class="priority-hint-inline">
-                      Penugasan Atasan (Bebas Kuota Mandiri)
+                      Penugasan Atasan (Tidak Mengurangi Batas Harian)
                     </span>
                     <span v-else class="priority-hint-inline">
-                      Kuota Mandiri: {{ selfHighPriorityUsed }}/{{ maxSelfHighPriority }}
+                      Batas Pilihan Sendiri: {{ selfHighPriorityUsed }}/{{ maxSelfHighPriority }}
                     </span>
                   </div>
                   <div class="priority-options">
@@ -1728,17 +1733,23 @@ onMounted(() => {
 
 .incident-toggle {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   font-size: 13px;
+  line-height: 1.45;
   color: var(--color-text-primary);
   cursor: pointer;
+}
+
+.incident-toggle input[type='checkbox'] {
+  margin-top: 3px;
+  flex-shrink: 0;
 }
 
 .special-context-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px 16px;
 }
 
 @media (max-width: 768px) {
