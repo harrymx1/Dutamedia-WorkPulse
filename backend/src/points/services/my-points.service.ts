@@ -45,6 +45,27 @@ function validateEvidenceUrlOptional(raw?: string | null): string | null {
   return trimmed;
 }
 
+function translateAiTriggerForEmployee(trigger: string): string {
+  switch (trigger) {
+    case 'VERY_HIGH_REQUIRED':
+      return 'Bobot Very High wajib diperiksa atasan';
+    case 'EXCEEDED_SELF_HIGH_QUOTA':
+      return 'Melebihi batas harian Prioritas Tinggi pilihan sendiri';
+    case 'LOW_TASK_SPLITTING':
+      return 'Banyak tugas Low mandiri pada hari yang sama perlu dicek atasan';
+    case 'ABNORMAL_HEAVY_RATIO':
+      return 'Pola bobot tinggi perlu diverifikasi atasan';
+    case 'AI_FALLBACK':
+      return 'Layanan AI sedang tidak tersedia — dialihkan ke pemeriksaan atasan';
+    case 'AI_WEIGHT_MISMATCH':
+      return 'Bobot pilihan berbeda dari saran acuan AI';
+    case 'AI_LOW_CONFIDENCE':
+      return 'Saran AI belum cukup yakin sehingga perlu diperiksa atasan';
+    default:
+      return 'Menunggu pemeriksaan atasan';
+  }
+}
+
 @Injectable()
 export class MyPointsService {
   constructor(
@@ -147,6 +168,70 @@ export class MyPointsService {
       }
       return true;
     });
+
+    // Fase 4: 1 batch lookup ringan (tanpa N+1) untuk menampilkan transparansi status AI di Rapor Poin Saya
+    const commitmentIds = Array.from(
+      new Set(
+        visibleEntries
+          .filter((e: any) => e.sourceEntityType === 'commitments' && e.sourceEntityId)
+          .map((e: any) => String(e.sourceEntityId)),
+      ),
+    );
+    const additionalWorkIds = Array.from(
+      new Set(
+        visibleEntries
+          .filter((e: any) => e.sourceEntityType === 'additional_works' && e.sourceEntityId)
+          .map((e: any) => String(e.sourceEntityId)),
+      ),
+    );
+
+    const [commitmentAiRows, additionalWorkAiRows] = await Promise.all([
+      commitmentIds.length > 0 && (this.prisma as any).commitment?.findMany
+        ? (this.prisma as any).commitment
+            .findMany({
+              where: { id: { in: commitmentIds } },
+              select: {
+                id: true,
+                weightAutoApprovedByAi: true,
+                aiReviewTriggers: true,
+              },
+            })
+            .catch(() => [])
+        : Promise.resolve([]),
+      additionalWorkIds.length > 0 && (this.prisma as any).additionalWork?.findMany
+        ? (this.prisma as any).additionalWork
+            .findMany({
+              where: { id: { in: additionalWorkIds } },
+              select: {
+                id: true,
+                weightAutoApprovedByAi: true,
+                aiReviewTriggers: true,
+              },
+            })
+            .catch(() => [])
+        : Promise.resolve([]),
+    ]);
+
+    const taskAiMetaByKey = new Map<
+      string,
+      { weightAutoApprovedByAi: boolean; aiReviewTriggers: string[] }
+    >();
+    for (const r of commitmentAiRows || []) {
+      taskAiMetaByKey.set(`commitments:${r.id}`, {
+        weightAutoApprovedByAi: Boolean(r.weightAutoApprovedByAi),
+        aiReviewTriggers: Array.isArray(r.aiReviewTriggers)
+          ? r.aiReviewTriggers.map((t: any) => String(t))
+          : [],
+      });
+    }
+    for (const r of additionalWorkAiRows || []) {
+      taskAiMetaByKey.set(`additional_works:${r.id}`, {
+        weightAutoApprovedByAi: Boolean(r.weightAutoApprovedByAi),
+        aiReviewTriggers: Array.isArray(r.aiReviewTriggers)
+          ? r.aiReviewTriggers.map((t: any) => String(t))
+          : [],
+      });
+    }
 
     const transactions = visibleEntries.map((e: any) => {
       const delta = Number(e.pointsDelta || 0);
@@ -253,6 +338,38 @@ export class MyPointsService {
         canEscalate = daysSinceReview <= disputeWindowWorkdays;
       }
 
+      const taskAiMeta =
+        e.sourceEntityType && e.sourceEntityId
+          ? taskAiMetaByKey.get(`${e.sourceEntityType}:${e.sourceEntityId}`) || null
+          : null;
+      const isWeightRelatedSource =
+        e.sourceType === PointSourceType.OUTPUT_BASE ||
+        e.sourceType === PointSourceType.OUTPUT_PARTIAL ||
+        e.sourceType === PointSourceType.PRIORITY_BONUS;
+      const isTimeClaimSource =
+        e.sourceType === PointSourceType.OVERTIME_BONUS ||
+        e.sourceType === PointSourceType.HOLIDAY_WORK_BONUS;
+      const weightAutoApprovedByAi = Boolean(
+        isWeightRelatedSource &&
+          e.status === PointLedgerStatus.APPROVED &&
+          taskAiMeta?.weightAutoApprovedByAi,
+      );
+      const aiReviewTriggers =
+        isWeightRelatedSource && e.status === PointLedgerStatus.PENDING_MANAGER_REVIEW
+          ? taskAiMeta?.aiReviewTriggers || []
+          : [];
+      const aiPendingReasons =
+        e.status === PointLedgerStatus.PENDING_MANAGER_REVIEW
+          ? isTimeClaimSource
+            ? ['Klaim lembur / kerja tanggal merah selalu memerlukan persetujuan atasan']
+            : aiReviewTriggers.map((t) => translateAiTriggerForEmployee(t))
+          : [];
+      const aiStatusLabel = weightAutoApprovedByAi
+        ? 'Sah Otomatis — Sesuai Acuan'
+        : e.status === PointLedgerStatus.PENDING_MANAGER_REVIEW
+          ? 'Menunggu Pemeriksaan Atasan'
+          : null;
+
       return {
         id: e.id,
         workDate: workDateStr,
@@ -263,6 +380,10 @@ export class MyPointsService {
         objectContextLabel,
         pointsDelta: delta,
         status: e.status,
+        weightAutoApprovedByAi,
+        aiReviewTriggers,
+        aiStatusLabel,
+        aiPendingReasons,
         projectCode: e.projectCode || null,
         reasonCategory: e.reasonCategory,
         reasonNote: e.reasonNote,

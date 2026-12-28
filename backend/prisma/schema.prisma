@@ -270,6 +270,8 @@ model User {
   directorPointIntegrityAlerts PointIntegrityAlert[]        @relation("DirectorDecidedPointIntegrityAlerts")
   monthlyPointClosings         MonthlyPointClosing[]        @relation("UserMonthlyPointClosings")
   lockedMonthlyPointClosings   MonthlyPointClosing[]        @relation("LockedMonthlyPointClosings")
+  updatedAiProviderConfigs     AiProviderConfig[]           @relation("UpdatedAiProviderConfigs")
+  aiWeightEvaluations          AiWeightEvaluation[]         @relation("UserAiWeightEvaluations")
 
   @@map("users")
 }
@@ -763,6 +765,8 @@ model Commitment {
   aiRecommendedWeight      WorkWeight?         @map("ai_recommended_weight")
   aiConfidence             Int?                @map("ai_confidence") @db.SmallInt
   aiReason                 String?             @map("ai_reason") @db.Text
+  weightAutoApprovedByAi   Boolean             @default(false) @map("weight_auto_approved_by_ai")
+  aiReviewTriggers         String[]            @default([]) @map("ai_review_triggers")
   originAdditionalWorkId   String?             @map("origin_additional_work_id") @db.Uuid
   originOvertimeReportId   String?             @map("origin_overtime_report_id") @db.Uuid
   chainRootId              String?             @map("chain_root_id") @db.Uuid
@@ -818,6 +822,8 @@ model AdditionalWork {
   aiRecommendedWeight      WorkWeight?          @map("ai_recommended_weight")
   aiConfidence             Int?                 @map("ai_confidence") @db.SmallInt
   aiReason                 String?              @map("ai_reason") @db.Text
+  weightAutoApprovedByAi   Boolean              @default(false) @map("weight_auto_approved_by_ai")
+  aiReviewTriggers         String[]             @default([]) @map("ai_review_triggers")
   chainRootId              String?              @map("chain_root_id") @db.Uuid
   createdAt                DateTime             @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt                DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
@@ -910,6 +916,9 @@ model OvertimeReport {
   timeBonusReviewedById    String?              @map("time_bonus_reviewed_by_id") @db.Uuid
   timeBonusReviewedAt      DateTime?            @map("time_bonus_reviewed_at") @db.Timestamptz()
   timeBonusReviewNote      String?              @map("time_bonus_review_note") @db.Text
+  aiRecommendedWeight      WorkWeight?          @map("ai_recommended_weight")
+  aiConfidence             Int?                 @map("ai_confidence") @db.SmallInt
+  aiReason                 String?              @map("ai_reason") @db.Text
   createdAt                DateTime             @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt                DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
@@ -1347,4 +1356,97 @@ model MonthlyPointClosing {
   @@unique([periodMonth, userId], map: "uq_monthly_point_closing_period_user")
   @@index([periodMonth], map: "idx_monthly_point_closing_period")
   @@map("monthly_point_closings")
+}
+
+// ============================================================================
+// MODUL LAYANAN AI REKOMENDASI BOBOT PEKERJAAN (FASE 4 — MODE 2)
+// ============================================================================
+
+enum AiAdapterType {
+  OPENAI_COMPATIBLE
+  GEMINI
+  ANTHROPIC
+
+  @@map("ai_adapter_type_enum")
+}
+
+enum AiEvaluationStatus {
+  OK
+  FALLBACK_UNCONFIGURED
+  FALLBACK_DISABLED
+  FALLBACK_CIRCUIT_OPEN
+  FALLBACK_QUOTA_EXCEEDED
+  FALLBACK_TIMEOUT
+  FALLBACK_PROVIDER_ERROR
+  FALLBACK_INVALID_RESPONSE
+
+  @@map("ai_evaluation_status_enum")
+}
+
+model AiProviderConfig {
+  id                       String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  singletonKey             String        @unique @default("DEFAULT") @map("singleton_key") @db.VarChar(32)
+  presetCode               String        @default("CUSTOM") @map("preset_code") @db.VarChar(40)
+  adapterType              AiAdapterType @default(OPENAI_COMPATIBLE) @map("adapter_type")
+  baseUrl                  String        @map("base_url") @db.VarChar(500)
+  modelName                String        @map("model_name") @db.VarChar(150)
+  encryptedApiKey          String?       @map("encrypted_api_key") @db.Text
+  apiKeyLast4              String?       @map("api_key_last4") @db.VarChar(8)
+  encryptionKeyFingerprint String?       @map("encryption_key_fingerprint") @db.VarChar(32)
+  timeoutMs                Int           @default(8000) @map("timeout_ms")
+  dailyGlobalQuota         Int           @default(500) @map("daily_global_quota")
+  useStrictJsonMode        Boolean       @default(true) @map("use_strict_json_mode")
+  useZeroTemperature       Boolean       @default(true) @map("use_zero_temperature")
+  isEnabled                Boolean       @default(false) @map("is_enabled")
+  lastTestStatus           String?       @map("last_test_status") @db.VarChar(20)
+  lastTestMessage          String?       @map("last_test_message") @db.VarChar(300)
+  lastTestLatencyMs        Int?          @map("last_test_latency_ms")
+  lastTestAccuracyPercent  Int?          @map("last_test_accuracy_percent")
+  lastTestedAt             DateTime?     @map("last_tested_at") @db.Timestamptz()
+  consecutiveFailures      Int           @default(0) @map("consecutive_failures")
+  circuitOpenUntil         DateTime?     @map("circuit_open_until") @db.Timestamptz()
+  lastCircuitAlertAt       DateTime?     @map("last_circuit_alert_at") @db.Timestamptz()
+  updatedByUserId          String?       @map("updated_by_user_id") @db.Uuid
+  createdAt                DateTime      @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt                DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  updatedBy User? @relation("UpdatedAiProviderConfigs", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@map("ai_provider_configs")
+}
+
+model AiWeightEvaluation {
+  id                     String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  inputHash              String             @map("input_hash") @db.VarChar(64)
+  userId                 String             @map("user_id") @db.Uuid
+  workDate               DateTime           @map("work_date") @db.Date
+  division               CanonicalFunction
+  jobTitle               String?            @map("job_title") @db.VarChar(120)
+  sourceStage            String             @map("source_stage") @db.VarChar(30)
+  providerPreset         String             @map("provider_preset") @db.VarChar(40)
+  modelName              String             @map("model_name") @db.VarChar(150)
+  examplesVersion        String             @map("examples_version") @db.VarChar(64)
+  recommendedWeight      WorkWeight?        @map("recommended_weight")
+  confidence             Int?               @db.SmallInt
+  reason                 String?            @db.Text
+  analysisJson           Json?              @map("analysis_json") @db.JsonB
+  status                 AiEvaluationStatus
+  latencyMs              Int?               @map("latency_ms")
+  fromCache              Boolean            @default(false) @map("from_cache")
+  entityType             String?            @map("entity_type") @db.VarChar(40)
+  entityId               String?            @map("entity_id") @db.Uuid
+  employeeChosenWeight   WorkWeight?        @map("employee_chosen_weight")
+  managerFinalWeight     WorkWeight?        @map("manager_final_weight")
+  matchedManagerDecision Boolean?           @map("matched_manager_decision")
+  expiresAt              DateTime           @map("expires_at") @db.Timestamptz()
+  createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz()
+
+  user User @relation("UserAiWeightEvaluations", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([inputHash, status, expiresAt], map: "idx_ai_weight_eval_cache_lookup")
+  @@index([userId, workDate, fromCache, sourceStage], map: "idx_ai_weight_eval_user_quota")
+  @@index([workDate, fromCache], map: "idx_ai_weight_eval_global_quota")
+  @@index([entityType, entityId], map: "idx_ai_weight_eval_entity")
+  @@index([createdAt], map: "idx_ai_weight_eval_created_at")
+  @@map("ai_weight_evaluations")
 }

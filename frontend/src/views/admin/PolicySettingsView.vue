@@ -322,8 +322,11 @@ const formSlaWarningPercent = ref(75);
 
 function createDefaultPointSystemForm() {
   return {
-    validationMode: 'MODE_1_MANUAL' as 'MODE_1_MANUAL' | 'MODE_2_AI',
-    aiConfidenceThreshold: 75,
+    validationMode: 'MODE_1_MANUAL' as 'MODE_1_MANUAL' | 'MODE_1_SHADOW_AI' | 'MODE_2_AI',
+    aiConfidenceThreshold: 80,
+    aiDailyUserLimit: 15,
+    aiCacheTtlHours: 24,
+    aiRequireReviewOnVeryHigh: true,
     pointsEffectiveStartDate: getTodayIsoWib(),
     isTrialPeriod: true,
     monthlyClosingWorkday: 3,
@@ -1039,7 +1042,10 @@ async function submitNewVersion() {
       checkIntRange(pt.penaltyCarryOverPerDay, 0, 50, 'Pengurangan Tugas Berlanjut per Hari') ||
       checkIntRange(pt.penaltyHiddenRiskTeam, 0, 100, 'Pengurangan Menyembunyikan Risiko (Tim)') ||
       checkIntRange(pt.penaltyHiddenRiskCritical, 0, 150, 'Pengurangan Menyembunyikan Risiko (Kritis)') ||
-      checkIntRange(pt.penaltyFakeOrSplitManipulation, 0, 100, 'Pengurangan Bukti Palsu / Manipulasi');
+      checkIntRange(pt.penaltyFakeOrSplitManipulation, 0, 100, 'Pengurangan Bukti Palsu / Manipulasi') ||
+      checkIntRange(pt.aiConfidenceThreshold, 50, 99, 'Ambang Keyakinan Otomatis AI (%)') ||
+      checkIntRange(pt.aiDailyUserLimit, 5, 50, 'Batas Klik Saran AI per Karyawan per Hari') ||
+      checkIntRange(pt.aiCacheTtlHours, 1, 72, 'Masa Simpan Cache Saran AI (Jam)');
 
     if (ptIntErr) {
       modalError.value = ptIntErr;
@@ -1098,6 +1104,9 @@ async function submitNewVersion() {
       penaltyHiddenRiskCritical: Number(pt.penaltyHiddenRiskCritical),
       penaltyFakeOrSplitManipulation: Number(pt.penaltyFakeOrSplitManipulation),
       aiConfidenceThreshold: Number(pt.aiConfidenceThreshold),
+      aiDailyUserLimit: Number(pt.aiDailyUserLimit),
+      aiCacheTtlHours: Number(pt.aiCacheTtlHours),
+      aiRequireReviewOnVeryHigh: Boolean(pt.aiRequireReviewOnVeryHigh),
       monthlyClosingWorkday: Number(pt.monthlyClosingWorkday),
     };
   } else {
@@ -1407,7 +1416,9 @@ function formatAuditChanges(log: AuditLogItem): string {
     const modeTxt =
       after.validationMode === 'MODE_2_AI'
         ? 'Mode 2 (Rekomendasi Layanan AI)'
-        : 'Mode 1 (Persetujuan Atasan)';
+        : after.validationMode === 'MODE_1_SHADOW_AI'
+          ? 'Mode 1 + Uji Bayangan AI (Shadow Mode)'
+          : 'Mode 1 (Pemeriksaan Penuh Atasan)';
     const bp = after.basePoints || { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 };
     return `Mode: ${modeTxt} · Target: ${after.targetPointsJuniorIntern ?? 350}/${after.targetPointsStaffSenior ?? 500} · Bobot: ${bp.LOW}/${bp.MEDIUM}/${bp.HIGH}/${bp.VERY_HIGH} · Prioritas Tinggi: +${after.priorityBonusLowMedium ?? 5}/+${after.priorityBonusHighVeryHigh ?? 10} (maks. ${after.maxSelfHighPriorityPerDay ?? 2}/hari) · Lembur +${after.overtimeBonusPoints ?? 5} · Tgl Merah +${after.holidayWorkBonusPoints ?? 5}`;
   }
@@ -2122,6 +2133,15 @@ onUnmounted(() => {
               Nilai Awal
             </span>
             <router-link
+              v-if="canManagePolicyOwners"
+              to="/admin/ai-settings"
+              class="btn-section-edit"
+              data-testid="link-ai-settings"
+            >
+              <ExternalLink :size="14" />
+              <span>Pengaturan Layanan AI</span>
+            </router-link>
+            <router-link
               to="/point-examples"
               class="btn-section-edit"
               data-testid="link-point-examples"
@@ -2154,8 +2174,10 @@ onUnmounted(() => {
                 <span class="ps-highlight-text">
                   {{
                     activePointSystem.validationMode === 'MODE_2_AI'
-                      ? 'Mode 2 — Rekomendasi AI'
-                      : 'Mode 1 — Persetujuan Atasan'
+                      ? 'Mode 2 — Rekomendasi Layanan AI'
+                      : activePointSystem.validationMode === 'MODE_1_SHADOW_AI'
+                        ? 'Mode 1 + Uji Bayangan AI (Shadow Mode)'
+                        : 'Mode 1 — Persetujuan Penuh Atasan'
                   }}
                 </span>
               </div>
@@ -2167,6 +2189,10 @@ onUnmounted(() => {
                 <div class="ps-kv-row">
                   <dt>Jadwal Tutup Buku</dt>
                   <dd>Hari Kerja ke-{{ activePointSystem.monthlyClosingWorkday }} bulan berikut</dd>
+                </div>
+                <div v-if="activePointSystem.validationMode !== 'MODE_1_MANUAL'" class="ps-kv-row">
+                  <dt>Ambang Keyakinan AI</dt>
+                  <dd class="mono">&gt;= {{ activePointSystem.aiConfidenceThreshold }}% · Maks. {{ activePointSystem.aiDailyUserLimit }} klik/hari</dd>
                 </div>
               </dl>
             </div>
@@ -2931,9 +2957,14 @@ onUnmounted(() => {
               <div class="form-group">
                 <label for="input-pt-mode">Mode Validasi Bobot Pekerjaan *</label>
                 <select id="input-pt-mode" v-model="formPointSystem.validationMode" class="input-control" data-testid="select-pt-mode">
-                  <option value="MODE_1_MANUAL">Mode 1 — Wajib Pemeriksaan &amp; Persetujuan Atasan</option>
-                  <option value="MODE_2_AI" disabled>Mode 2 — Rekomendasi Layanan AI (tersedia setelah modul AI Fase 4 selesai)</option>
+                  <option value="MODE_1_MANUAL">Mode 1 — Pemeriksaan Penuh Atasan (Tanpa AI)</option>
+                  <option value="MODE_1_SHADOW_AI">Mode 1 + Uji Bayangan AI (Shadow Mode — Evaluasi Tanpa Bias)</option>
+                  <option value="MODE_2_AI">Mode 2 — Rekomendasi Layanan AI (Otomatis Sah Bila Cocok)</option>
                 </select>
+                <small v-if="formPointSystem.validationMode !== 'MODE_1_MANUAL'" class="form-hint">
+                  Syarat wajib: sambungan layanan AI sudah aktif &amp; lulus Uji Koneksi di
+                  <router-link to="/admin/ai-settings">Pengaturan Layanan AI</router-link>.
+                </small>
               </div>
               <div class="form-group">
                 <label for="input-pt-start">Tanggal Mulai Perhitungan Poin *</label>
@@ -2944,6 +2975,32 @@ onUnmounted(() => {
                 <select id="input-pt-trial" v-model="formPointSystem.isTrialPeriod" class="input-control">
                   <option :value="true">Masa Uji Coba 1 Bulan (Belum Mengikat)</option>
                   <option :value="false">Berlaku Resmi Penuh</option>
+                </select>
+              </div>
+            </div>
+
+            <div
+              v-if="formPointSystem.validationMode !== 'MODE_1_MANUAL'"
+              class="form-row"
+              data-testid="point-system-ai-params"
+            >
+              <div class="form-group">
+                <label for="input-pt-ai-conf">Ambang Keyakinan Otomatis AI (%) *</label>
+                <input id="input-pt-ai-conf" v-model.number="formPointSystem.aiConfidenceThreshold" type="number" min="50" max="99" class="input-control" data-testid="input-pt-ai-conf" required />
+              </div>
+              <div class="form-group">
+                <label for="input-pt-ai-limit">Batas Klik Saran AI / Karyawan / Hari *</label>
+                <input id="input-pt-ai-limit" v-model.number="formPointSystem.aiDailyUserLimit" type="number" min="5" max="50" class="input-control" data-testid="input-pt-ai-limit" required />
+              </div>
+              <div class="form-group">
+                <label for="input-pt-ai-cache">Masa Simpan Cache Saran AI (Jam) *</label>
+                <input id="input-pt-ai-cache" v-model.number="formPointSystem.aiCacheTtlHours" type="number" min="1" max="72" class="input-control" data-testid="input-pt-ai-cache" required />
+              </div>
+              <div class="form-group">
+                <label for="input-pt-ai-vh">Bobot Very High Tetap Dicek Atasan</label>
+                <select id="input-pt-ai-vh" v-model="formPointSystem.aiRequireReviewOnVeryHigh" class="input-control">
+                  <option :value="true">Ya — Wajib Diperiksa Atasan (Disarankan)</option>
+                  <option :value="false">Tidak — Ikuti Ambang AI</option>
                 </select>
               </div>
             </div>

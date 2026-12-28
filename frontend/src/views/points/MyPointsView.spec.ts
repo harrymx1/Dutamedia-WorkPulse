@@ -580,4 +580,106 @@ describe('MyPointsView.vue (Fase 3.5 — Rapor Poin Saya)', () => {
     await flushPromises();
     expect(wrapper.findAll('.tx-row')).toHaveLength(0);
   });
+
+  it('Fase 4: menampilkan badge Sah Otomatis — Sesuai Acuan dan alasan menunggu pemeriksaan atasan secara transparan', async () => {
+    apiClientMock.mockResolvedValue({
+      data: {
+        periodMonth: '2026-12',
+        isClosed: false,
+        lockedAt: null,
+        isTrialPeriod: true,
+        disputeWindowWorkdays: 2,
+        summary: {
+          grossPositivePoints: 10,
+          totalPenaltyPoints: 0,
+          penaltyCount: 0,
+          netPoints: 10,
+          monthlyTargetPoints: 500,
+          isExempt: false,
+          achievementPercent: 2,
+          performanceCategory: 'Di Bawah Standar',
+        },
+        targetDetails: {
+          targetTierSummary: 'Staf / Senior / Spesialis',
+          totalCalendarWorkdaysInMonth: 22,
+          holidayCountInMonth: 1,
+          leaveDaysCount: 0,
+          exemptionDaysCount: 0,
+          activeWorkdays: 21,
+        },
+        pendingApproval: {
+          pendingManagerCount: 1,
+          pendingManagerPotentialPoints: 30,
+          pendingDirectorCount: 0,
+        },
+        breakdown: {
+          dailyOutput: 10,
+          overtimeAndHoliday: 0,
+          blockerAndSupport: 0,
+          discipline: 0,
+          manualAndReversal: 0,
+          penalties: 0,
+        },
+        transactions: [
+          {
+            id: 'le-auto-1',
+            workDate: '2026-12-28',
+            periodMonth: '2026-12',
+            sourceType: 'OUTPUT_BASE',
+            pointsDelta: 10,
+            status: 'APPROVED',
+            weightAutoApprovedByAi: true,
+            aiStatusLabel: 'Sah Otomatis — Sesuai Acuan',
+            aiPendingReasons: [],
+            projectCode: null,
+            reasonCategory: 'OUTPUT_COMPLETED',
+            reasonNote: 'Hasil komitmen #1 (Medium — Selesai)',
+            actorName: null,
+            approvedByName: null,
+            approvedAt: '2026-12-28T10:00:00Z',
+            createdAt: '2026-12-28T10:00:00Z',
+            canDispute: true,
+            canEscalate: false,
+            disputeWindowWorkdays: 2,
+            existingDispute: null,
+          },
+          {
+            id: 'le-pend-1',
+            workDate: '2026-12-28',
+            periodMonth: '2026-12',
+            sourceType: 'OUTPUT_BASE',
+            pointsDelta: 30,
+            status: 'PENDING_MANAGER_REVIEW',
+            weightAutoApprovedByAi: false,
+            aiStatusLabel: 'Menunggu Pemeriksaan Atasan',
+            aiPendingReasons: ['Bobot Very High wajib diperiksa atasan'],
+            projectCode: null,
+            reasonCategory: 'OUTPUT_COMPLETED',
+            reasonNote: 'Hasil komitmen #2 (Very High — Selesai)',
+            actorName: null,
+            approvedByName: null,
+            approvedAt: null,
+            createdAt: '2026-12-28T10:00:00Z',
+            canDispute: false,
+            canEscalate: false,
+            disputeWindowWorkdays: 2,
+            existingDispute: null,
+          },
+        ],
+        myDisputes: [],
+      },
+    });
+
+    const wrapper = mount(MyPointsView, {
+      global: { stubs: { TopBar: true, ToastPopup: true } },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="tx-ai-auto-badge"]').text()).toContain(
+      'Sah Otomatis — Sesuai Acuan',
+    );
+    expect(wrapper.find('[data-testid="tx-ai-pending-reasons-le-pend-1"]').text()).toContain(
+      'Bobot Very High wajib diperiksa atasan',
+    );
+  });
 });

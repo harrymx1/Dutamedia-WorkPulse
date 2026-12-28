@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import {
   CanonicalFunction,
   CanonicalRole,
@@ -21,6 +21,7 @@ import {
 import { PointTargetCalculatorService } from './point-target-calculator.service';
 import { PointLedgerEngineService } from './point-ledger-engine.service';
 import { PointDailySchedulerService } from './point-daily-scheduler.service';
+import { AiWeightRecommendationService } from '../../ai/services/ai-weight-recommendation.service';
 import {
   CloseMonthlyPointsDto,
   CreateManualPointAdjustmentDto,
@@ -113,6 +114,7 @@ export class TeamPointsRecapService {
     private readonly targetCalculator: PointTargetCalculatorService,
     private readonly pointLedgerEngine: PointLedgerEngineService,
     private readonly pointDailyScheduler: PointDailySchedulerService,
+    @Optional() private readonly aiWeightService?: AiWeightRecommendationService,
   ) {}
 
   private async resolveAutoClosingSchedule(periodMonth: string, pointCfg: any): Promise<{
@@ -1776,6 +1778,55 @@ export class TeamPointsRecapService {
         reasonNote: trimmedNote,
       });
 
+      // Fase 4: Perbarui akurasi AI bila atasan merevisi bobot tugas (termasuk tugas yang sebelumnya sah otomatis AI)
+      if (dto.revisedWeight && this.aiWeightService) {
+        await this.aiWeightService
+          .recordManagerFinalDecision({
+            entityType: dto.sourceEntityType,
+            entityId: dto.sourceEntityId,
+            managerFinalWeight: dto.revisedWeight,
+          })
+          .catch(() => undefined);
+      }
+
+      // Fase 4: Opsional simpan tugas yang direvisi ke Daftar Contoh Acuan Divisi (anti-duplikat per sourceTaskId)
+      let savedExampleId: string | null = null;
+      if (
+        dto.revisedWeight &&
+        dto.saveAsDivisionExample === true &&
+        (this.prisma as any).workWeightExample?.create
+      ) {
+        try {
+          const existingEx = (this.prisma as any).workWeightExample.findFirst
+            ? await (this.prisma as any).workWeightExample.findFirst({
+                where: { sourceTaskId: dto.sourceEntityId },
+                select: { id: true },
+              })
+            : null;
+          if (!existingEx) {
+            const createdEx = await (this.prisma as any).workWeightExample.create({
+              data: {
+                function: (targetOrg.function || CanonicalFunction.Engineering) as CanonicalFunction,
+                roleTitleScope: targetOrg.jobTitle || null,
+                weight: dto.revisedWeight,
+                exampleText: String(taskObj.title || '').trim().slice(0, 500),
+                hintNote: `Disimpan dari revisi atasan: ${trimmedNote}`,
+                sortOrder: 50,
+                isActive: true,
+                isSystemDefault: false,
+                sourceTaskId: dto.sourceEntityId,
+                createdByUserId: actorUserId,
+                updatedByUserId: actorUserId,
+              },
+              select: { id: true },
+            });
+            savedExampleId = createdEx?.id || null;
+          }
+        } catch {
+          // Jangan gagalkan revisi poin bila contoh sudah tersimpan
+        }
+      }
+
       await sendAdjustmentAuditAndNotif({
         actionCode: 'POINT_TASK_REVISION_ADJUSTED',
         relatedEntityId: dto.sourceEntityId,
@@ -1790,6 +1841,7 @@ export class TeamPointsRecapService {
           timeBonusDecision: dto.timeBonusDecision || null,
           beforeNet: recResult.beforeNet,
           afterNet: recResult.afterNet,
+          savedExampleId,
         },
       });
 
@@ -1797,6 +1849,7 @@ export class TeamPointsRecapService {
       return {
         adjustmentMode: mode,
         reconciliation: recResult,
+        savedExampleId,
         message: `Revisi bobot/klaim tugas "${taskObj.title.slice(0, 80)}" untuk ${targetFullName} berhasil dicatat (selisih ${sign} poin).`,
       };
     }

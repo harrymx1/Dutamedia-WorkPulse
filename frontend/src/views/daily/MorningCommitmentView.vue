@@ -6,6 +6,7 @@ import BackToTopButton from '../../components/BackToTopButton.vue';
 import EvidenceUploader from '../../components/EvidenceUploader.vue';
 import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
 import DivisionWeightExamplesPanel from '../../components/DivisionWeightExamplesPanel.vue';
+import AiWeightSuggestBox from '../../components/AiWeightSuggestBox.vue';
 import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
 import {
   DEFAULT_POINT_SYSTEM_SUMMARY,
@@ -1998,6 +1999,16 @@ onUnmounted(() => {
                     <span class="weight-opt-desc">{{ opt.shortDesc }}</span>
                   </label>
                 </div>
+                <AiWeightSuggestBox
+                  :enabled="Boolean(pointSystem.aiSuggestEnabled)"
+                  :task-text="slot.taskText"
+                  :selected-weight="slot.weight"
+                  :project-code="slot.projectCode || null"
+                  :blocker-id="slot.resolvingBlockerId || slot.linkedBlockerId || null"
+                  source-stage="MORNING_DRAFT"
+                  :disabled="isFormLocked"
+                  @apply="slot.weight = $event"
+                />
               </div>
 
               <div class="form-group">

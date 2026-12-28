@@ -169,6 +169,7 @@ export const navGroups: NavGroup[] = [
       { label: 'Struktur Organisasi', to: '/admin/organization', roles: ADMIN_LEVEL, iconName: 'Network' },
       { label: 'Reviewer Sementara', to: '/admin/temporary-reviewers', roles: ADMIN_LEVEL, iconName: 'UserCheck' },
       { label: 'Pengaturan Kebijakan', to: '/admin/policies', roles: ['SYSTEM_ADMIN', 'CEO_MANAGEMENT'], allowPolicyOwner: true, iconName: 'Sliders' },
+      { label: 'Pengaturan Layanan AI', to: '/admin/ai-settings', roles: ['SYSTEM_ADMIN', 'CEO_MANAGEMENT'], iconName: 'Sparkles' },
       { label: 'Kategori & Dampak Blocker', to: '/admin/blocker-taxonomy', roles: ADMIN_LEVEL, iconName: 'Tags' },
       { label: 'Saluran Notifikasi', to: '/admin/notifications', roles: ADMIN_LEVEL, iconName: 'Megaphone' },
     ],

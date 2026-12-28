@@ -347,11 +347,14 @@ export interface NotificationReminderConfig {
   slaWarningPercent: number;            // 75% durasi target penanganan kendala
 }
 
-export type PointValidationMode = 'MODE_1_MANUAL' | 'MODE_2_AI';
+export type PointValidationMode = 'MODE_1_MANUAL' | 'MODE_1_SHADOW_AI' | 'MODE_2_AI';
 
 export interface PointSystemPolicyConfig {
   validationMode: PointValidationMode;
   aiConfidenceThreshold: number;
+  aiDailyUserLimit?: number;
+  aiCacheTtlHours?: number;
+  aiRequireReviewOnVeryHigh?: boolean;
   pointsEffectiveStartDate: string;
   isTrialPeriod: boolean;
   monthlyClosingWorkday: number;
@@ -473,6 +476,9 @@ export const CANONICAL_POLICY_FALLBACKS: Record<PolicyCategory, any> = {
   [PolicyCategory.POINT_SYSTEM]: {
     validationMode: 'MODE_1_MANUAL',
     aiConfidenceThreshold: 75,
+    aiDailyUserLimit: 15,
+    aiCacheTtlHours: 24,
+    aiRequireReviewOnVeryHigh: true,
     pointsEffectiveStartDate: '2026-12-16',
     isTrialPeriod: true,
     monthlyClosingWorkday: 3,

@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsEnum,
   IsIn,
   IsInt,
@@ -108,6 +109,10 @@ export class CreateManualPointAdjustmentDto {
   @IsString({ message: 'Kode proyek harus berupa teks.' })
   @MaxLength(50, { message: 'Kode proyek maksimal 50 karakter.' })
   projectCode?: string;
+
+  @IsOptional()
+  @IsBoolean({ message: 'Pilihan simpan ke contoh bobot divisi harus berupa boolean.' })
+  saveAsDivisionExample?: boolean;
 }
 
 export class CloseMonthlyPointsDto {

@@ -1270,7 +1270,7 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
     expect(wrapper.find('[data-testid="link-point-examples"]').attributes('href')).toBe('/point-examples');
     expect(wrapper.text()).toContain('8. Aturan Angka & Mode Sistem Poin Performa');
     expect(wrapper.find('[data-testid="ps-max-self-high-row"]').text()).toContain('2 tugas / hari');
-    expect(wrapper.text()).toContain('Mode: Mode 1 (Persetujuan Atasan)');
+    expect(wrapper.text()).toContain('Mode: Mode 1 (Pemeriksaan Penuh Atasan)');
     expect(wrapper.text()).toContain('Target: 350/500');
 
     await wrapper.find('[data-testid="btn-edit-section-point-system"]').trigger('click');
@@ -1278,6 +1278,12 @@ describe('PolicySettingsView.vue (WP-EP04-TK006 / Prototipe 18)', () => {
 
     expect((wrapper.find('#select-cat').element as HTMLSelectElement).value).toBe('POINT_SYSTEM');
     expect(wrapper.find('[data-testid="point-system-editor"]').exists()).toBe(true);
+    // Pastikan 3 mode validasi Fase 4 terbuka dan parameter AI tampil saat Mode 2 / Shadow dipilih
+    await wrapper.find('[data-testid="select-pt-mode"]').setValue('MODE_2_AI');
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('[data-testid="point-system-ai-params"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="select-pt-mode"]').setValue('MODE_1_MANUAL');
+    await wrapper.vm.$nextTick();
 
     // Uji validasi urutan poin dasar yang salah (Low = 15 >= Medium = 10)
     await wrapper.find('[data-testid="input-pt-base-low"]').setValue(15);

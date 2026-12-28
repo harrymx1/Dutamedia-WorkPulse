@@ -6,6 +6,7 @@ import BackToTopButton from '../../components/BackToTopButton.vue';
 import EvidenceUploader from '../../components/EvidenceUploader.vue';
 import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
 import DivisionWeightExamplesPanel from '../../components/DivisionWeightExamplesPanel.vue';
+import AiWeightSuggestBox from '../../components/AiWeightSuggestBox.vue';
 import type { WorkEvidenceItem } from '../../utils/evidenceUrl';
 import { ref, computed, onMounted, watch } from 'vue';
 import { apiClient } from '../../api/client';
@@ -1034,6 +1035,16 @@ onMounted(() => {
                   :base-points="pointSystem.basePoints"
                   :active-weight="formWeight"
                   compact
+                />
+                <AiWeightSuggestBox
+                  :enabled="Boolean(pointSystem.aiSuggestEnabled) && !isEodClosedOrLocked"
+                  :task-text="formTaskText"
+                  :selected-weight="formWeight"
+                  :project-code="formProjectCode || null"
+                  :blocker-id="formLinkedBlockerId || null"
+                  source-stage="ADDITIONAL_WORK_DRAFT"
+                  :disabled="isFormDisabled"
+                  @apply="formWeight = $event"
                 />
               </div>
 

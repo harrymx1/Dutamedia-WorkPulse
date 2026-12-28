@@ -35,6 +35,7 @@ import {
   MAX_EVIDENCES_PER_STAGE,
 } from './work-evidence.service';
 import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
+import { AiWeightRecommendationService } from '../../ai/services/ai-weight-recommendation.service';
 import { assertUserIsNotIntern } from '../../organization/utils/employment-status.util';
 import { CreateOvertimeReportDto, UpdateOvertimeReportDto } from '../dto/overtime-report.dto';
 import {
@@ -150,6 +151,7 @@ export class OvertimeReportService {
     private readonly policyService: PolicyService,
     private readonly workEvidenceService: WorkEvidenceService,
     @Optional() private readonly pointLedgerEngine?: PointLedgerEngineService,
+    @Optional() private readonly aiWeightService?: AiWeightRecommendationService,
   ) {}
 
   private async resolvePointSystemConfig(targetDate: Date): Promise<PointSystemPolicyConfig> {
@@ -761,6 +763,12 @@ export class OvertimeReportService {
       division: activeOrg?.function || 'Engineering',
       pointSystem: {
         validationMode: pointCfg.validationMode,
+        aiSuggestEnabled: Boolean(
+          this.aiWeightService?.getRuntimeStatusSummary
+            ? (await this.aiWeightService.getRuntimeStatusSummary().catch(() => null))?.aiSuggestEnabled
+            : false,
+        ),
+        aiConfidenceThreshold: Number(pointCfg.aiConfidenceThreshold ?? 75),
         overtimeReportWindowWorkdays: windowWorkdays,
         overtimeNextWorkdayCutoff: nextWorkdayCutoff,
         overtimeBonusPoints: Number(pointCfg.overtimeBonusPoints ?? 5),
@@ -1506,6 +1514,43 @@ export class OvertimeReportService {
       }
     }
 
+    // Fase 4 Keputusan #1: Untuk Tugas Lembur Baru di Mode 2 / Uji Belakang Layar,
+    // AI hanya menyimpan saran pembanding (di luar transaksi DB), pengesahan bobot tetap di atasan bersama klaim +5.
+    if (
+      dto.reportType === OvertimeReportType.NEW_OVERTIME_TASK &&
+      dto.outcome !== OvertimeOutcome.UNRESOLVED_ATTEMPT &&
+      (pointCfg.validationMode === 'MODE_2_AI' || pointCfg.validationMode === 'MODE_1_SHADOW_AI') &&
+      this.aiWeightService?.evaluateTaskWeight
+    ) {
+      const aiEval = await this.aiWeightService
+        .evaluateTaskWeight({
+          userId,
+          workDateStr,
+          division: (activeOrg?.function as CanonicalFunction) || CanonicalFunction.Engineering,
+          jobTitle: (record.orgContextSnapshot as any)?.jobTitle || 'Staf',
+          taskText,
+          projectCode: projectCode || null,
+          sourceStage: pointCfg.validationMode === 'MODE_1_SHADOW_AI' ? 'OVERTIME_SHADOW' : 'OVERTIME_ADVISORY',
+          entityType: 'overtime_reports',
+          entityId: created.id,
+          employeeChosenWeight: weight,
+          enforceUserQuota: false,
+        })
+        .catch(() => null);
+      if (aiEval?.ok && (this.prisma as any).overtimeReport?.update) {
+        await (this.prisma as any).overtimeReport
+          .update({
+            where: { id: created.id },
+            data: {
+              aiRecommendedWeight: aiEval.recommendedWeight,
+              aiConfidence: aiEval.confidence,
+              aiReason: aiEval.reason,
+            },
+          })
+          .catch(() => null);
+      }
+    }
+
     return {
       ...created,
       workDate: workDateStr,
@@ -1976,6 +2021,41 @@ export class OvertimeReportService {
 
     if (this.pointLedgerEngine?.processOvertimeReportSubmitted) {
       await this.pointLedgerEngine.processOvertimeReportSubmitted(reportId);
+    }
+
+    if (
+      existing.reportType === OvertimeReportType.NEW_OVERTIME_TASK &&
+      dto.outcome !== OvertimeOutcome.UNRESOLVED_ATTEMPT &&
+      (pointCfg.validationMode === 'MODE_2_AI' || pointCfg.validationMode === 'MODE_1_SHADOW_AI') &&
+      this.aiWeightService?.evaluateTaskWeight
+    ) {
+      const aiEval = await this.aiWeightService
+        .evaluateTaskWeight({
+          userId,
+          workDateStr,
+          division: ((snap.function as CanonicalFunction) || CanonicalFunction.Engineering),
+          jobTitle: snap.jobTitle || 'Staf',
+          taskText: updated.taskText,
+          projectCode: updated.projectCode || null,
+          sourceStage: pointCfg.validationMode === 'MODE_1_SHADOW_AI' ? 'OVERTIME_SHADOW' : 'OVERTIME_ADVISORY',
+          entityType: 'overtime_reports',
+          entityId: reportId,
+          employeeChosenWeight: updated.weight,
+          enforceUserQuota: false,
+        })
+        .catch(() => null);
+      if (aiEval?.ok && (this.prisma as any).overtimeReport?.update) {
+        await (this.prisma as any).overtimeReport
+          .update({
+            where: { id: reportId },
+            data: {
+              aiRecommendedWeight: aiEval.recommendedWeight,
+              aiConfidence: aiEval.confidence,
+              aiReason: aiEval.reason,
+            },
+          })
+          .catch(() => null);
+      }
     }
 
     return {

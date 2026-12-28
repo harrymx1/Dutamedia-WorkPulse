@@ -156,6 +156,11 @@ interface PendingTaskItem {
   weight: WorkWeightCode;
   approvedWeight: WorkWeightCode | null;
   weightApprovalStatus: string;
+  weightAutoApprovedByAi?: boolean;
+  aiRecommendedWeight?: WorkWeightCode | null;
+  aiConfidence?: number | null;
+  aiReason?: string | null;
+  aiReviewTriggers?: string[];
   weightReviewNote: string | null;
   priorityLevel: 'NORMAL' | 'HIGH';
   isOvertimeClaim: boolean;
@@ -217,6 +222,10 @@ interface ReviewedTaskItem {
   weight: WorkWeightCode;
   approvedWeight: WorkWeightCode | null;
   weightApprovalStatus: string;
+  weightAutoApprovedByAi?: boolean;
+  aiRecommendedWeight?: WorkWeightCode | null;
+  aiConfidence?: number | null;
+  aiReason?: string | null;
   weightReviewNote: string | null;
   priorityLevel: 'NORMAL' | 'HIGH';
   hasTimeBonusClaim: boolean;
@@ -604,7 +613,8 @@ const reviewedPeriodMonth = ref<string>(
 );
 const reviewedCards = ref<ReviewedDailyCard[]>([]);
 const selectedReviewedDailyRecordId = ref<string | null>(null);
-const activeValidationMode = ref<'MODE_1_MANUAL' | 'MODE_2_AI'>('MODE_1_MANUAL');
+const activeValidationMode = ref<'MODE_1_MANUAL' | 'MODE_1_SHADOW_AI' | 'MODE_2_AI'>('MODE_1_MANUAL');
+const aiFallbackActive = ref(false);
 const selectedDailyRecordId = ref<string | null>(null);
 const integrityAlerts = ref<IntegrityAlertItem[]>([]);
 const directorItems = ref<DirectorQueueItem[]>([]);
@@ -642,6 +652,7 @@ const postReviewAdjustModal = ref<{
   mode: 'TASK_WEIGHT_OR_CLAIM_REVISION' | 'TASK_QUALITY_ADJUSTMENT';
   revisedWeight: WorkWeightCode;
   timeBonusDecision: 'KEEP' | 'APPROVE' | 'REJECT';
+  saveAsDivisionExample: boolean;
   qualityDirection: 'ADD' | 'DEDUCT';
   pointsDelta: number;
   reasonNote: string;
@@ -655,6 +666,7 @@ const postReviewAdjustModal = ref<{
   mode: 'TASK_WEIGHT_OR_CLAIM_REVISION',
   revisedWeight: 'MEDIUM',
   timeBonusDecision: 'KEEP',
+  saveAsDivisionExample: false,
   qualityDirection: 'ADD',
   pointsDelta: 5,
   reasonNote: '',
@@ -745,6 +757,7 @@ function openPostReviewAdjustModal(
     mode: 'TASK_WEIGHT_OR_CLAIM_REVISION',
     revisedWeight: item.currentWeight,
     timeBonusDecision: 'KEEP',
+    saveAsDivisionExample: false,
     qualityDirection: 'ADD',
     pointsDelta: 5,
     reasonNote: '',
@@ -775,7 +788,12 @@ async function submitPostReviewAdjustment() {
       showToast('Pilih perubahan bobot baru atau status klaim waktu terlebih dahulu.', true);
       return;
     }
-    if (weightChanged) payload.revisedWeight = m.revisedWeight;
+    if (weightChanged) {
+      payload.revisedWeight = m.revisedWeight;
+      if (m.saveAsDivisionExample) {
+        payload.saveAsDivisionExample = true;
+      }
+    }
     if (timeChanged) payload.timeBonusDecision = m.timeBonusDecision;
   } else {
     if (!m.pointsDelta || m.pointsDelta === 0 || m.pointsDelta % 5 !== 0) {
@@ -1475,7 +1493,8 @@ async function loadActiveTabData(options?: { silent?: boolean } | Event) {
         const qs = new URLSearchParams();
         if (searchQuery.value.trim()) qs.set('search', searchQuery.value.trim());
         const res = await apiClient<{
-          validationMode?: 'MODE_1_MANUAL' | 'MODE_2_AI';
+          validationMode?: 'MODE_1_MANUAL' | 'MODE_1_SHADOW_AI' | 'MODE_2_AI';
+          aiFallbackActive?: boolean;
           cards: DailyReviewCard[];
           policyTimeBonus?: { overtimeBonusPoints: number; holidayWorkBonusPoints: number };
           policyPointScale?: {
@@ -1485,7 +1504,12 @@ async function loadActiveTabData(options?: { silent?: boolean } | Event) {
           };
         }>(`/points/reviews/pending${qs.toString() ? `?${qs.toString()}` : ''}`);
         activeValidationMode.value =
-          res?.data?.validationMode === 'MODE_2_AI' ? 'MODE_2_AI' : 'MODE_1_MANUAL';
+          res?.data?.validationMode === 'MODE_2_AI'
+            ? 'MODE_2_AI'
+            : res?.data?.validationMode === 'MODE_1_SHADOW_AI'
+              ? 'MODE_1_SHADOW_AI'
+              : 'MODE_1_MANUAL';
+        aiFallbackActive.value = Boolean(res?.data?.aiFallbackActive);
         dailyCards.value = Array.isArray(res?.data?.cards) ? res.data.cards : [];
         if (
           !selectedDailyRecordId.value ||
@@ -2016,10 +2040,25 @@ onMounted(async () => {
         >
           <ShieldAlert :size="15" />
           <span v-if="activeValidationMode === 'MODE_2_AI'">
-            Mode aktif: <strong>Bantuan AI</strong> — tugas biasa yang sesuai saran AI sudah otomatis sah; daftar di bawah hanya menampilkan pengajuan yang memerlukan pengecekan atasan.
+            Mode aktif: <strong>Bantuan AI (Rekomendasi Layanan AI)</strong> — tugas biasa yang sesuai saran AI sudah otomatis sah; daftar di bawah menampilkan pengajuan yang memerlukan pengecekan atasan.
+          </span>
+          <span v-else-if="activeValidationMode === 'MODE_1_SHADOW_AI'">
+            Mode aktif: <strong>Pemeriksaan Manual Atasan (Uji Bayangan AI)</strong> — seluruh pengajuan bobot pekerjaan dan klaim lembur/tanggal merah tetap diperiksa penuh oleh atasan tanpa menampilkan saran AI agar penilaian tetap objektif.
           </span>
           <span v-else>
             Mode aktif: <strong>Pemeriksaan Manual Atasan</strong> — seluruh pengajuan bobot pekerjaan dan klaim lembur/tanggal merah tim masuk ke antrean ini untuk disetujui atau disesuaikan bobotnya.
+          </span>
+        </div>
+
+        <div
+          v-if="aiFallbackActive"
+          class="validation-mode-banner fallback-warning"
+          role="alert"
+          data-testid="review-ai-fallback-banner"
+        >
+          <AlertTriangle :size="15" />
+          <span>
+            <strong>Layanan AI sedang tidak tersedia sementara</strong> — seluruh tugas baru otomatis dialihkan ke pemeriksaan manual atasan sampai sambungan AI pulih kembali.
           </span>
         </div>
 
@@ -2205,6 +2244,13 @@ onMounted(async () => {
                         </span>
                         <span class="pill green">
                           Total Poin Diterima: +{{ item.totalEarnedPointsForTask }}
+                        </span>
+                        <span
+                          v-if="item.weightAutoApprovedByAi"
+                          class="pill green"
+                          data-testid="reviewed-ai-auto-badge"
+                        >
+                          Sah Otomatis (Sesuai AI)
                         </span>
                         <span v-if="item.outcome" class="pill neutral">
                           {{ OUTCOME_LABELS[item.outcome] || item.outcome }}
@@ -2732,6 +2778,23 @@ onMounted(async () => {
                         · Bonus Prioritas: <strong>+{{ item.estimatedPoints.priority }}</strong>
                       </template>
                     </div>
+                    <div
+                      v-if="item.aiRecommendedWeight"
+                      class="ai-comparison-strip"
+                      data-testid="ai-comparison-box"
+                    >
+                      <div class="ai-comp-head">
+                        <Sparkles :size="13" />
+                        <span>
+                          Pembanding AI:
+                          <strong>{{ WEIGHT_LABELS[item.aiRecommendedWeight] }}</strong>
+                          <template v-if="item.aiConfidence !== null && item.aiConfidence !== undefined">
+                            ({{ item.aiConfidence }}%)
+                          </template>
+                        </span>
+                      </div>
+                      <p v-if="item.aiReason" class="ai-comp-reason">{{ item.aiReason }}</p>
+                    </div>
                     <p
                       v-if="(item.blockerPointsAlreadyEarned || 0) > 0"
                       class="blocker-adjusted-note"
@@ -2765,13 +2828,16 @@ onMounted(async () => {
                       <span
                         class="pill"
                         :class="item.weightApprovalStatus === 'NOT_REQUIRED' ? 'neutral' : 'green'"
+                        :data-testid="`weight-settled-badge-${item.entityId}`"
                       >
                         {{
                           item.weightApprovalStatus === 'NOT_REQUIRED'
                             ? 'Tidak Perlu Persetujuan Bobot'
-                            : item.weightApprovalStatus === 'REVISED'
-                              ? 'Bobot Direvisi'
-                              : 'Bobot Disetujui'
+                            : item.weightAutoApprovedByAi
+                              ? 'Sah Otomatis (Sesuai AI)'
+                              : item.weightApprovalStatus === 'REVISED'
+                                ? 'Bobot Direvisi'
+                                : 'Bobot Disetujui'
                         }}
                       </span>
                       <span v-if="item.weightReviewNote" class="settled-note">
@@ -3559,6 +3625,15 @@ onMounted(async () => {
                 </span>
               </div>
             </div>
+
+            <label
+              v-if="postReviewAdjustModal.item && postReviewAdjustModal.revisedWeight !== postReviewAdjustModal.item.currentWeight"
+              class="checkbox-row"
+              data-testid="post-adjust-save-example"
+            >
+              <input v-model="postReviewAdjustModal.saveAsDivisionExample" type="checkbox" />
+              <span>Simpan tugas ini ke Daftar Contoh Acuan Divisi {{ postReviewAdjustModal.employeeDivisionLabel }}</span>
+            </label>
           </template>
 
           <template v-else>
@@ -5661,6 +5736,37 @@ onMounted(async () => {
   color: var(--color-text-secondary, #5C6E68);
 }
 
+.validation-mode-banner.fallback-warning {
+  margin-top: 8px;
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.ai-comparison-strip {
+  margin: 8px 0 10px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  font-size: 12.5px;
+  color: #065f46;
+}
+
+.ai-comp-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 3px;
+}
+
+.ai-comp-reason {
+  margin: 0;
+  color: #1e293b;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 @media (max-width: 640px) {
   .overview-kpi-grid {
     grid-template-columns: 1fr;
@@ -5824,6 +5930,37 @@ onMounted(async () => {
   padding: 12px 18px;
   border-top: 1px solid var(--color-border-subtle, #DCE7E2);
   background: var(--color-surface-subtle, #EFF5F2);
+}
+
+.validation-mode-banner.fallback-warning {
+  margin-top: 8px;
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.ai-comparison-strip {
+  margin: 8px 0 10px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  font-size: 12.5px;
+  color: #065f46;
+}
+
+.ai-comp-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 3px;
+}
+
+.ai-comp-reason {
+  margin: 0;
+  color: #1e293b;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 @media (max-width: 640px) {

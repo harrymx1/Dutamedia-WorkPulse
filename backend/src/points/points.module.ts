@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { PolicyModule } from '../policy/policy.module';
 import { PrismaModule } from '../prisma/prisma.module';
+import { AiModule } from '../ai/ai.module';
 import { ClockService } from '../common/time/clock.service';
 import { OperatingHoursCalculator } from '../daily/services/operating-hours.calculator';
 import { WorkWeightExamplesController } from './controllers/work-weight-examples.controller';
@@ -17,7 +18,7 @@ import { TeamPointsRecapService } from './services/team-points-recap.service';
 import { TeamPointsRecapController } from './controllers/team-points-recap.controller';
 
 @Module({
-  imports: [PrismaModule, AuthModule, PolicyModule],
+  imports: [PrismaModule, AuthModule, PolicyModule, AiModule],
   controllers: [
     WorkWeightExamplesController,
     PointReviewsController,

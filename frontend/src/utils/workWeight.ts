@@ -4,6 +4,8 @@ export type TaskPriorityKey = 'NORMAL' | 'HIGH';
 export interface PointSystemSummary {
   validationMode?: string;
   isTrialPeriod?: boolean;
+  aiSuggestEnabled?: boolean;
+  aiConfidenceThreshold?: number;
   basePoints: Record<WorkWeightKey, number>;
   priorityBonusLowMedium: number;
   priorityBonusHighVeryHigh: number;

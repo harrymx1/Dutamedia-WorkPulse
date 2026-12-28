@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import {
   CanonicalFunction,
   CanonicalRole,
@@ -23,6 +23,7 @@ import {
 } from '../../daily/services/work-evidence.service';
 import { formatCanonicalDivisionLabel } from '../../policy/policy.constants';
 import { PointLedgerEngineService } from './point-ledger-engine.service';
+import { AiWeightRecommendationService } from '../../ai/services/ai-weight-recommendation.service';
 import {
   DirectorAlertDecisionDto,
   ResolveIntegrityAlertDto,
@@ -49,6 +50,27 @@ function getWorkWeightLabel(w?: WorkWeight | string | null): string {
   }
 }
 
+function translateAiTriggerToLabel(trigger: string): string {
+  switch (trigger) {
+    case 'VERY_HIGH_REQUIRED':
+      return 'Bobot Very High wajib diperiksa atasan';
+    case 'EXCEEDED_SELF_HIGH_QUOTA':
+      return 'Melebihi batas harian Prioritas Tinggi pilihan sendiri';
+    case 'LOW_TASK_SPLITTING':
+      return 'Indikasi pemecahan tugas Low mandiri pada hari yang sama';
+    case 'ABNORMAL_HEAVY_RATIO':
+      return 'Pola pengajuan bobot tinggi melebihi batas wajar';
+    case 'AI_FALLBACK':
+      return 'Layanan AI sedang tidak tersedia — dialihkan ke pemeriksaan atasan';
+    case 'AI_WEIGHT_MISMATCH':
+      return 'Bobot pilihan karyawan berbeda dari saran pembanding AI';
+    case 'AI_LOW_CONFIDENCE':
+      return 'Keyakinan saran AI di bawah ambang batas otomatis';
+    default:
+      return 'Perlu pemeriksaan bobot atasan';
+  }
+}
+
 export interface ReviewerScopeContext {
   actorUserId: string;
   role: CanonicalRole | null;
@@ -72,6 +94,7 @@ export class PointReviewsService {
     private readonly prisma: PrismaService,
     private readonly clockService: ClockService,
     private readonly pointLedgerEngine: PointLedgerEngineService,
+    @Optional() private readonly aiWeightService?: AiWeightRecommendationService,
   ) {}
 
   /**
@@ -428,8 +451,25 @@ export class PointReviewsService {
     const scope = await this.resolveEligibleDailySubjectUserIds(ctx);
     const rawList = await this.findPendingDailyRecordsRaw(ctx, scope);
     const activePointCfg = await this.pointLedgerEngine.resolvePointPolicy(this.clockService.now());
-    const validationMode =
-      activePointCfg?.validationMode === 'MODE_2_AI' ? 'MODE_2_AI' : 'MODE_1_MANUAL';
+    const validationMode: 'MODE_1_MANUAL' | 'MODE_1_SHADOW_AI' | 'MODE_2_AI' =
+      activePointCfg?.validationMode === 'MODE_2_AI'
+        ? 'MODE_2_AI'
+        : activePointCfg?.validationMode === 'MODE_1_SHADOW_AI'
+          ? 'MODE_1_SHADOW_AI'
+          : 'MODE_1_MANUAL';
+    const isShadowMode = validationMode === 'MODE_1_SHADOW_AI';
+    const aiRuntime = this.aiWeightService
+      ? await this.aiWeightService.getRuntimeStatusSummary().catch(() => null)
+      : null;
+    const aiFallbackActive =
+      validationMode === 'MODE_2_AI' &&
+      Boolean(
+        aiRuntime &&
+          (!aiRuntime.configured ||
+            !aiRuntime.isEnabled ||
+            aiRuntime.isCircuitOpen ||
+            aiRuntime.needsRekey),
+      );
     const policyTimeBonus = {
       overtimeBonusPoints: Number(activePointCfg?.overtimeBonusPoints ?? 5),
       holidayWorkBonusPoints: Number(activePointCfg?.holidayWorkBonusPoints ?? 5),
@@ -448,10 +488,13 @@ export class PointReviewsService {
     if (rawList.length === 0) {
       return {
         validationMode,
+        aiFallbackActive,
+        aiRuntime,
         cards: [],
         totalCards: 0,
         totalPendingItems: 0,
         policyTimeBonus,
+        policyPointScale,
       };
     }
 
@@ -820,35 +863,57 @@ export class PointReviewsService {
             ]
           : [];
 
+        const rawAiTriggers: string[] = Array.isArray(item.aiReviewTriggers)
+          ? item.aiReviewTriggers.map((t: any) => String(t))
+          : [];
+        // Keputusan #2: Di Mode 1 Shadow AI, seluruh data AI disembunyikan dari atasan agar evaluasi 100% objektif.
+        const visibleAiTriggers = isShadowMode ? [] : rawAiTriggers;
+        const visibleAiRecommendedWeight = isShadowMode ? null : item.aiRecommendedWeight || null;
+        const visibleAiConfidence =
+          isShadowMode || item.aiConfidence === undefined ? null : item.aiConfidence;
+        const visibleAiReason = isShadowMode ? null : item.aiReason || null;
+        const visibleWeightAutoApprovedByAi = isShadowMode
+          ? false
+          : Boolean(item.weightAutoApprovedByAi);
+
         const reviewReasons: string[] = [];
+        const addReasonUnique = (reason: string) => {
+          if (reason && !reviewReasons.includes(reason)) reviewReasons.push(reason);
+        };
         const effectiveWeight = item.approvedWeight || item.weight || WorkWeight.MEDIUM;
         if (item.weightApprovalStatus === PointApprovalStatus.PENDING) {
-          let hasSpecialWeightReason = false;
-          if (effectiveWeight === WorkWeight.VERY_HIGH) {
-            reviewReasons.push('Bobot Very High wajib diperiksa atasan');
-            hasSpecialWeightReason = true;
-          }
-          if (exceededSelfHighQuota) {
-            reviewReasons.push('Melebihi batas harian Prioritas Tinggi pilihan sendiri');
-            hasSpecialWeightReason = true;
-          }
-          if (!hasSpecialWeightReason) {
-            reviewReasons.push('Kesesuaian bobot harian (Mode Manual Atasan)');
+          if (validationMode === 'MODE_2_AI' && visibleAiTriggers.length > 0) {
+            for (const trig of visibleAiTriggers) {
+              addReasonUnique(translateAiTriggerToLabel(trig));
+            }
+          } else {
+            let hasSpecialWeightReason = false;
+            if (effectiveWeight === WorkWeight.VERY_HIGH) {
+              addReasonUnique('Bobot Very High wajib diperiksa atasan');
+              hasSpecialWeightReason = true;
+            }
+            if (exceededSelfHighQuota) {
+              addReasonUnique('Melebihi batas harian Prioritas Tinggi pilihan sendiri');
+              hasSpecialWeightReason = true;
+            }
+            if (!hasSpecialWeightReason) {
+              addReasonUnique('Kesesuaian bobot harian (Mode Manual Atasan)');
+            }
           }
         }
         if (item.overtimeApprovalStatus === PointApprovalStatus.PENDING) {
-          reviewReasons.push(`Klaim Lembur (+${policyTimeBonus.overtimeBonusPoints} poin)`);
+          addReasonUnique(`Klaim Lembur (+${policyTimeBonus.overtimeBonusPoints} poin)`);
         }
         if (item.holidayApprovalStatus === PointApprovalStatus.PENDING) {
-          reviewReasons.push(
+          addReasonUnique(
             `Klaim Kerja Tanggal Merah (+${policyTimeBonus.holidayWorkBonusPoints} poin)`,
           );
         }
         if (hasRecurringOvertimeWarning) {
-          reviewReasons.push('Klaim lembur/tanggal merah berulang pada tugas berlanjut');
+          addReasonUnique('Klaim lembur/tanggal merah berulang pada tugas berlanjut');
         }
         if (reviewReasons.length === 0) {
-          reviewReasons.push('Pemeriksaan pengajuan harian');
+          addReasonUnique('Pemeriksaan pengajuan harian');
         }
 
         return {
@@ -869,6 +934,11 @@ export class PointReviewsService {
           weight: item.weight || WorkWeight.MEDIUM,
           approvedWeight: item.approvedWeight || null,
           weightApprovalStatus: item.weightApprovalStatus,
+          weightAutoApprovedByAi: visibleWeightAutoApprovedByAi,
+          aiRecommendedWeight: visibleAiRecommendedWeight,
+          aiConfidence: visibleAiConfidence,
+          aiReason: visibleAiReason,
+          aiReviewTriggers: visibleAiTriggers,
           weightReviewNote: item.weightReviewNote || null,
           priorityLevel: item.priorityLevel || TaskPriorityLevel.NORMAL,
           isOvertimeClaim: Boolean(item.isOvertimeClaim),
@@ -1136,10 +1206,13 @@ export class PointReviewsService {
 
     return {
       validationMode,
+      aiFallbackActive,
+      aiRuntime,
       cards,
       totalCards: cards.length,
       totalPendingItems: cards.reduce((acc, c) => acc + c.totalPendingItems, 0),
       policyTimeBonus,
+      policyPointScale,
     };
   }
 
@@ -1157,6 +1230,7 @@ export class PointReviewsService {
     const todayStr = this.clockService.todayString('Asia/Jakarta');
     const periodMonth = (filters?.periodMonth || todayStr.slice(0, 7)).trim();
     const activePointCfg = await this.pointLedgerEngine.resolvePointPolicy(this.clockService.now());
+    const isShadowModeReviewed = activePointCfg?.validationMode === 'MODE_1_SHADOW_AI';
     const policyTimeBonus = {
       overtimeBonusPoints: Number(activePointCfg?.overtimeBonusPoints ?? 5),
       holidayWorkBonusPoints: Number(activePointCfg?.holidayWorkBonusPoints ?? 5),
@@ -1339,6 +1413,13 @@ export class PointReviewsService {
           weight: item.weight || WorkWeight.MEDIUM,
           approvedWeight: item.approvedWeight || null,
           weightApprovalStatus: item.weightApprovalStatus,
+          weightAutoApprovedByAi: isShadowModeReviewed
+            ? false
+            : Boolean(item.weightAutoApprovedByAi),
+          aiRecommendedWeight: isShadowModeReviewed ? null : item.aiRecommendedWeight || null,
+          aiConfidence:
+            isShadowModeReviewed || item.aiConfidence === undefined ? null : item.aiConfidence,
+          aiReason: isShadowModeReviewed ? null : item.aiReason || null,
           weightReviewNote: item.weightReviewNote || null,
           priorityLevel: item.priorityLevel || TaskPriorityLevel.NORMAL,
           hasTimeBonusClaim,
@@ -1524,6 +1605,21 @@ export class PointReviewsService {
     const employeeDivision = (snap.function || CanonicalFunction.Engineering) as CanonicalFunction;
     let savedExampleId: string | null = null;
 
+    // Fase 4: Rekam keputusan final bobot oleh atasan untuk statistik akurasi AI (Mode 2 & Shadow Mode)
+    if (dto.weightDecision && this.aiWeightService) {
+      const finalWeightForAi = (settled?.finalWeight ||
+        dto.revisedWeight ||
+        task.weight ||
+        WorkWeight.MEDIUM) as WorkWeight;
+      await this.aiWeightService
+        .recordManagerFinalDecision({
+          entityType,
+          entityId,
+          managerFinalWeight: finalWeightForAi,
+        })
+        .catch(() => undefined);
+    }
+
     // Opsional: Simpan hasil revisi bobot ke daftar Contoh Bobot Pekerjaan Divisi (R-08 / Fase 3.4)
     if (
       dto.weightDecision === 'REVISE' &&
@@ -1686,7 +1782,16 @@ export class PointReviewsService {
         ...(needWeight ? { weightDecision: 'APPROVE' as const } : {}),
         ...(needTime ? { timeBonusDecision: 'APPROVE' as const } : {}),
       });
-      if (needWeight) approvedWeightCount += 1;
+      if (needWeight) {
+        approvedWeightCount += 1;
+        await this.aiWeightService
+          ?.recordManagerFinalDecision({
+            entityType: 'commitments',
+            entityId: c.id,
+            managerFinalWeight: (c.approvedWeight || c.weight || WorkWeight.MEDIUM) as WorkWeight,
+          })
+          .catch(() => undefined);
+      }
       if (needTime) approvedTimeClaimCount += 1;
     }
 
@@ -1704,7 +1809,16 @@ export class PointReviewsService {
         ...(needWeight ? { weightDecision: 'APPROVE' as const } : {}),
         ...(needTime ? { timeBonusDecision: 'APPROVE' as const } : {}),
       });
-      if (needWeight) approvedWeightCount += 1;
+      if (needWeight) {
+        approvedWeightCount += 1;
+        await this.aiWeightService
+          ?.recordManagerFinalDecision({
+            entityType: 'additional_works',
+            entityId: aw.id,
+            managerFinalWeight: (aw.approvedWeight || aw.weight || WorkWeight.MEDIUM) as WorkWeight,
+          })
+          .catch(() => undefined);
+      }
       if (needTime) approvedTimeClaimCount += 1;
     }
 
@@ -1719,7 +1833,16 @@ export class PointReviewsService {
         ...(needWeight ? { weightDecision: 'APPROVE' as const } : {}),
         ...(needTime ? { timeBonusDecision: 'APPROVE' as const } : {}),
       });
-      if (needWeight) approvedWeightCount += 1;
+      if (needWeight) {
+        approvedWeightCount += 1;
+        await this.aiWeightService
+          ?.recordManagerFinalDecision({
+            entityType: 'overtime_reports',
+            entityId: ot.id,
+            managerFinalWeight: (ot.approvedWeight || ot.weight || WorkWeight.MEDIUM) as WorkWeight,
+          })
+          .catch(() => undefined);
+      }
       if (needTime) approvedTimeClaimCount += 1;
     }
 

@@ -1,5 +1,6 @@
 import { Injectable, Optional } from '@nestjs/common';
 import {
+  AiEvaluationStatus,
   AdditionalWorkReason,
   BlockerPauseCategory,
   BlockerSeverity,
@@ -39,6 +40,10 @@ import {
 import { OperatingHoursCalculator } from '../../daily/services/operating-hours.calculator';
 import { resolveDefaultPointTargetTier } from '../../organization/utils/point-target-tier.util';
 import { PointTargetCalculatorService } from './point-target-calculator.service';
+import {
+  AiWeightRecommendationService,
+  EvaluateTaskWeightResult,
+} from '../../ai/services/ai-weight-recommendation.service';
 
 const MISSED_MORNING_REASONS = new Set<string>([
   AdditionalWorkReason.MISSED_IN_PLANNING,
@@ -110,6 +115,7 @@ export class PointLedgerEngineService {
     private readonly policyService: PolicyService,
     private readonly targetCalculator: PointTargetCalculatorService,
     @Optional() private readonly operatingHoursCalculator?: OperatingHoursCalculator,
+    @Optional() private readonly aiWeightService?: AiWeightRecommendationService,
   ) {}
 
   private getOperatingCalc(): OperatingHoursCalculator {
@@ -1065,12 +1071,75 @@ export class PointLedgerEngineService {
   }
 
   /**
+   * K-03A: Memeriksa apakah rantai tugas Carry-Over pada `chainRootId` yang sama
+   * sudah memiliki bobot yang disahkan (oleh atasan maupun sah otomatis AI) di hari sebelumnya.
+   * Bila sudah ada, hari lanjutan tidak perlu memanggil AI ulang.
+   */
+  private async findPriorSettledWeightOnChain(
+    userId: string,
+    chainRootId: string | null | undefined,
+    excludeId: string,
+    currentWorkDateStr: string,
+    txOrPrisma: any = this.prisma,
+  ): Promise<{ weight: WorkWeight; entityId: string } | null> {
+    if (!chainRootId) return null;
+    const settledStatuses = [PointApprovalStatus.APPROVED, PointApprovalStatus.REVISED];
+
+    if (txOrPrisma?.commitment?.findFirst) {
+      const priorC = await txOrPrisma.commitment.findFirst({
+        where: {
+          chainRootId,
+          id: { not: excludeId },
+          weightApprovalStatus: { in: settledStatuses },
+          dailyRecord: {
+            userId,
+            workDate: { lt: new Date(currentWorkDateStr) },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, weight: true, approvedWeight: true },
+      });
+      if (priorC) {
+        return {
+          weight: (priorC.approvedWeight || priorC.weight || WorkWeight.MEDIUM) as WorkWeight,
+          entityId: priorC.id,
+        };
+      }
+    }
+
+    if (txOrPrisma?.additionalWork?.findFirst) {
+      const priorAw = await txOrPrisma.additionalWork.findFirst({
+        where: {
+          chainRootId,
+          id: { not: excludeId },
+          weightApprovalStatus: { in: settledStatuses },
+          dailyRecord: {
+            userId,
+            workDate: { lt: new Date(currentWorkDateStr) },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, weight: true, approvedWeight: true },
+      });
+      if (priorAw) {
+        return {
+          weight: (priorAw.approvedWeight || priorAw.weight || WorkWeight.MEDIUM) as WorkWeight,
+          entityId: priorAw.id,
+        };
+      }
+    }
+
+    return null;
+  }
+
+  /**
    * Titik masuk utama saat karyawan mengirim Evaluasi Sore (EOD Outcome):
    * 1. Mencatat Bonus Disiplin Harian (+2) bila tepat waktu (termasuk pengecualian lembur/insiden kritis).
-   * 2. Mencatat entri provisional `PENDING_MANAGER_REVIEW` untuk tugas Selesai/Sebagian (Mode 1).
-   * 3. Menghitung Pengurangan #2 (Carry-Over berulang tanpa Blocker aktif).
-   * 4. Mendeteksi peringatan integritas otomatis (HIDDEN_RISK, LOW_TASK_SPLITTING, CANCELLED_AFTER_PARTIAL_3X, ABNORMAL_HEAVY_RATIO).
-   * 5. Mengirim tepat 1 notifikasi gabungan ke atasan peninjau (K-01).
+   * 2. Deteksi pola anomali bobot (LOW_TASK_SPLITTING, ABNORMAL_HEAVY_RATIO) sebelum keputusan approval.
+   * 3. Evaluasi AI (Mode 2 AI atau Mode 1 Shadow AI) secara paralel di luar transaksi DB.
+   * 4. Mencatat entri `PENDING_MANAGER_REVIEW` atau sah otomatis `APPROVED` (khusus Mode 2 AI bila 0 pemicu).
+   * 5. Menghitung Pengurangan #2 (Carry-Over berulang tanpa Blocker aktif) & peringatan HIDDEN_RISK / pembatalan.
+   * 6. Mengirim tepat 1 notifikasi gabungan ke atasan peninjau (K-01) HANYA bila masih ada item pending.
    */
   async processEodSubmissionPoints(dailyRecordId: string) {
     if (!(this.prisma as any).dailyAccountabilityRecord?.findUnique) return null;
@@ -1107,6 +1176,13 @@ export class PointLedgerEngineService {
     const awMeta = snap.additionalWorkMeta || {};
     const commitments: any[] = record.commitments || [];
     const additionalWorks: any[] = record.additionalWorks || [];
+    const employeeDivision = (snap.function || CanonicalFunction.Engineering) as CanonicalFunction;
+    const employeeRoleTitle: string | null = snap.jobTitle || null;
+    const validationMode = pointCfg.validationMode || 'MODE_1_MANUAL';
+    const isMode2Ai = validationMode === 'MODE_2_AI';
+    const isShadowAi = validationMode === 'MODE_1_SHADOW_AI';
+    const shouldRunAi = (isMode2Ai || isShadowAi) && Boolean(this.aiWeightService);
+    const now = this.clockService.now();
 
     // 1. Sumber C — Disiplin Harian (+2) khusus hari kerja biasa dengan minimal 1 tugas aktif (dengan pengecualian lembur / Perbaikan Error Kritis)
     const holidayRow = (this.prisma as any).companyHoliday?.findFirst
@@ -1146,9 +1222,183 @@ export class PointLedgerEngineService {
       disciplineAwarded = true;
     }
 
-    // 2. Sumber A — Buat entri PENDING_MANAGER_REVIEW untuk tugas Selesai/Sebagian (Mode 1)
+    // 1B. Deteksi LOW_TASK_SPLITTING & ABNORMAL_HEAVY_RATIO LEBIH AWAL agar hasilnya dapat menjadi pemicu Mode 2 AI
+    const patternAlerts = await this.detectDailyWeightPatternAlerts(
+      record,
+      commitments,
+      additionalWorks,
+      workDateStr,
+      pointCfg,
+    );
+
+    // 1C. Evaluasi AI paralel di luar transaksi DB (Mode 2 AI & Mode 1 Shadow AI) pada taskText final di DB
+    const priorSettledWeightByTaskId = new Map<string, { weight: WorkWeight; entityId: string }>();
+    const aiEvalByTaskId = new Map<string, EvaluateTaskWeightResult>();
+
+    if (shouldRunAi && this.aiWeightService) {
+      const evalJobs: Array<{
+        entityType: 'commitments' | 'additional_works';
+        entityId: string;
+        taskText: string;
+        projectCode: string | null;
+        employeeWeight: WorkWeight;
+        chainRootId: string;
+        isCarryOver: boolean;
+      }> = [];
+
+      for (const c of commitments) {
+        if (
+          c.outcome === CommitmentOutcome.COMPLETED ||
+          c.outcome === CommitmentOutcome.PARTIALLY_COMPLETED
+        ) {
+          evalJobs.push({
+            entityType: 'commitments',
+            entityId: c.id,
+            taskText: String(c.taskText || ''),
+            projectCode: cmtMeta[String(c.sequenceNo)]?.projectCode || null,
+            employeeWeight: (c.approvedWeight || c.weight || WorkWeight.MEDIUM) as WorkWeight,
+            chainRootId: c.chainRootId || c.id,
+            isCarryOver: Boolean(c.isCarryOver || Number(c.carryOverDaysCount || 0) > 0),
+          });
+        }
+      }
+
+      for (const aw of additionalWorks) {
+        if (
+          aw.outcome === CommitmentOutcome.COMPLETED ||
+          aw.outcome === CommitmentOutcome.PARTIALLY_COMPLETED
+        ) {
+          evalJobs.push({
+            entityType: 'additional_works',
+            entityId: aw.id,
+            taskText: String(aw.taskText || ''),
+            projectCode: awMeta[String(aw.id)]?.projectCode || null,
+            employeeWeight: (aw.approvedWeight || aw.weight || WorkWeight.MEDIUM) as WorkWeight,
+            chainRootId: aw.chainRootId || aw.id,
+            isCarryOver: Boolean(aw.chainRootId && aw.chainRootId !== aw.id),
+          });
+        }
+      }
+
+      // Cek bobot Carry-Over yang sudah disahkan sebelumnya (K-03A) — lewati panggilan AI bila sudah dikunci
+      const jobsNeedingAi: typeof evalJobs = [];
+      for (const job of evalJobs) {
+        if (job.isCarryOver) {
+          const settled = await this.findPriorSettledWeightOnChain(
+            record.userId,
+            job.chainRootId,
+            job.entityId,
+            workDateStr,
+            this.prisma,
+          );
+          if (settled) {
+            priorSettledWeightByTaskId.set(job.entityId, settled);
+            continue;
+          }
+        }
+        jobsNeedingAi.push(job);
+      }
+
+      if (jobsNeedingAi.length > 0) {
+        const results = await Promise.allSettled(
+          jobsNeedingAi.map((job) =>
+            this.aiWeightService!.evaluateTaskWeight({
+              userId: record.userId,
+              workDateStr,
+              division: employeeDivision,
+              jobTitle: employeeRoleTitle,
+              taskText: job.taskText,
+              projectCode: job.projectCode,
+              sourceStage: isShadowAi ? 'EOD_SHADOW_EVALUATION' : 'EOD_FINAL_EVALUATION',
+              entityType: job.entityType,
+              entityId: job.entityId,
+              employeeChosenWeight: job.employeeWeight,
+              enforceUserQuota: false,
+            }),
+          ),
+        );
+        results.forEach((res, idx) => {
+          const job = jobsNeedingAi[idx];
+          if (res.status === 'fulfilled' && res.value) {
+            aiEvalByTaskId.set(job.entityId, res.value);
+          } else {
+            aiEvalByTaskId.set(job.entityId, {
+              ok: false,
+              status: AiEvaluationStatus.FALLBACK_PROVIDER_ERROR,
+              message: 'Layanan AI sedang tidak tersedia.',
+              fromCache: false,
+              latencyMs: 0,
+            });
+          }
+        });
+      }
+    }
+
+    const evaluateMode2Triggers = (params: {
+      taskId: string;
+      finalWeight: WorkWeight;
+      exceededSelfHighQuota: boolean;
+    }): {
+      autoApproveWeight: boolean;
+      triggers: string[];
+      aiResult: EvaluateTaskWeightResult | null;
+      priorSettled: { weight: WorkWeight; entityId: string } | null;
+    } => {
+      const aiResult = aiEvalByTaskId.get(params.taskId) || null;
+      const priorSettled = priorSettledWeightByTaskId.get(params.taskId) || null;
+
+      if (!isMode2Ai) {
+        return { autoApproveWeight: false, triggers: [], aiResult, priorSettled };
+      }
+
+      const triggers: string[] = [];
+      if (
+        params.finalWeight === WorkWeight.VERY_HIGH &&
+        pointCfg.aiRequireReviewOnVeryHigh !== false
+      ) {
+        triggers.push('VERY_HIGH_REQUIRED');
+      }
+      if (params.exceededSelfHighQuota) {
+        triggers.push('EXCEEDED_SELF_HIGH_QUOTA');
+      }
+      if (patternAlerts.lowSplittingTaskIds.has(params.taskId)) {
+        triggers.push('LOW_TASK_SPLITTING');
+      }
+      if (
+        patternAlerts.heavyRatioTriggered &&
+        (params.finalWeight === WorkWeight.HIGH || params.finalWeight === WorkWeight.VERY_HIGH)
+      ) {
+        triggers.push('ABNORMAL_HEAVY_RATIO');
+      }
+
+      if (priorSettled) {
+        if (params.finalWeight !== priorSettled.weight) {
+          triggers.push('AI_WEIGHT_MISMATCH');
+        }
+      } else if (!aiResult || !aiResult.ok || !aiResult.recommendedWeight) {
+        triggers.push('AI_FALLBACK');
+      } else {
+        if (aiResult.recommendedWeight !== params.finalWeight) {
+          triggers.push('AI_WEIGHT_MISMATCH');
+        }
+        const threshold = Number(pointCfg.aiConfidenceThreshold ?? 80);
+        if (Number(aiResult.confidence ?? 0) < threshold) {
+          triggers.push('AI_LOW_CONFIDENCE');
+        }
+      }
+
+      return {
+        autoApproveWeight: triggers.length === 0,
+        triggers,
+        aiResult,
+        priorSettled,
+      };
+    };
+
+    // 2. Sumber A — Buat entri PENDING_MANAGER_REVIEW atau APPROVED (Mode 2 AI) untuk tugas Selesai/Sebagian
     let pendingTaskCount = 0;
     let pendingTimeClaimCount = 0;
+    let autoApprovedTaskCount = 0;
     let carryOverPenaltiesRecorded = 0;
     const hasDisplacingUrgentAwToday = this.hasQualifyingDisplacingAdditionalWork(additionalWorks);
 
@@ -1202,7 +1452,46 @@ export class PointLedgerEngineService {
           pointCfg,
         });
 
-        pendingTaskCount += 1;
+        const cSlotMeta = cmtMeta[String(c.sequenceNo)] || {};
+        const mode2Eval = evaluateMode2Triggers({
+          taskId: c.id,
+          finalWeight,
+          exceededSelfHighQuota: Boolean(cSlotMeta.exceededSelfHighQuota),
+        });
+
+        if (shouldRunAi && (this.prisma as any).commitment?.update) {
+          const okAi = mode2Eval.aiResult?.ok ? mode2Eval.aiResult : null;
+          await (this.prisma as any).commitment.update({
+            where: { id: c.id },
+            data: {
+              aiRecommendedWeight:
+                okAi?.recommendedWeight ?? mode2Eval.priorSettled?.weight ?? null,
+              aiConfidence: okAi?.confidence ?? null,
+              aiReason: okAi?.reason ?? null,
+              aiReviewTriggers: isMode2Ai ? mode2Eval.triggers : [],
+              ...(mode2Eval.autoApproveWeight
+                ? {
+                    approvedWeight: finalWeight,
+                    weightApprovalStatus: PointApprovalStatus.APPROVED,
+                    weightAutoApprovedByAi: true,
+                    weightReviewedAt: now,
+                  }
+                : {
+                    weightAutoApprovedByAi: false,
+                  }),
+            },
+          });
+        }
+
+        const weightLedgerStatus = mode2Eval.autoApproveWeight
+          ? PointLedgerStatus.APPROVED
+          : PointLedgerStatus.PENDING_MANAGER_REVIEW;
+
+        if (mode2Eval.autoApproveWeight) {
+          autoApprovedTaskCount += 1;
+        } else {
+          pendingTaskCount += 1;
+        }
 
         if (calc.basePointsDelta !== 0) {
           await this.recordLedgerEntryIdempotent(this.prisma, {
@@ -1214,11 +1503,14 @@ export class PointLedgerEngineService {
             chainRootId,
             idempotencyKey: `task-base:commitments:${c.id}`,
             pointsDelta: calc.basePointsDelta,
-            status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
+            status: weightLedgerStatus,
+            approvedAt: mode2Eval.autoApproveWeight ? now : null,
             projectCode,
             reasonCategory:
               c.outcome === CommitmentOutcome.COMPLETED ? 'OUTPUT_COMPLETED' : 'OUTPUT_PARTIAL',
-            reasonNote: `Hasil komitmen #${c.sequenceNo} (${getWorkWeightLabel(finalWeight)} — ${c.outcome === CommitmentOutcome.COMPLETED ? 'Selesai' : 'Sebagian'}).`,
+            reasonNote: mode2Eval.autoApproveWeight
+              ? `Hasil komitmen #${c.sequenceNo} (${getWorkWeightLabel(finalWeight)} — ${c.outcome === CommitmentOutcome.COMPLETED ? 'Selesai' : 'Sebagian'} · Sah Otomatis sesuai acuan AI).`
+              : `Hasil komitmen #${c.sequenceNo} (${getWorkWeightLabel(finalWeight)} — ${c.outcome === CommitmentOutcome.COMPLETED ? 'Selesai' : 'Sebagian'}).`,
           });
         }
 
@@ -1232,10 +1524,13 @@ export class PointLedgerEngineService {
             chainRootId,
             idempotencyKey: `task-priority:commitments:${c.id}`,
             pointsDelta: calc.priorityBonusPoints,
-            status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
+            status: weightLedgerStatus,
+            approvedAt: mode2Eval.autoApproveWeight ? now : null,
             projectCode,
             reasonCategory: 'PRIORITY_HIGH_COMPLETED',
-            reasonNote: `Bonus Prioritas Tinggi komitmen #${c.sequenceNo} (${getWorkWeightLabel(finalWeight)}).`,
+            reasonNote: mode2Eval.autoApproveWeight
+              ? `Bonus Prioritas Tinggi komitmen #${c.sequenceNo} (${getWorkWeightLabel(finalWeight)} · Sah Otomatis sesuai acuan AI).`
+              : `Bonus Prioritas Tinggi komitmen #${c.sequenceNo} (${getWorkWeightLabel(finalWeight)}).`,
           });
         }
 
@@ -1370,7 +1665,46 @@ export class PointLedgerEngineService {
           pointCfg,
         });
 
-        pendingTaskCount += 1;
+        const awSlotMeta = awMeta[String(aw.id)] || {};
+        const mode2Eval = evaluateMode2Triggers({
+          taskId: aw.id,
+          finalWeight,
+          exceededSelfHighQuota: Boolean(awSlotMeta.exceededSelfHighQuota),
+        });
+
+        if (shouldRunAi && (this.prisma as any).additionalWork?.update) {
+          const okAi = mode2Eval.aiResult?.ok ? mode2Eval.aiResult : null;
+          await (this.prisma as any).additionalWork.update({
+            where: { id: aw.id },
+            data: {
+              aiRecommendedWeight:
+                okAi?.recommendedWeight ?? mode2Eval.priorSettled?.weight ?? null,
+              aiConfidence: okAi?.confidence ?? null,
+              aiReason: okAi?.reason ?? null,
+              aiReviewTriggers: isMode2Ai ? mode2Eval.triggers : [],
+              ...(mode2Eval.autoApproveWeight
+                ? {
+                    approvedWeight: finalWeight,
+                    weightApprovalStatus: PointApprovalStatus.APPROVED,
+                    weightAutoApprovedByAi: true,
+                    weightReviewedAt: now,
+                  }
+                : {
+                    weightAutoApprovedByAi: false,
+                  }),
+            },
+          });
+        }
+
+        const weightLedgerStatus = mode2Eval.autoApproveWeight
+          ? PointLedgerStatus.APPROVED
+          : PointLedgerStatus.PENDING_MANAGER_REVIEW;
+
+        if (mode2Eval.autoApproveWeight) {
+          autoApprovedTaskCount += 1;
+        } else {
+          pendingTaskCount += 1;
+        }
 
         if (calc.basePointsDelta !== 0) {
           await this.recordLedgerEntryIdempotent(this.prisma, {
@@ -1382,11 +1716,14 @@ export class PointLedgerEngineService {
             chainRootId,
             idempotencyKey: `task-base:additional_works:${aw.id}`,
             pointsDelta: calc.basePointsDelta,
-            status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
+            status: weightLedgerStatus,
+            approvedAt: mode2Eval.autoApproveWeight ? now : null,
             projectCode,
             reasonCategory:
               aw.outcome === CommitmentOutcome.COMPLETED ? 'OUTPUT_COMPLETED' : 'OUTPUT_PARTIAL',
-            reasonNote: `Hasil pekerjaan tambahan (${getWorkWeightLabel(finalWeight)} — ${aw.outcome === CommitmentOutcome.COMPLETED ? 'Selesai' : 'Sebagian'}).`,
+            reasonNote: mode2Eval.autoApproveWeight
+              ? `Hasil pekerjaan tambahan (${getWorkWeightLabel(finalWeight)} — ${aw.outcome === CommitmentOutcome.COMPLETED ? 'Selesai' : 'Sebagian'} · Sah Otomatis sesuai acuan AI).`
+              : `Hasil pekerjaan tambahan (${getWorkWeightLabel(finalWeight)} — ${aw.outcome === CommitmentOutcome.COMPLETED ? 'Selesai' : 'Sebagian'}).`,
           });
         }
 
@@ -1400,10 +1737,13 @@ export class PointLedgerEngineService {
             chainRootId,
             idempotencyKey: `task-priority:additional_works:${aw.id}`,
             pointsDelta: calc.priorityBonusPoints,
-            status: PointLedgerStatus.PENDING_MANAGER_REVIEW,
+            status: weightLedgerStatus,
+            approvedAt: mode2Eval.autoApproveWeight ? now : null,
             projectCode,
             reasonCategory: 'PRIORITY_HIGH_COMPLETED',
-            reasonNote: `Bonus Prioritas Tinggi pekerjaan tambahan (${getWorkWeightLabel(finalWeight)}).`,
+            reasonNote: mode2Eval.autoApproveWeight
+              ? `Bonus Prioritas Tinggi pekerjaan tambahan (${getWorkWeightLabel(finalWeight)} · Sah Otomatis sesuai acuan AI).`
+              : `Bonus Prioritas Tinggi pekerjaan tambahan (${getWorkWeightLabel(finalWeight)}).`,
           });
         }
 
@@ -1456,10 +1796,7 @@ export class PointLedgerEngineService {
       }
     }
 
-    // 4C. Deteksi LOW_TASK_SPLITTING & ABNORMAL_HEAVY_RATIO
-    await this.detectDailyWeightPatternAlerts(record, commitments, additionalWorks, workDateStr, pointCfg);
-
-    // 5. K-01: Kirim tepat 1 notifikasi gabungan ke atasan peninjau bila ada item menunggu persetujuan
+    // 5. K-01: Kirim tepat 1 notifikasi gabungan ke atasan peninjau HANYA bila masih ada item menunggu persetujuan
     if (pendingTaskCount > 0 || pendingTimeClaimCount > 0) {
       await this.sendCombinedDailyPointReviewNotification({
         employeeUserId: record.userId,
@@ -1476,6 +1813,7 @@ export class PointLedgerEngineService {
       disciplineAwarded,
       pendingTaskCount,
       pendingTimeClaimCount,
+      autoApprovedTaskCount,
       carryOverPenaltiesRecorded,
     };
   }
@@ -1633,7 +1971,13 @@ export class PointLedgerEngineService {
     additionalWorks: any[],
     workDateStr: string,
     pointCfg: PointSystemPolicyConfig,
-  ) {
+  ): Promise<{
+    lowSplittingTriggered: boolean;
+    lowSplittingTaskIds: Set<string>;
+    dailyHeavyTriggered: boolean;
+    weeklyHeavyTriggered: boolean;
+    heavyRatioTriggered: boolean;
+  }> {
     const snap = (record.orgContextSnapshot as any) || {};
     const cmtMeta = snap.commitmentMeta || {};
     const awMeta = snap.additionalWorkMeta || {};
@@ -1678,7 +2022,24 @@ export class PointLedgerEngineService {
     }
     const maxSameProjectLow = Math.max(0, ...Array.from(topicCountMap.values()));
 
-    if (selfLowTasks.length > maxSelfLow || maxSameProjectLow >= sameTopicThreshold) {
+    const lowSplittingTaskIds = new Set<string>();
+    if (selfLowTasks.length > maxSelfLow) {
+      for (let i = maxSelfLow; i < selfLowTasks.length; i += 1) {
+        lowSplittingTaskIds.add(selfLowTasks[i].id);
+      }
+    }
+    for (const [pCode, cnt] of topicCountMap.entries()) {
+      if (cnt >= sameTopicThreshold) {
+        for (const t of selfLowTasks) {
+          if (t.projectCode === pCode) lowSplittingTaskIds.add(t.id);
+        }
+      }
+    }
+
+    const lowSplittingTriggered =
+      selfLowTasks.length > maxSelfLow || maxSameProjectLow >= sameTopicThreshold;
+
+    if (lowSplittingTriggered) {
       await this.createIntegrityAlertIdempotent(this.prisma, {
         subjectUserId: record.userId,
         workDateStr,
@@ -1695,7 +2056,8 @@ export class PointLedgerEngineService {
     }
 
     const newHighThreshold = Number(pointCfg.abnormalNewHighPerDayThreshold ?? 2);
-    if (newHighToday >= newHighThreshold) {
+    const dailyHeavyTriggered = newHighToday >= newHighThreshold;
+    if (dailyHeavyTriggered) {
       await this.createIntegrityAlertIdempotent(this.prisma, {
         subjectUserId: record.userId,
         workDateStr,
@@ -1711,6 +2073,7 @@ export class PointLedgerEngineService {
       });
     }
 
+    let weeklyHeavyTriggered = false;
     // Syarat mingguan ABNORMAL_HEAVY_RATIO: dalam 1 minggu (Senin–Minggu) min. 5 tugas buatan sendiri dengan porsi High+Very High > 60%
     if ((this.prisma as any).dailyAccountabilityRecord?.findMany) {
       const baseDt = new Date(`${workDateStr}T12:00:00Z`);
@@ -1774,6 +2137,7 @@ export class PointLedgerEngineService {
         weeklyTotalTasks >= minWeeklyTasks &&
         weeklyHeavyCount * 100 > weeklyTotalTasks * weeklyRatioThreshold
       ) {
+        weeklyHeavyTriggered = true;
         const weeklyHeavyRatioPercent = Math.round((weeklyHeavyCount / weeklyTotalTasks) * 100);
         await this.createIntegrityAlertIdempotent(this.prisma, {
           subjectUserId: record.userId,
@@ -1796,6 +2160,14 @@ export class PointLedgerEngineService {
         });
       }
     }
+
+    return {
+      lowSplittingTriggered,
+      lowSplittingTaskIds,
+      dailyHeavyTriggered,
+      weeklyHeavyTriggered,
+      heavyRatioTriggered: dailyHeavyTriggered || weeklyHeavyTriggered,
+    };
   }
 
   private async sendCombinedDailyPointReviewNotification(params: {
@@ -1982,6 +2354,7 @@ export class PointLedgerEngineService {
             data: {
               approvedWeight: finalWeight,
               weightApprovalStatus: nextWeightStatus,
+              weightAutoApprovedByAi: false,
               weightReviewedById: params.reviewerUserId,
               weightReviewedAt: now,
               weightReviewNote: params.weightReviewNote?.trim() || null,
@@ -1993,6 +2366,7 @@ export class PointLedgerEngineService {
             data: {
               approvedWeight: finalWeight,
               weightApprovalStatus: nextWeightStatus,
+              weightAutoApprovedByAi: false,
               weightReviewedById: params.reviewerUserId,
               weightReviewedAt: now,
               weightReviewNote: params.weightReviewNote?.trim() || null,

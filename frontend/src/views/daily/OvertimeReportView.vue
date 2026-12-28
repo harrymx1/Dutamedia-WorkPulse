@@ -8,6 +8,7 @@ import BackToTopButton from '../../components/BackToTopButton.vue';
 import EvidenceUploader from '../../components/EvidenceUploader.vue';
 import EvidenceBeforeAfterCard from '../../components/EvidenceBeforeAfterCard.vue';
 import DivisionWeightExamplesPanel from '../../components/DivisionWeightExamplesPanel.vue';
+import AiWeightSuggestBox from '../../components/AiWeightSuggestBox.vue';
 import { apiClient } from '../../api/client';
 import { useAuthStore } from '../../stores/auth';
 import { formatDateWib } from '../../utils/dateTime';
@@ -1247,6 +1248,16 @@ onMounted(() => {
                     :base-points="pointSystem.basePoints"
                     :active-weight="formWeight"
                     compact
+                  />
+                  <AiWeightSuggestBox
+                    :enabled="Boolean(pointSystem.aiSuggestEnabled)"
+                    :task-text="formTaskText"
+                    :selected-weight="formWeight"
+                    :project-code="formProjectCode || null"
+                    :blocker-id="formLinkedBlockerId || null"
+                    source-stage="OVERTIME_DRAFT"
+                    is-overtime-mode
+                    @apply="formWeight = $event"
                   />
                 </div>
 

@@ -365,6 +365,8 @@ function formatNotificationTypeLabel(type?: string): string {
       return 'Pelanggaran 0 Komitmen';
     case 'COMPLIANCE_PATTERN_ALERT':
       return 'Peringatan Kepatuhan';
+    case 'AI_SERVICE_CIRCUIT_OPEN':
+      return 'Gangguan Layanan AI';
     case 'TEST_SIMULATION':
       return 'Simulasi Notifikasi';
     default: {
@@ -570,6 +572,7 @@ const ACTION_BUTTON_LABELS: Record<string, string> = {
   '/daily/eod': 'Buka Evaluasi Sore (EOD)',
   '/daily/history': 'Lihat Riwayat Cuti & Dispensasi',
   '/admin/policies': 'Buka Pengaturan Kebijakan',
+  '/admin/ai-settings': 'Buka Pengaturan Layanan AI',
   '/corrections/review': 'Buka Review Koreksi',
   '/corrections/morning': 'Buka Koreksi Komitmen Pagi',
   '/corrections/eod': 'Buka Koreksi Evaluasi Sore',

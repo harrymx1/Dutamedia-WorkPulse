@@ -1539,5 +1539,155 @@ describe('PointReviewsView.vue (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
     expect(previewBox.text()).toContain('+15 poin');
     expect(previewBox.text()).toContain('poin dasar +10');
     expect(previewBox.text()).toContain('bonus prioritas tinggi +5');
+    expect(wrapper.find('[data-testid="post-adjust-save-example"]').exists()).toBe(true);
+  });
+
+  it('Fase 4: menampilkan banner fallback AI, pembanding AI, dan kombinasi bobot Sah Otomatis AI + klaim tanggal merah menunggu', async () => {
+    apiClientMock.mockImplementation(async (url: string) => {
+      if (url.startsWith('/points/reviews/summary')) {
+        return {
+          data: {
+            pendingCardsCount: 1,
+            pendingTasksCount: 2,
+            openAlertsCount: 0,
+            directorPendingCount: 0,
+            openDisputesCount: 0,
+            totalActionableCount: 1,
+            capabilities: {
+              canReviewDaily: true,
+              canViewAlerts: false,
+              canActionAlerts: false,
+              canDecideDirectorQueue: false,
+              canReviewDisputes: false,
+            },
+          },
+        };
+      }
+      if (url.startsWith('/points/reviews/pending')) {
+        return {
+          data: {
+            validationMode: 'MODE_2_AI',
+            aiFallbackActive: true,
+            cards: [
+              {
+                dailyRecordId: 'rec-ai-1',
+                workDate: '2026-12-28',
+                eodSubmittedAt: '2026-12-28T10:00:00Z',
+                employee: {
+                  userId: 'u-1',
+                  fullName: 'Aditya Nugroho',
+                  email: 'adit@dutamedia.com',
+                  jobTitle: 'Frontend Developer',
+                  division: 'Engineering',
+                  divisionLabel: 'Engineering',
+                },
+                pendingWeightCount: 1,
+                pendingTimeClaimCount: 1,
+                totalPendingItems: 2,
+                hasAnyRecurringOvertimeWarning: false,
+                items: [
+                  {
+                    entityType: 'commitments',
+                    entityId: 'cmt-ai-diff',
+                    sequenceNo: 1,
+                    taskText: 'Perbaikan tampilan form profil',
+                    reason: null,
+                    assignedByName: null,
+                    outcome: 'COMPLETED',
+                    outcomeReason: 'Selesai',
+                    isCarryOver: false,
+                    carryOverDaysCount: 0,
+                    weight: 'HIGH',
+                    approvedWeight: null,
+                    weightApprovalStatus: 'PENDING',
+                    weightAutoApprovedByAi: false,
+                    aiRecommendedWeight: 'MEDIUM',
+                    aiConfidence: 88,
+                    aiReason: 'Sesuai contoh perbaikan UI standar.',
+                    aiReviewTriggers: ['AI_WEIGHT_MISMATCH'],
+                    weightReviewNote: null,
+                    priorityLevel: 'NORMAL',
+                    isOvertimeClaim: false,
+                    overtimeNote: null,
+                    overtimeWorkDate: null,
+                    overtimeApprovalStatus: null,
+                    isHolidayWorkClaim: false,
+                    holidayWorkNote: null,
+                    holidayApprovalStatus: null,
+                    timeBonusReviewNote: null,
+                    hasRecurringOvertimeWarning: false,
+                    recurringOvertimeCount: 0,
+                    recurringOvertimeWarningText: null,
+                    linkedBlockerId: null,
+                    hasLinkedBlocker: false,
+                    reviewReasons: ['Bobot pilihan karyawan berbeda dari saran pembanding AI'],
+                    projectCode: null,
+                    estimatedPoints: { base: 20, priority: 0, timeBonus: 0 },
+                    noBeforeEvidenceDeclared: false,
+                    beforeEvidences: [],
+                    afterEvidences: [],
+                  },
+                  {
+                    entityType: 'commitments',
+                    entityId: 'cmt-ai-hol',
+                    sequenceNo: 2,
+                    taskText: 'Siaga pemulihan layanan hari libur',
+                    reason: null,
+                    assignedByName: null,
+                    outcome: 'COMPLETED',
+                    outcomeReason: 'Aman',
+                    isCarryOver: false,
+                    carryOverDaysCount: 0,
+                    weight: 'MEDIUM',
+                    approvedWeight: 'MEDIUM',
+                    weightApprovalStatus: 'APPROVED',
+                    weightAutoApprovedByAi: true,
+                    aiRecommendedWeight: 'MEDIUM',
+                    aiConfidence: 91,
+                    aiReason: 'Sesuai acuan.',
+                    aiReviewTriggers: [],
+                    weightReviewNote: null,
+                    priorityLevel: 'NORMAL',
+                    isOvertimeClaim: false,
+                    overtimeNote: null,
+                    overtimeWorkDate: null,
+                    overtimeApprovalStatus: null,
+                    isHolidayWorkClaim: true,
+                    holidayWorkNote: 'Bekerja pada tanggal merah',
+                    holidayApprovalStatus: 'PENDING',
+                    timeBonusReviewNote: null,
+                    hasRecurringOvertimeWarning: false,
+                    recurringOvertimeCount: 0,
+                    recurringOvertimeWarningText: null,
+                    linkedBlockerId: null,
+                    hasLinkedBlocker: false,
+                    reviewReasons: ['Klaim Kerja Tanggal Merah (+5 poin)'],
+                    projectCode: null,
+                    estimatedPoints: { base: 10, priority: 0, timeBonus: 5 },
+                    noBeforeEvidenceDeclared: false,
+                    beforeEvidences: [],
+                    afterEvidences: [],
+                  },
+                ],
+              },
+            ],
+          },
+        };
+      }
+      return { data: {} };
+    });
+
+    const wrapper = mount(PointReviewsView, {
+      global: { stubs: { TopBar: true, ToastPopup: true, EvidenceBeforeAfterCard: true } },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="review-ai-fallback-banner"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="ai-comparison-box"]').text()).toContain('Pembanding AI: Medium (88%)');
+    expect(wrapper.find('[data-testid="weight-settled-badge-cmt-ai-hol"]').text()).toContain(
+      'Sah Otomatis (Sesuai AI)',
+    );
+    expect(wrapper.find('[data-testid="approve-weight-btn-cmt-ai-hol"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="time-claim-box-cmt-ai-hol"]').exists()).toBe(true);
   });
 });

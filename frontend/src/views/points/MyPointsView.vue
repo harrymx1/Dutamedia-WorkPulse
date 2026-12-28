@@ -41,6 +41,10 @@ interface PointTransactionItem {
   sourceType: string;
   pointsDelta: number;
   status: string;
+  weightAutoApprovedByAi?: boolean;
+  aiReviewTriggers?: string[];
+  aiStatusLabel?: string | null;
+  aiPendingReasons?: string[];
   projectCode: string | null;
   reasonCategory: string;
   reasonNote: string;
@@ -841,6 +845,13 @@ onMounted(() => {
                 <span class="pill" :class="LEDGER_STATUS_LABELS[tx.status]?.cls || 'neutral'">
                   {{ LEDGER_STATUS_LABELS[tx.status]?.label || tx.status }}
                 </span>
+                <span
+                  v-if="tx.weightAutoApprovedByAi"
+                  class="pill green"
+                  data-testid="tx-ai-auto-badge"
+                >
+                  Sah Otomatis — Sesuai Acuan
+                </span>
                 <span v-if="tx.projectCode" class="pill neutral">Proyek {{ tx.projectCode }}</span>
                 <span
                   v-if="shouldShowObjectContextLabel(tx)"
@@ -854,6 +865,13 @@ onMounted(() => {
                 </span>
               </div>
               <p class="tx-note">{{ parseReversedReasonNote(tx).baseNote }}</p>
+              <p
+                v-if="tx.status === 'PENDING_MANAGER_REVIEW' && tx.aiPendingReasons && tx.aiPendingReasons.length > 0"
+                class="tx-ai-pending-reason"
+                :data-testid="`tx-ai-pending-reasons-${tx.id}`"
+              >
+                <strong>Menunggu pemeriksaan atasan:</strong> {{ tx.aiPendingReasons.join(' · ') }}
+              </p>
               <p
                 v-if="parseReversedReasonNote(tx).reversalReason"
                 class="tx-reversal-reason"
@@ -1805,6 +1823,16 @@ onMounted(() => {
   font-size: 12.5px;
   line-height: 1.45;
   color: var(--color-text-secondary, #5C6E68);
+}
+
+.tx-ai-pending-reason {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #92400e;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  padding: 5px 8px;
 }
 
 @media (max-width: 640px) {

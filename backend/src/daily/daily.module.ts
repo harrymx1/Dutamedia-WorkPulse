@@ -18,9 +18,10 @@ import { AuthModule } from '../auth/auth.module';
 import { PolicyModule } from '../policy/policy.module';
 import { OrganizationModule } from '../organization/organization.module';
 import { PointsModule } from '../points/points.module';
+import { AiModule } from '../ai/ai.module';
 
 @Module({
-  imports: [AuthModule, PolicyModule, OrganizationModule, StorageModule, PointsModule],
+  imports: [AuthModule, PolicyModule, OrganizationModule, StorageModule, PointsModule, AiModule],
   controllers: [DailyController, OvertimeReportController, BlockerController, BlockerTaxonomyController],
   providers: [
     DailyService,

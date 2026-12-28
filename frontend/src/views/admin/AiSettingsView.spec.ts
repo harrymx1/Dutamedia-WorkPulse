@@ -1,0 +1,205 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { mount, flushPromises } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import AiSettingsView from './AiSettingsView.vue';
+import { apiClient } from '../../api/client';
+
+vi.mock('../../api/client', () => ({
+  apiClient: vi.fn(),
+}));
+
+const mockedApi = vi.mocked(apiClient);
+
+const sampleConfigPayload = {
+  encryptionReady: true,
+  needsRekey: false,
+  activeValidationMode: 'MODE_1_SHADOW_AI',
+  presets: [
+    {
+      code: 'GEMINI',
+      label: 'Google Gemini (Flash)',
+      adapterType: 'GEMINI',
+      baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+      defaultModel: 'gemini-2.5-flash',
+      useStrictJsonMode: true,
+      useZeroTemperature: true,
+      notes: 'Cepat dan ekonomis.',
+    },
+    {
+      code: 'DEEPSEEK',
+      label: 'DeepSeek Chat',
+      adapterType: 'OPENAI_COMPATIBLE',
+      baseUrl: 'https://api.deepseek.com/v1',
+      defaultModel: 'deepseek-chat',
+      useStrictJsonMode: true,
+      useZeroTemperature: true,
+      notes: 'Kompatibel OpenAI.',
+    },
+  ],
+  config: {
+    id: 'cfg-1',
+    presetCode: 'GEMINI',
+    adapterType: 'GEMINI',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    modelName: 'gemini-2.5-flash',
+    hasApiKey: true,
+    maskedApiKey: '****1234',
+    timeoutMs: 8000,
+    dailyGlobalQuota: 500,
+    useStrictJsonMode: true,
+    useZeroTemperature: true,
+    isEnabled: true,
+    lastTestStatus: 'PASSED',
+    lastTestMessage: 'Koneksi sah.',
+    lastTestLatencyMs: 420,
+    lastTestAccuracyPercent: 88,
+    lastTestedAt: '2026-12-28T07:00:00Z',
+    consecutiveFailures: 0,
+    isCircuitOpen: false,
+    circuitOpenUntil: null,
+    updatedByName: 'Admin',
+    updatedAt: '2026-12-28T07:00:00Z',
+  },
+};
+
+const sampleStatsPayload = {
+  periodMonth: '2026-12',
+  activeValidationMode: 'MODE_1_SHADOW_AI',
+  divisionReadiness: {
+    readyDivisionsCount: 1,
+    totalDivisionsCount: 10,
+    items: [
+      {
+        division: 'Engineering',
+        divisionLabel: 'Engineering',
+        counts: { LOW: 4, MEDIUM: 4, HIGH: 4, VERY_HIGH: 3 },
+        totalCount: 15,
+        isReady: true,
+      },
+    ],
+  },
+  quotaUsage: {
+    todayCalls: 12,
+    dailyGlobalQuota: 500,
+    monthCalls: 140,
+    monthCacheHits: 60,
+    cacheHitRatePercent: 30,
+    monthFallbacks: 2,
+  },
+  accuracyStats: {
+    totalCompared: 20,
+    exactMatchCount: 17,
+    exactMatchPercent: 85,
+    aiLowerCount: 2,
+    aiHigherCount: 1,
+    byDivision: [
+      {
+        division: 'Engineering',
+        divisionLabel: 'Engineering',
+        total: 20,
+        exactMatch: 17,
+        aiLower: 2,
+        aiHigher: 1,
+        exactMatchPercent: 85,
+      },
+    ],
+  },
+};
+
+describe('AiSettingsView (Siklus 4.5)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    mockedApi.mockReset();
+    mockedApi.mockImplementation(async (url: string, opts?: any) => {
+      if (url === '/admin/ai-config' && (!opts?.method || opts.method === 'GET')) {
+        return { data: sampleConfigPayload } as any;
+      }
+      if (url.startsWith('/admin/ai-config/stats')) {
+        return { data: sampleStatsPayload } as any;
+      }
+      if (url === '/admin/ai-config/test-connection') {
+        return {
+          data: {
+            passed: true,
+            latencyMs: 310,
+            recommendedWeight: 'MEDIUM',
+            confidence: 88,
+            reason: 'Contoh uji standar.',
+            message: 'Koneksi dan format JSON sah (310 ms).',
+          },
+        } as any;
+      }
+      if (url === '/admin/ai-config/test-accuracy') {
+        return {
+          data: {
+            division: 'Engineering',
+            divisionLabel: 'Engineering',
+            totalExampleSamples: 4,
+            matchedExampleSamples: 4,
+            accuracyPercent: 100,
+            totalAmbiguousSamples: 2,
+            ambiguousHandledCount: 2,
+            avgLatencyMs: 280,
+            meetsRecommendedThreshold: true,
+            samples: [
+              {
+                kind: 'EXAMPLE',
+                sampleText: 'Perbaikan bug halaman login',
+                expectedWeight: 'LOW',
+                recommendedWeight: 'LOW',
+                confidence: 92,
+                reason: 'Ringan.',
+                latencyMs: 250,
+                passed: true,
+              },
+            ],
+          },
+        } as any;
+      }
+      return { data: {} } as any;
+    });
+  });
+
+  const mountView = () =>
+    mount(AiSettingsView, {
+      global: {
+        stubs: {
+          TopBar: { template: '<div><slot name="actions" /></div>' },
+          ToastPopup: true,
+          RouterLink: { template: '<a><slot /></a>' },
+        },
+      },
+    });
+
+  it('memuat konfigurasi AI, menampilkan masker kunci API, banner Shadow Mode, dan statistik 10 divisi', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="banner-shadow-mode"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="masked-key-badge"]').text()).toContain('****1234');
+    expect(wrapper.find('[data-testid="stat-ready-divisions"]').text()).toContain('1 / 10');
+    expect(wrapper.find('[data-testid="stat-real-accuracy"]').text()).toContain('85%');
+  });
+
+  it('mengisi otomatis Base URL dan Model saat preset penyedia diubah lalu menjalankan Uji Koneksi & Uji Akurasi', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+
+    const presetSelect = wrapper.find('[data-testid="select-ai-preset"]');
+    await presetSelect.setValue('DEEPSEEK');
+    expect((wrapper.find('[data-testid="input-ai-baseurl"]').element as HTMLInputElement).value).toBe(
+      'https://api.deepseek.com/v1',
+    );
+    expect((wrapper.find('[data-testid="input-ai-model"]').element as HTMLInputElement).value).toBe(
+      'deepseek-chat',
+    );
+
+    await wrapper.find('[data-testid="btn-test-ai-connection"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="connection-test-result"]').text()).toContain('Uji Koneksi Lulus');
+
+    await wrapper.find('[data-testid="btn-run-accuracy-test"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="accuracy-test-result"]').text()).toContain('100%');
+  });
+});

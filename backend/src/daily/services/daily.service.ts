@@ -55,6 +55,7 @@ import { SubmitEodOutcomeDto } from '../dto/submit-eod-outcome.dto';
 import { ReviewZeroCommitmentDto } from '../dto/review-zero-commitment.dto';
 import { ScopeResolverService } from '../../organization/services/scope-resolver.service';
 import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
+import { AiWeightRecommendationService } from '../../ai/services/ai-weight-recommendation.service';
 
 const ACTIVE_BLOCKER_STATUS_LIST = ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS', 'PAUSED'];
 
@@ -80,6 +81,7 @@ export class DailyService {
     @Optional() private readonly workEvidenceService?: WorkEvidenceService,
     @Optional() private readonly scopeResolver?: ScopeResolverService,
     @Optional() private readonly pointLedgerEngine?: PointLedgerEngineService,
+    @Optional() private readonly aiWeightService?: AiWeightRecommendationService,
   ) {}
 
   private async resolveActivePointPolicy(targetDate?: Date) {
@@ -1264,9 +1266,12 @@ export class DailyService {
     );
     const effectiveMorningLocked = isMorningReopenedActive ? false : isMorningLocked;
 
-    const [pointCfg, divisionExamples] = await Promise.all([
+    const [pointCfg, divisionExamples, aiRuntime] = await Promise.all([
       this.resolveActivePointPolicy(todayDate),
       this.resolveDivisionExamplesForForm(activeOrgForToday?.function || null),
+      this.aiWeightService?.getRuntimeStatusSummary
+        ? this.aiWeightService.getRuntimeStatusSummary().catch(() => null)
+        : Promise.resolve(null),
     ]);
 
     return {
@@ -1275,6 +1280,8 @@ export class DailyService {
       dayContext,
       pointSystem: {
         validationMode: pointCfg.validationMode,
+        aiSuggestEnabled: Boolean(aiRuntime?.aiSuggestEnabled),
+        aiConfidenceThreshold: Number(pointCfg.aiConfidenceThreshold ?? 75),
         isTrialPeriod: pointCfg.isTrialPeriod,
         basePoints: pointCfg.basePoints,
         priorityBonusLowMedium: pointCfg.priorityBonusLowMedium,

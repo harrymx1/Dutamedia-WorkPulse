@@ -1339,11 +1339,15 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
       expect(saved.id).toBe('pol-pt-1');
       const sentPt = mockPrisma.notification.createMany.mock.calls[0][0].data;
       expect(sentPt[0].title).toBe('Perubahan Kebijakan Sistem Poin Performa');
-      expect(sentPt[0].message).toContain('Mode 1 (Pemeriksaan & Persetujuan Atasan)');
+      expect(sentPt[0].message).toContain('Mode 1 (Pemeriksaan Penuh Atasan — Tanpa AI)');
       expect(sentPt[0].actionUrl).toBe('/daily/morning');
     });
 
-    it('menolak pengaktifan MODE_2_AI pada POINT_SYSTEM hingga modul AI Fase 4 selesai', async () => {
+    it('menolak pengaktifan MODE_2_AI atau MODE_1_SHADOW_AI bila koneksi layanan AI belum lulus Uji Koneksi', async () => {
+      mockPrisma.aiProviderConfig = {
+        findUnique: vi.fn().mockResolvedValue(null),
+      };
+
       await expect(
         service.createPolicyVersion('usr-adm', {
           category: PolicyCategory.POINT_SYSTEM,
@@ -1352,13 +1356,68 @@ describe('PolicyService (WP-EP04-TK001..TK005)', () => {
             pointsEffectiveStartDate: '2026-12-16',
           },
           effectiveDate: '2026-12-16',
-          changeJustification: 'Percobaan mengaktifkan Mode 2 sebelum Fase 4 selesai',
+          changeJustification: 'Percobaan mengaktifkan Mode 2 sebelum koneksi AI lulus uji',
         }),
       ).rejects.toMatchObject({
         status: 400,
         code: ErrorCode.VALIDATION_FAILED,
-        message: expect.stringContaining('Fase 4'),
+        message: expect.stringContaining('/admin/ai-settings'),
       });
+
+      await expect(
+        service.createPolicyVersion('usr-adm', {
+          category: PolicyCategory.POINT_SYSTEM,
+          configurationValues: {
+            validationMode: 'MODE_1_SHADOW_AI',
+            pointsEffectiveStartDate: '2026-12-16',
+          },
+          effectiveDate: '2026-12-16',
+          changeJustification: 'Percobaan mengaktifkan Shadow AI sebelum koneksi AI lulus uji',
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        code: ErrorCode.VALIDATION_FAILED,
+        message: expect.stringContaining('/admin/ai-settings'),
+      });
+    });
+
+    it('mengizinkan pengaktifan MODE_2_AI dan MODE_1_SHADOW_AI bila aiProviderConfig aktif dan lulus Uji Koneksi', async () => {
+      mockPrisma.aiProviderConfig = {
+        findUnique: vi.fn().mockResolvedValue({
+          isEnabled: true,
+          encryptedApiKey: 'enc:abc:def',
+          lastTestStatus: 'PASSED',
+        }),
+      };
+      mockPrisma.policy.findFirst.mockResolvedValueOnce(null);
+      mockPrisma.policy.create.mockResolvedValueOnce({
+        id: 'pol-pt-ai',
+        category: PolicyCategory.POINT_SYSTEM,
+        configurationValues: { validationMode: 'MODE_2_AI' },
+        effectiveDate: new Date('2026-12-16'),
+        createdBy: { id: 'usr-adm', fullName: 'Sistem Administrator', email: 'admin@dutamedia.com' },
+      });
+      mockPrisma.policyOwnerAssignment.findMany.mockResolvedValueOnce([{ userId: 'usr-dir' }]);
+      mockPrisma.user.findMany.mockResolvedValueOnce([{ id: 'usr-emp' }]);
+      mockPrisma.notification.createMany.mockClear();
+
+      const saved = await service.createPolicyVersion('usr-adm', {
+        category: PolicyCategory.POINT_SYSTEM,
+        configurationValues: {
+          validationMode: 'MODE_2_AI',
+          aiConfidenceThreshold: 80,
+          aiDailyUserLimit: 15,
+          aiCacheTtlHours: 24,
+          aiRequireReviewOnVeryHigh: true,
+          pointsEffectiveStartDate: '2026-12-16',
+        },
+        effectiveDate: '2026-12-16',
+        changeJustification: 'Aktivasi Mode 2 AI setelah uji koneksi lulus di Pengaturan Layanan AI',
+      });
+
+      expect(saved.id).toBe('pol-pt-ai');
+      const sentPt = mockPrisma.notification.createMany.mock.calls[0][0].data;
+      expect(sentPt[0].message).toContain('Mode 2');
     });
   });
 });

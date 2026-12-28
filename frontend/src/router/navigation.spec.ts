@@ -381,4 +381,15 @@ describe('Navigasi & RBAC frontend (Aturan Poin 1, 2, dan 3)', () => {
     // Penanggung Jawab Kategori resmi tetap dapat membuka /blockers/aging
     expect(canAccessRoute('/blockers/aging', { role: 'EMPLOYEE', isCategoryOwner: true })).toBe(true);
   });
+
+  it('Fase 4: menu Pengaturan Layanan AI (/admin/ai-settings) hanya tampil dan dapat diakses oleh SYSTEM_ADMIN dan CEO_MANAGEMENT', () => {
+    for (const allowedRole of ['SYSTEM_ADMIN', 'CEO_MANAGEMENT'] as const) {
+      expect(flatten(allowedRole)).toContain('/admin/ai-settings');
+      expect(canAccessRoute('/admin/ai-settings', allowedRole)).toBe(true);
+    }
+    for (const blockedRole of ['HRGA', 'HEAD', 'SUPERVISOR', 'PROJECT_MANAGER', 'EMPLOYEE'] as const) {
+      expect(flatten(blockedRole)).not.toContain('/admin/ai-settings');
+      expect(canAccessRoute('/admin/ai-settings', blockedRole)).toBe(false);
+    }
+  });
 });

@@ -605,23 +605,16 @@ export class PolicyService {
     }
 
     if (category === PolicyCategory.POINT_SYSTEM) {
-      if (cfg.validationMode === 'MODE_2_AI') {
-        throw new AppException({
-          code: ErrorCode.VALIDATION_FAILED,
-          message:
-            'Mode 2 (Rekomendasi Layanan AI) belum dapat diaktifkan karena modul AI baru dibangun pada Fase 4. Gunakan Mode 1 (Pemeriksaan & Persetujuan Atasan).',
-          statusCode: HttpStatus.BAD_REQUEST,
-        });
-      }
-
       if (
         cfg.validationMode !== undefined &&
-        cfg.validationMode !== 'MODE_1_MANUAL'
+        cfg.validationMode !== 'MODE_1_MANUAL' &&
+        cfg.validationMode !== 'MODE_1_SHADOW_AI' &&
+        cfg.validationMode !== 'MODE_2_AI'
       ) {
         throw new AppException({
           code: ErrorCode.VALIDATION_FAILED,
           message:
-            'Mode validasi bobot saat ini hanya mendukung Mode 1 (Pemeriksaan & Persetujuan Atasan).',
+            'Mode validasi bobot harus salah satu dari: Mode 1 (Pemeriksaan Atasan), Mode 1 + Uji Akurasi AI di Belakang Layar, atau Mode 2 (Otomatis AI + Pengaman Atasan).',
           statusCode: HttpStatus.BAD_REQUEST,
         });
       }
@@ -633,6 +626,35 @@ export class PolicyService {
           99,
           'Batas Minimal Keyakinan Rekomendasi AI (%)',
         );
+      }
+
+      if (cfg.aiDailyUserLimit !== undefined) {
+        assertIntInRange(
+          cfg.aiDailyUserLimit,
+          5,
+          50,
+          'Batas Permintaan Saran AI per Karyawan per Hari',
+        );
+      }
+
+      if (cfg.aiCacheTtlHours !== undefined) {
+        assertIntInRange(
+          cfg.aiCacheTtlHours,
+          1,
+          72,
+          'Lama Simpan Sementara Hasil AI (Jam)',
+        );
+      }
+
+      if (
+        cfg.aiRequireReviewOnVeryHigh !== undefined &&
+        typeof cfg.aiRequireReviewOnVeryHigh !== 'boolean'
+      ) {
+        throw new AppException({
+          code: ErrorCode.VALIDATION_FAILED,
+          message: 'Pengaturan Bobot Very High Wajib Diperiksa Atasan harus berupa pilihan aktif/nonaktif.',
+          statusCode: HttpStatus.BAD_REQUEST,
+        });
       }
 
       if (cfg.pointsEffectiveStartDate !== undefined) {
@@ -943,6 +965,31 @@ export class PolicyService {
       dto.category,
       (dto.configurationValues || {}) as Record<string, any>,
     );
+
+    // Fase 4: Aktivasi Mode 2 atau Uji Belakang Layar AI wajib punya konfigurasi AI aktif & lulus Uji Koneksi
+    if (dto.category === PolicyCategory.POINT_SYSTEM) {
+      const requestedMode = (dto.configurationValues as any)?.validationMode;
+      if (requestedMode === 'MODE_2_AI' || requestedMode === 'MODE_1_SHADOW_AI') {
+        const aiCfg = (this.prisma as any).aiProviderConfig?.findUnique
+          ? await (this.prisma as any).aiProviderConfig.findUnique({
+              where: { singletonKey: 'DEFAULT' },
+              select: {
+                isEnabled: true,
+                encryptedApiKey: true,
+                lastTestStatus: true,
+              },
+            })
+          : null;
+        if (!aiCfg || !aiCfg.isEnabled || !aiCfg.encryptedApiKey || aiCfg.lastTestStatus !== 'PASSED') {
+          throw new AppException({
+            code: ErrorCode.VALIDATION_FAILED,
+            message:
+              'Sambungan layanan AI belum aktif atau belum lulus Uji Koneksi. Buka halaman Pengaturan Layanan AI (/admin/ai-settings), simpan konfigurasi, lalu jalankan Uji Koneksi hingga lulus terlebih dahulu.',
+            statusCode: HttpStatus.BAD_REQUEST,
+          });
+        }
+      }
+    }
 
     // Penegakan BR-15 & FR-34: Sinkronisasi Wewenang Pemilik Kebijakan (Authorized Policy Owner)
     // Hanya pengguna yang terdaftar aktif pada tabel Penugasan Pemilik Kebijakan untuk kategori ini yang berwenang menerbitkan versi baru.
@@ -1911,8 +1958,10 @@ export class PolicyService {
     if (category === PolicyCategory.POINT_SYSTEM) {
       const modeLabel =
         after.validationMode === 'MODE_2_AI'
-          ? 'Mode 2 (Rekomendasi Layanan AI + Pengaman Atasan)'
-          : 'Mode 1 (Pemeriksaan & Persetujuan Atasan)';
+          ? 'Mode 2 (Pengesahan Otomatis Berbantuan AI + Pengaman Atasan)'
+          : after.validationMode === 'MODE_1_SHADOW_AI'
+            ? 'Mode 1 + Uji Akurasi AI di Belakang Layar'
+            : 'Mode 1 (Pemeriksaan Penuh Atasan — Tanpa AI)';
       const intro = isEffectiveToday
         ? `Mulai hari ini (${effDateLabel}, berlaku mulai sekarang), Aturan Angka & Mode Sistem Poin Performa telah diperbarui.`
         : `Mulai ${effDateLabel}, Aturan Angka & Mode Sistem Poin Performa akan disesuaikan.`;

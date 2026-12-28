@@ -81,6 +81,7 @@ export interface DailyPointSchedulerSummary {
   monthlyClosingAction: 'NOT_DUE' | 'ALREADY_LOCKED' | 'HELD_PENDING_ITEMS' | 'LOCKED' | 'BEFORE_EFFECTIVE_DATE';
   monthlyClosingPeriod: string;
   monthlyClosingUsersLocked: number;
+  aiEvaluationsPurged: number;
 }
 
 @Injectable()
@@ -121,7 +122,8 @@ export class PointDailySchedulerService {
           `blockerAuto=${summary.blockersAutoReleased}, noSub=${summary.noSubmissionEvaluated}, ` +
           `slaBreach=${summary.blockerSlaPenalized}, pauseOverdue=${summary.internalPausePenalized}, ` +
           `remD2=${summary.reviewRemindersD2Sent}, escD4=${summary.reviewEscalationsD4Sent}, ` +
-          `closing=${summary.monthlyClosingAction}(${summary.monthlyClosingPeriod}:${summary.monthlyClosingUsersLocked}).`,
+          `closing=${summary.monthlyClosingAction}(${summary.monthlyClosingPeriod}:${summary.monthlyClosingUsersLocked}), ` +
+          `aiPurged=${summary.aiEvaluationsPurged}.`,
       );
     } catch (error: any) {
       this.logger.error(
@@ -175,6 +177,22 @@ export class PointDailySchedulerService {
       pointCfg,
     );
 
+    // Fase 4: Retensi log evaluasi AI maksimal 90 hari (pembersihan otomatis di cron 00:15 WIB)
+    let aiEvaluationsPurged = 0;
+    if ((this.prisma as any).aiWeightEvaluation?.deleteMany) {
+      try {
+        const cutoff90Days = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+        const delRes = await (this.prisma as any).aiWeightEvaluation.deleteMany({
+          where: { createdAt: { lt: cutoff90Days } },
+        });
+        aiEvaluationsPurged = Number(delRes?.count || 0);
+      } catch (err: any) {
+        this.logger.warn(
+          `Pembersihan log evaluasi AI >90 hari dilewati: ${err?.message || String(err)}`,
+        );
+      }
+    }
+
     return {
       runDate: todayStr,
       blockersAutoReleased,
@@ -186,6 +204,7 @@ export class PointDailySchedulerService {
       monthlyClosingAction: closingRes.action,
       monthlyClosingPeriod: closingRes.periodMonth,
       monthlyClosingUsersLocked: closingRes.usersLocked,
+      aiEvaluationsPurged,
     };
   }
 
