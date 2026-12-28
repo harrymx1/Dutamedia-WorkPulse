@@ -5,6 +5,7 @@ import {
   AiAdapterInvocationInput,
   AiAdapterInvocationResult,
   AiWeightProviderAdapter,
+  extractSafeProviderErrorDetail,
   isAbortOrTimeoutError,
   mapHttpStatusToSafeSummary,
 } from './ai-provider.adapter.interface';
@@ -60,19 +61,35 @@ export class GeminiAiAdapter implements AiWeightProviderAdapter {
       const latencyMs = Date.now() - started;
 
       if (!response.ok) {
+        const baseSummary = mapHttpStatusToSafeSummary(response.status);
+        let errorSummary = baseSummary;
+        if (
+          (response.status === 400 || response.status === 404) &&
+          typeof response.json === 'function'
+        ) {
+          const errPayload: any = await response.json().catch(() => null);
+          const safeDetail = extractSafeProviderErrorDetail(errPayload, input.apiKey);
+          if (safeDetail) {
+            errorSummary = `${baseSummary} Detail penyedia: ${safeDetail}`;
+          }
+        }
         return {
           ok: false,
           status: 'FALLBACK_PROVIDER_ERROR',
           httpStatus: response.status,
-          errorSummary: mapHttpStatusToSafeSummary(response.status),
+          errorSummary,
           latencyMs,
         };
       }
 
       const payload: any = await response.json().catch(() => null);
       const parts = payload?.candidates?.[0]?.content?.parts;
+      // Abaikan blok pemikiran internal (thought: true) agar pembacaan JSON tidak tercampur teks penalaran
       const contentText = Array.isArray(parts)
-        ? parts.map((p: any) => (typeof p?.text === 'string' ? p.text : '')).join('\n')
+        ? parts
+            .filter((p: any) => p?.thought !== true && typeof p?.text === 'string')
+            .map((p: any) => p.text)
+            .join('\n')
         : '';
 
       const parsed = parseAndValidateAiWeightJson(contentText);

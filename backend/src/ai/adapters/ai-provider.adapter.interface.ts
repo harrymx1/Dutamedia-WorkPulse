@@ -55,6 +55,31 @@ export function mapHttpStatusToSafeSummary(status: number): string {
   return `Permintaan ke layanan AI ditolak (HTTP ${status}). Periksa nama model dan opsi kompatibilitas.`;
 }
 
+export function extractSafeProviderErrorDetail(
+  payload: unknown,
+  apiKey?: string,
+): string | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const rawMessage = (payload as any)?.error?.message;
+  if (typeof rawMessage !== 'string') return null;
+
+  let cleaned = rawMessage.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return null;
+
+  if (apiKey && apiKey.length >= 4) {
+    cleaned = cleaned.split(apiKey).join('[REDACTED]');
+  }
+  cleaned = cleaned
+    .replace(/AIza[0-9A-Za-z\-_]{10,}/g, '[REDACTED]')
+    .replace(/sk-[0-9A-Za-z\-_]{10,}/g, '[REDACTED]')
+    .replace(/(key|token|apikey)=[^&\s]+/gi, '$1=[REDACTED]');
+
+  if (cleaned.length > 160) {
+    cleaned = `${cleaned.slice(0, 157).trimEnd()}...`;
+  }
+  return cleaned;
+}
+
 export function isAbortOrTimeoutError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const name = String((err as any).name || '');

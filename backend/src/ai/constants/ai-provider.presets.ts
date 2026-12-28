@@ -17,9 +17,9 @@ export const AI_PROVIDER_PRESETS: AiProviderPresetDefinition[] = [
     label: 'Google Gemini (AI Studio)',
     adapterType: AiAdapterType.GEMINI,
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    defaultModelName: 'gemini-2.5-flash',
+    defaultModelName: 'gemini-flash-lite-latest',
     recommendedNote:
-      'Cepat dan paham Bahasa Indonesia kerja dengan baik. Pilih model Flash (hindari model penalaran lambat).',
+      'Cepat dan paham Bahasa Indonesia kerja dengan baik. Gunakan seri Flash-Lite (seperti gemini-flash-lite-latest) agar respons cepat dan stabil.',
     supportsStrictJsonMode: true,
     supportsZeroTemperature: true,
   },

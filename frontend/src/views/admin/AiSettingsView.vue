@@ -149,7 +149,7 @@ const form = ref({
   presetCode: 'GEMINI',
   adapterType: 'GEMINI' as 'OPENAI_COMPATIBLE' | 'GEMINI' | 'ANTHROPIC',
   baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-  modelName: 'gemini-2.5-flash',
+  modelName: 'gemini-flash-lite-latest',
   apiKey: '',
   timeoutMs: 8000,
   dailyGlobalQuota: 500,
@@ -582,7 +582,7 @@ onMounted(() => {
                 v-model="form.modelName"
                 type="text"
                 class="input-control mono"
-                placeholder="gemini-2.5-flash"
+                placeholder="gemini-flash-lite-latest"
                 data-testid="input-ai-model"
               />
             </div>
