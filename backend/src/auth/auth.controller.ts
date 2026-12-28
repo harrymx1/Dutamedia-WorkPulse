@@ -107,6 +107,7 @@ export class AuthController {
       sameSite: 'strict',
       path: '/',
     });
+    res.setHeader('Clear-Site-Data', '"cache"');
 
     return {
       message: 'Anda telah berhasil keluar dari sistem.',

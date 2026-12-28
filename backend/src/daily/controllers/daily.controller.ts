@@ -86,7 +86,9 @@ export class DailyController {
       `${disposition}; filename="${encodeURIComponent(file.fileName)}"`,
     );
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     res.send(file.fileData);
   }
 
