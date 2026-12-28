@@ -817,15 +817,6 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- Panel Contoh Pekerjaan Divisi (Acuan Ukuran Bobot) -->
-      <DivisionWeightExamplesPanel
-        v-if="canShowForm && !isEodClosedOrLocked"
-        ref="examplesPanelRef"
-        :division-examples="divisionExamples"
-        :base-points="pointSystem.basePoints"
-        :active-weight="formWeight"
-      />
-
       <!-- Form Tambah / Edit Additional Work -->
       <section v-if="canShowForm" ref="formSectionRef" class="panel">
         <div class="panel-head">
@@ -1035,6 +1026,14 @@ onMounted(() => {
                     <span class="weight-opt-desc">{{ opt.shortDesc }}</span>
                   </label>
                 </div>
+                <DivisionWeightExamplesPanel
+                  v-if="!isEodClosedOrLocked"
+                  ref="examplesPanelRef"
+                  :division-examples="divisionExamples"
+                  :base-points="pointSystem.basePoints"
+                  :active-weight="formWeight"
+                  compact
+                />
               </div>
 
               <div class="form-group">
