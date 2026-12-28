@@ -963,4 +963,54 @@ describe('OvertimeReportService (Pemisahan Laporan Lembur — DEC-020)', () => {
       } as any),
     ).rejects.toThrow(/09:30 WIB/i);
   });
+
+  it('memakai batas morningLockCutoff HARI INI (bukan kebijakan lama tanggal lembur) saat mengirim atau mengedit laporan susulan kemarin', async () => {
+    mockClock.todayString.mockReturnValue('2026-12-22');
+    mockClock.now.mockReturnValue(new Date('2026-12-22T06:50:00.000Z')); // 13:50 WIB
+
+    mockPolicy.getActivePolicy.mockImplementation(async (cat: PolicyCategory, targetDate?: Date) => {
+      if (cat === PolicyCategory.POINT_SYSTEM) {
+        return { configurationValues: { overtimeReportWindowWorkdays: 1 } };
+      }
+      if (cat === PolicyCategory.CHECKIN_TIMING) {
+        const ymd = targetDate ? targetDate.toISOString().slice(0, 10) : '2026-12-22';
+        return {
+          configurationValues: {
+            morningOnTimeCutoff: ymd === '2026-12-22' ? '19:30' : '09:00',
+            morningLockCutoff: ymd === '2026-12-22' ? '20:00' : '09:30',
+            eodOnTimeCutoff: '20:30',
+            eodLockCutoff: '21:00',
+          },
+        };
+      }
+      return { configurationValues: {} };
+    });
+
+    mockPrisma.dailyAccountabilityRecord.findUnique.mockResolvedValue({
+      id: 'rec-21',
+      userId: 'usr-1',
+      workDate: new Date('2026-12-21T00:00:00.000Z'),
+      eodSubmittedAt: new Date('2026-12-21T10:30:00.000Z'),
+      orgContextSnapshot: {},
+      commitments: [],
+      additionalWorks: [],
+      overtimeReports: [],
+    });
+
+    const created = await service.createOvertimeReport('usr-1', {
+      workDate: '2026-12-21',
+      reportType: OvertimeReportType.NEW_OVERTIME_TASK,
+      taskText: 'Susulan lembur saat jam pagi hari ini dilonggarkan HRGA',
+      weight: WorkWeight.LOW,
+      priorityLevel: TaskPriorityLevel.NORMAL,
+      startTime: '18:00',
+      endTime: '19:00',
+      outcome: OvertimeOutcome.COMPLETED,
+      overtimeNote: 'Menyelesaikan pengujian modul pada malam sebelumnya.',
+      noBeforeEvidenceDeclared: true,
+      afterEvidenceLinks: ['https://github.com/dutamedia/workpulse/pull/410'],
+    } as any);
+
+    expect(created.id).toBe('ot-1');
+  });
 });

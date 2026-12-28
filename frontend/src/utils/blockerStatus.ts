@@ -545,6 +545,7 @@ export type BlockerHistoryEntryType =
   | 'REPORTER_CLOSED'
   | 'TICKET_PAUSED'
   | 'TICKET_RESUMED'
+  | 'SLA_MODE_CHANGED'
   | 'PIC_TRANSFERRED'
   | 'PIC_TRANSFER_PENDING'
   | 'PIC_TRANSFER_ACCEPTED'
@@ -591,6 +592,7 @@ export const REPORTER_CLOSED_DEFAULT_NOTE =
   'Pelapor telah mengonfirmasi penyelesaian dan menutup tiket kendala secara permanen.';
 export const TICKET_PAUSED_ACTION_PREFIX = '[TICKET_PAUSED]';
 export const TICKET_RESUMED_ACTION_PREFIX = '[TICKET_RESUMED]';
+export const SLA_MODE_CHANGED_ACTION_PREFIX = '[SLA_MODE_CHANGED]';
 export const PIC_TRANSFERRED_DIRECT_PREFIX = '[PIC_TRANSFERRED]';
 export const PIC_TRANSFER_REQUEST_PREFIX = '[PIC_TRANSFER_REQUEST:';
 export const PIC_TRANSFER_ACCEPTED_PREFIX = '[PIC_TRANSFER_ACCEPTED:';
@@ -693,6 +695,13 @@ const BLOCKER_HISTORY_ENTRY_CONFIG: Record<
     primaryLabel: 'Status Lanjutan',
     secondaryLabel: 'Ringkasan Jeda & SLA',
   },
+  SLA_MODE_CHANGED: {
+    variant: 'resumed',
+    badgeLabel: 'Mode Waktu SLA Diubah',
+    includePrimaryLine: true,
+    primaryLabel: 'Perubahan',
+    secondaryLabel: 'Alasan',
+  },
   PIC_TRANSFERRED: {
     variant: 'resumed',
     badgeLabel: 'Pengalihan PIC Langsung',
@@ -738,6 +747,7 @@ const KNOWN_HISTORY_ENTRY_TYPES: ReadonlySet<string> = new Set<BlockerHistoryEnt
   'REPORTER_CLOSED',
   'TICKET_PAUSED',
   'TICKET_RESUMED',
+  'SLA_MODE_CHANGED',
   'PIC_TRANSFERRED',
   'PIC_TRANSFER_PENDING',
   'PIC_TRANSFER_ACCEPTED',
@@ -758,6 +768,7 @@ export function resolveBlockerHistoryEntryType(
   if (normalized === REPORTER_CLOSED_ACTION_LABEL) return 'REPORTER_CLOSED';
   if (normalized?.startsWith(TICKET_PAUSED_ACTION_PREFIX)) return 'TICKET_PAUSED';
   if (normalized?.startsWith(TICKET_RESUMED_ACTION_PREFIX)) return 'TICKET_RESUMED';
+  if (normalized?.startsWith(SLA_MODE_CHANGED_ACTION_PREFIX)) return 'SLA_MODE_CHANGED';
   if (normalized?.startsWith(PIC_TRANSFERRED_DIRECT_PREFIX)) return 'PIC_TRANSFERRED';
   if (normalized?.startsWith(PIC_TRANSFER_REQUEST_PREFIX)) return 'PIC_TRANSFER_PENDING';
   if (normalized?.startsWith(PIC_TRANSFER_ACCEPTED_PREFIX)) return 'PIC_TRANSFER_ACCEPTED';
@@ -917,6 +928,12 @@ export function formatBlockerHistoryEntry(
         .replace(TICKET_RESUMED_ACTION_PREFIX, '')
         .trim();
       primaryText = stripped || 'Dilanjutkan kembali';
+    } else if (entryType === 'SLA_MODE_CHANGED') {
+      const stripped = entry.actionTaken
+        ?.trim()
+        .replace(SLA_MODE_CHANGED_ACTION_PREFIX, '')
+        .trim();
+      primaryText = stripped || 'Mode waktu SLA diperbarui';
     } else if (entryType === 'PIC_TRANSFERRED') {
       primaryText =
         entry.actionTaken

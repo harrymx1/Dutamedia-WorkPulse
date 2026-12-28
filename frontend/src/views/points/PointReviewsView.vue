@@ -660,6 +660,64 @@ const postReviewAdjustModal = ref<{
   reasonNote: '',
 });
 
+const postReviewRevisionPreview = computed<{
+  beforeLabel: string;
+  afterLabel: string;
+  delta: number;
+  breakdownText: string | null;
+} | null>(() => {
+  const m = postReviewAdjustModal.value;
+  const item = m.item;
+  if (!item || m.mode !== 'TASK_WEIGHT_OR_CLAIM_REVISION') return null;
+
+  const baseMap = policyPointScale.value.basePoints;
+  const oldBase = Number(baseMap[item.currentWeight] ?? 10);
+  const newBase = Number(baseMap[m.revisedWeight] ?? oldBase);
+  const baseDelta = newBase - oldBase;
+  let prioDelta = 0;
+  let timeDelta = 0;
+
+  if (item.priorityLevel === 'HIGH' && item.outcome === 'COMPLETED') {
+    const oldPrio =
+      item.currentWeight === 'HIGH' || item.currentWeight === 'VERY_HIGH'
+        ? policyPointScale.value.priorityBonusHighVeryHigh
+        : policyPointScale.value.priorityBonusLowMedium;
+    const newPrio =
+      m.revisedWeight === 'HIGH' || m.revisedWeight === 'VERY_HIGH'
+        ? policyPointScale.value.priorityBonusHighVeryHigh
+        : policyPointScale.value.priorityBonusLowMedium;
+    prioDelta = newPrio - oldPrio;
+  }
+
+  if (item.hasTimeBonusClaim && m.timeBonusDecision !== 'KEEP') {
+    const bonusPts = item.isHolidayWorkClaim
+      ? policyTimeBonus.value.holidayWorkBonusPoints
+      : policyTimeBonus.value.overtimeBonusPoints;
+    const currentStatus = item.isHolidayWorkClaim
+      ? item.holidayApprovalStatus
+      : item.overtimeApprovalStatus;
+    const wasApproved = currentStatus === 'APPROVED';
+    if (m.timeBonusDecision === 'REJECT' && wasApproved) {
+      timeDelta = -bonusPts;
+    } else if (m.timeBonusDecision === 'APPROVE' && !wasApproved) {
+      timeDelta = bonusPts;
+    }
+  }
+
+  const fmt = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
+  const parts: string[] = [];
+  if (baseDelta !== 0) parts.push(`poin dasar ${fmt(baseDelta)}`);
+  if (prioDelta !== 0) parts.push(`bonus prioritas tinggi ${fmt(prioDelta)}`);
+  if (timeDelta !== 0) parts.push(`klaim lembur/tanggal merah ${fmt(timeDelta)}`);
+
+  return {
+    beforeLabel: `${WEIGHT_LABELS[item.currentWeight]} (total diterima: +${item.totalEarnedPointsForTask || 0} poin)`,
+    afterLabel: WEIGHT_LABELS[m.revisedWeight],
+    delta: baseDelta + prioDelta + timeDelta,
+    breakdownText: parts.length > 0 ? parts.join(', ') : null,
+  };
+});
+
 const postReviewQualityOptions = computed<number[]>(() => {
   if (postReviewAdjustModal.value.qualityDirection === 'ADD') {
     return [5, 10, 15];
@@ -1020,6 +1078,15 @@ const policyTimeBonus = ref({
   overtimeBonusPoints: 5,
   holidayWorkBonusPoints: 5,
 });
+const policyPointScale = ref<{
+  basePoints: Record<WorkWeightCode, number>;
+  priorityBonusLowMedium: number;
+  priorityBonusHighVeryHigh: number;
+}>({
+  basePoints: { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 },
+  priorityBonusLowMedium: 5,
+  priorityBonusHighVeryHigh: 10,
+});
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 function getItemTimeBonusPoints(item: PendingTaskItem): number {
@@ -1372,6 +1439,11 @@ async function loadActiveTabData(options?: { silent?: boolean } | Event) {
         const res = await apiClient<{
           cards: ReviewedDailyCard[];
           policyTimeBonus?: { overtimeBonusPoints: number; holidayWorkBonusPoints: number };
+          policyPointScale?: {
+            basePoints?: Partial<Record<WorkWeightCode, number>>;
+            priorityBonusLowMedium?: number;
+            priorityBonusHighVeryHigh?: number;
+          };
         }>(`/points/reviews/reviewed?${qs.toString()}`);
         reviewedCards.value = Array.isArray(res?.data?.cards) ? res.data.cards : [];
         if (
@@ -1386,6 +1458,19 @@ async function loadActiveTabData(options?: { silent?: boolean } | Event) {
             holidayWorkBonusPoints: Number(res.data.policyTimeBonus.holidayWorkBonusPoints ?? 5),
           };
         }
+        if (res?.data?.policyPointScale) {
+          const ps = res.data.policyPointScale;
+          policyPointScale.value = {
+            basePoints: {
+              LOW: Number(ps.basePoints?.LOW ?? 5),
+              MEDIUM: Number(ps.basePoints?.MEDIUM ?? 10),
+              HIGH: Number(ps.basePoints?.HIGH ?? 20),
+              VERY_HIGH: Number(ps.basePoints?.VERY_HIGH ?? 30),
+            },
+            priorityBonusLowMedium: Number(ps.priorityBonusLowMedium ?? 5),
+            priorityBonusHighVeryHigh: Number(ps.priorityBonusHighVeryHigh ?? 10),
+          };
+        }
       } else {
         const qs = new URLSearchParams();
         if (searchQuery.value.trim()) qs.set('search', searchQuery.value.trim());
@@ -1393,6 +1478,11 @@ async function loadActiveTabData(options?: { silent?: boolean } | Event) {
           validationMode?: 'MODE_1_MANUAL' | 'MODE_2_AI';
           cards: DailyReviewCard[];
           policyTimeBonus?: { overtimeBonusPoints: number; holidayWorkBonusPoints: number };
+          policyPointScale?: {
+            basePoints?: Partial<Record<WorkWeightCode, number>>;
+            priorityBonusLowMedium?: number;
+            priorityBonusHighVeryHigh?: number;
+          };
         }>(`/points/reviews/pending${qs.toString() ? `?${qs.toString()}` : ''}`);
         activeValidationMode.value =
           res?.data?.validationMode === 'MODE_2_AI' ? 'MODE_2_AI' : 'MODE_1_MANUAL';
@@ -1407,6 +1497,19 @@ async function loadActiveTabData(options?: { silent?: boolean } | Event) {
           policyTimeBonus.value = {
             overtimeBonusPoints: Number(res.data.policyTimeBonus.overtimeBonusPoints ?? 5),
             holidayWorkBonusPoints: Number(res.data.policyTimeBonus.holidayWorkBonusPoints ?? 5),
+          };
+        }
+        if (res?.data?.policyPointScale) {
+          const ps = res.data.policyPointScale;
+          policyPointScale.value = {
+            basePoints: {
+              LOW: Number(ps.basePoints?.LOW ?? 5),
+              MEDIUM: Number(ps.basePoints?.MEDIUM ?? 10),
+              HIGH: Number(ps.basePoints?.HIGH ?? 20),
+              VERY_HIGH: Number(ps.basePoints?.VERY_HIGH ?? 30),
+            },
+            priorityBonusLowMedium: Number(ps.priorityBonusLowMedium ?? 5),
+            priorityBonusHighVeryHigh: Number(ps.priorityBonusHighVeryHigh ?? 10),
           };
         }
       }
@@ -3412,7 +3515,7 @@ onMounted(async () => {
               class="form-input"
             >
               <option v-for="w in WEIGHT_OPTIONS" :key="w" :value="w">
-                {{ WEIGHT_LABELS[w] }}
+                {{ WEIGHT_LABELS[w] }} (+{{ policyPointScale.basePoints[w] }} poin)
               </option>
             </select>
 
@@ -3427,6 +3530,34 @@ onMounted(async () => {
                 <option value="APPROVE">Setujui klaim (+5 poin)</option>
                 <option value="REJECT">Tolak klaim (0 poin)</option>
               </select>
+            </div>
+
+            <div
+              v-if="postReviewRevisionPreview"
+              class="auto-preview-box"
+              data-testid="post-adjust-auto-preview"
+            >
+              <div>
+                Semula: <strong>{{ postReviewRevisionPreview.beforeLabel }}</strong> → Baru:
+                <strong>{{ postReviewRevisionPreview.afterLabel }}</strong>
+              </div>
+              <div>
+                Perkiraan selisih otomatis:
+                <strong
+                  :class="
+                    postReviewRevisionPreview.delta > 0
+                      ? 'text-green'
+                      : postReviewRevisionPreview.delta < 0
+                        ? 'text-red'
+                        : ''
+                  "
+                >
+                  {{ postReviewRevisionPreview.delta >= 0 ? `+${postReviewRevisionPreview.delta}` : postReviewRevisionPreview.delta }} poin
+                </strong>
+                <span v-if="postReviewRevisionPreview.breakdownText">
+                  ({{ postReviewRevisionPreview.breakdownText }})
+                </span>
+              </div>
             </div>
           </template>
 
@@ -5572,6 +5703,24 @@ onMounted(async () => {
   border: 1px solid var(--color-border-subtle, #DCE7E2);
   font-size: 13.5px;
   color: var(--color-text-primary, #0E211B);
+}
+
+.auto-preview-box {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--color-surface, #FFFFFF);
+  border: 1px solid var(--color-border-strong, #A9C7BC);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--color-text-primary, #0E211B);
+}
+
+.auto-preview-box .text-green {
+  color: var(--color-status-green-fg, #0F6A4A);
+}
+
+.auto-preview-box .text-red {
+  color: var(--color-status-red-fg, #991B1B);
 }
 
 .modal-helper {

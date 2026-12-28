@@ -856,7 +856,12 @@ export class OvertimeReportService {
       });
     }
 
+    const todayDate = new Date(todayStr);
     const { timingConfig, holidayConfig } = await this.resolveTimingAndHolidayConfigs(workDateObj);
+    const { timingConfig: todayTimingConfig } =
+      workDateStr === todayStr
+        ? { timingConfig }
+        : await this.resolveTimingAndHolidayConfigs(todayDate);
     const activeOrg = await this.resolveActiveOrg(userId, workDateObj);
 
     // Keputusan 3A: khusus Hari Kerja Normal (bukan Sabtu/Minggu & bukan Tanggal Merah)
@@ -884,9 +889,9 @@ export class OvertimeReportService {
       });
     }
 
-    // Butir 2.6: Batas pengiriman susulan pada hari kerja berikutnya mengikuti morningLockCutoff (default 09:30 WIB)
+    // Butir 2.6: Batas pengiriman susulan pada hari kerja berikutnya mengikuti morningLockCutoff HARI INI (default 09:30 WIB)
     const currentTimeStr = getJakartaTimeHHmm(this.clockService.now());
-    const nextWorkdayCutoff = String(timingConfig?.morningLockCutoff || '09:30');
+    const nextWorkdayCutoff = String(todayTimingConfig?.morningLockCutoff || '09:30');
     if (workdaysPassed === windowWorkdays && currentTimeStr > nextWorkdayCutoff) {
       throw new AppException({
         code: ErrorCode.VALIDATION_FAILED,
@@ -1556,14 +1561,14 @@ export class OvertimeReportService {
       1,
       Math.min(5, Number(pointCfg.overtimeReportWindowWorkdays ?? 1)),
     );
-    const { timingConfig } = await this.resolveTimingAndHolidayConfigs(workDateObj);
+    const { timingConfig: todayTimingConfig } = await this.resolveTimingAndHolidayConfigs(todayDate);
     const scanStart = new Date(`${workDateStr}T12:00:00+07:00`);
     const holidayMap = await this.loadHolidaysMap(toIsoDate(scanStart), todayStr);
     const holidaySet = new Set<string>(Array.from(holidayMap.keys()));
 
     const workdaysPassed = countWorkdaysAfter(workDateStr, todayStr, holidaySet);
     const currentTimeStr = getJakartaTimeHHmm(this.clockService.now());
-    const nextWorkdayCutoff = String(timingConfig?.morningLockCutoff || '09:30');
+    const nextWorkdayCutoff = String(todayTimingConfig?.morningLockCutoff || '09:30');
     if (
       workdaysPassed > windowWorkdays ||
       (workdaysPassed === windowWorkdays && currentTimeStr > nextWorkdayCutoff)

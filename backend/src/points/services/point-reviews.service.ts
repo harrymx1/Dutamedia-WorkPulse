@@ -434,6 +434,16 @@ export class PointReviewsService {
       overtimeBonusPoints: Number(activePointCfg?.overtimeBonusPoints ?? 5),
       holidayWorkBonusPoints: Number(activePointCfg?.holidayWorkBonusPoints ?? 5),
     };
+    const policyPointScale = {
+      basePoints: {
+        LOW: Number(activePointCfg?.basePoints?.LOW ?? 5),
+        MEDIUM: Number(activePointCfg?.basePoints?.MEDIUM ?? 10),
+        HIGH: Number(activePointCfg?.basePoints?.HIGH ?? 20),
+        VERY_HIGH: Number(activePointCfg?.basePoints?.VERY_HIGH ?? 30),
+      },
+      priorityBonusLowMedium: Number(activePointCfg?.priorityBonusLowMedium ?? 5),
+      priorityBonusHighVeryHigh: Number(activePointCfg?.priorityBonusHighVeryHigh ?? 10),
+    };
 
     if (rawList.length === 0) {
       return {
@@ -1151,6 +1161,16 @@ export class PointReviewsService {
       overtimeBonusPoints: Number(activePointCfg?.overtimeBonusPoints ?? 5),
       holidayWorkBonusPoints: Number(activePointCfg?.holidayWorkBonusPoints ?? 5),
     };
+    const policyPointScale = {
+      basePoints: {
+        LOW: Number(activePointCfg?.basePoints?.LOW ?? 5),
+        MEDIUM: Number(activePointCfg?.basePoints?.MEDIUM ?? 10),
+        HIGH: Number(activePointCfg?.basePoints?.HIGH ?? 20),
+        VERY_HIGH: Number(activePointCfg?.basePoints?.VERY_HIGH ?? 30),
+      },
+      priorityBonusLowMedium: Number(activePointCfg?.priorityBonusLowMedium ?? 5),
+      priorityBonusHighVeryHigh: Number(activePointCfg?.priorityBonusHighVeryHigh ?? 10),
+    };
 
     if (!/^\d{4}-\d{2}$/.test(periodMonth)) {
       throw new AppException({
@@ -1167,6 +1187,7 @@ export class PointReviewsService {
         totalCards: 0,
         totalReviewedItems: 0,
         policyTimeBonus,
+        policyPointScale,
       };
     }
 
@@ -1375,6 +1396,7 @@ export class PointReviewsService {
       totalCards: cards.length,
       totalReviewedItems: cards.reduce((acc, c) => acc + c.totalReviewedItems, 0),
       policyTimeBonus,
+      policyPointScale,
     };
   }
 

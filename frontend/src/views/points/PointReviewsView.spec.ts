@@ -1443,4 +1443,101 @@ describe('PointReviewsView.vue (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
     expect(overviewModal.text()).toContain('YELLOW (Waspada)');
     expect(overviewModal.text()).toContain('Masih menunggu tabel tarif pajak final dari Finance');
   });
+
+  it('menampilkan pratinjau selisih poin otomatis (termasuk bonus prioritas tinggi) pada modal Revisi / Koreksi Poin Tugas', async () => {
+    apiClientMock.mockImplementation(async (url: string) => {
+      if (url === '/points/reviews/summary') {
+        return {
+          data: {
+            pendingCardsCount: 0,
+            pendingTasksCount: 0,
+            openAlertsCount: 0,
+            directorPendingCount: 0,
+            openDisputesCount: 0,
+            totalActionableCount: 0,
+            capabilities: {
+              canReviewDaily: true,
+              canViewAlerts: true,
+              canActionAlerts: true,
+              canDecideDirectorQueue: false,
+              canReviewDisputes: true,
+            },
+          },
+        };
+      }
+      if (url.startsWith('/points/reviews/reviewed')) {
+        return {
+          data: {
+            policyTimeBonus: { overtimeBonusPoints: 5, holidayWorkBonusPoints: 5 },
+            policyPointScale: {
+              basePoints: { LOW: 5, MEDIUM: 10, HIGH: 20, VERY_HIGH: 30 },
+              priorityBonusLowMedium: 5,
+              priorityBonusHighVeryHigh: 10,
+            },
+            cards: [
+              {
+                dailyRecordId: 'rec-prev-1',
+                workDate: '2026-12-27',
+                employee: {
+                  userId: 'u-aditya',
+                  fullName: 'Aditya Nugroho',
+                  jobTitle: 'Frontend Developer',
+                  division: 'Engineering',
+                  divisionLabel: 'Engineering',
+                },
+                totalReviewedItems: 1,
+                items: [
+                  {
+                    entityType: 'additional_works',
+                    entityId: 'aw-prev-1',
+                    workDate: '2026-12-27',
+                    sequenceNo: null,
+                    taskText: 'Perbaiki galat tombol simpan di layar ponsel',
+                    reason: 'NEWLY_ASSIGNED',
+                    assignedByName: 'Arif Budiman',
+                    outcome: 'COMPLETED',
+                    outcomeReason: null,
+                    currentWeight: 'MEDIUM',
+                    weight: 'MEDIUM',
+                    approvedWeight: 'MEDIUM',
+                    weightApprovalStatus: 'APPROVED',
+                    weightReviewNote: null,
+                    priorityLevel: 'HIGH',
+                    hasTimeBonusClaim: false,
+                    isOvertimeClaim: false,
+                    isHolidayWorkClaim: false,
+                    overtimeApprovalStatus: null,
+                    holidayApprovalStatus: null,
+                    totalEarnedPointsForTask: 15,
+                    projectCode: 'WP-CORE',
+                    noBeforeEvidenceDeclared: false,
+                    beforeEvidences: [],
+                    afterEvidences: [],
+                  },
+                ],
+              },
+            ],
+          },
+        };
+      }
+      return { data: {} };
+    });
+
+    const wrapper = mount(PointReviewsView, {
+      global: { stubs: { TopBar: true, ToastPopup: true, EvidenceBeforeAfterCard: true } },
+    });
+    await flushPromises();
+
+    await wrapper.find('[data-testid="daily-mode-reviewed-btn"]').trigger('click');
+    await flushPromises();
+    await wrapper.find('[data-testid="post-review-adjust-btn-aw-prev-1"]').trigger('click');
+    await flushPromises();
+
+    await wrapper.find('#post-rev-weight').setValue('HIGH');
+    const previewBox = wrapper.find('[data-testid="post-adjust-auto-preview"]');
+    expect(previewBox.exists()).toBe(true);
+    expect(previewBox.text()).toContain('+15 poin');
+    expect(previewBox.text()).toContain('poin dasar +10');
+    expect(previewBox.text()).toContain('bonus prioritas tinggi +5');
+  });
 });

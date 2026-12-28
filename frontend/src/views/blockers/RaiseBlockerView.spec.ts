@@ -1852,4 +1852,65 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
 
     vi.unstubAllGlobals();
   });
+
+  it('merender log [SLA_MODE_CHANGED] sebagai riwayat sistem tanpa teks kurung siku mentah dan tanpa tombol tanggapan bantuan pelapor', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes('/blockers?mine=raised')) {
+          return Promise.resolve({
+            ok: true,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            json: async () => ({
+              success: true,
+              data: [
+                {
+                  id: 'blk-sla-mode-1',
+                  description: '[Menunggu Uji QA] Kendala jadwal rilis mendesak',
+                  type: 'CROSS_TEAM',
+                  severity: 'MEDIUM',
+                  impacts: ['MILESTONE'],
+                  status: 'OPEN',
+                  slaClockMode: 'EMERGENCY_24_7',
+                  raisedAt: '2026-12-28T02:00:00.000Z',
+                  assignedOwner: { id: 'qa-1', fullName: 'Nadia Kusuma' },
+                  supportContributions: [
+                    {
+                      id: 'sc-sla-1',
+                      actionTaken: '[SLA_MODE_CHANGED] Diubah ke Darurat 24/7 (Non-Stop)',
+                      resultNote: 'Alasan: Jadwal rilis klien mendesak',
+                      reporterDecision: 'PENDING',
+                      createdAt: '2026-12-28T06:50:00.000Z',
+                      supporter: { id: 'qa-1', fullName: 'Nadia Kusuma' },
+                    },
+                  ],
+                },
+              ],
+            }),
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ success: true, data: [] }),
+        });
+      }),
+    );
+
+    await router.push('/raise-blockers?tab=mine');
+    await router.isReady();
+    const wrapper = mount(RaiseBlockerView, {
+      global: { plugins: [pinia, router] },
+    });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('Mode Waktu SLA Diubah');
+    expect(wrapper.text()).toContain('Diubah ke Darurat 24/7 (Non-Stop)');
+    expect(wrapper.text()).not.toContain('[SLA_MODE_CHANGED]');
+    expect(wrapper.find('[data-testid="support-response-panel-sc-sla-1"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('Bagaimana tanggapan Anda terhadap bantuan ini?');
+
+    vi.unstubAllGlobals();
+  });
 });
