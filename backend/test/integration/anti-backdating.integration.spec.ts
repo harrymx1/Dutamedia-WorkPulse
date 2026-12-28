@@ -97,7 +97,12 @@ describe('Database Integration: Anti-Backdating Triggers (TC-BKD-01, TC-BKD-02, 
     );
     const userId = userRes.rows[0].id;
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
 
     const result = await client.query(
       `INSERT INTO organizational_assignments 
@@ -127,7 +132,12 @@ describe('Database Integration: Anti-Backdating Triggers (TC-BKD-01, TC-BKD-02, 
       [uniqueEmail3],
     );
     const userId = userRes.rows[0].id;
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
 
     const insertRes = await client.query(
       `INSERT INTO organizational_assignments 

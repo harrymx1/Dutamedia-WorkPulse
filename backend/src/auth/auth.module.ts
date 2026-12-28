@@ -7,14 +7,15 @@ import { TokenService } from './services/token.service';
 import { AuthGuard } from './guards/auth.guard';
 import { CsrfGuard } from './guards/csrf.guard';
 import { RolesGuard } from './guards/roles.guard';
+import { resolveJwtSecret } from '../common/config/production-env.validator';
 
 @Module({
   imports: [
-    JwtModule.register({
-      secret:
-        process.env.JWT_SECRET ||
-        'workpulse-default-dev-jwt-secret-key-at-least-32-chars-long!',
-      signOptions: { expiresIn: '24h' },
+    JwtModule.registerAsync({
+      useFactory: () => ({
+        secret: resolveJwtSecret(process.env),
+        signOptions: { expiresIn: '24h' },
+      }),
     }),
   ],
   controllers: [AuthController],

@@ -3752,9 +3752,23 @@ export class DailyService {
       referenceLink: prevMeta.referenceLink || null,
     };
 
+    const attachedStorageFiles = (this.prisma as any).workEvidence?.findMany
+      ? await (this.prisma as any).workEvidence.findMany({
+          where: {
+            additionalWorkId: workId,
+            storageKey: { not: null },
+          },
+          select: { storageProvider: true, storageKey: true },
+        })
+      : [];
+
     await (this.prisma.additionalWork as any).delete({
       where: { id: workId },
     });
+
+    if (attachedStorageFiles.length > 0 && this.workEvidenceService) {
+      await this.workEvidenceService.cleanupStorageObjects(attachedStorageFiles);
+    }
 
     if (
       currentSnap.additionalWorkMeta?.[String(workId)] &&

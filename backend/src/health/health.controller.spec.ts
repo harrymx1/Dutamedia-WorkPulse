@@ -63,4 +63,23 @@ describe('HealthController (EP01-TK006 / SAD VI.2)', () => {
     expect(getJson().status).toBe('error');
     expect(getJson().checks.database).toBe('down');
   });
+
+  it('GET /health/ready should check storage health and return 503 when storage is down', async () => {
+    const mockPrisma = {
+      $queryRaw: vi.fn().mockResolvedValue([{ '?column?': 1 }]),
+    } as any;
+    const mockStorage = {
+      healthCheck: vi.fn().mockResolvedValue({ ok: false, provider: 'SUPABASE', detail: 'down' }),
+    } as any;
+
+    const controller = new HealthController(mockPrisma, mockStorage);
+    const { res, getStatus, getJson } = mockResponse();
+
+    await controller.getReadiness(res);
+
+    expect(getStatus()).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+    expect(getJson().status).toBe('error');
+    expect(getJson().checks.database).toBe('up');
+    expect(getJson().checks.storage).toBe('down');
+  });
 });

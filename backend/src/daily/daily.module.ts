@@ -14,6 +14,7 @@ import { WorkdayService } from './services/workday.service';
 import { WorkEvidenceService } from './services/work-evidence.service';
 import { ClockService } from '../common/time/clock.service';
 import { StorageModule } from '../common/storage/storage.module';
+import { SystemJobLockModule } from '../common/concurrency/system-job-lock.module';
 import { AuthModule } from '../auth/auth.module';
 import { PolicyModule } from '../policy/policy.module';
 import { OrganizationModule } from '../organization/organization.module';
@@ -21,7 +22,15 @@ import { PointsModule } from '../points/points.module';
 import { AiModule } from '../ai/ai.module';
 
 @Module({
-  imports: [AuthModule, PolicyModule, OrganizationModule, StorageModule, PointsModule, AiModule],
+  imports: [
+    AuthModule,
+    PolicyModule,
+    OrganizationModule,
+    StorageModule,
+    SystemJobLockModule,
+    PointsModule,
+    AiModule,
+  ],
   controllers: [DailyController, OvertimeReportController, BlockerController, BlockerTaxonomyController],
   providers: [
     DailyService,

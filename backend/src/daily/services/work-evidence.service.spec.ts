@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { CommitmentOutcome, EvidenceStage, EvidenceType } from '@prisma/client';
+import {
+  CommitmentOutcome,
+  EvidenceStage,
+  EvidenceStorageProvider,
+  EvidenceType,
+} from '@prisma/client';
 import {
   WorkEvidenceService,
   assertSmartMandatoryAfterEvidence,
@@ -28,14 +33,31 @@ describe('WorkEvidenceService & Smart Mandatory Rules (Gelombang 2A)', () => {
       },
     };
     storageService = new StorageService();
+    storageService.registerAdapterForTest({
+      provider: EvidenceStorageProvider.LOCAL_DISK,
+      bucket: 'test-bucket',
+      upload: vi.fn().mockImplementation(async (key: string) => ({
+        provider: EvidenceStorageProvider.LOCAL_DISK,
+        bucket: 'test-bucket',
+        key,
+      })),
+      download: vi.fn().mockResolvedValue(Buffer.from('%PDF-1.7-from-storage')),
+      delete: vi.fn().mockResolvedValue(undefined),
+      healthCheck: vi.fn().mockResolvedValue({
+        ok: true,
+        provider: EvidenceStorageProvider.LOCAL_DISK,
+      }),
+    });
     mockScopeResolver = {
       enforceUserScope: vi.fn().mockResolvedValue(undefined),
     };
     service = new WorkEvidenceService(mockPrisma, storageService, mockScopeResolver);
   });
 
+  const validPngBuffer = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
+
   describe('uploadDraftEvidence', () => {
-    it('accepts valid image upload (<= 5MB) and strips binary fileData from response', async () => {
+    it('accepts valid image upload (<= 5MB), stores in object storage (fileData=null), and strips binary from response', async () => {
       mockPrisma.workEvidence.create.mockResolvedValue({
         id: 'ev-1',
         stage: EvidenceStage.BEFORE,
@@ -54,7 +76,7 @@ describe('WorkEvidenceService & Smart Mandatory Rules (Gelombang 2A)', () => {
           originalname: 'before-error.png',
           mimetype: 'image/png',
           size: 1024,
-          buffer: Buffer.from('fake-png-bytes'),
+          buffer: validPngBuffer,
         },
         'BEFORE',
         'Screenshot awal',
@@ -65,6 +87,45 @@ describe('WorkEvidenceService & Smart Mandatory Rules (Gelombang 2A)', () => {
       expect(res.isPdf).toBe(false);
       expect(res.downloadUrl).toBe('/api/daily/evidences/ev-1/file');
       expect((res as any).fileData).toBeUndefined();
+      const createData = mockPrisma.workEvidence.create.mock.calls[0][0].data;
+      expect(createData.fileData).toBeNull();
+      expect(createData.storageProvider).toBeDefined();
+      expect(createData.storageKey).toContain('evidences/');
+    });
+
+    it('rejects disguised non-PNG file via magic bytes validation', async () => {
+      await expect(
+        service.uploadDraftEvidence(
+          'user-1',
+          {
+            originalname: 'spoof.png',
+            mimetype: 'image/png',
+            size: 128,
+            buffer: Buffer.from('not-actually-a-png-file'),
+          },
+          'BEFORE',
+        ),
+      ).rejects.toThrow(/tidak sesuai dengan format gambar PNG/i);
+    });
+
+    it('cleans up uploaded storage object if DB insert fails (anti-orphan rollback)', async () => {
+      const deleteSpy = vi.spyOn(storageService, 'deleteWorkEvidence');
+      mockPrisma.workEvidence.create.mockRejectedValueOnce(new Error('DB write error'));
+
+      await expect(
+        service.uploadDraftEvidence(
+          'user-1',
+          {
+            originalname: 'ok.png',
+            mimetype: 'image/png',
+            size: 100,
+            buffer: validPngBuffer,
+          },
+          'BEFORE',
+        ),
+      ).rejects.toThrow('DB write error');
+
+      expect(deleteSpy).toHaveBeenCalledTimes(1);
     });
 
     it('rejects files larger than 5 MB', async () => {
@@ -104,13 +165,20 @@ describe('WorkEvidenceService & Smart Mandatory Rules (Gelombang 2A)', () => {
         id: 'ev-draft',
         uploadedByUserId: 'user-1',
         stage: EvidenceStage.BEFORE,
+        storageProvider: EvidenceStorageProvider.LOCAL_DISK,
+        storageKey: 'evidences/2026/12/user-1/draft.png',
         commitment: null,
         additionalWork: null,
       });
       mockPrisma.workEvidence.delete.mockResolvedValue({ id: 'ev-draft' });
+      const deleteStorageSpy = vi.spyOn(storageService, 'deleteWorkEvidence');
 
       const res = await service.deleteEvidence('user-1', 'ev-draft');
       expect(res).toEqual({ deleted: true, id: 'ev-draft' });
+      expect(deleteStorageSpy).toHaveBeenCalledWith({
+        provider: EvidenceStorageProvider.LOCAL_DISK,
+        key: 'evidences/2026/12/user-1/draft.png',
+      });
     });
 
     it('blocks deleting BEFORE evidence attached to a locked morning commitment (anti-backdating)', async () => {
@@ -169,6 +237,27 @@ describe('WorkEvidenceService & Smart Mandatory Rules (Gelombang 2A)', () => {
       const file = await service.getEvidenceFileForDownload('head-1', 'ev-1');
       expect(mockScopeResolver.enforceUserScope).toHaveBeenCalledWith('head-1', 'emp-1');
       expect(file.inlinePreview).toBe(false);
+    });
+
+    it('downloads from object storage when storageKey is present and fileData is null', async () => {
+      mockPrisma.workEvidence.findUnique.mockResolvedValue({
+        id: 'ev-ext-1',
+        uploadedByUserId: 'user-1',
+        evidenceType: EvidenceType.FILE,
+        fileName: 'bukti.pdf',
+        mimeType: 'application/pdf',
+        fileSize: 21,
+        fileData: null,
+        storageProvider: EvidenceStorageProvider.LOCAL_DISK,
+        storageBucket: 'test-bucket',
+        storageKey: 'evidences/2026/12/user-1/bukti.pdf',
+        commitment: { dailyRecord: { userId: 'user-1' } },
+        additionalWork: null,
+      });
+
+      const file = await service.getEvidenceFileForDownload('user-1', 'ev-ext-1');
+      expect(file.fileData.toString()).toBe('%PDF-1.7-from-storage');
+      expect(file.inlinePreview).toBe(true);
     });
   });
 

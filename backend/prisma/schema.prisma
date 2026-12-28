@@ -841,21 +841,33 @@ model AdditionalWork {
   @@map("additional_works")
 }
 
+enum EvidenceStorageProvider {
+  DATABASE_LEGACY
+  LOCAL_DISK
+  SUPABASE
+  S3
+
+  @@map("evidence_storage_provider_enum")
+}
+
 model WorkEvidence {
-  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  uploadedByUserId String        @map("uploaded_by_user_id") @db.Uuid
-  commitmentId     String?       @map("commitment_id") @db.Uuid
-  additionalWorkId String?       @map("additional_work_id") @db.Uuid
-  overtimeReportId String?       @map("overtime_report_id") @db.Uuid
+  id               String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  uploadedByUserId String                   @map("uploaded_by_user_id") @db.Uuid
+  commitmentId     String?                  @map("commitment_id") @db.Uuid
+  additionalWorkId String?                  @map("additional_work_id") @db.Uuid
+  overtimeReportId String?                  @map("overtime_report_id") @db.Uuid
   stage            EvidenceStage
-  evidenceType     EvidenceType  @map("evidence_type")
-  fileName         String?       @map("file_name") @db.VarChar(255)
-  mimeType         String?       @map("mime_type") @db.VarChar(120)
-  fileSize         Int?          @map("file_size")
-  fileData         Bytes?        @map("file_data")
-  externalUrl      String?       @map("external_url") @db.VarChar(1000)
-  caption          String?       @db.Text
-  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz()
+  evidenceType     EvidenceType             @map("evidence_type")
+  fileName         String?                  @map("file_name") @db.VarChar(255)
+  mimeType         String?                  @map("mime_type") @db.VarChar(120)
+  fileSize         Int?                     @map("file_size")
+  fileData         Bytes?                   @map("file_data")
+  storageProvider  EvidenceStorageProvider? @map("storage_provider")
+  storageBucket    String?                  @map("storage_bucket") @db.VarChar(120)
+  storageKey       String?                  @map("storage_key") @db.VarChar(500)
+  externalUrl      String?                  @map("external_url") @db.VarChar(1000)
+  caption          String?                  @db.Text
+  createdAt        DateTime                 @default(now()) @map("created_at") @db.Timestamptz()
 
   uploadedBy     User            @relation("UploadedWorkEvidences", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
   commitment     Commitment?     @relation(fields: [commitmentId], references: [id], onDelete: Cascade)
@@ -866,6 +878,8 @@ model WorkEvidence {
   @@index([additionalWorkId, stage], map: "idx_work_evidences_additional_stage")
   @@index([overtimeReportId, stage], map: "idx_work_evidences_overtime_stage")
   @@index([uploadedByUserId, createdAt], map: "idx_work_evidences_uploader")
+  @@index([storageKey], map: "idx_work_evidences_storage_key")
+  @@index([createdAt], map: "idx_work_evidences_created_at")
   @@map("work_evidences")
 }
 
@@ -1449,4 +1463,19 @@ model AiWeightEvaluation {
   @@index([entityType, entityId], map: "idx_ai_weight_eval_entity")
   @@index([createdAt], map: "idx_ai_weight_eval_created_at")
   @@map("ai_weight_evaluations")
+}
+
+// =============================================================================
+// FASE 5: PENGUNCI ATOMIK PENJADWAL 24 JAM & CATATAN CATCH-UP HARIAN
+// =============================================================================
+model SystemJobLock {
+  jobName            String    @id @map("job_name") @db.VarChar(80)
+  lockedBy           String?   @map("locked_by") @db.VarChar(120)
+  lockedUntil        DateTime? @map("locked_until") @db.Timestamptz()
+  lastSuccessRunDate String?   @map("last_success_run_date") @db.VarChar(10)
+  lastSuccessAt      DateTime? @map("last_success_at") @db.Timestamptz()
+  lastRunSummary     Json?     @map("last_run_summary") @db.JsonB
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@map("system_job_locks")
 }

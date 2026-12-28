@@ -11,6 +11,7 @@ import { ClockService } from '../../common/time/clock.service';
 import { BlockerService, flattenInlineNotificationText, parseBlockerDescription } from './blocker.service';
 import { OperatingHoursCalculator } from './operating-hours.calculator';
 import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
+import { SystemJobLockService } from '../../common/concurrency/system-job-lock.service';
 
 export interface EscalationEvaluationResult {
   evaluatedAt: string;
@@ -31,6 +32,7 @@ export class BlockerEscalationWorkerService {
     private readonly blockerService: BlockerService,
     @Optional() private readonly operatingHoursCalculator?: OperatingHoursCalculator,
     @Optional() private readonly pointLedgerEngine?: PointLedgerEngineService,
+    @Optional() private readonly jobLockService?: SystemJobLockService,
   ) {}
 
   private getCalculator(): OperatingHoursCalculator {
@@ -47,11 +49,19 @@ export class BlockerEscalationWorkerService {
     }
     this.isRunning = true;
     try {
-      const res = await this.evaluateAndEscalateStalledBlockers();
-      if (res.escalatedCount > 0) {
-        this.logger.log(
-          `Eskalasi otomatis SLA: ${res.escalatedCount} tiket dieskalasi dari ${res.checkedCount} tiket aktif.`,
-        );
+      const execute = async () => {
+        const res = await this.evaluateAndEscalateStalledBlockers();
+        if (res.escalatedCount > 0) {
+          this.logger.log(
+            `Eskalasi otomatis SLA: ${res.escalatedCount} tiket dieskalasi dari ${res.checkedCount} tiket aktif.`,
+          );
+        }
+      };
+
+      if (this.jobLockService) {
+        await this.jobLockService.withJobLease('blocker_escalation_5m', 240, execute);
+      } else {
+        await execute();
       }
     } catch (err: any) {
       this.logger.error(

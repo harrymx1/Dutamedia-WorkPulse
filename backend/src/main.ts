@@ -6,10 +6,17 @@ import pinoHttp from 'pino-http';
 import helmet from 'helmet';
 import { json, urlencoded } from 'express';
 import { createPinoHttpConfig } from './common/logging/pino-logger.config';
+import {
+  isCorsOriginAllowed,
+  validateProductionEnvironment,
+} from './common/config/production-env.validator';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const cookieParser = require('cookie-parser');
 
 async function bootstrap() {
+  // Validasi fail-fast variabel rahasia & penyimpanan sebelum aplikasi produksi menyala
+  validateProductionEnvironment(process.env);
+
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
   // 0. Percayai 1 lapis proxy terdekat (Render / Nginx kantor) agar IP pembacaan rate-limit akurat tanpa celah spoofing
@@ -34,31 +41,13 @@ async function bootstrap() {
   app.use(json({ limit: '100kb' }));
   app.use(urlencoded({ limit: '100kb', extended: true }));
 
-  // 3. Strict CORS Configuration
-  const configuredFrontendUrls = (process.env.FRONTEND_URL || '')
-    .split(',')
-    .map((u) => u.trim())
-    .filter(Boolean);
-
-  const allowedOrigins = [
-    ...configuredFrontendUrls,
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-    'http://localhost:3000',
-  ];
-
+  // 3. Strict CORS Configuration (Terkunci ketat ke FRONTEND_URL pada produksi)
   app.enableCors({
     origin: (
       origin: string | undefined,
       callback: (err: Error | null, allow?: boolean) => void,
     ) => {
-      // Izinkan request tanpa origin (seperti curl, mobile app, internal healthcheck)
-      // atau domain terdaftar / domain deployment vercel.app
-      if (
-        !origin ||
-        allowedOrigins.includes(origin) ||
-        origin.endsWith('.vercel.app')
-      ) {
+      if (isCorsOriginAllowed(origin, process.env)) {
         callback(null, true);
       } else {
         callback(new Error(`Origin ${origin} is not allowed by CORS`));

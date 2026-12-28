@@ -1,5 +1,10 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { CommitmentOutcome, EvidenceStage, EvidenceType } from '@prisma/client';
+import {
+  CommitmentOutcome,
+  EvidenceStage,
+  EvidenceStorageProvider,
+  EvidenceType,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { StorageService } from '../../common/storage/storage.service';
 import { ScopeResolverService } from '../../organization/services/scope-resolver.service';
@@ -271,6 +276,7 @@ export class WorkEvidenceService {
       mimetype: file.mimetype,
       size: file.size,
       originalname: file.originalname,
+      buffer: file.buffer,
     });
 
     const safeFileName = this.storageService.sanitizeFileName(file.originalname);
@@ -280,21 +286,39 @@ export class WorkEvidenceService {
         ? 'text/markdown'
         : file.mimetype;
 
-    const created = await (this.prisma as any).workEvidence.create({
-      data: {
-        uploadedByUserId: userId,
-        stage,
-        evidenceType: EvidenceType.FILE,
-        fileName: safeFileName,
-        mimeType: normalizedMimeType,
-        fileSize: file.size,
-        fileData: file.buffer,
-        caption: caption && caption.trim() ? caption.trim().slice(0, 300) : null,
-      },
-      select: WORK_EVIDENCE_METADATA_SELECT,
+    const stored = await this.storageService.uploadWorkEvidence({
+      userId,
+      buffer: file.buffer,
+      mimeType: normalizedMimeType,
+      originalName: safeFileName,
     });
 
-    return serializeWorkEvidence(created);
+    try {
+      const created = await (this.prisma as any).workEvidence.create({
+        data: {
+          uploadedByUserId: userId,
+          stage,
+          evidenceType: EvidenceType.FILE,
+          fileName: safeFileName,
+          mimeType: normalizedMimeType,
+          fileSize: file.size,
+          fileData: null,
+          storageProvider: stored.provider,
+          storageBucket: stored.bucket,
+          storageKey: stored.key,
+          caption: caption && caption.trim() ? caption.trim().slice(0, 300) : null,
+        },
+        select: WORK_EVIDENCE_METADATA_SELECT,
+      });
+
+      return serializeWorkEvidence(created);
+    } catch (err) {
+      await this.storageService.deleteWorkEvidence({
+        provider: stored.provider,
+        key: stored.key,
+      });
+      throw err;
+    }
   }
 
   async deleteEvidence(userId: string, evidenceId: string): Promise<{ deleted: true; id: string }> {
@@ -374,7 +398,29 @@ export class WorkEvidenceService {
     }
 
     await (this.prisma as any).workEvidence.delete({ where: { id: evidenceId } });
+    if (evidence.storageKey && evidence.storageProvider) {
+      await this.storageService.deleteWorkEvidence({
+        provider: evidence.storageProvider,
+        key: evidence.storageKey,
+      });
+    }
     return { deleted: true, id: evidenceId };
+  }
+
+  async cleanupStorageObjects(
+    evidences: Array<{
+      storageProvider?: EvidenceStorageProvider | null;
+      storageKey?: string | null;
+    }>,
+  ): Promise<void> {
+    for (const ev of evidences || []) {
+      if (ev?.storageKey && ev?.storageProvider) {
+        await this.storageService.deleteWorkEvidence({
+          provider: ev.storageProvider,
+          key: ev.storageKey,
+        });
+      }
+    }
   }
 
   async getEvidenceFileForDownload(
@@ -402,7 +448,18 @@ export class WorkEvidenceService {
       },
     });
 
-    if (!evidence || evidence.evidenceType !== EvidenceType.FILE || !evidence.fileData) {
+    const hasExternalObject = Boolean(
+      evidence?.storageKey &&
+        evidence?.storageProvider &&
+        evidence.storageProvider !== EvidenceStorageProvider.DATABASE_LEGACY,
+    );
+    const hasLegacyBlob = Boolean(evidence?.fileData);
+
+    if (
+      !evidence ||
+      evidence.evidenceType !== EvidenceType.FILE ||
+      (!hasExternalObject && !hasLegacyBlob)
+    ) {
       throw new AppException({
         code: ErrorCode.RESOURCE_NOT_FOUND,
         message: 'Berkas bukti pekerjaan tidak ditemukan.',
@@ -421,9 +478,31 @@ export class WorkEvidenceService {
     }
 
     const mimeType = evidence.mimeType || 'application/octet-stream';
-    const fileData = Buffer.isBuffer(evidence.fileData)
-      ? evidence.fileData
-      : Buffer.from(evidence.fileData);
+    let fileData: Buffer;
+    if (hasExternalObject) {
+      try {
+        fileData = await this.storageService.downloadWorkEvidence({
+          provider: evidence.storageProvider,
+          key: evidence.storageKey,
+        });
+      } catch {
+        if (hasLegacyBlob) {
+          fileData = Buffer.isBuffer(evidence.fileData)
+            ? evidence.fileData
+            : Buffer.from(evidence.fileData);
+        } else {
+          throw new AppException({
+            code: ErrorCode.RESOURCE_NOT_FOUND,
+            message: 'Berkas bukti pekerjaan tidak ditemukan pada penyimpanan.',
+            statusCode: HttpStatus.NOT_FOUND,
+          });
+        }
+      }
+    } else {
+      fileData = Buffer.isBuffer(evidence.fileData)
+        ? evidence.fileData
+        : Buffer.from(evidence.fileData);
+    }
 
     return {
       fileName: this.storageService.sanitizeFileName(evidence.fileName || 'bukti-pekerjaan'),

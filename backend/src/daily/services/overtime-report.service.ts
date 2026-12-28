@@ -2098,7 +2098,17 @@ export class OvertimeReportService {
     }
 
     let promotedReportId: string | null = null;
+    let attachedStorageFiles: Array<{ storageProvider?: any; storageKey?: string | null }> = [];
     await this.prisma.$transaction(async (tx: any) => {
+      if (tx.workEvidence?.findMany) {
+        attachedStorageFiles = await tx.workEvidence.findMany({
+          where: {
+            overtimeReportId: reportId,
+            storageKey: { not: null },
+          },
+          select: { storageProvider: true, storageKey: true },
+        });
+      }
       if (tx.pointLedgerEntry?.deleteMany) {
         await tx.pointLedgerEntry.deleteMany({
           where: {
@@ -2158,6 +2168,10 @@ export class OvertimeReportService {
         }
       }
     });
+
+    if (attachedStorageFiles.length > 0 && this.workEvidenceService) {
+      await this.workEvidenceService.cleanupStorageObjects(attachedStorageFiles);
+    }
 
     if (promotedReportId && this.pointLedgerEngine?.processOvertimeReportSubmitted) {
       await this.pointLedgerEngine.processOvertimeReportSubmitted(promotedReportId);

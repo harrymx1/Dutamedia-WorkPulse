@@ -2,6 +2,7 @@ import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
+import { resolveDatabaseUrl } from '../common/config/production-env.validator';
 
 @Injectable()
 export class PrismaService
@@ -11,9 +12,7 @@ export class PrismaService
   private pool: Pool;
 
   constructor() {
-    const connectionString =
-      process.env.DATABASE_URL ||
-      'postgresql://workpulse_app:workpulse_dev_password@localhost:5432/workpulse_dev';
+    const connectionString = resolveDatabaseUrl(process.env);
 
     const isSslRequired =
       connectionString.includes('supabase.co') ||

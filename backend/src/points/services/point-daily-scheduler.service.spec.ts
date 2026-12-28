@@ -324,4 +324,86 @@ describe('PointDailySchedulerService (Fase 3.3 — Penjadwal 00:15 WIB)', () => 
       VERY_HIGH: 0,
     });
   });
+
+  it('Fase 5: membersihkan berkas draf yatim >24 jam beserta objek fisiknya di storage', async () => {
+    prismaMock.workEvidence = {
+      findMany: vi.fn().mockResolvedValue([
+        {
+          id: 'orphan-1',
+          storageProvider: 'LOCAL_DISK',
+          storageKey: 'evidences/2026/12/u1/old-draft.png',
+        },
+      ]),
+      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+    };
+    const storageMock: any = {
+      deleteWorkEvidence: vi.fn().mockResolvedValue(undefined),
+    };
+    const schedulerWithStorage = new PointDailySchedulerService(
+      prismaMock,
+      clockMock,
+      policyServiceMock,
+      targetCalc,
+      engineMock,
+      new OperatingHoursCalculator(),
+      storageMock,
+    );
+
+    const summary = await schedulerWithStorage.runDailyMaintenanceJob(
+      new Date('2026-12-29T00:15:00+07:00'),
+    );
+
+    expect(summary.orphanEvidencesPurged).toBe(1);
+    expect(storageMock.deleteWorkEvidence).toHaveBeenCalledWith({
+      provider: 'LOCAL_DISK',
+      key: 'evidences/2026/12/u1/old-draft.png',
+    });
+    expect(prismaMock.workEvidence.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['orphan-1'] } },
+    });
+  });
+
+  it('Fase 5: startup catch-up melewati sebelum 00:15 WIB, berjalan 1x bila terlewat, dan melewati bila sudah sukses hari ini', async () => {
+    let lastRunDate: string | null = null;
+    const jobLockMock: any = {
+      hasSucceededOnDate: vi.fn().mockImplementation(async (_job: string, d: string) => lastRunDate === d),
+      withJobLease: vi.fn().mockImplementation(async (_job: string, _sec: number, fn: () => Promise<any>) => ({
+        acquired: true,
+        result: await fn(),
+      })),
+      recordDailySuccess: vi.fn().mockImplementation(async (_job: string, d: string) => {
+        lastRunDate = d;
+      }),
+    };
+    const svc = new PointDailySchedulerService(
+      prismaMock,
+      clockMock,
+      policyServiceMock,
+      targetCalc,
+      engineMock,
+      new OperatingHoursCalculator(),
+      undefined,
+      jobLockMock,
+    );
+
+    // 1. Pukul 00:10 WIB -> belum waktunya
+    const before = await svc.runStartupCatchUpIfMissed(new Date('2026-12-29T00:10:00+07:00'));
+    expect(before.executed).toBe(false);
+    expect(before.reason).toBe('BEFORE_0015_WIB');
+
+    // 2. Pukul 01:30 WIB (server baru bangun setelah mati lampu) -> catch-up berjalan 1x
+    const caughtUp = await svc.runStartupCatchUpIfMissed(new Date('2026-12-29T01:30:00+07:00'));
+    expect(caughtUp.executed).toBe(true);
+    expect(caughtUp.reason).toBe('CATCH_UP_COMPLETED');
+    expect(jobLockMock.recordDailySuccess).toHaveBeenCalledWith(
+      'point_daily_maintenance',
+      '2026-12-29',
+      expect.any(Object),
+    );
+
+    // 3. Pukul 02:00 WIB (restart lagi) -> sudah sukses hari ini, dilewati
+    const second = await svc.runStartupCatchUpIfMissed(new Date('2026-12-29T02:00:00+07:00'));
+    expect(second.executed).toBe(false);
+    expect(second.reason).toBe('ALREADY_SUCCEEDED_TODAY');
+  });
 });

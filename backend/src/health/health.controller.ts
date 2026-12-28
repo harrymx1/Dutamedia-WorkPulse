@@ -3,6 +3,7 @@ import { Response } from 'express';
 import { SkipThrottle } from '@nestjs/throttler';
 import { BypassEnvelope } from '../common/decorators/bypass-envelope.decorator';
 import { PrismaService } from '../prisma/prisma.service';
+import { StorageService } from '../common/storage/storage.service';
 
 export interface HealthCheckResult {
   status: 'ok' | 'error';
@@ -15,10 +16,13 @@ export interface HealthCheckResult {
   };
 }
 
-@Controller('health')
+@Controller(['health', 'api/health'])
 @SkipThrottle()
 export class HealthController {
-  constructor(@Optional() private readonly prisma?: PrismaService) {}
+  constructor(
+    @Optional() private readonly prisma?: PrismaService,
+    @Optional() private readonly storageService?: StorageService,
+  ) {}
 
   @Get('live')
   @BypassEnvelope()
@@ -47,6 +51,21 @@ export class HealthController {
       }
     } else {
       checks.database = 'up';
+    }
+
+    if (this.storageService) {
+      try {
+        const storageRes = await this.storageService.healthCheck();
+        checks.storage = storageRes.ok ? 'up' : 'down';
+        if (!storageRes.ok) {
+          isReady = false;
+        }
+      } catch {
+        checks.storage = 'down';
+        isReady = false;
+      }
+    } else {
+      checks.storage = 'up';
     }
 
     const result: HealthCheckResult = {

@@ -94,8 +94,19 @@ export class AuthController {
       await this.authService.logout(sessionId);
     }
 
-    res.clearCookie('access_token', { path: '/' });
-    res.clearCookie('csrf_token', { path: '/' });
+    const isProd = process.env.NODE_ENV === 'production';
+    res.clearCookie('access_token', {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: 'strict',
+      path: '/',
+    });
+    res.clearCookie('csrf_token', {
+      httpOnly: false,
+      secure: isProd,
+      sameSite: 'strict',
+      path: '/',
+    });
 
     return {
       message: 'Anda telah berhasil keluar dari sistem.',

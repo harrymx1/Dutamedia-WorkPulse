@@ -3,6 +3,8 @@ import { AuthModule } from '../auth/auth.module';
 import { PolicyModule } from '../policy/policy.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { AiModule } from '../ai/ai.module';
+import { StorageModule } from '../common/storage/storage.module';
+import { SystemJobLockModule } from '../common/concurrency/system-job-lock.module';
 import { ClockService } from '../common/time/clock.service';
 import { OperatingHoursCalculator } from '../daily/services/operating-hours.calculator';
 import { WorkWeightExamplesController } from './controllers/work-weight-examples.controller';
@@ -18,7 +20,7 @@ import { TeamPointsRecapService } from './services/team-points-recap.service';
 import { TeamPointsRecapController } from './controllers/team-points-recap.controller';
 
 @Module({
-  imports: [PrismaModule, AuthModule, PolicyModule, AiModule],
+  imports: [PrismaModule, AuthModule, PolicyModule, AiModule, StorageModule, SystemJobLockModule],
   controllers: [
     WorkWeightExamplesController,
     PointReviewsController,

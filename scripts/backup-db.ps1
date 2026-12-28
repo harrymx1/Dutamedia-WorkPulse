@@ -1,0 +1,72 @@
+# =============================================================================
+# WorkPulse — Skrip Backup PostgreSQL Otomatis (Windows PowerShell 5.1+)
+# Menjalankan pg_dump format custom (.dump), memverifikasi ukuran > 0 byte,
+# dan menghapus arsip lama di atas BACKUP_RETENTION_DAYS (bawaan 14 hari).
+# =============================================================================
+param(
+  [string]$EnvFile = "",
+  [string]$BackupDir = "",
+  [int]$RetentionDays = 14
+)
+
+$ErrorActionPreference = "Stop"
+$ProjectRoot = Split-Path -Parent $PSScriptRoot
+if (-not $EnvFile) { $EnvFile = Join-Path $ProjectRoot ".env.production" }
+
+if (Test-Path $EnvFile) {
+  Get-Content $EnvFile | ForEach-Object {
+    if ($_ -match '^\s*([^#=]+)=(.*)$') {
+      $key = $matches[1].Trim()
+      $val = $matches[2].Trim().Trim('"').Trim("'")
+      if (-not [Environment]::GetEnvironmentVariable($key)) {
+        [Environment]::SetEnvironmentVariable($key, $val)
+      }
+    }
+  }
+}
+
+$targetDbUrl = if ($env:DIRECT_URL) { $env:DIRECT_URL } else { $env:DATABASE_URL }
+if (-not $targetDbUrl) {
+  throw "DIRECT_URL atau DATABASE_URL belum diatur."
+}
+
+if (-not $BackupDir) {
+  $BackupDir = if ($env:BACKUP_DIR) { $env:BACKUP_DIR } else { Join-Path $ProjectRoot "backups\postgres" }
+}
+if ($env:BACKUP_RETENTION_DAYS) {
+  $RetentionDays = [int]$env:BACKUP_RETENTION_DAYS
+}
+
+New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
+$timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$outFile = Join-Path $BackupDir "workpulse-$timestamp.dump"
+
+Write-Host "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] Memulai backup PostgreSQL ke $outFile..."
+
+$pgDumpCmd = Get-Command pg_dump -ErrorAction SilentlyContinue
+if (-not $pgDumpCmd) {
+  throw "Perintah pg_dump tidak ditemukan di PATH. Pasang PostgreSQL Client Tools atau jalankan lewat Docker."
+}
+
+& pg_dump $targetDbUrl --format=custom --no-owner --no-privileges --file=$outFile
+if ($LASTEXITCODE -ne 0) {
+  if (Test-Path $outFile) { Remove-Item $outFile -Force }
+  throw "pg_dump gagal dengan exit code $LASTEXITCODE."
+}
+
+$fileInfo = Get-Item $outFile
+if (-not $fileInfo -or $fileInfo.Length -le 0) {
+  if (Test-Path $outFile) { Remove-Item $outFile -Force }
+  throw "Berkas backup kosong: $outFile"
+}
+
+Write-Host "[OK] Backup berhasil ($($fileInfo.Length) byte): $outFile"
+
+$cutoff = (Get-Date).AddDays(-$RetentionDays)
+$expired = Get-ChildItem -Path $BackupDir -Filter "workpulse-*.dump" | Where-Object { $_.LastWriteTime -lt $cutoff }
+$deletedCount = 0
+foreach ($f in $expired) {
+  Remove-Item $f.FullName -Force
+  $deletedCount++
+}
+Write-Host "[OK] Pembersihan arsip > $RetentionDays hari selesai ($deletedCount berkas dihapus)."

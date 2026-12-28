@@ -1,4 +1,10 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+  OnModuleDestroy,
+  Optional,
+} from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import {
   BlockerStatus,
@@ -22,6 +28,8 @@ import {
   PointSystemPolicyConfig,
 } from '../../policy/policy.constants';
 import { OperatingHoursCalculator } from '../../daily/services/operating-hours.calculator';
+import { StorageService } from '../../common/storage/storage.service';
+import { SystemJobLockService } from '../../common/concurrency/system-job-lock.service';
 import { resolveDefaultPointTargetTier } from '../../organization/utils/point-target-tier.util';
 import { PointTargetCalculatorService } from './point-target-calculator.service';
 import { PointLedgerEngineService } from './point-ledger-engine.service';
@@ -70,6 +78,18 @@ function getLastDateOfMonthStr(periodMonth: string): string {
   return `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
 }
 
+function getJakartaTimeHHmm(d: Date): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const h = parts.find((p) => p.type === 'hour')?.value || '00';
+  const m = parts.find((p) => p.type === 'minute')?.value || '00';
+  return `${h === '24' ? '00' : h}:${m}`;
+}
+
 export interface DailyPointSchedulerSummary {
   runDate: string;
   blockersAutoReleased: number;
@@ -82,12 +102,16 @@ export interface DailyPointSchedulerSummary {
   monthlyClosingPeriod: string;
   monthlyClosingUsersLocked: number;
   aiEvaluationsPurged: number;
+  orphanEvidencesPurged: number;
 }
 
+const POINT_DAILY_JOB_NAME = 'point_daily_maintenance';
+
 @Injectable()
-export class PointDailySchedulerService {
+export class PointDailySchedulerService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(PointDailySchedulerService.name);
   private isRunning = false;
+  private startupCatchUpTimer: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -96,7 +120,101 @@ export class PointDailySchedulerService {
     private readonly targetCalculator: PointTargetCalculatorService,
     private readonly pointLedgerEngine: PointLedgerEngineService,
     @Optional() private readonly operatingHoursCalculator?: OperatingHoursCalculator,
+    @Optional() private readonly storageService?: StorageService,
+    @Optional() private readonly jobLockService?: SystemJobLockService,
   ) {}
+
+  onApplicationBootstrap(): void {
+    if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) {
+      return;
+    }
+    this.startupCatchUpTimer = setTimeout(() => {
+      this.runStartupCatchUpIfMissed().catch((err: any) => {
+        this.logger.warn(
+          `Pengecekan pemulihan jadwal harian (startup catch-up) gagal: ${err?.message || err}`,
+        );
+      });
+    }, 10_000);
+    this.startupCatchUpTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.startupCatchUpTimer) {
+      clearTimeout(this.startupCatchUpTimer);
+      this.startupCatchUpTimer = null;
+    }
+  }
+
+  /**
+   * Pemulihan otomatis saat server menyala (startup catch-up):
+   * Jika server sempat mati/tidur melewati 00:15 WIB dan jadwal hari ini belum pernah sukses berjalan,
+   * jalankan 1 kali secara idempoten melalui pengunci atomik.
+   */
+  async runStartupCatchUpIfMissed(nowOverride?: Date): Promise<{
+    executed: boolean;
+    reason: string;
+    summary?: DailyPointSchedulerSummary;
+  }> {
+    const now = nowOverride || this.clockService.now();
+    const hhmm = getJakartaTimeHHmm(now);
+    if (hhmm < '00:15') {
+      return { executed: false, reason: 'BEFORE_0015_WIB' };
+    }
+
+    const todayStr = toIsoDateInJakarta(now);
+    if (this.jobLockService) {
+      const alreadyRan = await this.jobLockService.hasSucceededOnDate(
+        POINT_DAILY_JOB_NAME,
+        todayStr,
+      );
+      if (alreadyRan) {
+        return { executed: false, reason: 'ALREADY_SUCCEEDED_TODAY' };
+      }
+    }
+
+    const summary = await this.executeLockedMaintenance(nowOverride);
+    if (!summary) {
+      return { executed: false, reason: 'LOCK_HELD_BY_ANOTHER_INSTANCE' };
+    }
+    this.logger.log(
+      `Pemulihan jadwal harian (startup catch-up ${summary.runDate}) selesai otomatis.`,
+    );
+    return { executed: true, reason: 'CATCH_UP_COMPLETED', summary };
+  }
+
+  private async executeLockedMaintenance(
+    nowOverride?: Date,
+  ): Promise<DailyPointSchedulerSummary | null> {
+    if (this.isRunning) {
+      return null;
+    }
+    this.isRunning = true;
+    try {
+      const runCore = async () => {
+        const summary = await this.runDailyMaintenanceJob(nowOverride);
+        if (this.jobLockService) {
+          await this.jobLockService.recordDailySuccess(
+            POINT_DAILY_JOB_NAME,
+            summary.runDate,
+            summary,
+          );
+        }
+        return summary;
+      };
+
+      if (this.jobLockService) {
+        const leased = await this.jobLockService.withJobLease(
+          POINT_DAILY_JOB_NAME,
+          900,
+          runCore,
+        );
+        return leased.acquired ? leased.result || null : null;
+      }
+      return await runCore();
+    } finally {
+      this.isRunning = false;
+    }
+  }
 
   private getOperatingCalc(): OperatingHoursCalculator {
     return this.operatingHoursCalculator || new OperatingHoursCalculator();
@@ -111,27 +229,22 @@ export class PointDailySchedulerService {
     if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) {
       return;
     }
-    if (this.isRunning) {
-      return;
-    }
-    this.isRunning = true;
     try {
-      const summary = await this.runDailyMaintenanceJob();
+      const summary = await this.executeLockedMaintenance();
+      if (!summary) return;
       this.logger.log(
         `Pemeliharaan harian Sistem Poin (${summary.runDate}) selesai: ` +
           `blockerAuto=${summary.blockersAutoReleased}, noSub=${summary.noSubmissionEvaluated}, ` +
           `slaBreach=${summary.blockerSlaPenalized}, pauseOverdue=${summary.internalPausePenalized}, ` +
           `remD2=${summary.reviewRemindersD2Sent}, escD4=${summary.reviewEscalationsD4Sent}, ` +
           `closing=${summary.monthlyClosingAction}(${summary.monthlyClosingPeriod}:${summary.monthlyClosingUsersLocked}), ` +
-          `aiPurged=${summary.aiEvaluationsPurged}.`,
+          `aiPurged=${summary.aiEvaluationsPurged}, orphanFilesPurged=${summary.orphanEvidencesPurged}.`,
       );
     } catch (error: any) {
       this.logger.error(
         `Pemeliharaan harian Sistem Poin gagal: ${error?.message || String(error)}`,
         error?.stack,
       );
-    } finally {
-      this.isRunning = false;
     }
   }
 
@@ -193,6 +306,46 @@ export class PointDailySchedulerService {
       }
     }
 
+    // Fase 5 (L-03): Pembersihan berkas bukti draf yatim (>24 jam tidak tertaut ke komitmen/tugas tambahan/lembur)
+    let orphanEvidencesPurged = 0;
+    if ((this.prisma as any).workEvidence?.findMany && (this.prisma as any).workEvidence?.deleteMany) {
+      try {
+        const cutoff24Hours = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+        const orphanRows = await (this.prisma as any).workEvidence.findMany({
+          where: {
+            commitmentId: null,
+            additionalWorkId: null,
+            overtimeReportId: null,
+            createdAt: { lt: cutoff24Hours },
+          },
+          select: {
+            id: true,
+            storageProvider: true,
+            storageKey: true,
+          },
+          take: 200,
+        });
+        if (Array.isArray(orphanRows) && orphanRows.length > 0) {
+          for (const row of orphanRows) {
+            if (row.storageKey && row.storageProvider && this.storageService) {
+              await this.storageService.deleteWorkEvidence({
+                provider: row.storageProvider,
+                key: row.storageKey,
+              });
+            }
+          }
+          const delOrphans = await (this.prisma as any).workEvidence.deleteMany({
+            where: { id: { in: orphanRows.map((r: any) => r.id) } },
+          });
+          orphanEvidencesPurged = Number(delOrphans?.count || orphanRows.length);
+        }
+      } catch (err: any) {
+        this.logger.warn(
+          `Pembersihan berkas draf yatim >24 jam dilewati: ${err?.message || String(err)}`,
+        );
+      }
+    }
+
     return {
       runDate: todayStr,
       blockersAutoReleased,
@@ -205,6 +358,7 @@ export class PointDailySchedulerService {
       monthlyClosingPeriod: closingRes.periodMonth,
       monthlyClosingUsersLocked: closingRes.usersLocked,
       aiEvaluationsPurged,
+      orphanEvidencesPurged,
     };
   }
 
