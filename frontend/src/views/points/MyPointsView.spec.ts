@@ -458,4 +458,126 @@ describe('MyPointsView.vue (Fase 3.5 — Rapor Poin Saya)', () => {
       'Dihitung otomatis oleh sistem',
     );
   });
+
+  it('menampilkan catatan Dibatalkan dengan angka abu-abu dicoret Tidak dihitung (0), menghilangkan teks dobel [Dibatalkan: ...], dan mengecualikannya dari filter Pengurangan (-)', async () => {
+    apiClientMock.mockResolvedValue({
+      data: {
+        periodMonth: '2026-12',
+        isClosed: false,
+        lockedAt: null,
+        isTrialPeriod: true,
+        disputeWindowWorkdays: 2,
+        summary: {
+          grossPositivePoints: 148,
+          totalPenaltyPoints: 0,
+          penaltyCount: 0,
+          netPoints: 148,
+          monthlyTargetPoints: 550,
+          isExempt: false,
+          achievementPercent: 26.9,
+          performanceCategory: 'Di Bawah Standar',
+        },
+        targetDetails: {
+          targetTierSummary: 'Staf / Senior / Spesialis',
+          totalCalendarWorkdaysInMonth: 23,
+          holidayCountInMonth: 1,
+          leaveDaysCount: 0,
+          exemptionDaysCount: 0,
+          activeWorkdays: 22,
+        },
+        pendingApproval: {
+          pendingManagerCount: 0,
+          pendingManagerPotentialPoints: 0,
+          pendingDirectorCount: 0,
+        },
+        breakdown: {
+          dailyOutput: 148,
+          overtimeAndHoliday: 0,
+          blockerAndSupport: 0,
+          discipline: 0,
+          manualAndReversal: 0,
+          penalties: 0,
+        },
+        transactions: [
+          {
+            id: 'le-rev-disp',
+            workDate: '2026-12-24',
+            periodMonth: '2026-12',
+            sourceType: 'PENALTY_CARRYOVER',
+            pointsDelta: -5,
+            status: 'REVERSED',
+            projectCode: 'WP-CORE',
+            reasonCategory: 'CARRYOVER_WITHOUT_BLOCKER',
+            reasonNote:
+              'Tugas berlanjut melampaui batas wajar [Dibatalkan: Klarifikasi diterima: Terverifikasi tertahan kendala jaringan resmi]',
+            objectContextLabel: 'Komitmen Pagi',
+            actorName: null,
+            approvedByName: null,
+            approvedAt: null,
+            createdAt: '2026-12-26T09:27:00Z',
+            canDispute: false,
+            canEscalate: false,
+            disputeWindowWorkdays: 2,
+            existingDispute: {
+              id: 'disp-acc-1',
+              status: 'RESOLVED_ACCEPTED',
+              disputeReason: 'Tertahan kendala WiFi lantai 2',
+              reviewerNote: 'Terverifikasi tertahan kendala jaringan resmi',
+              escalationReason: null,
+              escalationResolutionNote: null,
+              pointsAdjustmentDelta: 5,
+            },
+          },
+          {
+            id: 'le-rev-hrga',
+            workDate: '2026-12-23',
+            periodMonth: '2026-12',
+            sourceType: 'PENALTY_NOSUB',
+            pointsDelta: -10,
+            status: 'REVERSED',
+            projectCode: null,
+            reasonCategory: 'NO_SUBMISSION_FULL_DAY',
+            reasonNote: 'Tidak mengisi laporan harian [Dibatalkan: Bukti sakit diverifikasi HRGA]',
+            objectContextLabel: null,
+            actorName: null,
+            approvedByName: null,
+            approvedAt: null,
+            createdAt: '2026-12-24T01:00:00Z',
+            canDispute: false,
+            canEscalate: false,
+            disputeWindowWorkdays: 2,
+            existingDispute: null,
+          },
+        ],
+        myDisputes: [],
+      },
+    });
+
+    const wrapper = mount(MyPointsView, {
+      global: { stubs: { TopBar: true, ToastPopup: true } },
+    });
+    await flushPromises();
+
+    // 1. Baris klarifikasi diterima: kelas is-reversed, delta is-void + Tidak dihitung (0), tanpa kurung [Dibatalkan:]
+    const dispRow = wrapper.find('[data-testid="tx-row-le-rev-disp"]');
+    expect(dispRow.classes()).toContain('is-reversed');
+    expect(wrapper.find('[data-testid="tx-delta-le-rev-disp"]').classes()).toContain('is-void');
+    expect(wrapper.find('[data-testid="tx-void-label-le-rev-disp"]').text()).toBe('Tidak dihitung (0)');
+    expect(dispRow.text()).not.toContain('[Dibatalkan:');
+    expect(wrapper.find('[data-testid="tx-reversal-reason-le-rev-disp"]').exists()).toBe(false);
+
+    // 2. Baris pembatalan HRGA (tanpa klarifikasi): menampilkan Alasan pembatalan rapi tanpa kurung siku
+    const hrgaRow = wrapper.find('[data-testid="tx-row-le-rev-hrga"]');
+    expect(hrgaRow.text()).not.toContain('[Dibatalkan:');
+    expect(wrapper.find('[data-testid="tx-reversal-reason-le-rev-hrga"]').text()).toContain(
+      'Alasan pembatalan: Bukti sakit diverifikasi HRGA',
+    );
+
+    // 3. Filter Pengurangan (-) tidak menampilkan baris yang sudah Dibatalkan (0 baris)
+    const negBtn = wrapper.findAll('.filter-pill').find((b) => b.text().includes('Pengurangan (-)'));
+    expect(negBtn).toBeDefined();
+    await negBtn!.trigger('click');
+    await flushPromises();
+    expect(wrapper.findAll('.tx-row')).toHaveLength(0);
+  });
 });

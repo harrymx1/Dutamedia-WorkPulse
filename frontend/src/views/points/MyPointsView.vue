@@ -415,13 +415,45 @@ function hasHumanLedgerActor(tx: PointTransactionItem): boolean {
   return getLedgerActorParts(tx).some((p) => Boolean(p.name));
 }
 
+function parseReversedReasonNote(tx: PointTransactionItem): {
+  baseNote: string;
+  reversalReason: string | null;
+} {
+  const raw = String(tx.reasonNote || '').trim();
+  const match = raw.match(/^(.*?)\s*\[Dibatalkan:\s*(.+?)\]\s*$/);
+  if (!match) {
+    return { baseNote: raw, reversalReason: null };
+  }
+  const baseNote = (match[1] || '').trim();
+  const extracted = (match[2] || '').trim();
+  const reviewerNote = (tx.existingDispute?.reviewerNote || '').trim();
+  const isDuplicateDisputeNote =
+    Boolean(tx.existingDispute) &&
+    (tx.existingDispute?.status === 'RESOLVED_ACCEPTED' ||
+      tx.existingDispute?.status === 'ESCALATION_ACCEPTED') &&
+    (!extracted ||
+      (reviewerNote && extracted.toLowerCase().includes(reviewerNote.toLowerCase())) ||
+      extracted.toLowerCase().startsWith('klarifikasi diterima'));
+
+  return {
+    baseNote: baseNote || raw,
+    reversalReason: isDuplicateDisputeNote ? null : extracted || null,
+  };
+}
+
+function isVoidEntry(tx: PointTransactionItem): boolean {
+  return tx.status === 'REVERSED' || tx.status === 'REJECTED';
+}
+
 const filteredTransactions = computed(() => {
   const list = report.value.transactions || [];
   if (txFilter.value === 'POSITIVE') {
     return list.filter((t) => t.status === 'APPROVED' && t.pointsDelta > 0);
   }
   if (txFilter.value === 'NEGATIVE') {
-    return list.filter((t) => t.pointsDelta < 0 || t.status === 'REJECTED');
+    return list.filter(
+      (t) => (t.status === 'APPROVED' && t.pointsDelta < 0) || t.status === 'REJECTED',
+    );
   }
   if (txFilter.value === 'PENDING') {
     return list.filter(
@@ -790,6 +822,7 @@ onMounted(() => {
             v-for="tx in filteredTransactions"
             :key="tx.id"
             class="tx-row"
+            :class="{ 'is-reversed': tx.status === 'REVERSED' }"
             :data-testid="`tx-row-${tx.id}`"
           >
             <div class="tx-main">
@@ -820,7 +853,14 @@ onMounted(() => {
                   {{ formatLedgerTimestamp(tx.workDate, tx.createdAt) }}
                 </span>
               </div>
-              <p class="tx-note">{{ tx.reasonNote }}</p>
+              <p class="tx-note">{{ parseReversedReasonNote(tx).baseNote }}</p>
+              <p
+                v-if="parseReversedReasonNote(tx).reversalReason"
+                class="tx-reversal-reason"
+                :data-testid="`tx-reversal-reason-${tx.id}`"
+              >
+                <strong>Alasan pembatalan:</strong> {{ parseReversedReasonNote(tx).reversalReason }}
+              </p>
               <div
                 v-if="getLedgerActorParts(tx).length > 0"
                 class="tx-actor-meta"
@@ -872,15 +912,25 @@ onMounted(() => {
               <div
                 class="tx-delta"
                 :class="
-                  tx.pointsDelta > 0
-                    ? 'text-green'
-                    : tx.pointsDelta < 0
-                      ? 'text-red'
-                      : 'text-muted'
+                  isVoidEntry(tx)
+                    ? 'is-void'
+                    : tx.pointsDelta > 0
+                      ? 'text-green'
+                      : tx.pointsDelta < 0
+                        ? 'text-red'
+                        : 'text-muted'
                 "
+                :data-testid="`tx-delta-${tx.id}`"
               >
                 {{ tx.pointsDelta > 0 ? `+${tx.pointsDelta}` : tx.pointsDelta }}
               </div>
+              <span
+                v-if="isVoidEntry(tx)"
+                class="tx-void-label"
+                :data-testid="`tx-void-label-${tx.id}`"
+              >
+                Tidak dihitung (0)
+              </span>
               <button
                 v-if="tx.canDispute"
                 type="button"
@@ -1520,9 +1570,41 @@ onMounted(() => {
   min-width: 110px;
 }
 
+.tx-row.is-reversed {
+  background: #f8fafc;
+}
+
+.tx-row.is-reversed .tx-source {
+  color: #64748b;
+}
+
+.tx-row.is-reversed .tx-note {
+  color: #64748b;
+}
+
+.tx-reversal-reason {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.45;
+}
+
 .tx-delta {
   font-size: 18px;
   font-weight: 700;
+}
+
+.tx-delta.is-void {
+  color: #94a3b8;
+  text-decoration: line-through;
+}
+
+.tx-void-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  margin-top: -4px;
+  white-space: nowrap;
 }
 
 .dispute-actions {
