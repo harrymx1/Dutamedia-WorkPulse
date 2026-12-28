@@ -1206,4 +1206,129 @@ describe('PointReviewsView.vue (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
     expect(exModal.text()).toContain('Tambah validasi formulir profil');
     expect(apiClientMock).toHaveBeenCalledWith('/points/examples?function=Engineering');
   });
+
+  it('menurunkan Prioritas Tinggi ke Normal secara halus di tempat tanpa menghapus layout 2 kolom dan menyorot kartu yang baru diperbarui', async () => {
+    let downgraded = false;
+    let resolvePendingRefresh: ((val: any) => void) | null = null;
+
+    const buildPendingCard = () => ({
+      dailyRecordId: 'rec-27',
+      workDate: '2026-12-27',
+      eodSubmittedAt: '2026-12-27T10:15:00.000Z',
+      employee: {
+        userId: 'u-aditya',
+        fullName: 'Aditya Nugroho',
+        email: 'aditya@dutamedia.com',
+        jobTitle: 'Frontend Developer',
+        division: 'Engineering',
+        divisionLabel: 'Engineering',
+      },
+      pendingWeightCount: 1,
+      pendingTimeClaimCount: 0,
+      totalPendingItems: 1,
+      hasAnyRecurringOvertimeWarning: false,
+      items: [
+        {
+          entityType: 'additional_works',
+          entityId: 'aw-quota-1',
+          sequenceNo: null,
+          taskText: 'Sesuaikan tampilan ekspor laporan untuk demo klien',
+          reason: 'PRIORITY_CHANGE',
+          assignedByName: null,
+          outcome: 'COMPLETED',
+          outcomeReason: null,
+          isCarryOver: false,
+          carryOverDaysCount: 0,
+          weight: 'MEDIUM',
+          approvedWeight: null,
+          weightApprovalStatus: 'PENDING',
+          weightReviewNote: null,
+          priorityLevel: downgraded ? 'NORMAL' : 'HIGH',
+          exceededSelfHighQuota: !downgraded,
+          highPriorityReason: 'Demo klien sore ini',
+          isOvertimeClaim: false,
+          overtimeNote: null,
+          overtimeWorkDate: null,
+          overtimeApprovalStatus: null,
+          isHolidayWorkClaim: false,
+          holidayWorkNote: null,
+          holidayApprovalStatus: null,
+          timeBonusReviewNote: null,
+          hasRecurringOvertimeWarning: false,
+          recurringOvertimeCount: 0,
+          recurringOvertimeWarningText: null,
+          linkedBlockerId: null,
+          linkedBlockerCode: null,
+          blockerPointsAlreadyEarned: 0,
+          hasLinkedBlocker: false,
+          projectCode: 'WP-CORE',
+          estimatedPoints: { base: 10, priority: downgraded ? 0 : 5, timeBonus: 0 },
+          noBeforeEvidenceDeclared: true,
+          beforeEvidences: [],
+          afterEvidences: [],
+        },
+      ],
+    });
+
+    apiClientMock.mockImplementation(async (url: string, opts?: any) => {
+      if (url === '/points/reviews/summary') {
+        return {
+          data: {
+            pendingCardsCount: 1,
+            pendingTasksCount: 1,
+            openAlertsCount: 0,
+            directorPendingCount: 0,
+            openDisputesCount: 0,
+            totalActionableCount: 1,
+            capabilities: {
+              canReviewDaily: true,
+              canViewAlerts: true,
+              canActionAlerts: true,
+              canDecideDirectorQueue: false,
+              canReviewDisputes: true,
+            },
+          },
+        };
+      }
+      if (url === '/points/reviews/tasks/additional_works/aw-quota-1/decision' && opts?.method === 'POST') {
+        downgraded = true;
+        return { data: { message: 'Tingkat prioritas berhasil diturunkan menjadi Normal.' } };
+      }
+      if (url.startsWith('/points/reviews/pending')) {
+        if (downgraded) {
+          return new Promise((resolve) => {
+            resolvePendingRefresh = resolve;
+          });
+        }
+        return { data: { cards: [buildPendingCard()] } };
+      }
+      return { data: {} };
+    });
+
+    const wrapper = mount(PointReviewsView, {
+      global: { stubs: { TopBar: true, ToastPopup: true, EvidenceBeforeAfterCard: true } },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="daily-split-layout"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="exceeded-high-quota-warning"]').exists()).toBe(true);
+
+    // Klik Turunkan ke Normal -> saat refresh berjalan di belakang layar, layout 2 kolom TETAP tampil (tidak berkedip/hilang)
+    await wrapper.find('[data-testid="downgrade-priority-btn-aw-quota-1"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="daily-split-layout"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="task-item-aw-quota-1"]').exists()).toBe(true);
+
+    // Selesaikan respons refresh senyap
+    resolvePendingRefresh!({ data: { cards: [buildPendingCard()] } });
+    await flushPromises();
+
+    // Kartu tetap di tempat, peringatan hilang, dan sorotan hijau sementara tampil
+    expect(wrapper.find('[data-testid="daily-split-layout"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="exceeded-high-quota-warning"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="task-item-aw-quota-1"]').classes()).toContain('is-just-updated');
+    expect(wrapper.find('[data-testid="task-just-updated-badge-aw-quota-1"]').text()).toContain(
+      'Prioritas diturunkan ke Normal',
+    );
+  });
 });

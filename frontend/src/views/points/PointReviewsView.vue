@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import TopBar from '../../components/TopBar.vue';
 import ToastPopup from '../../components/ToastPopup.vue';
@@ -399,6 +399,21 @@ const DISPUTE_STATUS_LABELS: Record<string, { label: string; cls: string }> = {
 const activeTab = ref<ReviewTab>('daily');
 const loading = ref(false);
 const busyKey = ref<string | null>(null);
+const recentlyUpdatedEntityId = ref<string | null>(null);
+const recentlyUpdatedBadgeText = ref<string>('');
+let highlightTimer: ReturnType<typeof setTimeout> | null = null;
+
+function markEntityRecentlyUpdated(entityId: string, badgeText = 'Baru diperbarui') {
+  recentlyUpdatedEntityId.value = entityId;
+  recentlyUpdatedBadgeText.value = badgeText;
+  if (highlightTimer) clearTimeout(highlightTimer);
+  highlightTimer = setTimeout(() => {
+    if (recentlyUpdatedEntityId.value === entityId) {
+      recentlyUpdatedEntityId.value = null;
+      recentlyUpdatedBadgeText.value = '';
+    }
+  }, 2600);
+}
 const searchQuery = ref('');
 const alertStatusFilter = ref<'OPEN' | 'ALL'>('OPEN');
 const disputeStatusFilter = ref<'ACTIVE' | 'ALL'>('ACTIVE');
@@ -562,8 +577,10 @@ async function submitPostReviewAdjustment() {
       body: JSON.stringify(payload),
     });
     showToast(res?.data?.message || 'Revisi/koreksi poin tugas berhasil dicatat permanen.');
+    const updatedId = m.item.entityId;
     postReviewAdjustModal.value.open = false;
-    await loadActiveTabData();
+    await loadActiveTabData({ silent: true });
+    markEntityRecentlyUpdated(updatedId, 'Poin tugas diperbarui');
   } catch (err: any) {
     showToast(err?.message || 'Gagal mencatat revisi/koreksi poin tugas.', true);
   } finally {
@@ -1147,8 +1164,13 @@ async function loadSummary() {
   }
 }
 
-async function loadActiveTabData() {
-  loading.value = true;
+async function loadActiveTabData(options?: { silent?: boolean } | Event) {
+  const silent = Boolean(
+    options && typeof options === 'object' && 'silent' in options && options.silent,
+  );
+  if (!silent) {
+    loading.value = true;
+  }
   try {
     if (activeTab.value === 'daily') {
       if (dailyViewMode.value === 'reviewed') {
@@ -1217,13 +1239,14 @@ async function loadActiveTabData() {
   } catch (err: any) {
     showToast(err?.message || 'Gagal memuat data pemeriksaan poin.', true);
   } finally {
-    loading.value = false;
+    if (!silent) {
+      loading.value = false;
+    }
   }
 }
 
-async function refreshAll() {
-  await loadSummary();
-  await loadActiveTabData();
+async function refreshAll(options?: { silent?: boolean } | Event) {
+  await Promise.all([loadSummary(), loadActiveTabData(options)]);
 }
 
 function selectTab(tab: ReviewTab) {
@@ -1245,7 +1268,8 @@ async function handleApproveWeight(item: PendingTaskItem) {
       },
     );
     showToast(res?.data?.message || 'Bobot tugas disetujui.');
-    await refreshAll();
+    await refreshAll({ silent: true });
+    markEntityRecentlyUpdated(item.entityId, 'Bobot disetujui');
   } catch (err: any) {
     showToast(err?.message || 'Gagal menyetujui bobot tugas.', true);
   } finally {
@@ -1294,9 +1318,11 @@ async function submitReviseWeight() {
     const exNote = res?.data?.savedExampleId
       ? ' Contoh tugas juga ditambahkan ke daftar acuan divisi.'
       : '';
+    const updatedId = m.item.entityId;
     showToast((res?.data?.message || 'Revisi bobot tersimpan.') + exNote);
     reviseModal.value.open = false;
-    await refreshAll();
+    await refreshAll({ silent: true });
+    markEntityRecentlyUpdated(updatedId, 'Bobot direvisi');
   } catch (err: any) {
     showToast(err?.message || 'Gagal menyimpan revisi bobot.', true);
   } finally {
@@ -1315,7 +1341,8 @@ async function handleDowngradePriority(item: PendingTaskItem) {
       },
     );
     showToast(res?.data?.message || 'Tingkat prioritas berhasil diturunkan menjadi Normal.');
-    await refreshAll();
+    await refreshAll({ silent: true });
+    markEntityRecentlyUpdated(item.entityId, 'Prioritas diturunkan ke Normal');
   } catch (err: any) {
     showToast(err?.message || 'Gagal menurunkan tingkat prioritas.', true);
   } finally {
@@ -1334,7 +1361,8 @@ async function handleApproveTimeBonus(item: PendingTaskItem) {
       },
     );
     showToast(res?.data?.message || 'Klaim tambahan poin waktu kerja disetujui.');
-    await refreshAll();
+    await refreshAll({ silent: true });
+    markEntityRecentlyUpdated(item.entityId, 'Klaim waktu disetujui');
   } catch (err: any) {
     showToast(err?.message || 'Gagal menyetujui klaim waktu.', true);
   } finally {
@@ -1371,9 +1399,11 @@ async function submitRejectTimeBonus() {
         }),
       },
     );
+    const updatedId = m.item.entityId;
     showToast(res?.data?.message || 'Klaim tambahan waktu ditolak.');
     rejectTimeModal.value.open = false;
-    await refreshAll();
+    await refreshAll({ silent: true });
+    markEntityRecentlyUpdated(updatedId, 'Klaim waktu ditolak');
   } catch (err: any) {
     showToast(err?.message || 'Gagal menolak klaim waktu.', true);
   } finally {
@@ -1389,7 +1419,7 @@ async function handleApproveAllCard(card: DailyReviewCard) {
       { method: 'POST' },
     );
     showToast(res?.data?.message || `Seluruh pengajuan ${card.employee.fullName} disetujui.`);
-    await refreshAll();
+    await refreshAll({ silent: true });
   } catch (err: any) {
     showToast(err?.message || 'Gagal menyetujui sekaligus kartu harian ini.', true);
   } finally {
@@ -1437,7 +1467,7 @@ async function submitAlertAction() {
     );
     showToast(res?.data?.message || 'Keputusan peringatan berhasil disimpan.');
     alertActionModal.value.open = false;
-    await refreshAll();
+    await refreshAll({ silent: true });
   } catch (err: any) {
     showToast(err?.message || 'Gagal memproses peringatan.', true);
   } finally {
@@ -1481,7 +1511,7 @@ async function submitDirectorDecision() {
     );
     showToast(res?.data?.message || 'Keputusan Direktur berhasil disimpan.');
     directorModal.value.open = false;
-    await refreshAll();
+    await refreshAll({ silent: true });
   } catch (err: any) {
     showToast(err?.message || 'Gagal menyimpan keputusan Direktur.', true);
   } finally {
@@ -1520,7 +1550,7 @@ async function submitDisputeDecision() {
     );
     showToast(res?.data?.message || 'Keputusan klarifikasi berhasil disimpan.');
     disputeModal.value.open = false;
-    await refreshAll();
+    await refreshAll({ silent: true });
   } catch (err: any) {
     showToast(err?.message || 'Gagal memproses klarifikasi poin.', true);
   } finally {
@@ -1574,6 +1604,11 @@ watch(alertStatusFilter, () => {
 
 watch(disputeStatusFilter, () => {
   if (activeTab.value === 'disputes') void loadActiveTabData();
+});
+
+onUnmounted(() => {
+  if (toastTimer) clearTimeout(toastTimer);
+  if (highlightTimer) clearTimeout(highlightTimer);
 });
 
 onMounted(async () => {
@@ -1851,6 +1886,7 @@ onMounted(async () => {
                   v-for="(item, idx) in selectedReviewedCard.items"
                   :key="`${item.entityType}-${item.entityId}`"
                   class="task-card"
+                  :class="{ 'is-just-updated': recentlyUpdatedEntityId === item.entityId }"
                   :data-testid="`reviewed-task-${item.entityId}`"
                 >
                   <div class="task-head reviewed-task-head">
@@ -2126,7 +2162,10 @@ onMounted(async () => {
                 v-for="(item, idx) in selectedDailyCard.items"
                 :key="`${item.entityType}-${item.entityId}`"
                 class="task-card"
-                :class="{ 'is-attention': isItemNeedsAttention(item) }"
+                :class="{
+                  'is-attention': isItemNeedsAttention(item),
+                  'is-just-updated': recentlyUpdatedEntityId === item.entityId,
+                }"
                 :data-testid="`task-item-${item.entityId}`"
               >
                 <div class="task-head">
@@ -2137,6 +2176,13 @@ onMounted(async () => {
                         :data-testid="`task-order-badge-${item.entityId}`"
                       >
                         Pengajuan {{ idx + 1 }} dari {{ selectedDailyCard.items.length }}
+                      </span>
+                      <span
+                        v-if="recentlyUpdatedEntityId === item.entityId && recentlyUpdatedBadgeText"
+                        class="pill green just-updated-pill"
+                        :data-testid="`task-just-updated-badge-${item.entityId}`"
+                      >
+                        {{ recentlyUpdatedBadgeText }}
                       </span>
                       <span
                         v-if="isItemNeedsAttention(item)"
@@ -4220,11 +4266,18 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease, background-color 0.25s ease;
 }
 
 .task-card.is-attention {
   border-color: #fca5a5;
   border-left: 3px solid #dc2626;
+}
+
+.task-card.is-just-updated {
+  border-color: var(--color-brand-primary, #00674d);
+  box-shadow: 0 0 0 3px rgba(0, 103, 77, 0.16);
+  background: #f4fbf7;
 }
 
 .order-tag {
