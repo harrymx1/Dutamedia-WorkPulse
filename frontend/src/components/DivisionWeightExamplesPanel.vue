@@ -15,12 +15,14 @@ const props = withDefaults(
     basePoints?: Partial<Record<WorkWeightKey, number>> | null;
     activeWeight?: WorkWeightKey;
     defaultExpanded?: boolean;
+    compact?: boolean;
   }>(),
   {
     divisionExamples: null,
     basePoints: null,
     activeWeight: 'MEDIUM',
     defaultExpanded: false,
+    compact: false,
   },
 );
 
@@ -41,9 +43,15 @@ watch(
   },
 );
 
-const resolvedDivisionLabel = computed(
-  () => props.divisionExamples?.divisionLabel || 'Divisi Anda',
-);
+const resolvedHeadingText = computed(() => {
+  const raw = props.divisionExamples?.divisionLabel?.trim();
+  if (!raw || raw.toLowerCase() === 'divisi anda') {
+    return 'Contoh Pekerjaan Divisi Anda';
+  }
+  return raw.toLowerCase().startsWith('divisi ')
+    ? `Contoh Pekerjaan ${raw}`
+    : `Contoh Pekerjaan Divisi ${raw}`;
+});
 
 const totalExamples = computed(() => props.divisionExamples?.totalCount || 0);
 
@@ -81,7 +89,7 @@ defineExpose({ focusWeight, isExpanded, selectedTab });
   <section
     ref="panelRef"
     class="panel weight-examples-panel"
-    :class="{ 'is-highlighted': isHighlighted }"
+    :class="{ 'is-highlighted': isHighlighted, 'is-compact': compact }"
     data-testid="division-weight-examples-panel"
   >
     <div
@@ -95,10 +103,10 @@ defineExpose({ focusWeight, isExpanded, selectedTab });
       @keydown.space.prevent="isExpanded = !isExpanded"
     >
       <div class="examples-head-left">
-        <div class="kicker">Acuan Ukuran Pekerjaan</div>
+        <div v-if="!compact" class="kicker">Acuan Ukuran Pekerjaan</div>
         <h2>
-          <BookOpen :size="16" class="inline-icon" />
-          <span>Contoh Pekerjaan Divisi {{ resolvedDivisionLabel }}</span>
+          <BookOpen :size="compact ? 14 : 16" class="inline-icon" />
+          <span>{{ resolvedHeadingText }}</span>
         </h2>
       </div>
       <div class="examples-head-right">
@@ -274,6 +282,45 @@ defineExpose({ focusWeight, isExpanded, selectedTab });
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.weight-examples-panel.is-compact {
+  border-radius: var(--radius-sm);
+  margin-top: 8px;
+}
+
+.weight-examples-panel.is-compact .panel-head {
+  padding: 8px 12px;
+  gap: 10px;
+  background: var(--color-surface-subtle);
+}
+
+.weight-examples-panel.is-compact .panel-head:hover {
+  background: var(--color-brand-tint);
+}
+
+.weight-examples-panel.is-compact .panel-head h2 {
+  font-size: 13px;
+  font-weight: 600;
+  gap: 6px;
+}
+
+.weight-examples-panel.is-compact .examples-head-right {
+  gap: 8px;
+}
+
+.weight-examples-panel.is-compact .badge {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.weight-examples-panel.is-compact .btn-secondary.icon-text-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.weight-examples-panel.is-compact .panel-body.examples-body {
+  padding: 12px 14px 14px;
 }
 
 .weight-tabs {

@@ -420,7 +420,7 @@ async function loadContext(targetDate?: string) {
 
 async function loadDivisionExamples() {
   try {
-    const res = await apiClient<DivisionExamplesSummary>('/points/examples/my-division');
+    const res = await apiClient<DivisionExamplesSummary>('/points/examples');
     if (res?.data) {
       divisionExamples.value = res.data;
     }
@@ -1052,6 +1052,13 @@ onMounted(() => {
                       <span class="weight-opt-desc">{{ opt.shortDesc }}</span>
                     </label>
                   </div>
+                  <DivisionWeightExamplesPanel
+                    ref="examplesPanelRef"
+                    :division-examples="divisionExamples"
+                    :base-points="pointSystem.basePoints"
+                    :active-weight="formWeight"
+                    compact
+                  />
                 </div>
 
                 <div class="form-group">
@@ -1106,13 +1113,6 @@ onMounted(() => {
                     </label>
                   </div>
                 </div>
-
-                <DivisionWeightExamplesPanel
-                  ref="examplesPanelRef"
-                  :division-examples="divisionExamples"
-                  :base-points="pointSystem.basePoints"
-                  :active-weight="formWeight"
-                />
               </div>
 
               <div class="form-group">
