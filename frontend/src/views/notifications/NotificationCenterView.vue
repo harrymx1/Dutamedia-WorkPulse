@@ -838,7 +838,7 @@ onUnmounted(() => {
           <div class="metric-note">Perlu peninjauan Anda</div>
         </div>
 
-        <RouterLink to="/profile" class="metric-card metric-card-link" data-testid="metric-card-telegram">
+        <RouterLink to="/profile#telegram-notifications" class="metric-card metric-card-link" data-testid="metric-card-telegram">
           <div class="metric-head">
             <span class="metric-label">Notifikasi Telegram</span>
             <Send :size="18" class="metric-icon" />

@@ -356,4 +356,41 @@ describe('ProfileView.vue (Cycle 2 Group 3: SOL-PROF-LAYO + Audit #24)', () => {
     openSpy.mockRestore();
     vi.unstubAllGlobals();
   });
+
+  it('auto-scrolls smoothly to Panel 3 (#telegram-notifications) when navigated from Notification Center shortcut', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => ({
+        success: true,
+        data: {
+          botConfigured: true,
+          botUsername: 'WorkPulseOfficeBot',
+          webhookActive: true,
+          status: 'UNLINKED',
+          telegramUsername: null,
+          chatIdMasked: null,
+          connectedAt: null,
+        },
+      }),
+    }));
+
+    const scrollIntoViewMock = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewMock;
+
+    await router.push('/profile#telegram-notifications');
+    await router.isReady();
+
+    const wrapper = mount(ProfileView, {
+      global: { plugins: [router, pinia] },
+    });
+    await flushPromises();
+
+    const panel3 = wrapper.find('#telegram-notifications');
+    expect(panel3.exists()).toBe(true);
+    expect(scrollIntoViewMock).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+    expect(panel3.classes()).toContain('panel-highlighted');
+
+    vi.unstubAllGlobals();
+  });
 });

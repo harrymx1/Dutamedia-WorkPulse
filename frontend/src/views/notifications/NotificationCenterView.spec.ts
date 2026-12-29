@@ -598,8 +598,10 @@ describe('NotificationCenterView.vue (Prototipe 07 / EP11 - Web Notification Cen
     });
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    // Kartu ke-3 mengarah ke Profil Saya (Notifikasi Telegram), tidak ada lagi Browser Push dummy
-    expect(wrapper.find('[data-testid="metric-card-telegram"]').exists()).toBe(true);
+    // Kartu ke-3 mengarah langsung ke Panel 3 Notifikasi Telegram di Profil Saya
+    const telegramCard = wrapper.find('[data-testid="metric-card-telegram"]');
+    expect(telegramCard.exists()).toBe(true);
+    expect(telegramCard.attributes('to')).toBe('/profile#telegram-notifications');
     expect(wrapper.text()).not.toContain('Browser Push');
 
     // Click "Belum Dibaca" card -> filters list to unread (1 item)

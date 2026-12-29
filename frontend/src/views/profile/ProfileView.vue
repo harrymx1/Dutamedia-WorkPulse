@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import TopBar from '../../components/TopBar.vue';
-import { ref, onMounted, computed } from 'vue';
-import { useRouter } from 'vue-router';
+import { ref, onMounted, onUnmounted, computed, nextTick, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../../stores/auth';
 import { apiClient } from '../../api/client';
 import { getUserInitials } from '../../utils/initials';
@@ -24,10 +24,14 @@ import {
   Copy,
 } from 'lucide-vue-next';
 
+const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 
 const isLoggingOut = ref(false);
+const telegramSectionRef = ref<HTMLElement | null>(null);
+const isTelegramPanelHighlighted = ref(false);
+let telegramHighlightTimer: ReturnType<typeof setTimeout> | null = null;
 
 // Pemisahan Nama Lengkap dan Jabatan (IMP-021): Bersihkan string tanda kurung peran/posisi bila ada
 const sanitizedFullName = computed(() => {
@@ -196,6 +200,30 @@ async function copyTelegramDeepLink() {
   }
 }
 
+async function scrollToTelegramSectionIfNeeded() {
+  if (route.hash !== '#telegram-notifications') return;
+  await nextTick();
+  const targetEl =
+    telegramSectionRef.value ||
+    (typeof document !== 'undefined' ? document.getElementById('telegram-notifications') : null);
+  if (!targetEl) return;
+  if (typeof targetEl.scrollIntoView === 'function') {
+    targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  isTelegramPanelHighlighted.value = true;
+  if (telegramHighlightTimer) clearTimeout(telegramHighlightTimer);
+  telegramHighlightTimer = setTimeout(() => {
+    isTelegramPanelHighlighted.value = false;
+  }, 2200);
+}
+
+watch(
+  () => route.hash,
+  () => {
+    scrollToTelegramSectionIfNeeded();
+  },
+);
+
 onMounted(async () => {
   if (!authStore.user) {
     const u = await authStore.fetchMe();
@@ -206,6 +234,14 @@ onMounted(async () => {
   }
 
   await fetchTelegramStatus(true);
+  await scrollToTelegramSectionIfNeeded();
+});
+
+onUnmounted(() => {
+  if (telegramHighlightTimer) {
+    clearTimeout(telegramHighlightTimer);
+    telegramHighlightTimer = null;
+  }
 });
 
 // Kode ringkas ramah-baca tanpa UUID panjang
@@ -776,7 +812,13 @@ async function handleLogout() {
       </section>
 
       <!-- PANEL 3: Notifikasi Telegram & Aturan Pengingat -->
-      <section class="panel" aria-labelledby="panel3-title" data-testid="panel-notifications">
+      <section
+        id="telegram-notifications"
+        ref="telegramSectionRef"
+        :class="['panel', { 'panel-highlighted': isTelegramPanelHighlighted }]"
+        aria-labelledby="panel3-title"
+        data-testid="panel-notifications"
+      >
         <div class="panel-head">
           <div>
             <h2 id="panel3-title">3. Notifikasi Telegram &amp; Aturan Pengingat</h2>
@@ -1569,6 +1611,16 @@ input:focus {
 }
 
 /* Panel 3: Telegram Connect Box & Channel Summary Cards */
+#telegram-notifications {
+  scroll-margin-top: 84px;
+}
+
+.panel-highlighted {
+  border-color: var(--color-brand-primary, #00674D);
+  box-shadow: 0 0 0 3px rgba(0, 103, 77, 0.16);
+  transition: box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
 .telegram-connect-box {
   padding: 16px 18px;
   border: 1px solid var(--color-border-subtle, #DCE7E2);
