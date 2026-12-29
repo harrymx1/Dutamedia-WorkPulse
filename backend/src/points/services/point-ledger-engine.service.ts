@@ -40,6 +40,7 @@ import {
 import { OperatingHoursCalculator } from '../../daily/services/operating-hours.calculator';
 import { resolveDefaultPointTargetTier } from '../../organization/utils/point-target-tier.util';
 import { PointTargetCalculatorService } from './point-target-calculator.service';
+import { OutboundNotificationService } from '../../notification/services/outbound-notification.service';
 import {
   AiWeightRecommendationService,
   EvaluateTaskWeightResult,
@@ -116,6 +117,7 @@ export class PointLedgerEngineService {
     private readonly targetCalculator: PointTargetCalculatorService,
     @Optional() private readonly operatingHoursCalculator?: OperatingHoursCalculator,
     @Optional() private readonly aiWeightService?: AiWeightRecommendationService,
+    @Optional() private readonly outboundNotificationService?: OutboundNotificationService,
   ) {}
 
   private getOperatingCalc(): OperatingHoursCalculator {
@@ -2212,6 +2214,17 @@ export class PointLedgerEngineService {
         // Jangan gagalkan pengiriman EOD karena error notifikasi
       }
     }
+
+    this.outboundNotificationService?.dispatchOperationalEventAsync({
+      triggerType: 'POINT_REVIEW_REQUIRED',
+      recipientUserIds: recipients,
+      title,
+      message,
+      actionUrl: '/points/reviews',
+      actionLabel: 'Buka Pemeriksaan Poin Tim',
+      relatedEntityType: 'daily_accountability_records',
+      relatedEntityId: params.dailyRecordId,
+    });
   }
 
   /**

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import * as crypto from 'crypto';
 import {
   AiAdapterType,
@@ -22,6 +22,7 @@ import {
 import { OpenAiCompatibleAdapter } from '../adapters/openai-compatible.adapter';
 import { GeminiAiAdapter } from '../adapters/gemini.adapter';
 import { AnthropicAiAdapter } from '../adapters/anthropic.adapter';
+import { OutboundNotificationService } from '../../notification/services/outbound-notification.service';
 import {
   AiAdapterInvocationResult,
   AiWeightProviderAdapter,
@@ -116,6 +117,8 @@ export class AiWeightRecommendationService {
     private readonly openAiAdapter: OpenAiCompatibleAdapter,
     private readonly geminiAdapter: GeminiAiAdapter,
     private readonly anthropicAdapter: AnthropicAiAdapter,
+    @Optional()
+    private readonly outboundNotificationService?: OutboundNotificationService,
   ) {}
 
   resolveAdapter(adapterType: AiAdapterType): AiWeightProviderAdapter {
@@ -646,17 +649,27 @@ export class AiWeightRecommendationService {
       if (recipientIds.length === 0) return;
 
       const sentAt = this.clockService.now();
+      const alertTitle = 'Gangguan Layanan AI — Beralih Sementara ke Pemeriksaan Atasan';
+      const alertMessage = `Layanan AI (${providerLabel} · ${modelName}) gagal merespons 5 kali beruntun (${errorSummary}). WorkPulse otomatis beralih sementara ke Mode 1 selama 10 menit agar pengiriman laporan karyawan tetap lancar.`;
       await (this.prisma as any).notification.createMany({
         data: recipientIds.map((uid) => ({
           recipientUserId: uid,
           channel: NotificationChannel.IN_APP_CENTER,
           status: NotificationStatus.SENT,
           triggerType: 'AI_SERVICE_CIRCUIT_OPEN',
-          title: 'Gangguan Layanan AI — Beralih Sementara ke Pemeriksaan Atasan',
-          message: `Layanan AI (${providerLabel} · ${modelName}) gagal merespons 5 kali beruntun (${errorSummary}). WorkPulse otomatis beralih sementara ke Mode 1 selama 10 menit agar pengiriman laporan karyawan tetap lancar.`,
+          title: alertTitle,
+          message: alertMessage,
           actionUrl: '/admin/ai-settings',
           sentAt,
         })),
+      });
+      this.outboundNotificationService?.dispatchOperationalEventAsync({
+        triggerType: 'AI_SERVICE_CIRCUIT_OPEN',
+        recipientUserIds: recipientIds,
+        title: alertTitle,
+        message: alertMessage,
+        actionUrl: '/admin/ai-settings',
+        actionLabel: 'Buka Pengaturan Layanan AI',
       });
     } catch {
       // Jangan pernah menggagalkan alur kerja utama karyawan bila notifikasi gagal dikirim

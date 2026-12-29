@@ -12,6 +12,7 @@ import { BlockerService, flattenInlineNotificationText, parseBlockerDescription 
 import { OperatingHoursCalculator } from './operating-hours.calculator';
 import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
 import { SystemJobLockService } from '../../common/concurrency/system-job-lock.service';
+import { OutboundNotificationService } from '../../notification/services/outbound-notification.service';
 
 export interface EscalationEvaluationResult {
   evaluatedAt: string;
@@ -33,6 +34,7 @@ export class BlockerEscalationWorkerService {
     @Optional() private readonly operatingHoursCalculator?: OperatingHoursCalculator,
     @Optional() private readonly pointLedgerEngine?: PointLedgerEngineService,
     @Optional() private readonly jobLockService?: SystemJobLockService,
+    @Optional() private readonly outboundNotificationService?: OutboundNotificationService,
   ) {}
 
   private getCalculator(): OperatingHoursCalculator {
@@ -287,6 +289,17 @@ export class BlockerEscalationWorkerService {
             // Abaikan error pengiriman per penerima
           }
         }
+
+        this.outboundNotificationService?.dispatchOperationalEventAsync({
+          triggerType: 'BLOCKER_ESCALATED',
+          recipientUserIds: recipients,
+          title,
+          message,
+          actionUrl: `/blockers?ticketId=${ticket.id}`,
+          actionLabel: 'Buka Antrean Blocker',
+          relatedEntityType: 'blocker_tickets',
+          relatedEntityId: ticket.id,
+        });
       }
 
       escalatedIds.push(ticket.id);

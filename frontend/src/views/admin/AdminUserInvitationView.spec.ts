@@ -444,4 +444,232 @@ describe('AdminUsersView & AdminUserInvitationView (Audit #25 - Kelola Pengguna 
       '/reset-password?token=regen-token-72h-abc',
     );
   });
+
+  it('sends personalEmail and telegramChatId on invite, shows real delivery status box and 3 backup copy buttons (Fase 6)', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes('/v1/admin/users') && init?.method === 'POST' && !url.includes('resend') && !url.includes('reset')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: {
+              user: {
+                id: 'usr-new-1',
+                fullName: 'Budi Santoso',
+                email: 'budi@dutamedia.com',
+                personalEmail: 'budi.pribadi@gmail.com',
+              },
+              invitation: {
+                token: 'inv-tok-666',
+                expiresAt: '2027-01-01T10:00:00.000Z',
+                activationLink: 'https://dutamedia-workpulse.vercel.app/activate?token=inv-tok-666',
+              },
+              delivery: {
+                email: { status: 'SENT', target: 'budi.pribadi@gmail.com', latencyMs: 320 },
+                telegram: { status: 'SENT', target: '****5678', latencyMs: 140 },
+              },
+            },
+          }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({
+          success: true,
+          data: { data: sampleUsers, summary: sampleSummary },
+        }),
+      });
+    });
+
+    const wrapper = mount(AdminUsersView, {
+      global: { plugins: [router], stubs: { RouterLink: true } },
+    });
+    await flushPromises();
+
+    await wrapper.find('.cta-invite-btn').trigger('click');
+    await wrapper.find('#new-fullname').setValue('Budi Santoso');
+    await wrapper.find('#new-email').setValue('budi@dutamedia.com');
+    await wrapper.find('[data-testid="input-personal-email"]').setValue('budi.pribadi@gmail.com');
+    await wrapper.find('[data-testid="input-telegram-chat-id"]').setValue('12345678');
+    await wrapper.find('.modal-box form').trigger('submit.prevent');
+    await flushPromises();
+
+    const createCall = fetchMock.mock.calls.find(
+      (c) => String(c[0]).endsWith('/v1/admin/users') && c[1]?.method === 'POST',
+    );
+    expect(createCall).toBeDefined();
+    expect(JSON.parse(String(createCall?.[1]?.body))).toMatchObject({
+      fullName: 'Budi Santoso',
+      email: 'budi@dutamedia.com',
+      personalEmail: 'budi.pribadi@gmail.com',
+      telegramChatId: '12345678',
+    });
+
+    const deliveryBox = wrapper.find('[data-testid="delivery-status-box"]');
+    expect(deliveryBox.exists()).toBe(true);
+    expect(deliveryBox.classes()).toContain('delivery-box-success');
+    expect(deliveryBox.text()).toContain('budi.pribadi@gmail.com');
+    expect(deliveryBox.text()).toContain('****5678');
+
+    // 3 tombol salin cadangan
+    await wrapper.find('[data-testid="btn-copy-activation-link"]').trigger('click');
+    expect(writeTextMock).toHaveBeenCalledWith(
+      'https://dutamedia-workpulse.vercel.app/activate?token=inv-tok-666',
+    );
+
+    await wrapper.find('[data-testid="btn-copy-full-invite-message"]').trigger('click');
+    expect(writeTextMock).toHaveBeenLastCalledWith(
+      expect.stringContaining('Alamat Email Masuk: budi@dutamedia.com'),
+    );
+  });
+
+  it('supports resend personalEmail correction, reset alsoSendToPersonalEmail + frictionless close when sent, and contact-channels modal (Fase 6)', async () => {
+    const usersWithChannels = [
+      {
+        ...sampleUsers[1],
+        personalEmail: 'dewi.lama@gmail.com',
+        telegramStatus: 'UNLINKED',
+      },
+      {
+        ...sampleUsers[2],
+        personalEmail: 'raka.pribadi@gmail.com',
+        telegramStatus: 'CONNECTED',
+        telegramUsername: 'raka_rnd',
+        hasTelegramChatId: true,
+        telegramChatIdMasked: '****4455',
+      },
+    ];
+
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes('/resend-invitation') && init?.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: {
+              token: 'resent-tok-999',
+              expiresAt: '2027-01-02T10:00:00.000Z',
+              activationLink: 'https://dutamedia-workpulse.vercel.app/activate?token=resent-tok-999',
+              user: { fullName: 'Dewi Anjani', email: 'dewi@dutamedia.com', personalEmail: 'dewi.baru@gmail.com' },
+              delivery: {
+                email: { status: 'FAILED', target: 'dewi.baru@gmail.com', reason: 'SMTP timeout' },
+                telegram: { status: 'SKIPPED', reason: 'Belum ditautkan' },
+              },
+            },
+          }),
+        });
+      }
+      if (url.includes('/reset-password') && init?.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: {
+              token: 'reset-auto-sent',
+              expiresAt: '2027-01-02T10:00:00.000Z',
+              resetLink: 'https://dutamedia-workpulse.vercel.app/reset-password?token=reset-auto-sent',
+              user: { fullName: 'Raka Pratama', email: 'raka@dutamedia.com', personalEmail: 'raka.pribadi@gmail.com' },
+              delivery: {
+                email: { status: 'SENT', target: 'raka@dutamedia.com' },
+                personalEmailCopy: { status: 'SENT', target: 'raka.pribadi@gmail.com' },
+                telegram: { status: 'SENT', target: '****4455' },
+              },
+            },
+          }),
+        });
+      }
+      if (url.includes('/contact-channels') && init?.method === 'PATCH') {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ success: true, data: { id: 'usr-active-2' } }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({
+          success: true,
+          data: { data: usersWithChannels, summary: sampleSummary },
+        }),
+      });
+    });
+
+    // Pastikan clipboard gagal agar menguji bahwa auto-delivery SENT tetap menutup tanpa warning
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+      configurable: true,
+    });
+
+    const wrapper = mount(AdminUsersView, {
+      global: { plugins: [router], stubs: { RouterLink: true } },
+    });
+    await flushPromises();
+
+    // Badge personal email & Telegram tampil di tabel
+    expect(wrapper.text()).toContain('Email pribadi: dewi.lama@gmail.com');
+    expect(wrapper.find('[data-testid="badge-telegram-connected"]').text()).toContain('@raka_rnd');
+
+    // 1. Resend dengan koreksi email pribadi -> peringatan kuning saat FAILED
+    await wrapper.find('button[aria-label="Kirim ulang undangan untuk Dewi Anjani"]').trigger('click');
+    await wrapper.find('[data-testid="input-resend-personal-email"]').setValue('dewi.baru@gmail.com');
+    await wrapper.find('.modal-box-sm form').trigger('submit.prevent');
+    await flushPromises();
+
+    const resendCall = fetchMock.mock.calls.find(
+      (c) => String(c[0]).includes('/usr-invited-1/resend-invitation'),
+    );
+    expect(JSON.parse(String(resendCall?.[1]?.body))).toMatchObject({
+      personalEmail: 'dewi.baru@gmail.com',
+    });
+    expect(wrapper.find('[data-testid="delivery-status-box"]').classes()).toContain('delivery-box-warning');
+    expect(wrapper.find('[data-testid="delivery-status-box"]').text()).toContain('SMTP timeout');
+    await wrapper.find('[data-testid="btn-close-token-modal"]').trigger('click');
+
+    // 2. Reset Sandi dengan checkbox kirim ke email pribadi -> langsung tutup saat klik Selesai walau clipboard gagal
+    await wrapper.find('[data-testid="btn-reset-password"]').trigger('click');
+    await wrapper.find('[data-testid="chk-also-personal-email"]').setValue(true);
+    await wrapper.find('.modal-box-sm form').trigger('submit.prevent');
+    await flushPromises();
+
+    const resetCall = fetchMock.mock.calls.find(
+      (c) => String(c[0]).includes('/usr-active-2/reset-password'),
+    );
+    expect(JSON.parse(String(resetCall?.[1]?.body))).toMatchObject({
+      alsoSendToPersonalEmail: true,
+    });
+    expect(wrapper.find('[data-testid="delivery-status-box"]').text()).toContain('raka.pribadi@gmail.com');
+
+    await wrapper.find('[data-testid="btn-close-token-modal"]').trigger('click');
+    expect(wrapper.find('[data-testid="uncopied-close-warning"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="generated-direct-link"]').exists()).toBe(false);
+
+    // 3. Modal Atur Kontak & Telegram -> PATCH /contact-channels
+    const contactBtns = wrapper.findAll('[data-testid="btn-manage-contact"]');
+    await contactBtns[1].trigger('click');
+    await wrapper.find('[data-testid="input-contact-personal-email"]').setValue('raka.baru@gmail.com');
+    await wrapper.find('[data-testid="chk-unlink-telegram"]').setValue(true);
+    await wrapper.find('[data-testid="btn-save-contact-channels"]').trigger('submit');
+    await wrapper.find('.modal-box-sm form').trigger('submit.prevent');
+    await flushPromises();
+
+    const patchContact = fetchMock.mock.calls.find(
+      (c) => String(c[0]).includes('/usr-active-2/contact-channels') && c[1]?.method === 'PATCH',
+    );
+    expect(patchContact).toBeDefined();
+    expect(JSON.parse(String(patchContact?.[1]?.body))).toEqual({
+      personalEmail: 'raka.baru@gmail.com',
+      unlinkTelegram: true,
+    });
+  });
 });

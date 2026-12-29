@@ -100,6 +100,21 @@ export function validateProductionEnvironment(env: NodeJS.ProcessEnv = process.e
     );
   }
 
+  for (const urlEnvName of ['APP_PUBLIC_URL', 'BACKEND_PUBLIC_URL'] as const) {
+    const rawPublicUrl = (env[urlEnvName] || '').trim();
+    if (rawPublicUrl) {
+      if (
+        rawPublicUrl.includes(',') ||
+        isPlaceholderValue(rawPublicUrl) ||
+        !/^https:\/\/[^/\s]+/i.test(rawPublicUrl)
+      ) {
+        errors.push(
+          `${urlEnvName} di produksi harus berupa satu alamat https:// yang sah tanpa koma (contoh: https://workpulse.perusahaan.com).`,
+        );
+      }
+    }
+  }
+
   const activeDriver = resolveStorageDriverFromEnv(env);
   if (activeDriver === EvidenceStorageProvider.SUPABASE) {
     if (!resolveConfiguredSupabaseUrl(env)) {

@@ -79,4 +79,28 @@ describe('production-env.validator (Fase 5 — Keamanan Startup & CORS Produksi)
     // Di non-produksi, localhost tetap diizinkan
     expect(isCorsOriginAllowed('http://localhost:5173', { NODE_ENV: 'development' })).toBe(true);
   });
+
+  it('memvalidasi APP_PUBLIC_URL dan BACKEND_PUBLIC_URL saat diisi di produksi', () => {
+    expect(() =>
+      validateProductionEnvironment({
+        ...validProdEnv,
+        APP_PUBLIC_URL: 'https://workpulse.perusahaan.com',
+        BACKEND_PUBLIC_URL: 'https://api.workpulse.perusahaan.com',
+      }),
+    ).not.toThrow();
+
+    expect(() =>
+      validateProductionEnvironment({
+        ...validProdEnv,
+        APP_PUBLIC_URL: 'https://a.com,https://b.com',
+      }),
+    ).toThrow(/APP_PUBLIC_URL/i);
+
+    expect(() =>
+      validateProductionEnvironment({
+        ...validProdEnv,
+        BACKEND_PUBLIC_URL: 'http://insecure.example.com',
+      }),
+    ).toThrow(/BACKEND_PUBLIC_URL/i);
+  });
 });

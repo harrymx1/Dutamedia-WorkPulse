@@ -20,6 +20,7 @@ import { PolicyModule } from '../policy/policy.module';
 import { OrganizationModule } from '../organization/organization.module';
 import { PointsModule } from '../points/points.module';
 import { AiModule } from '../ai/ai.module';
+import { NotificationModule } from '../notification/notification.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { AiModule } from '../ai/ai.module';
     SystemJobLockModule,
     PointsModule,
     AiModule,
+    NotificationModule,
   ],
   controllers: [DailyController, OvertimeReportController, BlockerController, BlockerTaxonomyController],
   providers: [

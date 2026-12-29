@@ -235,4 +235,125 @@ describe('ProfileView.vue (Cycle 2 Group 3: SOL-PROF-LAYO + Audit #24)', () => {
 
     expect(changeSpy).toHaveBeenLastCalledWith('Baru1234!', 'LebihBaru99!', false);
   });
+
+  it('displays real Telegram connection states (unconfigured, unlinked + deep link, connected + self-test + unlink, blocked) without Browser Push dummy UI', async () => {
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    let currentTelegramState: any = {
+      botConfigured: true,
+      botUsername: 'WorkPulseOfficeBot',
+      webhookActive: true,
+      status: 'UNLINKED',
+      telegramUsername: null,
+      chatIdMasked: null,
+      connectedAt: null,
+    };
+
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes('/notifications/telegram/status')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ success: true, data: currentTelegramState }),
+        });
+      }
+      if (url.includes('/notifications/telegram/link-token') && init?.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: {
+              deepLinkUrl: 'https://t.me/WorkPulseOfficeBot?start=secretcode123',
+              botUsername: 'WorkPulseOfficeBot',
+              expiresAt: '2026-12-29T10:15:00.000Z',
+              expiresInMinutes: 15,
+            },
+          }),
+        });
+      }
+      if (url.includes('/notifications/telegram/test-me') && init?.method === 'POST') {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ success: true, data: { sent: true } }),
+        });
+      }
+      if (url.includes('/notifications/telegram/unlink') && init?.method === 'DELETE') {
+        currentTelegramState = {
+          ...currentTelegramState,
+          status: 'UNLINKED',
+          telegramUsername: null,
+          chatIdMasked: null,
+          connectedAt: null,
+        };
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ success: true, data: { unlinked: true } }),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ success: true, data: {} }),
+      });
+    });
+
+    vi.stubGlobal('fetch', fetchMock);
+
+    const wrapper = mount(ProfileView, {
+      global: { plugins: [router, pinia] },
+    });
+    await flushPromises();
+
+    // Tidak ada lagi Browser Push dummy
+    expect(wrapper.text()).not.toContain('Notifikasi Peramban Ini');
+    expect(wrapper.find('[data-testid="telegram-status-pill"]').text()).toBe('Belum Terhubung');
+
+    // Klik Hubungkan Telegram -> menampilkan kotak deep link 15 menit
+    await wrapper.find('[data-testid="btn-telegram-connect"]').trigger('click');
+    await flushPromises();
+
+    expect(openSpy).toHaveBeenCalledWith(
+      'https://t.me/WorkPulseOfficeBot?start=secretcode123',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    expect(wrapper.find('[data-testid="telegram-deeplink-box"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="link-telegram-deeplink"]').attributes('href')).toBe(
+      'https://t.me/WorkPulseOfficeBot?start=secretcode123',
+    );
+
+    // Simulasikan sudah menekan Start di Telegram -> Muat Ulang Status
+    currentTelegramState = {
+      botConfigured: true,
+      botUsername: 'WorkPulseOfficeBot',
+      webhookActive: true,
+      status: 'CONNECTED',
+      telegramUsername: 'aditya_dev',
+      chatIdMasked: '****9012',
+      connectedAt: '2026-12-29T10:05:00.000Z',
+    };
+    await wrapper.find('[data-testid="btn-telegram-refresh-after-link"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="telegram-status-pill"]').text()).toBe('Terhubung');
+    expect(wrapper.find('[data-testid="telegram-connected-info"]').text()).toContain('@aditya_dev');
+    expect(wrapper.find('[data-testid="telegram-connected-info"]').text()).toContain('****9012');
+
+    // Uji pesan Telegram
+    await wrapper.find('[data-testid="btn-telegram-self-test"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="telegram-success-banner"]').text()).toContain('Pesan uji berhasil dikirim');
+
+    // Putuskan tautan memakai konfirmasi dalam halaman (bukan window.confirm)
+    await wrapper.find('[data-testid="btn-telegram-unlink-trigger"]').trigger('click');
+    expect(wrapper.find('[data-testid="telegram-confirm-unlink-box"]').exists()).toBe(true);
+    await wrapper.find('[data-testid="btn-telegram-unlink-confirm"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="telegram-status-pill"]').text()).toBe('Belum Terhubung');
+
+    openSpy.mockRestore();
+    vi.unstubAllGlobals();
+  });
 });

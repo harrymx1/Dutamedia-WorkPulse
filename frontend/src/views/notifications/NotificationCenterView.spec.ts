@@ -59,6 +59,7 @@ describe('NotificationCenterView.vue (Prototipe 07 / EP11 - Web Notification Cen
       routes: [
         { path: '/', component: { template: '<div>Home</div>' } },
         { path: '/notifications', component: NotificationCenterView },
+        { path: '/profile', component: { template: '<div>Profile</div>' } },
         { path: '/admin/notifications', component: { template: '<div>Admin Notif</div>' } },
         { path: '/admin/policies', component: { template: '<div>Admin Policies</div>' } },
         { path: '/compliance', component: { template: '<div>Compliance</div>' } },
@@ -591,24 +592,22 @@ describe('NotificationCenterView.vue (Prototipe 07 / EP11 - Web Notification Cen
     expect(wrapper.text()).not.toContain('Tindak Lanjut Anda:');
   });
 
-  it('switches from CHANNELS tab back to LIST tab with ALL or UNREAD filter when summary cards are clicked', async () => {
+  it('filters notification list to UNREAD or ALL when summary cards are clicked and links to Telegram setup in Profile', async () => {
     const wrapper = mount(NotificationCenterView, {
       global: { plugins: [router], stubs: { RouterLink: true } },
     });
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    // Switch to CHANNELS tab via 3rd summary card
-    await wrapper.find('[data-testid="metric-card-push"]').trigger('click');
-    expect(wrapper.find('[data-testid="push-permission-status"]').exists()).toBe(true);
+    // Kartu ke-3 mengarah ke Profil Saya (Notifikasi Telegram), tidak ada lagi Browser Push dummy
+    expect(wrapper.find('[data-testid="metric-card-telegram"]').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain('Browser Push');
 
-    // Click "Belum Dibaca" card -> returns to LIST tab filtered to unread (1 item)
+    // Click "Belum Dibaca" card -> filters list to unread (1 item)
     await wrapper.find('[data-testid="metric-card-unread"]').trigger('click');
-    expect(wrapper.find('[data-testid="push-permission-status"]').exists()).toBe(false);
     expect(wrapper.findAll('.notif-item')).toHaveLength(1);
     expect(wrapper.text()).toContain('Blocker Kritis Dieskalasi');
 
-    // Back to CHANNELS, then click "Total Notifikasi" -> returns to LIST tab with all items (2 items)
-    await wrapper.find('[data-testid="metric-card-push"]').trigger('click');
+    // Click "Total Notifikasi" -> returns to all items (2 items)
     await wrapper.find('[data-testid="metric-card-all"]').trigger('click');
     expect(wrapper.findAll('.notif-item')).toHaveLength(2);
   });
@@ -746,28 +745,45 @@ describe('NotificationCenterView.vue (Prototipe 07 / EP11 - Web Notification Cen
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes('/read-all'))).toBe(false);
   });
 
-  it('displays Indonesian push permission labels across states and uses "Saluran Notifikasi" wording', async () => {
-    vi.stubGlobal('Notification', {
-      permission: 'denied',
-      requestPermission: vi.fn().mockResolvedValue('denied'),
-    });
+  it('labels NOTIFICATION_CHANNEL_CIRCUIT_OPEN cleanly and removes legacy Browser Push simulation wording', async () => {
+    const authStore = useAuthStore();
+    authStore.user = {
+      id: 'usr-admin',
+      fullName: 'Sistem Admin',
+      role: 'SYSTEM_ADMIN',
+    } as any;
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        data: {
+          unreadCount: 1,
+          notifications: [
+            {
+              id: 'n-circuit-1',
+              title: 'Gangguan Saluran Notifikasi: Email',
+              message: 'Saluran Email dijeda otomatis 10 menit.',
+              type: 'NOTIFICATION_CHANNEL_CIRCUIT_OPEN',
+              channel: 'IN_APP_CENTER',
+              read: false,
+              actionUrl: '/admin/notifications',
+              createdAt: '2026-12-29T02:00:00Z',
+            },
+          ],
+        },
+      }),
+    }));
 
     const wrapper = mount(NotificationCenterView, {
-      global: { plugins: [router], stubs: { RouterLink: true } },
+      global: { plugins: [router] },
     });
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    expect(wrapper.find('[data-testid="push-permission-metric"]').text()).toBe('Ditolak Peramban');
-
-    await wrapper.find('[data-testid="metric-card-push"]').trigger('click');
-    expect(wrapper.find('[data-testid="push-permission-status"]').text()).toBe('Ditolak Peramban');
-    expect(wrapper.find('[data-testid="push-permission-desc"]').text()).toContain('pengaturan situs pada peramban Anda');
-    expect(wrapper.find('[data-testid="push-enable-btn"]').attributes('disabled')).toBeDefined();
-    expect(wrapper.find('[data-testid="push-enable-btn"]').text()).toContain('Ditolak di Peramban');
-    expect(wrapper.text()).toContain('Saluran Notifikasi');
-    expect(wrapper.text()).not.toContain('Admin Notification Setup');
-
-    vi.unstubAllGlobals();
+    expect(wrapper.find('.context-chip').text()).toBe('Gangguan Saluran Notifikasi');
+    expect(wrapper.text()).not.toContain('Browser Push');
+    await wrapper.find('.notif-item').trigger('click');
+    expect(wrapper.text()).toContain('Buka Pengaturan Saluran Notifikasi');
   });
 
   it('appends ticketId query param to blocker notification action link so clicking Lihat & Konfirmasi Tiket Saya scrolls to exact ticket', async () => {

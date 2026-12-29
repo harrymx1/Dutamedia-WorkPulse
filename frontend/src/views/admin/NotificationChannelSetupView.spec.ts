@@ -4,208 +4,194 @@ import NotificationChannelSetupView from './NotificationChannelSetupView.vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { createRouter, createWebHistory } from 'vue-router';
 
-describe('NotificationChannelSetupView.vue (Prototipe 19 / EP11 - Pengaturan Kanal Notifikasi)', () => {
+function makeChannelsPayload(canEditCredentials = true) {
+  return {
+    canEditCredentials,
+    encryptionReady: true,
+    needsRekey: false,
+    frontendPublicUrl: 'https://dutamedia-workpulse.vercel.app',
+    webhookPreview: {
+      baseUrl: 'https://dutamedia-workpulse-backend.onrender.com',
+      source: 'BACKEND_PUBLIC_URL',
+      targetUrl: 'https://dutamedia-workpulse-backend.onrender.com/api/v1/webhooks/telegram',
+      isHttps: true,
+    },
+    presets: [
+      {
+        code: 'BREVO_HTTP_API',
+        label: 'Brevo (Layanan API HTTPS — Disarankan untuk Cloud)',
+        transport: 'BREVO_API',
+        smtpHost: '',
+        smtpPort: 443,
+        smtpSecure: true,
+        helperNote: 'HTTPS port 443.',
+        secretLabel: 'Kunci API Brevo',
+      },
+      {
+        code: 'GMAIL_WORKSPACE_SMTP',
+        label: 'Gmail / Google Workspace (SMTP)',
+        transport: 'SMTP',
+        smtpHost: 'smtp.gmail.com',
+        smtpPort: 587,
+        smtpSecure: false,
+        helperNote: 'Gunakan App Password.',
+        secretLabel: 'Sandi Aplikasi',
+      },
+    ],
+    channels: [
+      {
+        id: 'IN_APP_CENTER',
+        name: 'Notifikasi Dalam Aplikasi',
+        provider: 'Pusat Notifikasi WorkPulse',
+        status: 'ACTIVE',
+        statusLabel: 'Aktif',
+        detailLabel: 'Selalu aktif',
+        description: 'Tampil di lonceng aplikasi.',
+        isConfigured: true,
+        enabled: true,
+      },
+      {
+        id: 'EMAIL',
+        name: 'Email (SMTP / HTTP API)',
+        provider: 'Brevo',
+        status: 'ACTIVE',
+        statusLabel: 'Aktif',
+        detailLabel: 'noreply@dutamedia.com',
+        description: 'Kirim undangan ke Email Pribadi & reset sandi.',
+        isConfigured: true,
+        enabled: true,
+      },
+      {
+        id: 'TELEGRAM',
+        name: 'Telegram Bot',
+        provider: '@workpulse_bot',
+        status: 'UNCONFIGURED',
+        statusLabel: 'Belum Diatur',
+        detailLabel: 'Belum ada token',
+        description: 'Kirim pengingat dan kendala kritis ke Telegram.',
+        isConfigured: false,
+        enabled: false,
+      },
+    ],
+    emailConfig: {
+      emailEnabled: true,
+      emailTransport: 'BREVO_API',
+      emailPresetCode: 'BREVO_HTTP_API',
+      smtpHost: '',
+      smtpPort: 443,
+      smtpSecure: true,
+      smtpUsername: '',
+      hasSecret: true,
+      secretMasked: '****9999',
+      emailFromName: 'WorkPulse',
+      emailFromAddress: 'noreply@dutamedia.com',
+      emailReplyTo: '',
+      emailTimeoutMs: 8000,
+      circuitOpen: false,
+    },
+    telegramConfig: {
+      telegramEnabled: false,
+      hasBotToken: false,
+      botTokenMasked: null,
+      botUsername: null,
+      webhookActive: false,
+      webhookUrl: null,
+      telegramTimeoutMs: 8000,
+      circuitOpen: false,
+    },
+    triggerMatrix: [
+      {
+        trigger: 'ACCOUNT_INVITATION',
+        label: 'Undangan & Aktivasi Akun Baru',
+        description: 'Kirim undangan 72 jam',
+        recipient: 'Calon karyawan',
+        inApp: false,
+        email: true,
+        telegram: true,
+        emailLocked: true,
+      },
+      {
+        trigger: 'MORNING_REMINDER',
+        label: 'Pengingat Komitmen Pagi',
+        description: 'Dinamis sebelum batas tepat waktu',
+        recipient: 'Karyawan wajib lapor',
+        inApp: true,
+        email: false,
+        telegram: true,
+      },
+    ],
+    recentLogs: [
+      {
+        id: 'log-1',
+        timestamp: '2026-12-29T02:00:00Z',
+        channel: 'EMAIL',
+        channelLabel: 'Email',
+        triggerType: 'ACCOUNT_INVITATION',
+        title: 'Undangan Aktivasi',
+        recipient: 'bu***@gmail.com',
+        status: 'SENT',
+        success: true,
+        statusLabel: 'Terkirim',
+        message: 'Tautan aktivasi akun dikirim.',
+        latencyMs: 220,
+      },
+    ],
+  };
+}
+
+describe('NotificationChannelSetupView.vue (Fase 6 — Siklus 6.5)', () => {
   let router: any;
   let pinia: any;
 
   beforeEach(() => {
     pinia = createPinia();
     setActivePinia(pinia);
-    vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => {
-      if (url.includes('/notifications/channels')) {
-        return Promise.resolve({
-          ok: true,
-          headers: new Headers({ 'content-type': 'application/json' }),
-          json: async () => ({
-            success: true,
-            data: {
-              email: { provider: 'Brevo SMTP / API', status: 'READY', enabled: true },
-              push: { provider: 'Web Push (VAPID RFC 8292)', status: 'READY', enabled: true },
-              inApp: { status: 'ACTIVE', enabled: true },
-            },
-          }),
-        });
-      }
-      if (url.includes('/notifications/test-delivery')) {
-        return Promise.resolve({
-          ok: true,
-          headers: new Headers({ 'content-type': 'application/json' }),
-          json: async () => ({
-            success: true,
-            data: {
-              success: true,
-              message: 'Notifikasi simulasi sukses dikirim ke antrean.',
-              channel: 'EMAIL',
-            },
-          }),
-        });
-      }
-      return Promise.resolve({
-        ok: true,
-        headers: new Headers({ 'content-type': 'application/json' }),
-        json: async () => ({ success: true, data: {} }),
-      });
-    }));
-
     router = createRouter({
       history: createWebHistory(),
       routes: [
         { path: '/', component: { template: '<div>Home</div>' } },
         { path: '/admin/notifications', component: NotificationChannelSetupView },
-        { path: '/notifications', component: { template: '<div>Notifications</div>' } },
       ],
     });
   });
 
-  it('renders channel cards and routing matrix table', async () => {
-    const wrapper = mount(NotificationChannelSetupView, {
-      global: {
-        plugins: [router, pinia],
-        stubs: {
-          RouterLink: true,
-        },
-      },
-    });
-
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    expect(wrapper.find('h1').text()).toBe('Pengaturan Kanal Notifikasi');
-    expect(wrapper.text()).toContain('In-App Notification Center');
-    expect(wrapper.text()).toContain('Email Transaksional (Brevo)');
-    expect(wrapper.text()).toContain('Browser Push (VAPID RFC 8292)');
-    expect(wrapper.text()).toContain('Matriks Routing Kanal Per Trigger Event');
-    expect(wrapper.text()).toContain('Rute Otomatis');
-    expect(wrapper.text()).toContain('Operasional');
-  });
-
-  it('triggers test notification simulation successfully', async () => {
-    const wrapper = mount(NotificationChannelSetupView, {
-      global: {
-        plugins: [router, pinia],
-        stubs: {
-          RouterLink: true,
-        },
-      },
-    });
-
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    const recipientInput = wrapper.find('.test-form input');
-    expect(recipientInput.exists()).toBe(true);
-    await recipientInput.setValue('tester@perusahaan.com');
-
-    const submitBtn = wrapper.find('.test-form button[type="submit"]');
-    expect(submitBtn.exists()).toBe(true);
-
-    await wrapper.find('.test-form').trigger('submit');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    expect(wrapper.text()).toContain('Hasil Pengujian: BERHASIL');
-  });
-
-  it('parses server channel readiness honestly, renders all 9 canonical triggers, and filters by channel tabs', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockImplementation((url: string) => {
-      if (url.includes('/notifications/channels')) {
-        return Promise.resolve({
-          ok: true,
-          headers: new Headers({ 'content-type': 'application/json' }),
-          json: async () => ({
-            success: true,
-            data: {
-              channels: [
-                {
-                  id: 'IN_APP_CENTER',
-                  name: 'In-App Notification Center',
-                  provider: 'Pusat Notifikasi Basis Data WorkPulse',
-                  status: 'ACTIVE',
-                  mode: 'LIVE',
-                  statusLabel: 'Aktif',
-                  detailLabel: 'Tersimpan di Basis Data · Retensi 30 Hari',
-                  isConfigured: true,
-                },
-                {
-                  id: 'EMAIL_BREVO',
-                  name: 'Email Transaksional (Brevo)',
-                  provider: 'Brevo SMTP / API',
-                  status: 'SIMULATION',
-                  mode: 'SIMULATION',
-                  statusLabel: 'Mode Simulasi Aktif',
-                  detailLabel: 'Mode Simulasi (Kunci Brevo Belum Diatur)',
-                  isConfigured: false,
-                },
-                {
-                  id: 'BROWSER_PUSH',
-                  name: 'Browser Push (VAPID RFC 8292)',
-                  provider: 'Web Push (VAPID RFC 8292)',
-                  status: 'SIMULATION',
-                  mode: 'SIMULATION',
-                  statusLabel: 'Mode Simulasi Aktif',
-                  detailLabel: 'Mode Simulasi (Kunci VAPID Belum Diatur)',
-                  isConfigured: false,
-                },
-              ],
-              triggerMatrix: [
-                { trigger: 'MORNING_REMINDER', label: 'Pengingat Komitmen Pagi', inApp: true, browserPush: true, email: true },
-                { trigger: 'EOD_REMINDER', label: 'Pengingat Evaluasi Sore (EOD)', inApp: true, browserPush: true, email: true },
-                { trigger: 'BLOCKER_RAISED', label: 'Kendala Baru Dilaporkan / Ditugaskan', inApp: true, browserPush: true, email: true },
-                { trigger: 'BLOCKER_ESCALATED', label: 'Eskalasi Kendala Otomatis', inApp: true, browserPush: true, email: true },
-                { trigger: 'BLOCKER_RESOLVED_REOPENED', label: 'Kendala Tuntas / Dibuka Kembali', inApp: true, browserPush: true, email: true },
-                { trigger: 'CORRECTION_MATERIAL_SUBMITTED', label: 'Pengajuan Koreksi Material', inApp: true, browserPush: false, email: true },
-                { trigger: 'CORRECTION_DECIDED', label: 'Keputusan Koreksi (Disetujui / Ditolak)', inApp: true, browserPush: false, email: false },
-                { trigger: 'LEAVE_WORKFLOW', label: 'Permohonan & Keputusan Cuti', inApp: true, browserPush: true, email: true },
-                { trigger: 'ACCOUNT_INVITATION', label: 'Undangan & Aktivasi Akun Karyawan', inApp: true, browserPush: false, email: true },
-              ],
-            },
-          }),
-        });
-      }
-      return Promise.resolve({
+  it('menampilkan 3 saluran nyata (In-App, Email, Telegram), 0 jejak Browser Push, dan form kredensial untuk Admin Sistem', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
         ok: true,
         headers: new Headers({ 'content-type': 'application/json' }),
-        json: async () => ({ success: true, data: {} }),
-      });
-    }));
+        json: async () => ({ success: true, data: makeChannelsPayload(true) }),
+      }),
+    );
 
     const wrapper = mount(NotificationChannelSetupView, {
-      global: {
-        plugins: [router, pinia],
-        stubs: { RouterLink: true },
-      },
+      global: { plugins: [router, pinia], stubs: { RouterLink: true } },
     });
+    await new Promise((r) => setTimeout(r, 40));
 
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(wrapper.find('h1').text()).toBe('Pengaturan Saluran Notifikasi');
+    expect(wrapper.text()).toContain('Notifikasi Dalam Aplikasi');
+    expect(wrapper.text()).toContain('Email (SMTP / HTTP API)');
+    expect(wrapper.text()).toContain('Telegram Bot');
+    expect(wrapper.text()).not.toContain('Browser Push');
+    expect(wrapper.text()).not.toContain('Mode Simulasi Aktif');
+    expect(wrapper.find('[data-testid="email-config-panel"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="telegram-config-panel"]').exists()).toBe(true);
 
-    expect(wrapper.text()).toContain('1 Aktif · 2 Simulasi');
-    expect(wrapper.text()).toContain('Mode Simulasi Aktif');
-    expect(wrapper.text()).toContain('9 Skenario');
-    expect(wrapper.find('#matrixCountBadge').text()).toBe('9 pemicu resmi');
+    // Pindah ke Tab Matriks Pemicu & Tab Riwayat Pengiriman
+    await wrapper.find('#tabMatrix').trigger('click');
+    expect(wrapper.find('.matrix-table').text()).toContain('Undangan & Aktivasi Akun Baru');
+    expect(wrapper.find('.matrix-table').text()).toContain('Pengingat Komitmen Pagi');
 
-    await wrapper.find('#matrixTabPush').trigger('click');
-    expect(wrapper.find('#matrixCountBadge').text()).toBe('6 pemicu resmi');
-    expect(wrapper.find('.matrix-table').text()).not.toContain('Pengajuan Koreksi Material');
-
-    await wrapper.find('#matrixTabEmail').trigger('click');
-    expect(wrapper.find('#matrixCountBadge').text()).toBe('8 pemicu resmi');
-    expect(wrapper.find('.matrix-table').text()).toContain('Pengajuan Koreksi Material');
-    expect(wrapper.find('.matrix-table').text()).not.toContain('Keputusan Koreksi (Disetujui / Ditolak)');
-
-    await wrapper.find('#matrixTabAll').trigger('click');
-    expect(wrapper.find('#matrixCountBadge').text()).toBe('9 pemicu resmi');
+    await wrapper.find('#tabLogs').trigger('click');
+    expect(wrapper.find('.log-table').text()).toContain('bu***@gmail.com');
+    expect(wrapper.find('.log-table').text()).toContain('220 ms');
   });
 
-  it('validates recipient client-side, logs test deliveries in table, and clears session logs on click', async () => {
-    const fetchMock = vi.fn().mockImplementation((url: string) => {
-      if (url.includes('/notifications/channels')) {
-        return Promise.resolve({
-          ok: true,
-          headers: new Headers({ 'content-type': 'application/json' }),
-          json: async () => ({
-            success: true,
-            data: { channels: [], triggerMatrix: [] },
-          }),
-        });
-      }
-      if (url.includes('/notifications/test-delivery')) {
+  it('menyembunyikan form kredensial rahasia untuk HRGA namun tetap mengizinkan uji kirim dan Matriks Pemicu', async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes('/notifications/channels/test')) {
         return Promise.resolve({
           ok: true,
           headers: new Headers({ 'content-type': 'application/json' }),
@@ -213,58 +199,51 @@ describe('NotificationChannelSetupView.vue (Prototipe 19 / EP11 - Pengaturan Kan
             success: true,
             data: {
               success: true,
-              channel: 'BROWSER_PUSH',
-              deliveryMode: 'SIMULATION',
-              statusLabel: 'Mode Simulasi Aktif',
-              recipient: 'admin@dutamedia.com',
-              deliveredAt: '2026-11-22T14:00:00.000Z',
-              message: 'Mode simulasi aktif untuk Browser Push.',
+              channel: 'EMAIL',
+              statusLabel: 'Terkirim',
+              message: 'Email uji berhasil dikirim (180 ms).',
+              latencyMs: 180,
             },
           }),
+        });
+      }
+      if (url.includes('/notifications/channels/trigger-matrix') && init?.method === 'PUT') {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ success: true, data: makeChannelsPayload(false) }),
         });
       }
       return Promise.resolve({
         ok: true,
         headers: new Headers({ 'content-type': 'application/json' }),
-        json: async () => ({ success: true, data: {} }),
+        json: async () => ({ success: true, data: makeChannelsPayload(false) }),
       });
     });
     vi.stubGlobal('fetch', fetchMock);
 
     const wrapper = mount(NotificationChannelSetupView, {
-      global: {
-        plugins: [router, pinia],
-        stubs: { RouterLink: true },
-      },
+      global: { plugins: [router, pinia], stubs: { RouterLink: true } },
     });
+    await new Promise((r) => setTimeout(r, 40));
 
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(wrapper.find('[data-testid="hrga-readonly-notice"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="email-config-panel"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="telegram-config-panel"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="test-delivery-panel"]').exists()).toBe(true);
 
-    // Client-side validation rejects empty & invalid email without calling POST
-    await wrapper.find('#testRecipient').setValue('   ');
+    // Uji kirim nyata
+    await wrapper.find('#testRecipient').setValue('hrga.test@gmail.com');
     await wrapper.find('.test-form').trigger('submit');
-    expect(wrapper.text()).toContain('Target penerima uji wajib diisi.');
+    await new Promise((r) => setTimeout(r, 40));
+    expect(wrapper.find('[data-testid="test-result-box"]').text()).toContain('Terkirim');
 
-    await wrapper.find('#testRecipient').setValue('bukan-email');
-    await wrapper.find('.test-form').trigger('submit');
-    expect(wrapper.text()).toContain('alamat email tujuan yang valid');
-    expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('test-delivery'))).toHaveLength(0);
-
-    // Quick-select Push card and send valid test
-    const pushTestBtn = wrapper.find('[data-channel-card="BROWSER_PUSH"] .card-test-btn');
-    await pushTestBtn.trigger('click');
-    expect((wrapper.find('#testChannel').element as HTMLSelectElement).value).toBe('PUSH');
-
-    await wrapper.find('#testRecipient').setValue('admin@dutamedia.com');
-    await wrapper.find('.test-form').trigger('submit');
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
-    expect(wrapper.text()).toContain('Log Pengiriman Uji Coba Terbaru');
-    expect(wrapper.findAll('.log-table tbody tr')).toHaveLength(1);
-    expect(wrapper.find('.log-table').text()).toContain('Mode Simulasi Aktif');
-
-    await wrapper.find('#btnClearDeliveryLogs').trigger('click');
-    expect(wrapper.find('.log-table').text()).toContain('Belum ada catatan pengujian pengiriman');
+    // Simpan Matriks Pemicu
+    await wrapper.find('#tabMatrix').trigger('click');
+    await wrapper.find('#btnSaveMatrix').trigger('click');
+    await new Promise((r) => setTimeout(r, 40));
+    expect(
+      fetchMock.mock.calls.some(([u, init]) => String(u).includes('trigger-matrix') && init?.method === 'PUT'),
+    ).toBe(true);
   });
 });
-

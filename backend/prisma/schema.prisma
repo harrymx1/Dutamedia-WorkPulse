@@ -184,8 +184,25 @@ enum NotificationChannel {
   IN_APP_CENTER
   BROWSER_PUSH
   EMAIL
+  TELEGRAM
 
   @@map("notification_channel_enum")
+}
+
+enum EmailTransportType {
+  SMTP
+  BREVO_API
+  RESEND_API
+
+  @@map("email_transport_type_enum")
+}
+
+enum TelegramLinkStatus {
+  UNLINKED
+  CONNECTED
+  BLOCKED
+
+  @@map("telegram_link_status_enum")
 }
 
 enum NotificationStatus {
@@ -198,14 +215,19 @@ enum NotificationStatus {
 }
 
 model User {
-  id                String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  fullName          String     @map("full_name") @db.VarChar(150)
-  email             String     @unique @db.VarChar(255)
-  passwordHash      String?    @map("password_hash") @db.VarChar(255)
-  status            UserStatus @default(INVITED)
-  mustResetPassword Boolean    @default(false) @map("must_reset_password")
-  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz()
-  updatedAt         DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+  id                  String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fullName            String             @map("full_name") @db.VarChar(150)
+  email               String             @unique @db.VarChar(255)
+  personalEmail       String?            @map("personal_email") @db.VarChar(255)
+  telegramChatId      String?            @unique @map("telegram_chat_id") @db.VarChar(64)
+  telegramUsername    String?            @map("telegram_username") @db.VarChar(100)
+  telegramStatus      TelegramLinkStatus @default(UNLINKED) @map("telegram_status")
+  telegramConnectedAt DateTime?          @map("telegram_connected_at") @db.Timestamptz()
+  passwordHash        String?            @map("password_hash") @db.VarChar(255)
+  status              UserStatus         @default(INVITED)
+  mustResetPassword   Boolean            @default(false) @map("must_reset_password")
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt           DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   // Relations
   sessions                   Session[]
@@ -270,8 +292,10 @@ model User {
   directorPointIntegrityAlerts PointIntegrityAlert[]        @relation("DirectorDecidedPointIntegrityAlerts")
   monthlyPointClosings         MonthlyPointClosing[]        @relation("UserMonthlyPointClosings")
   lockedMonthlyPointClosings   MonthlyPointClosing[]        @relation("LockedMonthlyPointClosings")
-  updatedAiProviderConfigs     AiProviderConfig[]           @relation("UpdatedAiProviderConfigs")
-  aiWeightEvaluations          AiWeightEvaluation[]         @relation("UserAiWeightEvaluations")
+  updatedAiProviderConfigs          AiProviderConfig[]          @relation("UpdatedAiProviderConfigs")
+  aiWeightEvaluations               AiWeightEvaluation[]        @relation("UserAiWeightEvaluations")
+  updatedNotificationChannelConfigs NotificationChannelConfig[] @relation("UpdatedNotificationChannelConfigs")
+  telegramLinkTokens                TelegramLinkToken[]
 
   @@map("users")
 }
@@ -491,6 +515,10 @@ model Notification {
   actionUrl         String?             @map("action_url") @db.VarChar(500)
   relatedEntityType String?             @map("related_entity_type") @db.VarChar(64)
   relatedEntityId   String?             @map("related_entity_id") @db.Uuid
+  recipientAddress  String?             @map("recipient_address") @db.VarChar(255)
+  errorMessage      String?             @map("error_message") @db.VarChar(300)
+  latencyMs         Int?                @map("latency_ms")
+  idempotencyKey    String?             @unique @map("idempotency_key") @db.VarChar(180)
   status            NotificationStatus  @default(QUEUED)
   sentAt            DateTime?           @map("sent_at") @db.Timestamptz()
   readAt            DateTime?           @map("read_at") @db.Timestamptz()
@@ -498,6 +526,8 @@ model Notification {
 
   recipient User @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
 
+  @@index([recipientUserId, channel, readAt], map: "idx_notifications_recipient_channel_read")
+  @@index([channel, createdAt], map: "idx_notifications_channel_created_at")
   @@map("notifications")
 }
 
@@ -1478,4 +1508,74 @@ model SystemJobLock {
   updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   @@map("system_job_locks")
+}
+
+// =============================================================================
+// FASE 6: KONFIGURASI SALURAN NOTIFIKASI LUAR (EMAIL & TELEGRAM) + TAUTAN 1 KLIK
+// =============================================================================
+model NotificationChannelConfig {
+  id                          String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  singletonKey                String             @unique @default("DEFAULT") @map("singleton_key") @db.VarChar(32)
+  // Konfigurasi Saluran Email (SMTP / Brevo HTTP API / Resend HTTP API)
+  emailEnabled                Boolean            @default(false) @map("email_enabled")
+  emailTransport              EmailTransportType @default(SMTP) @map("email_transport")
+  emailPresetCode             String             @default("CUSTOM_SMTP") @map("email_preset_code") @db.VarChar(40)
+  smtpHost                    String?            @map("smtp_host") @db.VarChar(255)
+  smtpPort                    Int                @default(587) @map("smtp_port")
+  smtpSecure                  Boolean            @default(false) @map("smtp_secure")
+  smtpUsername                String?            @map("smtp_username") @db.VarChar(255)
+  encryptedEmailSecret        String?            @map("encrypted_email_secret") @db.Text
+  emailSecretLast4            String?            @map("email_secret_last4") @db.VarChar(8)
+  emailFromName               String             @default("WorkPulse") @map("email_from_name") @db.VarChar(150)
+  emailFromAddress            String?            @map("email_from_address") @db.VarChar(255)
+  emailReplyTo                String?            @map("email_reply_to") @db.VarChar(255)
+  emailTimeoutMs              Int                @default(8000) @map("email_timeout_ms")
+  emailLastTestStatus         String?            @map("email_last_test_status") @db.VarChar(32)
+  emailLastTestMessage        String?            @map("email_last_test_message") @db.VarChar(300)
+  emailLastTestLatencyMs      Int?               @map("email_last_test_latency_ms")
+  emailLastTestedAt           DateTime?          @map("email_last_tested_at") @db.Timestamptz()
+  emailConsecutiveFailures    Int                @default(0) @map("email_consecutive_failures")
+  emailCircuitOpenUntil       DateTime?          @map("email_circuit_open_until") @db.Timestamptz()
+  emailLastCircuitAlertAt     DateTime?          @map("email_last_circuit_alert_at") @db.Timestamptz()
+  // Konfigurasi Saluran Telegram Bot
+  telegramEnabled             Boolean            @default(false) @map("telegram_enabled")
+  encryptedTelegramBotToken   String?            @map("encrypted_telegram_bot_token") @db.Text
+  telegramBotTokenLast4       String?            @map("telegram_bot_token_last4") @db.VarChar(8)
+  telegramBotUsername         String?            @map("telegram_bot_username") @db.VarChar(100)
+  encryptedWebhookSecret      String?            @map("encrypted_webhook_secret") @db.Text
+  telegramWebhookActive       Boolean            @default(false) @map("telegram_webhook_active")
+  telegramWebhookUrl          String?            @map("telegram_webhook_url") @db.VarChar(500)
+  telegramTimeoutMs           Int                @default(8000) @map("telegram_timeout_ms")
+  telegramLastTestStatus      String?            @map("telegram_last_test_status") @db.VarChar(32)
+  telegramLastTestMessage     String?            @map("telegram_last_test_message") @db.VarChar(300)
+  telegramLastTestLatencyMs   Int?               @map("telegram_last_test_latency_ms")
+  telegramLastTestedAt        DateTime?          @map("telegram_last_tested_at") @db.Timestamptz()
+  telegramConsecutiveFailures Int                @default(0) @map("telegram_consecutive_failures")
+  telegramCircuitOpenUntil    DateTime?          @map("telegram_circuit_open_until") @db.Timestamptz()
+  telegramLastCircuitAlertAt  DateTime?          @map("telegram_last_circuit_alert_at") @db.Timestamptz()
+  // Metadata Bersama & Matriks 12 Pemicu
+  encryptionKeyFingerprint    String?            @map("encryption_key_fingerprint") @db.VarChar(64)
+  triggerMatrixJson           Json?              @map("trigger_matrix_json") @db.JsonB
+  updatedByUserId             String?            @map("updated_by_user_id") @db.Uuid
+  createdAt                   DateTime           @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt                   DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  updatedBy User? @relation("UpdatedNotificationChannelConfigs", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@map("notification_channel_configs")
+}
+
+model TelegramLinkToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.VarChar(64)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz()
+  usedAt    DateTime? @map("used_at") @db.Timestamptz()
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt], map: "idx_telegram_link_tokens_user_created")
+  @@index([expiresAt], map: "idx_telegram_link_tokens_expires")
+  @@map("telegram_link_tokens")
 }

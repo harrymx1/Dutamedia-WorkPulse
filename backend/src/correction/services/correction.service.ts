@@ -4,6 +4,7 @@ import { ClockService } from '../../common/time/clock.service';
 import { PolicyService } from '../../policy/services/policy.service';
 import { ScopeResolverService } from '../../organization/services/scope-resolver.service';
 import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
+import { OutboundNotificationService } from '../../notification/services/outbound-notification.service';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 import {
@@ -56,6 +57,7 @@ export class CorrectionService {
     private readonly policyService: PolicyService,
     private readonly scopeResolverService: ScopeResolverService,
     @Optional() private readonly pointLedgerEngine?: PointLedgerEngineService,
+    @Optional() private readonly outboundNotificationService?: OutboundNotificationService,
   ) {}
 
   /**
@@ -583,7 +585,9 @@ export class CorrectionService {
 
       const scopeLabel = getCorrectionScopeLabel(dto.scopeType);
 
+      const outboundRecipients: string[] = [];
       if (assignment?.directManagerId) {
+        outboundRecipients.push(assignment.directManagerId);
         await tx.notification.create({
           data: {
             recipientUserId: assignment.directManagerId,
@@ -621,6 +625,7 @@ export class CorrectionService {
             del.delegateUserId !== requesterUserId &&
             del.delegateUserId !== assignment.directManagerId
           ) {
+            outboundRecipients.push(del.delegateUserId);
             await tx.notification.create({
               data: {
                 recipientUserId: del.delegateUserId,
@@ -637,7 +642,25 @@ export class CorrectionService {
         }
       }
 
-      return req;
+      return { req, outboundRecipients, scopeLabel };
+    }).then((txResult: any) => {
+      if (txResult && Array.isArray(txResult.outboundRecipients)) {
+        const { req, outboundRecipients, scopeLabel } = txResult;
+        if (outboundRecipients.length > 0) {
+          this.outboundNotificationService?.dispatchOperationalEventAsync({
+            triggerType: 'CORRECTION_MATERIAL_SUBMITTED',
+            recipientUserIds: outboundRecipients,
+            title: `Permohonan ${scopeLabel} Material`,
+            message: `Karyawan mengajukan koreksi material pada komitmen #${commitment.sequenceNo}. Silakan tinjau pada menu Review Koreksi.`,
+            actionUrl: '/corrections/review',
+            actionLabel: 'Buka Review Koreksi',
+            relatedEntityType: 'correction_requests',
+            relatedEntityId: req.id,
+          });
+        }
+        return req;
+      }
+      return txResult;
     });
   }
 

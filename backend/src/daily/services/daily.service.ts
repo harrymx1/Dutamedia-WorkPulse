@@ -56,6 +56,7 @@ import { ReviewZeroCommitmentDto } from '../dto/review-zero-commitment.dto';
 import { ScopeResolverService } from '../../organization/services/scope-resolver.service';
 import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
 import { AiWeightRecommendationService } from '../../ai/services/ai-weight-recommendation.service';
+import { OutboundNotificationService } from '../../notification/services/outbound-notification.service';
 
 const ACTIVE_BLOCKER_STATUS_LIST = ['OPEN', 'ACKNOWLEDGED', 'IN_PROGRESS', 'PAUSED'];
 
@@ -82,6 +83,7 @@ export class DailyService {
     @Optional() private readonly scopeResolver?: ScopeResolverService,
     @Optional() private readonly pointLedgerEngine?: PointLedgerEngineService,
     @Optional() private readonly aiWeightService?: AiWeightRecommendationService,
+    @Optional() private readonly outboundNotificationService?: OutboundNotificationService,
   ) {}
 
   private async resolveActivePointPolicy(targetDate?: Date) {
@@ -2528,6 +2530,17 @@ export class DailyService {
         // Abaikan jika pembuatan notifikasi gagal agar operasi utama tetap aman
       }
     }
+
+    this.outboundNotificationService?.dispatchOperationalEventAsync({
+      triggerType: 'ZERO_COMMITMENT_SUBMITTED',
+      recipientUserIds: recipientIds,
+      title: safeTitle,
+      message,
+      actionUrl: '/dashboard',
+      actionLabel: 'Periksa di Pulse Dashboard',
+      relatedEntityType: 'daily_accountability_records',
+      relatedEntityId: params.recordId,
+    });
   }
 
   private async notifyReopenedMorningResubmitted(params: {

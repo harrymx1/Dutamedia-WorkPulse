@@ -54,6 +54,7 @@ import {
   OperatingHoursPolicyConfig,
 } from './operating-hours.calculator';
 import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
+import { OutboundNotificationService } from '../../notification/services/outbound-notification.service';
 import {
   BlockerVisibilityMode,
   SENSITIVE_BLOCKER_TYPES,
@@ -726,6 +727,7 @@ export class BlockerService {
     @Optional() private readonly dependencySlaService?: BlockerDependencySlaService,
     @Optional() private readonly operatingHoursCalculator?: OperatingHoursCalculator,
     @Optional() private readonly pointLedgerEngine?: PointLedgerEngineService,
+    @Optional() private readonly outboundNotificationService?: OutboundNotificationService,
   ) {}
 
   private getCalculator(): OperatingHoursCalculator {
@@ -1140,6 +1142,29 @@ export class BlockerService {
         for (const dep of dto.initialDependencies) {
           await this.dependencySlaService.addDependency(userId, createdTicket.id, dep);
         }
+      }
+      return createdTicket;
+    }).then((createdTicket) => {
+      // Fase 6: Kirim peringatan saluran luar untuk tiket HIGH / CRITICAL / Darurat 24/7 (di luar transaksi DB)
+      if (
+        createdTicket?.id &&
+        (createdTicket.severity === 'HIGH' ||
+          createdTicket.severity === 'CRITICAL' ||
+          createdTicket.slaClockMode === SlaClockMode.EMERGENCY_24_7)
+      ) {
+        const parsedDesc = parseBlockerDescription(createdTicket.description || '');
+        const cleanTitle = parsedDesc.title || 'Kendala Baru';
+        const outboundRecipients = [createdTicket.assignedOwnerId].filter(Boolean) as string[];
+        this.outboundNotificationService?.dispatchOperationalEventAsync({
+          triggerType: 'BLOCKER_CRITICAL_HIGH',
+          recipientUserIds: outboundRecipients,
+          title: `Kendala ${createdTicket.severity}: ${cleanTitle}`,
+          message: `Kendala baru (${createdTicket.severity}${createdTicket.slaClockMode === SlaClockMode.EMERGENCY_24_7 ? ' · Darurat 24/7' : ''}) telah dilaporkan dan ditugaskan kepada Anda. Silakan segera tinjau di Antrean Blocker.`,
+          actionUrl: `/blockers?ticketId=${createdTicket.id}`,
+          actionLabel: 'Buka Antrean Blocker',
+          relatedEntityType: 'blocker_tickets',
+          relatedEntityId: createdTicket.id,
+        });
       }
       return createdTicket;
     });
@@ -2430,6 +2455,34 @@ export class BlockerService {
         relatedEntityId: params.relatedEntityId,
       },
     });
+
+    if (
+      params.triggerType === 'BLOCKER_RESOLVED_AWAITING_CONFIRMATION' ||
+      params.triggerType === 'BLOCKER_ACCEPTED_RISK_AWAITING_CONFIRMATION' ||
+      params.triggerType === 'BLOCKER_REOPENED_BY_REPORTER'
+    ) {
+      this.outboundNotificationService?.dispatchOperationalEventAsync({
+        triggerType: 'BLOCKER_RESOLVED_REOPENED',
+        recipientUserIds: [params.recipientUserId],
+        title: safeTitle,
+        message: params.message,
+        actionUrl: params.actionUrl,
+        actionLabel: 'Lihat Tiket Kendala',
+        relatedEntityType: 'blocker_tickets',
+        relatedEntityId: params.relatedEntityId,
+      });
+    } else if (params.triggerType === 'BLOCKER_CRITICAL_ESCALATION') {
+      this.outboundNotificationService?.dispatchOperationalEventAsync({
+        triggerType: 'BLOCKER_CRITICAL_HIGH',
+        recipientUserIds: [params.recipientUserId],
+        title: safeTitle,
+        message: params.message,
+        actionUrl: params.actionUrl,
+        actionLabel: 'Buka Antrean Blocker',
+        relatedEntityType: 'blocker_tickets',
+        relatedEntityId: params.relatedEntityId,
+      });
+    }
   }
 
   /**
@@ -2658,6 +2711,7 @@ export class BlockerService {
         ? await this.prisma.notification.findMany({
             where: {
               relatedEntityId: { in: ticketIds },
+              channel: NotificationChannel.IN_APP_CENTER,
               triggerType: {
                 in: [
                   'BLOCKER_RESOLVED_AWAITING_CONFIRMATION',
@@ -4828,6 +4882,7 @@ export class BlockerService {
         const priorEscalations = await this.prisma.notification.findMany({
           where: {
             relatedEntityId: ticket.id,
+            channel: NotificationChannel.IN_APP_CENTER,
             triggerType: {
               in: ['BLOCKER_CRITICAL_ESCALATION', 'BLOCKER_SLA_AUTO_ESCALATED'],
             },
@@ -5511,7 +5566,10 @@ export class BlockerService {
 
     if ((this.prisma as any).notification?.deleteMany) {
       await this.prisma.notification.deleteMany({
-        where: { relatedEntityId: blockerId },
+        where: {
+          relatedEntityId: blockerId,
+          channel: NotificationChannel.IN_APP_CENTER,
+        },
       });
     }
 

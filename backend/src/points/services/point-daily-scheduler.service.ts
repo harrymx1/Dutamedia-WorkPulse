@@ -346,6 +346,35 @@ export class PointDailySchedulerService implements OnApplicationBootstrap, OnMod
       }
     }
 
+    // Fase 6: Retensi log pengiriman saluran luar (EMAIL/TELEGRAM) maksimal 90 hari & token tautan Telegram >7 hari
+    if ((this.prisma as any).notification?.deleteMany) {
+      try {
+        const cutoff90Days = new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000);
+        await (this.prisma as any).notification.deleteMany({
+          where: {
+            channel: { in: [NotificationChannel.EMAIL, NotificationChannel.TELEGRAM] },
+            createdAt: { lt: cutoff90Days },
+          },
+        });
+      } catch (err: any) {
+        this.logger.warn(
+          `Pembersihan log notifikasi luar >90 hari dilewati: ${err?.message || String(err)}`,
+        );
+      }
+    }
+    if ((this.prisma as any).telegramLinkToken?.deleteMany) {
+      try {
+        const cutoff7Days = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+        await (this.prisma as any).telegramLinkToken.deleteMany({
+          where: { expiresAt: { lt: cutoff7Days } },
+        });
+      } catch (err: any) {
+        this.logger.warn(
+          `Pembersihan token tautan Telegram kedaluwarsa dilewati: ${err?.message || String(err)}`,
+        );
+      }
+    }
+
     return {
       runDate: todayStr,
       blockersAutoReleased,

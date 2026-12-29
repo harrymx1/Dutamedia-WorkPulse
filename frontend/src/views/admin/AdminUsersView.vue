@@ -29,6 +29,9 @@ import {
   Lock,
   KeyRound,
   Link2,
+  Mail,
+  Send,
+  MessageSquare,
 } from 'lucide-vue-next';
 
 const props = withDefaults(defineProps<{ mode?: 'users' | 'invitations' }>(), {
@@ -39,6 +42,11 @@ interface AdminUserRow {
   id: string;
   fullName: string;
   email: string;
+  personalEmail?: string | null;
+  telegramStatus?: 'UNLINKED' | 'CONNECTED' | 'BLOCKED';
+  telegramUsername?: string | null;
+  hasTelegramChatId?: boolean;
+  telegramChatIdMasked?: string | null;
   status: 'INVITED' | 'ACTIVE' | 'INACTIVE';
   mustResetPassword?: boolean;
   currentRole: string;
@@ -56,6 +64,19 @@ interface AdminUserRow {
     expiresAt: string;
     createdAt: string;
   } | null;
+}
+
+interface ChannelDeliveryOutcome {
+  status: 'SENT' | 'FAILED' | 'SKIPPED';
+  target?: string | null;
+  reason?: string;
+  latencyMs?: number;
+}
+
+interface CredentialDeliverySummary {
+  email: ChannelDeliveryOutcome;
+  telegram: ChannelDeliveryOutcome;
+  personalEmailCopy?: ChannelDeliveryOutcome;
 }
 
 interface UserDirectorySummary {
@@ -159,13 +180,26 @@ const createdToken = ref<string | null>(null);
 const createdTargetName = ref('');
 const createdTargetEmail = ref('');
 const createdExpiresAt = ref<string | null>(null);
+const createdServerLink = ref<string | null>(null);
+const createdDelivery = ref<CredentialDeliverySummary | null>(null);
 const tokenModalMode = ref<'create' | 'resend' | 'reset'>('create');
 const hasCopiedResetLink = ref(false);
 const autoCopySucceeded = ref(false);
 const showUnCopiedCloseWarning = ref(false);
 const quickRegenUserId = ref<string | null>(null);
 
+const anyDeliverySent = computed(() => {
+  const d = createdDelivery.value;
+  if (!d) return false;
+  return (
+    d.email?.status === 'SENT' ||
+    d.telegram?.status === 'SENT' ||
+    d.personalEmailCopy?.status === 'SENT'
+  );
+});
+
 const createdDirectLink = computed(() => {
+  if (createdServerLink.value) return createdServerLink.value;
   if (!createdToken.value) return '';
   const origin =
     typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
@@ -176,6 +210,8 @@ const createdDirectLink = computed(() => {
 const form = ref({
   fullName: '',
   email: '',
+  personalEmail: '',
+  telegramChatId: '',
   role: 'EMPLOYEE',
   function: 'Engineering',
   jobTitle: '',
@@ -189,6 +225,8 @@ const confirmModal = ref<{
   action: LifecycleActionType;
   user: AdminUserRow | null;
   reason: string;
+  personalEmailInput: string;
+  alsoSendToPersonalEmail: boolean;
   submitting: boolean;
   error: string | null;
 }>({
@@ -196,6 +234,27 @@ const confirmModal = ref<{
   action: 'deactivate',
   user: null,
   reason: '',
+  personalEmailInput: '',
+  alsoSendToPersonalEmail: false,
+  submitting: false,
+  error: null,
+});
+
+// Modal 3: Atur Email Pribadi & Telegram Karyawan
+const contactModal = ref<{
+  open: boolean;
+  user: AdminUserRow | null;
+  personalEmail: string;
+  telegramChatId: string;
+  unlinkTelegram: boolean;
+  submitting: boolean;
+  error: string | null;
+}>({
+  open: false,
+  user: null,
+  personalEmail: '',
+  telegramChatId: '',
+  unlinkTelegram: false,
   submitting: false,
   error: null,
 });
@@ -493,7 +552,9 @@ onUnmounted(() => {
 
 function handleKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
-    if (confirmModal.value.open && !confirmModal.value.submitting) {
+    if (contactModal.value.open && !contactModal.value.submitting) {
+      closeContactModal();
+    } else if (confirmModal.value.open && !confirmModal.value.submitting) {
       closeConfirmModal();
     } else if (isModalOpen.value && !isSubmitting.value) {
       closeModal();
@@ -507,6 +568,8 @@ function openModal() {
   createdTargetName.value = '';
   createdTargetEmail.value = '';
   createdExpiresAt.value = null;
+  createdServerLink.value = null;
+  createdDelivery.value = null;
   tokenModalMode.value = 'create';
   hasCopiedResetLink.value = false;
   autoCopySucceeded.value = false;
@@ -514,6 +577,8 @@ function openModal() {
   form.value = {
     fullName: '',
     email: '',
+    personalEmail: '',
+    telegramChatId: '',
     role: 'EMPLOYEE',
     function: 'Engineering',
     jobTitle: '',
@@ -526,6 +591,8 @@ function openModal() {
 function forceCloseModal() {
   isModalOpen.value = false;
   createdToken.value = null;
+  createdServerLink.value = null;
+  createdDelivery.value = null;
   hasCopiedResetLink.value = false;
   autoCopySucceeded.value = false;
   showUnCopiedCloseWarning.value = false;
@@ -536,6 +603,7 @@ function closeModal() {
     tokenModalMode.value === 'reset' &&
     createdToken.value &&
     !hasCopiedResetLink.value &&
+    !anyDeliverySent.value &&
     !showUnCopiedCloseWarning.value
   ) {
     showUnCopiedCloseWarning.value = true;
@@ -546,8 +614,8 @@ function closeModal() {
 
 function handleBackdropClick() {
   if (isSubmitting.value) return;
-  // Cegah jendela tautan reset tertutup tidak sengaja saat tersentuh area luar
-  if (tokenModalMode.value === 'reset' && createdToken.value) {
+  // Cegah jendela tautan reset tertutup tidak sengaja jika belum terkirim otomatis
+  if (tokenModalMode.value === 'reset' && createdToken.value && !anyDeliverySent.value) {
     return;
   }
   closeModal();
@@ -566,17 +634,26 @@ async function handleCreateUser() {
 
   isSubmitting.value = true;
   try {
-    const payload = {
-      ...form.value,
+    const payload: Record<string, any> = {
       fullName: form.value.fullName.trim(),
       email: form.value.email.trim(),
-      jobTitle: form.value.jobTitle.trim() || undefined,
       role: form.value.employmentStatus === 'INTERN' ? 'EMPLOYEE' : form.value.role,
+      function: form.value.function,
+      jobTitle: form.value.jobTitle.trim() || undefined,
+      employmentStatus: form.value.employmentStatus,
       endDate: form.value.endDate || undefined,
     };
+    if (form.value.personalEmail.trim()) {
+      payload.personalEmail = form.value.personalEmail.trim();
+    }
+    if (form.value.telegramChatId.trim()) {
+      payload.telegramChatId = form.value.telegramChatId.trim();
+    }
+
     const res = await apiClient<{
-      user: { fullName: string; email: string };
-      invitation: { token: string; expiresAt: string };
+      user: { fullName: string; email: string; personalEmail?: string | null };
+      invitation: { token: string; expiresAt: string; activationLink?: string };
+      delivery?: CredentialDeliverySummary;
     }>('/v1/admin/users', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -585,9 +662,15 @@ async function handleCreateUser() {
     tokenModalMode.value = 'create';
     createdToken.value = res.data.invitation.token;
     createdExpiresAt.value = res.data.invitation.expiresAt;
+    createdServerLink.value = res.data.invitation.activationLink || null;
+    createdDelivery.value = res.data.delivery || null;
     createdTargetName.value = res.data.user?.fullName || form.value.fullName.trim();
     createdTargetEmail.value = res.data.user?.email || form.value.email.trim();
-    showToast('Akun baru berhasil dibuat dan tautan aktivasi telah diterbitkan.');
+    showToast(
+      anyDeliverySent.value
+        ? 'Akun baru berhasil dibuat dan undangan langsung terkirim otomatis.'
+        : 'Akun baru berhasil dibuat dan tautan aktivasi telah diterbitkan.',
+    );
     await loadUsers();
   } catch (err: any) {
     modalError.value = err.message || 'Gagal membuat akun pengguna baru.';
@@ -602,6 +685,8 @@ function openConfirmModal(action: LifecycleActionType, user: AdminUserRow) {
     action,
     user,
     reason: '',
+    personalEmailInput: user.personalEmail || '',
+    alsoSendToPersonalEmail: false,
     submitting: false,
     error: null,
   };
@@ -611,7 +696,61 @@ function closeConfirmModal() {
   confirmModal.value.open = false;
   confirmModal.value.user = null;
   confirmModal.value.reason = '';
+  confirmModal.value.personalEmailInput = '';
+  confirmModal.value.alsoSendToPersonalEmail = false;
   confirmModal.value.error = null;
+}
+
+function openContactModal(user: AdminUserRow) {
+  contactModal.value = {
+    open: true,
+    user,
+    personalEmail: user.personalEmail || '',
+    telegramChatId: '',
+    unlinkTelegram: false,
+    submitting: false,
+    error: null,
+  };
+}
+
+function closeContactModal() {
+  contactModal.value.open = false;
+  contactModal.value.user = null;
+  contactModal.value.personalEmail = '';
+  contactModal.value.telegramChatId = '';
+  contactModal.value.unlinkTelegram = false;
+  contactModal.value.error = null;
+}
+
+async function submitContactModal() {
+  const target = contactModal.value.user;
+  if (!target) return;
+
+  contactModal.value.submitting = true;
+  contactModal.value.error = null;
+  try {
+    const body: Record<string, any> = {
+      personalEmail: contactModal.value.personalEmail.trim() || null,
+    };
+    if (contactModal.value.unlinkTelegram) {
+      body.unlinkTelegram = true;
+    } else if (contactModal.value.telegramChatId.trim()) {
+      body.telegramChatId = contactModal.value.telegramChatId.trim();
+    }
+
+    await apiClient(`/v1/admin/users/${target.id}/contact-channels`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+
+    closeContactModal();
+    showToast(`Pengaturan kontak dan Telegram untuk ${target.fullName} berhasil diperbarui.`);
+    await loadUsers();
+  } catch (err: any) {
+    contactModal.value.error = err.message || 'Gagal memperbarui kontak dan Telegram pengguna.';
+  } finally {
+    contactModal.value.submitting = false;
+  }
 }
 
 async function submitLifecycleAction() {
@@ -624,24 +763,39 @@ async function submitLifecycleAction() {
 
   try {
     if (confirmModal.value.action === 'resend') {
+      const resendBody: Record<string, any> = { reason: reasonPayload };
+      const trimmedPersonal = confirmModal.value.personalEmailInput.trim();
+      const existingPersonal = (target.personalEmail || '').trim();
+      if (trimmedPersonal !== existingPersonal) {
+        resendBody.personalEmail = trimmedPersonal;
+      }
+
       const res = await apiClient<{
         token: string;
         expiresAt: string;
-        user?: { fullName: string; email: string };
+        activationLink?: string;
+        user?: { fullName: string; email: string; personalEmail?: string | null };
+        delivery?: CredentialDeliverySummary;
       }>(`/v1/admin/users/${target.id}/resend-invitation`, {
         method: 'POST',
-        body: JSON.stringify({ reason: reasonPayload }),
+        body: JSON.stringify(resendBody),
       });
 
       closeConfirmModal();
       tokenModalMode.value = 'resend';
       createdToken.value = res.data.token;
       createdExpiresAt.value = res.data.expiresAt;
+      createdServerLink.value = res.data.activationLink || null;
+      createdDelivery.value = res.data.delivery || null;
       createdTargetName.value = res.data.user?.fullName || target.fullName;
       createdTargetEmail.value = res.data.user?.email || target.email;
       modalError.value = null;
       isModalOpen.value = true;
-      showToast('Tautan undangan baru (berlaku 72 jam) berhasil diterbitkan.');
+      showToast(
+        anyDeliverySent.value
+          ? 'Undangan baru berhasil diterbitkan dan terkirim otomatis.'
+          : 'Tautan undangan baru (berlaku 72 jam) berhasil diterbitkan.',
+      );
       await loadUsers();
     } else if (confirmModal.value.action === 'revoke') {
       await apiClient(`/v1/admin/users/${target.id}/revoke-invitation`, {
@@ -652,8 +806,9 @@ async function submitLifecycleAction() {
       showToast('Undangan pengguna berhasil dicabut.');
       await loadUsers();
     } else if (confirmModal.value.action === 'resetPassword') {
+      const sendPersonalCopy = confirmModal.value.alsoSendToPersonalEmail;
       closeConfirmModal();
-      await issuePasswordResetForUser(target, reasonPayload);
+      await issuePasswordResetForUser(target, reasonPayload, sendPersonalCopy);
     } else {
       const nextStatus =
         confirmModal.value.action === 'deactivate' ? 'INACTIVE' : 'ACTIVE';
@@ -680,19 +835,32 @@ async function submitLifecycleAction() {
   }
 }
 
-async function issuePasswordResetForUser(target: AdminUserRow, reasonPayload?: string) {
+async function issuePasswordResetForUser(
+  target: AdminUserRow,
+  reasonPayload?: string,
+  alsoSendToPersonalEmail = false,
+) {
+  const payload: Record<string, any> = { reason: reasonPayload };
+  if (alsoSendToPersonalEmail) {
+    payload.alsoSendToPersonalEmail = true;
+  }
+
   const res = await apiClient<{
     token: string;
     expiresAt: string;
-    user?: { fullName: string; email: string };
+    resetLink?: string;
+    user?: { fullName: string; email: string; personalEmail?: string | null };
+    delivery?: CredentialDeliverySummary;
   }>(`/v1/admin/users/${target.id}/reset-password`, {
     method: 'POST',
-    body: JSON.stringify({ reason: reasonPayload }),
+    body: JSON.stringify(payload),
   });
 
   tokenModalMode.value = 'reset';
   createdToken.value = res.data.token;
   createdExpiresAt.value = res.data.expiresAt;
+  createdServerLink.value = res.data.resetLink || null;
+  createdDelivery.value = res.data.delivery || null;
   createdTargetName.value = res.data.user?.fullName || target.fullName;
   createdTargetEmail.value = res.data.user?.email || target.email;
   modalError.value = null;
@@ -701,7 +869,7 @@ async function issuePasswordResetForUser(target: AdminUserRow, reasonPayload?: s
   showUnCopiedCloseWarning.value = false;
   isModalOpen.value = true;
 
-  // Pilihan A: salin otomatis tautan reset ke clipboard segera setelah terbit
+  // Salin otomatis tautan reset ke clipboard segera setelah terbit sebagai cadangan
   try {
     if (
       typeof navigator !== 'undefined' &&
@@ -711,15 +879,43 @@ async function issuePasswordResetForUser(target: AdminUserRow, reasonPayload?: s
       await navigator.clipboard.writeText(createdDirectLink.value);
       hasCopiedResetLink.value = true;
       autoCopySucceeded.value = true;
-      showToast('Tautan atur ulang kata sandi diterbitkan dan otomatis tersalin ke clipboard!');
+      showToast(
+        anyDeliverySent.value
+          ? 'Tautan reset diterbitkan, terkirim otomatis, dan tersalin ke clipboard.'
+          : 'Tautan atur ulang kata sandi diterbitkan dan otomatis tersalin ke clipboard!',
+      );
     } else {
-      showToast('Tautan atur ulang kata sandi (berlaku 72 jam) berhasil diterbitkan.');
+      showToast(
+        anyDeliverySent.value
+          ? 'Tautan atur ulang kata sandi diterbitkan dan terkirim otomatis.'
+          : 'Tautan atur ulang kata sandi (berlaku 72 jam) berhasil diterbitkan.',
+      );
     }
   } catch {
-    showToast('Tautan atur ulang kata sandi (berlaku 72 jam) berhasil diterbitkan.');
+    showToast(
+      anyDeliverySent.value
+        ? 'Tautan atur ulang kata sandi diterbitkan dan terkirim otomatis.'
+        : 'Tautan atur ulang kata sandi (berlaku 72 jam) berhasil diterbitkan.',
+    );
   }
 
   await loadUsers();
+}
+
+function buildFullInviteMessage(): string {
+  const expiryLine = createdExpiresAt.value
+    ? `Tautan ini berlaku 72 jam hingga ${formatDateTimeWib(createdExpiresAt.value)}.`
+    : 'Tautan ini berlaku selama 72 jam.';
+  return [
+    `Halo ${createdTargetName.value || 'Rekan'},`,
+    '',
+    'Akun WorkPulse Anda sudah dibuat. Silakan aktifkan akun dan buat kata sandi Anda melalui tautan berikut:',
+    createdDirectLink.value,
+    '',
+    `Alamat Email Masuk: ${createdTargetEmail.value}`,
+    `Kode Token Aktivasi: ${createdToken.value || ''}`,
+    expiryLine,
+  ].join('\n');
 }
 
 async function handleQuickRegenResetPassword(target: AdminUserRow) {
@@ -1016,6 +1212,32 @@ async function copyToClipboard(text: string, successText?: string) {
                       </div>
                       <span class="user-email-text mono-num">{{ u.email }}</span>
                       <div
+                        v-if="u.personalEmail"
+                        class="personal-email-hint mono-num"
+                        data-testid="user-personal-email-hint"
+                      >
+                        Email pribadi: {{ u.personalEmail }}
+                      </div>
+                      <div
+                        v-if="u.telegramStatus === 'CONNECTED' || u.telegramStatus === 'BLOCKED'"
+                        class="telegram-user-badges"
+                      >
+                        <span
+                          v-if="u.telegramStatus === 'CONNECTED'"
+                          class="tg-badge connected"
+                          data-testid="badge-telegram-connected"
+                        >
+                          Telegram Terhubung<template v-if="u.telegramUsername"> (@{{ u.telegramUsername }})</template>
+                        </span>
+                        <span
+                          v-else-if="u.telegramStatus === 'BLOCKED'"
+                          class="tg-badge blocked"
+                          data-testid="badge-telegram-blocked"
+                        >
+                          Telegram Diblokir
+                        </span>
+                      </div>
+                      <div
                         v-if="isInternStatus(u.employmentStatus) && u.assignmentEndDate"
                         class="intern-end-hint"
                       >
@@ -1068,6 +1290,17 @@ async function copyToClipboard(text: string, successText?: string) {
                 </td>
                 <td>
                   <div class="action-buttons">
+                    <button
+                      type="button"
+                      class="btn-action"
+                      data-testid="btn-manage-contact"
+                      :aria-label="'Atur kontak dan Telegram untuk ' + u.fullName"
+                      @click="openContactModal(u)"
+                    >
+                      <Mail :size="14" />
+                      <span>Kontak &amp; Telegram</span>
+                    </button>
+
                     <template v-if="u.status === 'INVITED'">
                       <button
                         type="button"
@@ -1194,6 +1427,71 @@ async function copyToClipboard(text: string, successText?: string) {
             </template>.
           </p>
 
+          <!-- Kotak Status Pengiriman Nyata (Email & Telegram) -->
+          <div
+            v-if="createdDelivery"
+            :class="['delivery-status-box', anyDeliverySent ? 'delivery-box-success' : 'delivery-box-warning']"
+            data-testid="delivery-status-box"
+            role="status"
+          >
+            <div class="delivery-box-title">
+              <CheckCircle2 v-if="anyDeliverySent" :size="16" />
+              <AlertCircle v-else :size="16" />
+              <span>
+                {{
+                  anyDeliverySent
+                    ? 'Pengiriman Otomatis Berhasil'
+                    : 'Pengiriman Otomatis Belum Terkirim — Gunakan Salin Cadangan di Bawah'
+                }}
+              </span>
+            </div>
+            <ul class="delivery-status-list">
+              <li v-if="createdDelivery.email">
+                <strong>Email:</strong>
+                <template v-if="createdDelivery.email.status === 'SENT'">
+                  Terkirim otomatis ke <span class="mono-num">{{ createdDelivery.email.target }}</span>.
+                </template>
+                <template v-else-if="createdDelivery.email.status === 'FAILED'">
+                  Gagal dikirim otomatis ({{ createdDelivery.email.reason || 'gangguan layanan email' }}).
+                </template>
+                <template v-else>
+                  Dilewati ({{ createdDelivery.email.reason || 'saluran email belum aktif' }}).
+                </template>
+              </li>
+              <li v-if="createdDelivery.personalEmailCopy">
+                <strong>Salinan Email Pribadi:</strong>
+                <template v-if="createdDelivery.personalEmailCopy.status === 'SENT'">
+                  Terkirim ke <span class="mono-num">{{ createdDelivery.personalEmailCopy.target }}</span>.
+                </template>
+                <template v-else-if="createdDelivery.personalEmailCopy.status === 'FAILED'">
+                  Gagal dikirim ({{ createdDelivery.personalEmailCopy.reason || 'gangguan layanan email' }}).
+                </template>
+                <template v-else>
+                  Dilewati ({{ createdDelivery.personalEmailCopy.reason || 'tidak aktif' }}).
+                </template>
+              </li>
+              <li
+                v-if="
+                  createdDelivery.telegram &&
+                  (createdDelivery.telegram.status === 'SENT' ||
+                    createdDelivery.telegram.status === 'FAILED' ||
+                    !anyDeliverySent)
+                "
+              >
+                <strong>Telegram:</strong>
+                <template v-if="createdDelivery.telegram.status === 'SENT'">
+                  Terkirim otomatis ke Telegram (<span class="mono-num">{{ createdDelivery.telegram.target }}</span>).
+                </template>
+                <template v-else-if="createdDelivery.telegram.status === 'FAILED'">
+                  Gagal kirim Telegram ({{ createdDelivery.telegram.reason || 'gangguan koneksi bot' }}).
+                </template>
+                <template v-else>
+                  {{ createdDelivery.telegram.reason || 'Belum ditautkan.' }}
+                </template>
+              </li>
+            </ul>
+          </div>
+
           <template v-if="tokenModalMode === 'reset'">
             <div
               v-if="hasCopiedResetLink"
@@ -1251,16 +1549,35 @@ async function copyToClipboard(text: string, successText?: string) {
               <Link2 :size="16" />
               <span>Salin Tautan</span>
             </button>
-            <button
-              v-else
-              type="button"
-              class="btn btn-secondary"
-              data-testid="btn-copy-raw-token"
-              @click="copyToClipboard(createdToken)"
-            >
-              <Copy :size="16" />
-              <span>Salin Token Aktivasi</span>
-            </button>
+            <template v-else>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                data-testid="btn-copy-activation-link"
+                @click="copyToClipboard(createdDirectLink, 'Tautan aktivasi berhasil disalin.')"
+              >
+                <Link2 :size="15" />
+                <span>Salin Tautan Aktivasi</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                data-testid="btn-copy-raw-token"
+                @click="copyToClipboard(createdToken, 'Token aktivasi berhasil disalin.')"
+              >
+                <Copy :size="15" />
+                <span>Salin Token Aktivasi</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                data-testid="btn-copy-full-invite-message"
+                @click="copyToClipboard(buildFullInviteMessage(), 'Pesan undangan lengkap siap ditempel ke WhatsApp/chat.')"
+              >
+                <MessageSquare :size="15" />
+                <span>Salin Pesan Undangan Lengkap</span>
+              </button>
+            </template>
             <button type="button" class="btn btn-primary" data-testid="btn-close-token-modal" @click="closeModal">
               Selesai
             </button>
@@ -1293,6 +1610,20 @@ async function copyToClipboard(text: string, successText?: string) {
               placeholder="budi.santoso@dutamedia.com"
               required
             />
+          </div>
+
+          <div class="form-group">
+            <label for="new-personal-email">Email Pribadi (Tujuan Pengiriman Undangan — Opsional)</label>
+            <input
+              id="new-personal-email"
+              v-model="form.personalEmail"
+              type="email"
+              placeholder="budi.pribadi@gmail.com"
+              data-testid="input-personal-email"
+            />
+            <small class="field-helper">
+              Jika karyawan baru belum bisa membuka email perusahaan, isi email pribadi agar tautan aktivasi langsung terkirim otomatis ke sini.
+            </small>
           </div>
 
           <div class="form-row">
@@ -1369,6 +1700,20 @@ async function copyToClipboard(text: string, successText?: string) {
             </small>
           </div>
 
+          <div class="form-group">
+            <label for="new-telegram-chat-id">Telegram Chat ID (Opsional)</label>
+            <input
+              id="new-telegram-chat-id"
+              v-model="form.telegramChatId"
+              type="text"
+              placeholder="Contoh: 123456789 (kosongkan bila belum ada)"
+              data-testid="input-telegram-chat-id"
+            />
+            <small class="field-helper">
+              Opsional. Jika dikosongkan, karyawan tetap dapat menautkan Telegram secara mandiri lewat halaman Profil setelah aktif.
+            </small>
+          </div>
+
           <div class="security-note-box">
             <Lock :size="16" class="security-note-icon" />
             <span>
@@ -1379,7 +1724,7 @@ async function copyToClipboard(text: string, successText?: string) {
           <div class="modal-footer">
             <button type="button" class="btn btn-secondary" :disabled="isSubmitting" @click="closeModal">Batal</button>
             <button type="submit" class="btn btn-primary" :disabled="isSubmitting">
-              {{ isSubmitting ? 'Menerbitkan...' : 'Terbitkan Undangan (72 Jam)' }}
+              {{ isSubmitting ? 'Menerbitkan & Mengirim...' : 'Terbitkan & Kirim Undangan (72 Jam)' }}
             </button>
           </div>
         </form>
@@ -1431,6 +1776,37 @@ async function copyToClipboard(text: string, successText?: string) {
             <span>{{ confirmModal.error }}</span>
           </div>
 
+          <div v-if="confirmModal.action === 'resend'" class="form-group">
+            <label for="resend-personal-email">Email Pribadi Tujuan Pengiriman (Opsional)</label>
+            <input
+              id="resend-personal-email"
+              v-model="confirmModal.personalEmailInput"
+              type="email"
+              placeholder="Kosongkan untuk kirim ke email perusahaan"
+              data-testid="input-resend-personal-email"
+            />
+            <small class="field-helper">
+              Anda dapat mengoreksi email pribadi di sini jika sebelumnya salah ketik. Tautan baru langsung dikirim otomatis.
+            </small>
+          </div>
+
+          <div
+            v-if="confirmModal.action === 'resetPassword' && confirmModal.user.personalEmail"
+            class="form-group"
+          >
+            <label class="checkbox-inline-card" for="reset-also-personal-email">
+              <input
+                id="reset-also-personal-email"
+                v-model="confirmModal.alsoSendToPersonalEmail"
+                type="checkbox"
+                data-testid="chk-also-personal-email"
+              />
+              <span>
+                Kirim juga salinan tautan reset ke Email Pribadi (<strong class="mono-num">{{ confirmModal.user.personalEmail }}</strong>)
+              </span>
+            </label>
+          </div>
+
           <div class="form-group">
             <label for="lifecycle-reason">{{ confirmModalMeta.reasonLabel }}</label>
             <textarea
@@ -1458,6 +1834,122 @@ async function copyToClipboard(text: string, successText?: string) {
               :disabled="confirmModal.submitting"
             >
               {{ confirmModal.submitting ? 'Memproses...' : confirmModalMeta.confirmLabel }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Modal 3: Atur Email Pribadi & Telegram Karyawan -->
+    <div
+      v-if="contactModal.open && contactModal.user"
+      class="modal-backdrop"
+      @click.self="!contactModal.submitting && closeContactModal()"
+    >
+      <div class="modal-box modal-box-sm" role="dialog" aria-modal="true" aria-labelledby="contact-modal-title">
+        <div class="modal-header">
+          <div>
+            <h3 id="contact-modal-title">Atur Kontak &amp; Telegram</h3>
+            <p class="modal-subtitle">Kelola alamat email pribadi dan tautan Telegram milik karyawan.</p>
+          </div>
+          <button
+            type="button"
+            class="close-btn"
+            aria-label="Tutup Pengaturan Kontak"
+            :disabled="contactModal.submitting"
+            @click="closeContactModal"
+          >
+            <X :size="20" />
+          </button>
+        </div>
+
+        <form @submit.prevent="submitContactModal">
+          <div class="target-summary-card">
+            <div class="target-name">{{ contactModal.user.fullName }}</div>
+            <div class="target-meta mono-num">{{ contactModal.user.email }}</div>
+            <div class="target-meta">
+              Status Telegram:
+              <strong>
+                {{
+                  contactModal.user.telegramStatus === 'CONNECTED'
+                    ? 'Terhubung'
+                    : contactModal.user.telegramStatus === 'BLOCKED'
+                      ? 'Bot Diblokir'
+                      : 'Belum Terhubung'
+                }}
+              </strong>
+              <span v-if="contactModal.user.telegramChatIdMasked" class="mono-num">
+                ({{ contactModal.user.telegramChatIdMasked }})
+              </span>
+            </div>
+          </div>
+
+          <div v-if="contactModal.error" class="alert-banner error" role="alert">
+            <AlertCircle :size="18" />
+            <span>{{ contactModal.error }}</span>
+          </div>
+
+          <div class="form-group">
+            <label for="contact-personal-email">Email Pribadi (Opsional)</label>
+            <input
+              id="contact-personal-email"
+              v-model="contactModal.personalEmail"
+              type="email"
+              placeholder="Contoh: karyawan.pribadi@gmail.com"
+              data-testid="input-contact-personal-email"
+            />
+            <small class="field-helper">
+              Dipakai sebagai tujuan pengiriman undangan awal atau salinan reset kata sandi jika dipilih. Kosongkan untuk menghapus.
+            </small>
+          </div>
+
+          <div class="form-group">
+            <label for="contact-telegram-chat-id">Isi / Ganti Telegram Chat ID Manual (Opsional)</label>
+            <input
+              id="contact-telegram-chat-id"
+              v-model="contactModal.telegramChatId"
+              type="text"
+              :disabled="contactModal.unlinkTelegram"
+              placeholder="Kosongkan jika tidak ingin mengubah Chat ID"
+              data-testid="input-contact-telegram-chat-id"
+            />
+            <small class="field-helper">
+              Biarkan kosong jika tidak ingin mengganti tautan Telegram yang sudah ada.
+            </small>
+          </div>
+
+          <div
+            v-if="contactModal.user.hasTelegramChatId || contactModal.user.telegramStatus !== 'UNLINKED'"
+            class="form-group"
+          >
+            <label class="checkbox-inline-card danger" for="contact-unlink-telegram">
+              <input
+                id="contact-unlink-telegram"
+                v-model="contactModal.unlinkTelegram"
+                type="checkbox"
+                data-testid="chk-unlink-telegram"
+              />
+              <span>Putuskan tautan Telegram saat ini dari akun karyawan ini</span>
+            </label>
+          </div>
+
+          <div class="modal-footer">
+            <button
+              type="button"
+              class="btn btn-secondary"
+              :disabled="contactModal.submitting"
+              @click="closeContactModal"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              class="btn btn-primary"
+              data-testid="btn-save-contact-channels"
+              :disabled="contactModal.submitting"
+            >
+              <Send :size="15" />
+              <span>{{ contactModal.submitting ? 'Menyimpan...' : 'Simpan Perubahan' }}</span>
             </button>
           </div>
         </form>
@@ -1872,6 +2364,40 @@ async function copyToClipboard(text: string, successText?: string) {
   font-size: 11px;
   color: var(--color-text-secondary);
   margin-top: 3px;
+}
+
+.personal-email-hint {
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  margin-top: 2px;
+  word-break: break-word;
+}
+
+.telegram-user-badges {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.tg-badge {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+
+.tg-badge.connected {
+  background: var(--color-status-green-bg);
+  color: var(--color-status-green-fg);
+  border: 1px solid var(--color-status-green-border);
+}
+
+.tg-badge.blocked {
+  background: var(--color-status-red-bg);
+  color: var(--color-status-red-fg);
+  border: 1px solid var(--color-status-red-border);
 }
 
 .role-badge {
@@ -2423,6 +2949,72 @@ async function copyToClipboard(text: string, successText?: string) {
   color: var(--color-status-amber-fg);
   margin-top: 4px;
   white-space: nowrap;
+}
+
+.delivery-status-box {
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  margin: 12px 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.delivery-box-success {
+  background: var(--color-status-green-bg);
+  border: 1px solid var(--color-status-green-border);
+  color: var(--color-status-green-fg);
+}
+
+.delivery-box-warning {
+  background: var(--color-status-amber-bg);
+  border: 1px solid var(--color-status-amber-border);
+  color: var(--color-status-amber-fg);
+}
+
+.delivery-box-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 800;
+  margin-bottom: 6px;
+}
+
+.delivery-status-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.delivery-status-list li {
+  margin-bottom: 3px;
+}
+
+.checkbox-inline-card {
+  display: flex !important;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border-subtle);
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.checkbox-inline-card.danger {
+  background: var(--color-status-red-bg);
+  border-color: var(--color-status-red-border);
+  color: var(--color-status-red-fg);
+}
+
+.checkbox-inline-card input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: var(--color-brand-primary);
 }
 
 @media (max-width: 1024px) {

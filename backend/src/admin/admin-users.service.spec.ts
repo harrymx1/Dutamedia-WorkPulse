@@ -187,6 +187,7 @@ describe('AdminUsersService (WP-EP02-TK004 / DEC-005)', () => {
         id: 'usr-1',
         fullName: 'Calon Staf',
         email: 'calon@dutamedia.com',
+        personalEmail: null,
       });
 
       // Memastikan token lama dicabut dengan alasan yang diberikan
@@ -299,6 +300,7 @@ describe('AdminUsersService (WP-EP02-TK004 / DEC-005)', () => {
         id: 'usr-active-1',
         fullName: 'Budi Santoso',
         email: 'budi@dutamedia.com',
+        personalEmail: null,
       });
 
       expect(mockPrisma.passwordResetToken.updateMany).toHaveBeenCalledWith({

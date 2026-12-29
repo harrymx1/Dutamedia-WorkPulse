@@ -1,18 +1,28 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { TokenService } from '../auth/services/token.service';
 import { CreateUserDto } from './dto/create-user.dto';
-import { UpdateUserStatusDto } from './dto/user-status.dto';
+import {
+  UpdateUserContactChannelsDto,
+  UpdateUserStatusDto,
+} from './dto/user-status.dto';
 import { AppException } from '../common/exceptions/app.exception';
 import { ErrorCode } from '../common/constants/error-codes';
 import {
   CanonicalFunction,
   CanonicalRole,
   EmploymentStatus,
+  TelegramLinkStatus,
   UserStatus,
 } from '@prisma/client';
 import { toJakartaDateOnly } from '../common/time/date-only.util';
 import { resolveDefaultPointTargetTier } from '../organization/utils/point-target-tier.util';
+import {
+  CredentialDeliverySummary,
+  OutboundNotificationService,
+} from '../notification/services/outbound-notification.service';
+import { buildFrontendAbsoluteUrl } from '../notification/utils/public-app-url.util';
+import { maskTelegramChatId } from '../notification/constants/notification-presets';
 
 export interface UserDirectorySummary {
   total: number;
@@ -29,6 +39,11 @@ export interface UserListItem {
   id: string;
   fullName: string;
   email: string;
+  personalEmail?: string | null;
+  telegramStatus?: TelegramLinkStatus;
+  telegramUsername?: string | null;
+  hasTelegramChatId?: boolean;
+  telegramChatIdMasked?: string | null;
   status: UserStatus;
   mustResetPassword?: boolean;
   currentRole: string;
@@ -53,6 +68,8 @@ export class AdminUsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tokenService: TokenService,
+    @Optional()
+    private readonly outboundNotificationService?: OutboundNotificationService,
   ) {}
 
   private resolveEffectiveInvitationStatus(
@@ -163,6 +180,11 @@ export class AdminUsersService {
         id: u.id,
         fullName: u.fullName,
         email: u.email,
+        personalEmail: u.personalEmail || null,
+        telegramStatus: u.telegramStatus || TelegramLinkStatus.UNLINKED,
+        telegramUsername: u.telegramUsername || null,
+        hasTelegramChatId: Boolean(u.telegramChatId),
+        telegramChatIdMasked: maskTelegramChatId(u.telegramChatId),
         status: u.status,
         mustResetPassword: Boolean(u.mustResetPassword),
         currentRole: latestOrg?.role || CanonicalRole.EMPLOYEE,
@@ -249,7 +271,8 @@ export class AdminUsersService {
     creatorUserId: string,
   ): Promise<{
     user: any;
-    invitation: { token: string; expiresAt: Date };
+    invitation: { token: string; expiresAt: Date; activationLink: string };
+    delivery?: CredentialDeliverySummary;
   }> {
     const existing = await this.prisma.user.findUnique({
       where: { email: dto.email.toLowerCase().trim() },
@@ -261,6 +284,23 @@ export class AdminUsersService {
         message: 'Pengguna dengan alamat email ini telah terdaftar.',
         statusCode: HttpStatus.CONFLICT,
       });
+    }
+
+    const cleanPersonalEmail = dto.personalEmail?.trim().toLowerCase() || null;
+    const cleanTelegramChatId = dto.telegramChatId?.trim() || null;
+
+    if (cleanTelegramChatId && (this.prisma.user as any).findFirst) {
+      const chatConflict = await (this.prisma.user as any).findFirst({
+        where: { telegramChatId: cleanTelegramChatId },
+        select: { id: true },
+      });
+      if (chatConflict) {
+        throw new AppException({
+          code: ErrorCode.RESOURCE_CONFLICT,
+          message: 'Telegram Chat ID tersebut sudah digunakan oleh akun karyawan lain.',
+          statusCode: HttpStatus.CONFLICT,
+        });
+      }
     }
 
     const targetEmploymentStatus = dto.employmentStatus || EmploymentStatus.PERMANENT;
@@ -301,6 +341,14 @@ export class AdminUsersService {
         data: {
           fullName: dto.fullName.trim(),
           email: dto.email.toLowerCase().trim(),
+          ...(cleanPersonalEmail ? { personalEmail: cleanPersonalEmail } : {}),
+          ...(cleanTelegramChatId
+            ? {
+                telegramChatId: cleanTelegramChatId,
+                telegramStatus: TelegramLinkStatus.CONNECTED,
+                telegramConnectedAt: new Date(),
+              }
+            : {}),
           status: UserStatus.INVITED,
         },
       });
@@ -361,17 +409,40 @@ export class AdminUsersService {
       return { newUser, invitation };
     });
 
+    const activationLink = buildFrontendAbsoluteUrl(
+      `/activate?token=${encodeURIComponent(rawToken)}`,
+    );
+
+    let delivery: CredentialDeliverySummary | undefined;
+    if (this.outboundNotificationService) {
+      delivery = await this.outboundNotificationService.sendAccountInvitation({
+        userId: result.newUser.id,
+        fullName: result.newUser.fullName,
+        companyEmail: result.newUser.email,
+        personalEmail: cleanPersonalEmail,
+        telegramChatId: cleanTelegramChatId,
+        division: dto.function || null,
+        jobTitle: dto.jobTitle || null,
+        rawToken,
+        activationUrl: activationLink,
+        expiresAt,
+      });
+    }
+
     return {
       user: {
         id: result.newUser.id,
         fullName: result.newUser.fullName,
         email: result.newUser.email,
+        personalEmail: cleanPersonalEmail,
         status: result.newUser.status,
       },
       invitation: {
         token: rawToken,
         expiresAt,
+        activationLink,
       },
+      ...(delivery ? { delivery } : {}),
     };
   }
 
@@ -379,12 +450,15 @@ export class AdminUsersService {
     userId: string,
     adminUserId: string,
     reason?: string,
+    updatedPersonalEmail?: string,
   ): Promise<{
     token: string;
     expiresAt: Date;
-    user: { id: string; fullName: string; email: string };
+    activationLink: string;
+    user: { id: string; fullName: string; email: string; personalEmail?: string | null };
+    delivery?: CredentialDeliverySummary;
   }> {
-    const user = await this.prisma.user.findUnique({
+    const user: any = await this.prisma.user.findUnique({
       where: { id: userId },
     });
 
@@ -409,6 +483,10 @@ export class AdminUsersService {
     const tokenHash = this.tokenService.hashToken(rawToken);
     const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
     const revocationReason = reason?.trim() || 'RESENT_BY_ADMIN';
+    const hasPersonalEmailOverride = updatedPersonalEmail !== undefined;
+    const effectivePersonalEmail = hasPersonalEmailOverride
+      ? updatedPersonalEmail.trim().toLowerCase() || null
+      : user.personalEmail || null;
 
     await this.prisma.$transaction(async (tx: any) => {
       // 1. Hanguskan / Cabut semua token undangan aktif sebelumnya
@@ -421,7 +499,15 @@ export class AdminUsersService {
         },
       });
 
-      // 2. Terbitkan token baru dengan masa berlaku 72 jam
+      // 2. Perbarui email pribadi bila dikoreksi oleh pengundang
+      if (hasPersonalEmailOverride && tx.user?.update) {
+        await tx.user.update({
+          where: { id: userId },
+          data: { personalEmail: effectivePersonalEmail },
+        });
+      }
+
+      // 3. Terbitkan token baru dengan masa berlaku 72 jam
       await tx.userInvitation.create({
         data: {
           userId,
@@ -441,6 +527,7 @@ export class AdminUsersService {
             relatedEntityId: userId,
             valueAfter: {
               revocationReason,
+              personalEmailUpdated: hasPersonalEmailOverride,
               newExpiresAt: expiresAt.toISOString(),
             },
           },
@@ -448,14 +535,35 @@ export class AdminUsersService {
       }
     });
 
+    const activationLink = buildFrontendAbsoluteUrl(
+      `/activate?token=${encodeURIComponent(rawToken)}`,
+    );
+
+    let delivery: CredentialDeliverySummary | undefined;
+    if (this.outboundNotificationService) {
+      delivery = await this.outboundNotificationService.sendAccountInvitation({
+        userId: user.id,
+        fullName: user.fullName,
+        companyEmail: user.email,
+        personalEmail: effectivePersonalEmail,
+        telegramChatId: user.telegramChatId || null,
+        rawToken,
+        activationUrl: activationLink,
+        expiresAt,
+      });
+    }
+
     return {
       token: rawToken,
       expiresAt,
+      activationLink,
       user: {
         id: user.id,
         fullName: user.fullName,
         email: user.email,
+        personalEmail: effectivePersonalEmail,
       },
+      ...(delivery ? { delivery } : {}),
     };
   }
 
@@ -605,12 +713,15 @@ export class AdminUsersService {
     userId: string,
     adminUserId: string,
     reason?: string,
+    alsoSendToPersonalEmail = false,
   ): Promise<{
     token: string;
     expiresAt: Date;
-    user: { id: string; fullName: string; email: string };
+    resetLink: string;
+    user: { id: string; fullName: string; email: string; personalEmail?: string | null };
+    delivery?: CredentialDeliverySummary;
   }> {
-    const user = await this.prisma.user.findUnique({
+    const user: any = await this.prisma.user.findUnique({
       where: { id: userId },
     });
 
@@ -713,14 +824,124 @@ export class AdminUsersService {
       }
     });
 
+    const resetLink = buildFrontendAbsoluteUrl(
+      `/reset-password?token=${encodeURIComponent(rawToken)}`,
+    );
+
+    let delivery: CredentialDeliverySummary | undefined;
+    if (this.outboundNotificationService) {
+      delivery = await this.outboundNotificationService.sendPasswordReset({
+        userId: user.id,
+        fullName: user.fullName,
+        companyEmail: user.email,
+        personalEmail: user.personalEmail || null,
+        alsoSendToPersonalEmail,
+        telegramChatId: user.telegramChatId || null,
+        telegramStatus: user.telegramStatus || TelegramLinkStatus.UNLINKED,
+        resetUrl: resetLink,
+        expiresAt,
+      });
+    }
+
     return {
       token: rawToken,
       expiresAt,
+      resetLink,
       user: {
         id: user.id,
         fullName: user.fullName,
         email: user.email,
+        personalEmail: user.personalEmail || null,
       },
+      ...(delivery ? { delivery } : {}),
+    };
+  }
+
+  async updateUserContactChannels(
+    userId: string,
+    dto: UpdateUserContactChannelsDto,
+    adminUserId: string,
+  ) {
+    const user: any = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+
+    if (!user) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Pengguna tidak ditemukan.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    const updateData: Record<string, any> = {};
+    if (dto.personalEmail !== undefined) {
+      updateData.personalEmail =
+        dto.personalEmail === null ? null : dto.personalEmail.trim().toLowerCase() || null;
+    }
+
+    if (dto.unlinkTelegram) {
+      updateData.telegramChatId = null;
+      updateData.telegramUsername = null;
+      updateData.telegramStatus = TelegramLinkStatus.UNLINKED;
+      updateData.telegramConnectedAt = null;
+    } else if (dto.telegramChatId !== undefined) {
+      const cleanChat =
+        dto.telegramChatId === null ? null : dto.telegramChatId.trim() || null;
+      if (cleanChat) {
+        const conflict = await (this.prisma.user as any).findFirst({
+          where: {
+            telegramChatId: cleanChat,
+            id: { not: userId },
+          },
+          select: { id: true },
+        });
+        if (conflict) {
+          throw new AppException({
+            code: ErrorCode.RESOURCE_CONFLICT,
+            message: 'Telegram Chat ID tersebut sudah digunakan oleh akun karyawan lain.',
+            statusCode: HttpStatus.CONFLICT,
+          });
+        }
+        updateData.telegramChatId = cleanChat;
+        updateData.telegramStatus = TelegramLinkStatus.CONNECTED;
+        updateData.telegramConnectedAt = new Date();
+      } else {
+        updateData.telegramChatId = null;
+        updateData.telegramUsername = null;
+        updateData.telegramStatus = TelegramLinkStatus.UNLINKED;
+        updateData.telegramConnectedAt = null;
+      }
+    }
+
+    const updated: any = await (this.prisma.user as any).update({
+      where: { id: userId },
+      data: updateData,
+    });
+
+    if ((this.prisma as any).auditLog?.create) {
+      await (this.prisma as any).auditLog.create({
+        data: {
+          actorUserId: adminUserId,
+          actionCode: 'USER_CONTACT_CHANNELS_UPDATED',
+          relatedEntityType: 'User',
+          relatedEntityId: userId,
+          valueAfter: {
+            personalEmailSet: Boolean(updated.personalEmail),
+            telegramStatus: updated.telegramStatus,
+            telegramUnlinked: Boolean(dto.unlinkTelegram),
+          },
+        },
+      });
+    }
+
+    return {
+      id: updated.id,
+      personalEmail: updated.personalEmail || null,
+      telegramStatus: updated.telegramStatus || TelegramLinkStatus.UNLINKED,
+      telegramUsername: updated.telegramUsername || null,
+      hasTelegramChatId: Boolean(updated.telegramChatId),
+      telegramChatIdMasked: maskTelegramChatId(updated.telegramChatId),
     };
   }
 }

@@ -1,27 +1,33 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClockService } from '../../common/time/clock.service';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
-import { NotificationChannel, NotificationStatus } from '@prisma/client';
+import { CanonicalRole, NotificationChannel, NotificationStatus } from '@prisma/client';
 import { enrichLegacyBlockerNotification } from '../../daily/services/blocker.service';
+import { NotificationChannelConfigService } from './notification-channel-config.service';
+import { OutboundNotificationService } from './outbound-notification.service';
 
 @Injectable()
 export class NotificationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly clockService: ClockService,
+    @Optional() private readonly channelConfigService?: NotificationChannelConfigService,
+    @Optional() private readonly outboundNotificationService?: OutboundNotificationService,
   ) {}
 
   /**
-   * Mengambil daftar notifikasi untuk pengguna (Prototipe 07) sekaligus memperkaya
-   * notifikasi blocker lama yang masih terpotong atau belum terstruktur dari data tiket asli.
+   * Mengambil daftar notifikasi In-App untuk pengguna (disaring ketat IN_APP_CENTER agar
+   * log pengiriman EMAIL & TELEGRAM tidak menduplikasi lonceng) sekaligus memperkaya
+   * notifikasi blocker lama yang masih terpotong.
    */
   async getUserNotifications(userId: string, unreadOnly?: boolean) {
     const [rawNotifications, unreadCount] = await Promise.all([
       this.prisma.notification.findMany({
         where: {
           recipientUserId: userId,
+          channel: NotificationChannel.IN_APP_CENTER,
           ...(unreadOnly && { readAt: null }),
         },
         orderBy: { createdAt: 'desc' },
@@ -30,6 +36,7 @@ export class NotificationService {
       this.prisma.notification.count({
         where: {
           recipientUserId: userId,
+          channel: NotificationChannel.IN_APP_CENTER,
           readAt: null,
         },
       }),
@@ -160,6 +167,14 @@ export class NotificationService {
       });
     }
 
+    if (notif.channel && notif.channel !== NotificationChannel.IN_APP_CENTER) {
+      throw new AppException({
+        code: ErrorCode.RESOURCE_NOT_FOUND,
+        message: 'Notifikasi tidak ditemukan.',
+        statusCode: HttpStatus.NOT_FOUND,
+      });
+    }
+
     const now = this.clockService.now();
     return this.prisma.notification.update({
       where: { id: notificationId },
@@ -171,13 +186,14 @@ export class NotificationService {
   }
 
   /**
-   * Menandai seluruh notifikasi pengguna sebagai telah dibaca.
+   * Menandai seluruh notifikasi In-App pengguna sebagai telah dibaca.
    */
   async markAllAsRead(userId: string) {
     const now = this.clockService.now();
     return this.prisma.notification.updateMany({
       where: {
         recipientUserId: userId,
+        channel: NotificationChannel.IN_APP_CENTER,
         readAt: null,
       },
       data: {
@@ -197,9 +213,13 @@ export class NotificationService {
   }
 
   /**
-   * Mengambil konfigurasi kesiapan nyata saluran dan matriks 9 pemicu resmi WorkPulse (Prototipe 19).
+   * Mengambil konfigurasi nyata 3 saluran resmi WorkPulse (In-App, Email, Telegram) & matriks 12 pemicu.
    */
-  async getChannelConfigurations() {
+  async getChannelConfigurations(viewerRole?: CanonicalRole | string): Promise<any> {
+    if (this.channelConfigService) {
+      return this.channelConfigService.getChannelView(viewerRole);
+    }
+
     const { emailConfigured, pushConfigured } = this.resolveChannelReadiness();
     const liveChannels = 1 + (emailConfigured ? 1 : 0) + (pushConfigured ? 1 : 0);
     const simulationChannels = 3 - liveChannels;
@@ -355,7 +375,17 @@ export class NotificationService {
     channel: NotificationChannel | string,
     testRecipient: string,
     eventType?: string,
-  ) {
+    actorUserId?: string,
+  ): Promise<any> {
+    if (this.outboundNotificationService && actorUserId) {
+      return this.outboundNotificationService.sendRealChannelTest({
+        actorUserId,
+        channel: String(channel || ''),
+        recipient: testRecipient,
+        eventType,
+      });
+    }
+
     const rawChannel = String(channel || '').trim().toUpperCase();
     let normalizedChannel: NotificationChannel;
 

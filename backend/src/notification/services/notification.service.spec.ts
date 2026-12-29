@@ -34,6 +34,21 @@ describe('NotificationService (WP-EP11 / Notification Center & Multi-Channel Del
     const res = await service.getUserNotifications('usr-1');
     expect(res.notifications).toHaveLength(1);
     expect(res.unreadCount).toBe(1);
+    expect(mockPrisma.notification.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          recipientUserId: 'usr-1',
+          channel: NotificationChannel.IN_APP_CENTER,
+        }),
+      }),
+    );
+    expect(mockPrisma.notification.count).toHaveBeenCalledWith({
+      where: {
+        recipientUserId: 'usr-1',
+        channel: NotificationChannel.IN_APP_CENTER,
+        readAt: null,
+      },
+    });
   });
 
   it('marks single notification as read', async () => {
@@ -77,9 +92,9 @@ describe('NotificationService (WP-EP11 / Notification Center & Multi-Channel Del
       const config = await service.getChannelConfigurations();
       expect(config.channels).toHaveLength(3);
 
-      const inApp = config.channels.find((c) => c.id === 'IN_APP_CENTER');
-      const email = config.channels.find((c) => c.id === 'EMAIL_BREVO');
-      const push = config.channels.find((c) => c.id === 'BROWSER_PUSH');
+      const inApp = config.channels.find((c: any) => c.id === 'IN_APP_CENTER');
+      const email = config.channels.find((c: any) => c.id === 'EMAIL_BREVO');
+      const push = config.channels.find((c: any) => c.id === 'BROWSER_PUSH');
 
       expect(inApp?.mode).toBe('LIVE');
       expect(email?.mode).toBe('SIMULATION');
@@ -88,9 +103,9 @@ describe('NotificationService (WP-EP11 / Notification Center & Multi-Channel Del
       expect(push?.statusLabel).toBe('Mode Simulasi Aktif');
 
       expect(config.triggerMatrix).toHaveLength(9);
-      const morning = config.triggerMatrix.find((t) => t.trigger === 'MORNING_REMINDER');
+      const morning = config.triggerMatrix.find((t: any) => t.trigger === 'MORNING_REMINDER');
       const correctionMat = config.triggerMatrix.find(
-        (t) => t.trigger === 'CORRECTION_MATERIAL_SUBMITTED',
+        (t: any) => t.trigger === 'CORRECTION_MATERIAL_SUBMITTED',
       );
       expect(morning).toMatchObject({ inApp: true, browserPush: true, email: true });
       expect(correctionMat).toMatchObject({ inApp: true, browserPush: false, email: true });

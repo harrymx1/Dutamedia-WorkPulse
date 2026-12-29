@@ -12,7 +12,11 @@ import {
 } from '@nestjs/common';
 import { AdminUsersService } from './admin-users.service';
 import { CreateUserDto } from './dto/create-user.dto';
-import { InvitationActionDto, UpdateUserStatusDto } from './dto/user-status.dto';
+import {
+  InvitationActionDto,
+  UpdateUserContactChannelsDto,
+  UpdateUserStatusDto,
+} from './dto/user-status.dto';
 import { AuthGuard } from '../auth/guards/auth.guard';
 import { CsrfGuard } from '../auth/guards/csrf.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -63,7 +67,12 @@ export class AdminUsersController {
     @Body() dto: InvitationActionDto | undefined,
     @CurrentUser('id') adminUserId: string,
   ) {
-    return await this.adminUsersService.resendInvitation(userId, adminUserId, dto?.reason);
+    return await this.adminUsersService.resendInvitation(
+      userId,
+      adminUserId,
+      dto?.reason,
+      dto?.personalEmail,
+    );
   }
 
   @Post(':userId/revoke-invitation')
@@ -97,6 +106,21 @@ export class AdminUsersController {
       userId,
       adminUserId,
       dto?.reason,
+      Boolean(dto?.alsoSendToPersonalEmail),
+    );
+  }
+
+  @Patch(':userId/contact-channels')
+  @HttpCode(HttpStatus.OK)
+  async updateUserContactChannels(
+    @Param('userId') userId: string,
+    @Body() dto: UpdateUserContactChannelsDto,
+    @CurrentUser('id') adminUserId: string,
+  ) {
+    return await this.adminUsersService.updateUserContactChannels(
+      userId,
+      dto,
+      adminUserId,
     );
   }
 }

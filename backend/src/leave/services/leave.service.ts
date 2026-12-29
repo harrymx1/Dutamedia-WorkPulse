@@ -5,6 +5,7 @@ import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 import { ScopeResolverService } from '../../organization/services/scope-resolver.service';
 import { PointLedgerEngineService } from '../../points/services/point-ledger-engine.service';
+import { OutboundNotificationService } from '../../notification/services/outbound-notification.service';
 import { EmploymentStatus, LeaveStatus, NotificationChannel } from '@prisma/client';
 import { toJakartaDateOnly } from '../../common/time/date-only.util';
 import {
@@ -74,6 +75,7 @@ export class LeaveService {
     private readonly clockService: ClockService,
     private readonly _scopeResolverService?: ScopeResolverService,
     @Optional() private readonly pointLedgerEngine?: PointLedgerEngineService,
+    @Optional() private readonly outboundNotificationService?: OutboundNotificationService,
   ) {}
 
   private async validateLeavePayload(params: {
@@ -277,6 +279,21 @@ export class LeaveService {
         // Jangan gagalkan pencatatan cuti bila pembatalan penalti poin mengalami gangguan
       }
     }
+
+    // Fase 6: Kirim pemberitahuan cuti ke saluran luar (non-blocking di luar transaksi DB)
+    const leaveLabel = getLeaveTypeLabel(normalizedLeaveType);
+    const periodText = formatLeavePeriodId(start, end);
+    const actorName = createdLeave.reviewedBy?.fullName || 'Tim HRGA / Pimpinan';
+    this.outboundNotificationService?.dispatchOperationalEventAsync({
+      triggerType: 'LEAVE_WORKFLOW',
+      recipientUserIds: [dto.userId],
+      title: `Catatan ${leaveLabel} Resmi Didaftarkan`,
+      message: `${actorName} mencatat ${leaveLabel} resmi untuk Anda pada periode ${periodText} (${workingDays} hari kerja). Anda dibebaskan otomatis dari pengisian komitmen harian pada periode tersebut.`,
+      actionUrl: '/daily/history',
+      actionLabel: 'Lihat Riwayat Harian',
+      relatedEntityType: 'leave_requests',
+      relatedEntityId: createdLeave.id,
+    });
 
     return createdLeave;
   }

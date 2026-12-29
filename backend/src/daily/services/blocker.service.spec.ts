@@ -1474,7 +1474,10 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
         }),
       );
       expect(mockPrisma.notification.deleteMany).toHaveBeenCalledWith({
-        where: { relatedEntityId: 'blk-del-1' },
+        where: {
+          relatedEntityId: 'blk-del-1',
+          channel: 'IN_APP_CENTER',
+        },
       });
       expect(mockPrisma.supportContribution.deleteMany).toHaveBeenCalledWith({
         where: { blockerId: 'blk-del-1' },

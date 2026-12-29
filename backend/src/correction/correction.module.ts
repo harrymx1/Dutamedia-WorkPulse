@@ -5,9 +5,10 @@ import { ClockService } from '../common/time/clock.service';
 import { AuthModule } from '../auth/auth.module';
 import { PolicyModule } from '../policy/policy.module';
 import { PointsModule } from '../points/points.module';
+import { NotificationModule } from '../notification/notification.module';
 
 @Module({
-  imports: [AuthModule, PolicyModule, PointsModule],
+  imports: [AuthModule, PolicyModule, PointsModule, NotificationModule],
   controllers: [CorrectionController],
   providers: [CorrectionService, ClockService],
   exports: [CorrectionService],

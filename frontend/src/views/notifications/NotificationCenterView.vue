@@ -15,10 +15,8 @@ import {
   Clock,
   AlertCircle,
   Search,
-  Settings,
+  Send,
   ShieldAlert,
-  Smartphone,
-  Info,
   ExternalLink,
   Sparkles,
   ShieldCheck,
@@ -42,16 +40,9 @@ const notifications = ref<NotificationItem[]>([]);
 const unreadCount = ref(0);
 const { setUnreadCount } = useUnreadNotifications();
 
-// Active Tab: 'LIST' | 'CHANNELS'
-const activeMainTab = ref<'LIST' | 'CHANNELS'>('LIST');
-
 // Filter & Search
 const activeFilter = ref<'ALL' | 'UNREAD' | 'BLOCKER' | 'DAILY'>('ALL');
 const searchQuery = ref('');
-
-// Web Push State
-const pushPermission = ref<string>('default');
-const pushRegistering = ref(false);
 
 // Detail Modal
 const authStore = useAuthStore();
@@ -113,48 +104,7 @@ async function handleMarkAllAsRead() {
 }
 
 function selectListFilter(filter: 'ALL' | 'UNREAD') {
-  activeMainTab.value = 'LIST';
   activeFilter.value = filter;
-}
-
-function formatPushPermissionLabel(permission: string): string {
-  switch (permission) {
-    case 'granted':
-      return 'Aktif';
-    case 'denied':
-      return 'Ditolak Peramban';
-    case 'unsupported':
-      return 'Tidak Didukung';
-    default:
-      return 'Belum Diatur';
-  }
-}
-
-function getPushPermissionDescription(permission: string): string {
-  switch (permission) {
-    case 'granted':
-      return 'Perangkat ini telah terdaftar menerima push notification.';
-    case 'denied':
-      return 'Izin notifikasi ditolak di peramban ini. Aktifkan izin notifikasi melalui pengaturan situs pada peramban Anda lalu muat ulang halaman.';
-    case 'unsupported':
-      return 'Peramban web pada perangkat ini belum mendukung push notification.';
-    default:
-      return 'Klik tombol di bawah untuk meminta izin push notification pada peramban Anda.';
-  }
-}
-
-function getPushButtonLabel(): string {
-  if (pushRegistering.value) return 'Memproses...';
-  switch (pushPermission.value) {
-    case 'granted':
-      return 'Izin Aktif';
-    case 'denied':
-      return 'Ditolak di Peramban';
-    case 'unsupported':
-      return 'Tidak Didukung';
-    default:
-      return 'Aktifkan Browser Push';
-  }
 }
 
 async function handleMarkAsRead(notif: NotificationItem) {
@@ -367,8 +317,13 @@ function formatNotificationTypeLabel(type?: string): string {
       return 'Peringatan Kepatuhan';
     case 'AI_SERVICE_CIRCUIT_OPEN':
       return 'Gangguan Layanan AI';
+    case 'NOTIFICATION_CHANNEL_CIRCUIT_OPEN':
+      return 'Gangguan Saluran Notifikasi';
+    case 'POINT_DAILY_REVIEW_PENDING':
+    case 'POINT_REVIEW_REQUIRED':
+      return 'Pemeriksaan Poin Tim';
     case 'TEST_SIMULATION':
-      return 'Simulasi Notifikasi';
+      return 'Uji Notifikasi';
     default: {
       if (!type) return 'Pemberitahuan Sistem';
       if (type.includes('ESCALAT')) return 'Eskalasi Kendala';
@@ -417,36 +372,6 @@ const filteredNotifications = computed(() => {
     return true;
   });
 });
-
-async function requestPushPermission() {
-  pushRegistering.value = true;
-  try {
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      const permission = await Notification.requestPermission();
-      pushPermission.value = permission;
-      if (permission === 'granted') {
-        await apiClient('/notifications/push-subscription', {
-          method: 'POST',
-          body: JSON.stringify({
-            endpoint: 'https://fcm.googleapis.com/simulated-push-token',
-            p256dh: 'simulated-key-p256dh',
-            auth: 'simulated-auth-secret',
-          }),
-        });
-        showToast('Izin Browser Push berhasil diaktifkan.');
-      } else {
-        showToast('Izin Browser Push tidak diizinkan oleh browser.', true);
-      }
-    } else {
-      pushPermission.value = 'unsupported';
-      showToast('Peramban web ini tidak mendukung push notification API.', true);
-    }
-  } catch (err: any) {
-    showToast(err.message || 'Gagal mendaftarkan browser push.', true);
-  } finally {
-    pushRegistering.value = false;
-  }
-}
 
 function formatTime(isoStr: string) {
   return formatTimeWib(isoStr);
@@ -573,6 +498,8 @@ const ACTION_BUTTON_LABELS: Record<string, string> = {
   '/daily/history': 'Lihat Riwayat Cuti & Dispensasi',
   '/admin/policies': 'Buka Pengaturan Kebijakan',
   '/admin/ai-settings': 'Buka Pengaturan Layanan AI',
+  '/admin/notifications': 'Buka Pengaturan Saluran Notifikasi',
+  '/points/reviews': 'Buka Pemeriksaan Poin Tim',
   '/corrections/review': 'Buka Review Koreksi',
   '/corrections/morning': 'Buka Koreksi Komitmen Pagi',
   '/corrections/eod': 'Buka Koreksi Evaluasi Sore',
@@ -838,9 +765,6 @@ function handleKeydown(e: KeyboardEvent) {
 
 onMounted(() => {
   if (typeof window !== 'undefined') {
-    if ('Notification' in window) {
-      pushPermission.value = Notification.permission;
-    }
     window.addEventListener('keydown', handleKeydown);
   }
   loadNotifications();
@@ -914,41 +838,18 @@ onUnmounted(() => {
           <div class="metric-note">Perlu peninjauan Anda</div>
         </div>
 
-        <div class="metric-card" data-testid="metric-card-push" @click="activeMainTab = 'CHANNELS'">
+        <RouterLink to="/profile" class="metric-card metric-card-link" data-testid="metric-card-telegram">
           <div class="metric-head">
-            <span class="metric-label">Browser Push Perangkat</span>
-            <Smartphone :size="18" class="metric-icon" />
+            <span class="metric-label">Notifikasi Telegram</span>
+            <Send :size="18" class="metric-icon" />
           </div>
-          <div class="metric-value" data-testid="push-permission-metric">{{ formatPushPermissionLabel(pushPermission) }}</div>
-          <div class="metric-note">Status izin peramban</div>
-        </div>
+          <div class="metric-value metric-value-sm">Atur di Profil</div>
+          <div class="metric-note">Hubungkan Telegram 1 klik di Profil Saya</div>
+        </RouterLink>
       </div>
 
-      <!-- Main Tabs -->
-      <div class="view-tabs" role="tablist">
-        <button
-          type="button"
-          class="view-tab"
-          :class="{ active: activeMainTab === 'LIST' }"
-          @click="activeMainTab = 'LIST'"
-        >
-          <Bell :size="16" />
-          <span>Daftar Notifikasi</span>
-          <span v-if="unreadCount > 0" class="tab-badge">{{ unreadCount }}</span>
-        </button>
-        <button
-          type="button"
-          class="view-tab"
-          :class="{ active: activeMainTab === 'CHANNELS' }"
-          @click="activeMainTab = 'CHANNELS'"
-        >
-          <Settings :size="16" />
-          <span>Pengaturan Kanal &amp; Perangkat</span>
-        </button>
-      </div>
-
-      <!-- TAB 1: DAFTAR NOTIFIKASI -->
-      <div v-if="activeMainTab === 'LIST'" class="tab-panel">
+      <!-- DAFTAR NOTIFIKASI -->
+      <div class="tab-panel">
         <section class="panel">
           <div class="filter-row">
             <div class="tabs">
@@ -1040,52 +941,6 @@ onUnmounted(() => {
                   <span class="context-chip">{{ formatNotificationTypeLabel(item.type) }}</span>
                   <span class="item-time wp-datetime">{{ formatTime(item.createdAt) }}</span>
                 </div>
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <!-- TAB 2: PENGATURAN KANAL & PERANGKAT -->
-      <div v-else class="tab-panel">
-        <section class="panel">
-          <div class="panel-head">
-            <div>
-              <h2>Izin Notifikasi Web Push Perangkat</h2>
-              <p class="panel-subtitle">Aktifkan notifikasi peramban agar Anda tidak melewatkan eskalasi blocker mendesak.</p>
-            </div>
-          </div>
-
-          <div class="panel-body">
-            <div class="push-status-card">
-              <div class="push-status-icon">
-                <Smartphone :size="24" />
-              </div>
-              <div>
-                <h3>
-                  Status Izin Peramban:
-                  <strong data-testid="push-permission-status">{{ formatPushPermissionLabel(pushPermission) }}</strong>
-                </h3>
-                <p class="panel-subtitle" data-testid="push-permission-desc">
-                  {{ getPushPermissionDescription(pushPermission) }}
-                </p>
-              </div>
-              <button
-                type="button"
-                class="btn btn-primary"
-                data-testid="push-enable-btn"
-                :disabled="pushRegistering || pushPermission === 'granted' || pushPermission === 'denied' || pushPermission === 'unsupported'"
-                @click="requestPushPermission"
-              >
-                <Bell :size="15" />
-                <span>{{ getPushButtonLabel() }}</span>
-              </button>
-            </div>
-
-            <div class="info-note">
-              <Info :size="18" class="info-icon" />
-              <div>
-                <strong>Konfigurasi Pengiriman:</strong> Notifikasi sistem dikirim ke daftar notifikasi aplikasi ini dan ke notifikasi peramban web bila diizinkan. Pengaturan saluran lengkap tersedia pada menu <strong>Saluran Notifikasi</strong> (khusus Admin / Pimpinan).
               </div>
             </div>
           </div>

@@ -3,8 +3,9 @@ import TopBar from '../../components/TopBar.vue';
 import { ref, onMounted, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '../../stores/auth';
+import { apiClient } from '../../api/client';
 import { getUserInitials } from '../../utils/initials';
-import { formatDateRangeWib, formatDateWib } from '../../utils/dateTime';
+import { formatDateRangeWib, formatDateWib, formatDateTimeWib } from '../../utils/dateTime';
 import { formatEmploymentStatusLabel, isInternStatus } from '../../utils/employmentStatus';
 import {
   KeyRound,
@@ -16,6 +17,11 @@ import {
   Circle,
   Info,
   Bell,
+  Send,
+  RefreshCw,
+  Unlink,
+  ExternalLink,
+  Copy,
 } from 'lucide-vue-next';
 
 const router = useRouter();
@@ -47,8 +53,148 @@ const errorMessage = ref<string | null>(null);
 const successMessage = ref<string | null>(null);
 const isLoading = ref(false);
 
-// Notification Permission State
-const pushPermission = ref<'granted' | 'denied' | 'default' | 'unsupported'>('default');
+// Koneksi Telegram Pribadi (Fase 6)
+interface TelegramProfileStatus {
+  botConfigured: boolean;
+  botUsername: string | null;
+  webhookActive: boolean;
+  status: 'UNLINKED' | 'CONNECTED' | 'BLOCKED';
+  telegramUsername: string | null;
+  chatIdMasked: string | null;
+  connectedAt: string | null;
+}
+
+interface TelegramLinkSession {
+  deepLinkUrl: string;
+  botUsername: string;
+  expiresAt: string;
+  expiresInMinutes: number;
+}
+
+const telegramStatus = ref<TelegramProfileStatus>({
+  botConfigured: false,
+  botUsername: null,
+  webhookActive: false,
+  status: 'UNLINKED',
+  telegramUsername: null,
+  chatIdMasked: null,
+  connectedAt: null,
+});
+const telegramLoading = ref(false);
+const telegramActionBusy = ref(false);
+const telegramLinkSession = ref<TelegramLinkSession | null>(null);
+const telegramSuccessMsg = ref<string | null>(null);
+const telegramErrorMsg = ref<string | null>(null);
+const confirmUnlinkOpen = ref(false);
+
+async function fetchTelegramStatus(silent = false) {
+  telegramLoading.value = true;
+  if (!silent) {
+    telegramErrorMsg.value = null;
+  }
+  try {
+    const res = await apiClient<TelegramProfileStatus>('/v1/notifications/telegram/status');
+    if (res?.data && typeof res.data === 'object') {
+      telegramStatus.value = {
+        botConfigured: Boolean(res.data.botConfigured),
+        botUsername: res.data.botUsername || null,
+        webhookActive: Boolean(res.data.webhookActive),
+        status: res.data.status || 'UNLINKED',
+        telegramUsername: res.data.telegramUsername || null,
+        chatIdMasked: res.data.chatIdMasked || null,
+        connectedAt: res.data.connectedAt || null,
+      };
+      if (telegramStatus.value.status === 'CONNECTED') {
+        telegramLinkSession.value = null;
+        if (!silent) {
+          telegramSuccessMsg.value = 'Status diperbarui: akun Telegram Anda sudah terhubung.';
+        }
+      }
+    }
+  } catch (err: any) {
+    if (!silent) {
+      telegramErrorMsg.value = err?.message || 'Gagal memuat status koneksi Telegram.';
+    }
+  } finally {
+    telegramLoading.value = false;
+  }
+}
+
+async function handleStartTelegramLink() {
+  telegramActionBusy.value = true;
+  telegramSuccessMsg.value = null;
+  telegramErrorMsg.value = null;
+  try {
+    const res = await apiClient<TelegramLinkSession>('/v1/notifications/telegram/link-token', {
+      method: 'POST',
+    });
+    telegramLinkSession.value = res.data;
+    if (typeof window !== 'undefined' && res.data?.deepLinkUrl) {
+      try {
+        window.open(res.data.deepLinkUrl, '_blank', 'noopener,noreferrer');
+      } catch {
+        // Fallback: pengguna dapat mengklik tombol tautan di bawah
+      }
+    }
+    telegramSuccessMsg.value =
+      'Tautan koneksi Telegram siap (berlaku 15 menit). Tekan tombol Mulai / Start di Telegram lalu klik Muat Ulang Status.';
+  } catch (err: any) {
+    telegramErrorMsg.value = err?.message || 'Gagal membuat tautan koneksi Telegram.';
+  } finally {
+    telegramActionBusy.value = false;
+  }
+}
+
+async function handleTestMyTelegram() {
+  telegramActionBusy.value = true;
+  telegramSuccessMsg.value = null;
+  telegramErrorMsg.value = null;
+  try {
+    await apiClient('/v1/notifications/telegram/test-me', { method: 'POST' });
+    telegramSuccessMsg.value = 'Pesan uji berhasil dikirim. Silakan cek aplikasi Telegram Anda.';
+  } catch (err: any) {
+    telegramErrorMsg.value = err?.message || 'Gagal mengirim pesan uji ke Telegram.';
+    await fetchTelegramStatus(true);
+  } finally {
+    telegramActionBusy.value = false;
+  }
+}
+
+async function handleConfirmUnlinkTelegram() {
+  telegramActionBusy.value = true;
+  telegramSuccessMsg.value = null;
+  telegramErrorMsg.value = null;
+  try {
+    await apiClient('/v1/notifications/telegram/unlink', { method: 'DELETE' });
+    confirmUnlinkOpen.value = false;
+    telegramLinkSession.value = null;
+    telegramStatus.value = {
+      ...telegramStatus.value,
+      status: 'UNLINKED',
+      telegramUsername: null,
+      chatIdMasked: null,
+      connectedAt: null,
+    };
+    telegramSuccessMsg.value = 'Tautan Telegram pada akun Anda berhasil diputuskan.';
+  } catch (err: any) {
+    telegramErrorMsg.value = err?.message || 'Gagal memutuskan tautan Telegram.';
+  } finally {
+    telegramActionBusy.value = false;
+  }
+}
+
+async function copyTelegramDeepLink() {
+  const url = telegramLinkSession.value?.deepLinkUrl;
+  if (!url) return;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+      telegramSuccessMsg.value = 'Tautan koneksi Telegram berhasil disalin.';
+    }
+  } catch {
+    telegramSuccessMsg.value = 'Silakan klik tombol Buka Bot di Telegram di atas.';
+  }
+}
 
 onMounted(async () => {
   if (!authStore.user) {
@@ -59,11 +205,7 @@ onMounted(async () => {
     }
   }
 
-  if (typeof window === 'undefined' || !('Notification' in window)) {
-    pushPermission.value = 'unsupported';
-  } else {
-    pushPermission.value = Notification.permission as 'granted' | 'denied' | 'default';
-  }
+  await fetchTelegramStatus(true);
 });
 
 // Kode ringkas ramah-baca tanpa UUID panjang
@@ -251,39 +393,19 @@ const strengthLabel = computed(() => {
   }
 });
 
-// Notification Push Card Computeds (Bahasa Indonesia Penuh)
-const pushPillClass = computed(() => {
-  if (pushPermission.value === 'granted') return 'green';
-  if (pushPermission.value === 'denied') return 'red';
-  if (pushPermission.value === 'unsupported') return 'neutral';
+// Telegram Notification Status Computeds
+const telegramPillClass = computed(() => {
+  if (!telegramStatus.value.botConfigured) return 'neutral';
+  if (telegramStatus.value.status === 'CONNECTED') return 'green';
+  if (telegramStatus.value.status === 'BLOCKED') return 'red';
   return 'amber';
 });
 
-const pushStatusHeaderLabel = computed(() => {
-  if (pushPermission.value === 'granted') return 'Aktif di Perangkat Ini';
-  if (pushPermission.value === 'denied') return 'Diblokir Peramban';
-  if (pushPermission.value === 'unsupported') return 'Tidak Didukung Peramban';
-  return 'Belum Diatur';
-});
-
-const pushStatusShortLabel = computed(() => {
-  if (pushPermission.value === 'granted') return 'Aktif';
-  if (pushPermission.value === 'denied') return 'Diblokir';
-  if (pushPermission.value === 'unsupported') return 'Tidak Didukung';
-  return 'Belum Diatur';
-});
-
-const pushStatusDesc = computed(() => {
-  if (pushPermission.value === 'granted') {
-    return 'Status izin dan langganan aktif khusus pada peramban atau perangkat yang sedang Anda gunakan saat ini.';
-  }
-  if (pushPermission.value === 'denied') {
-    return 'Izin notifikasi ditolak pada peramban ini. Anda dapat mengaktifkannya kembali lewat pengaturan izin situs di peramban.';
-  }
-  if (pushPermission.value === 'unsupported') {
-    return 'Peramban pada perangkat ini tidak mendukung notifikasi langsung. Pemberitahuan tetap tersedia melalui email dan Pusat Notifikasi.';
-  }
-  return 'Status izin dan langganan berlaku khusus pada peramban atau perangkat yang sedang Anda gunakan saat ini.';
+const telegramHeaderLabel = computed(() => {
+  if (!telegramStatus.value.botConfigured) return 'Belum Diaktifkan Kantor';
+  if (telegramStatus.value.status === 'CONNECTED') return 'Terhubung';
+  if (telegramStatus.value.status === 'BLOCKED') return 'Terputus — Bot Diblokir';
+  return 'Belum Terhubung';
 });
 
 async function handleChangePassword() {
@@ -353,7 +475,7 @@ async function handleLogout() {
         <div class="eyebrow">Identitas &amp; Konteks Akun</div>
         <h1 data-testid="profile-page-title">Profil Pengguna &amp; Keamanan Akun</h1>
         <p class="subtitle">
-          Informasi identitas resmi, penugasan organisasi aktif, pembaruan kata sandi mandiri, serta ringkasan kanal notifikasi pada perangkat ini.
+          Informasi identitas resmi, penugasan organisasi aktif, pembaruan kata sandi mandiri, serta pengaturan notifikasi Telegram dan pengingat harian Anda.
         </p>
       </div>
 
@@ -653,31 +775,200 @@ async function handleLogout() {
         </div>
       </section>
 
-      <!-- PANEL 3: Ringkasan Kanal Notifikasi Perangkat Ini -->
+      <!-- PANEL 3: Notifikasi Telegram & Aturan Pengingat -->
       <section class="panel" aria-labelledby="panel3-title" data-testid="panel-notifications">
         <div class="panel-head">
           <div>
-            <h2 id="panel3-title">3. Ringkasan Kanal Notifikasi Perangkat Ini</h2>
-            <p>Status izin notifikasi langsung pada peramban saat ini beserta aturan tetap pengingat harian.</p>
+            <h2 id="panel3-title">3. Notifikasi Telegram &amp; Aturan Pengingat</h2>
+            <p>Hubungkan akun Telegram pribadi Anda untuk menerima pengingat harian dan pemberitahuan kendala mendesak.</p>
           </div>
-          <span class="pill" :class="pushPillClass" data-testid="push-header-pill">
-            Notifikasi Peramban: {{ pushStatusHeaderLabel }}
+          <span class="pill" :class="telegramPillClass" data-testid="telegram-header-pill">
+            Telegram: {{ telegramHeaderLabel }}
           </span>
         </div>
         <div class="panel-body">
-          <div class="device-channel-summary">
-            <!-- Card 1: Notifikasi Peramban -->
-            <div class="device-channel-card">
-              <div class="device-channel-card-top">
-                <span class="device-channel-name">Notifikasi Peramban Ini</span>
-                <span class="pill" :class="pushPillClass" data-testid="card-push-pill">{{ pushStatusShortLabel }}</span>
+          <div
+            v-if="telegramSuccessMsg"
+            class="alert-banner success"
+            data-testid="telegram-success-banner"
+            role="status"
+          >
+            <CheckCircle2 :size="18" />
+            <span>{{ telegramSuccessMsg }}</span>
+          </div>
+          <div
+            v-if="telegramErrorMsg"
+            class="alert-banner error"
+            data-testid="telegram-error-banner"
+            role="alert"
+          >
+            <AlertCircle :size="18" />
+            <span>{{ telegramErrorMsg }}</span>
+          </div>
+
+          <!-- Kartu Interaktif Koneksi Telegram Pribadi -->
+          <div class="telegram-connect-box" data-testid="telegram-connect-card">
+            <div class="telegram-connect-top">
+              <div>
+                <div class="telegram-connect-title-row">
+                  <span class="device-channel-name">Notifikasi Telegram</span>
+                  <span class="pill" :class="telegramPillClass" data-testid="telegram-status-pill">
+                    {{ telegramHeaderLabel }}
+                  </span>
+                </div>
+                <p v-if="!telegramStatus.botConfigured" class="telegram-connect-desc" data-testid="telegram-not-configured-note">
+                  Bot Telegram kantor belum diaktifkan oleh Admin Sistem. Pemberitahuan tetap tersedia di Pusat Notifikasi Web dan Email resmi perusahaan.
+                </p>
+                <p v-else-if="telegramStatus.status === 'CONNECTED'" class="telegram-connect-desc" data-testid="telegram-connected-info">
+                  Tersambung ke akun
+                  <strong v-if="telegramStatus.telegramUsername">@{{ telegramStatus.telegramUsername }}</strong>
+                  <strong v-else>Telegram Anda</strong>
+                  <span v-if="telegramStatus.chatIdMasked" class="mono-id"> ({{ telegramStatus.chatIdMasked }})</span>
+                  <template v-if="telegramStatus.connectedAt">
+                    · sejak {{ formatDateTimeWib(telegramStatus.connectedAt) }}
+                  </template>.
+                </p>
+                <p v-else-if="telegramStatus.status === 'BLOCKED'" class="telegram-connect-desc telegram-blocked-text" data-testid="telegram-blocked-info">
+                  Bot Telegram kantor
+                  <strong v-if="telegramStatus.botUsername">@{{ telegramStatus.botUsername }}</strong>
+                  terdeteksi diblokir pada aplikasi Telegram Anda. Buka blokir bot tersebut di Telegram, lalu klik <strong>Hubungkan Ulang Telegram</strong>.
+                </p>
+                <p v-else class="telegram-connect-desc" data-testid="telegram-unlinked-info">
+                  Hubungkan akun Telegram Anda agar pengingat pagi, pengingat sore, dan pemberitahuan kendala mendesak langsung masuk ke ponsel Anda.
+                </p>
               </div>
-              <div class="device-channel-desc" data-testid="card-push-desc">
-                {{ pushStatusDesc }}
+
+              <div v-if="telegramStatus.botConfigured" class="telegram-actions">
+                <template v-if="telegramStatus.status === 'CONNECTED'">
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    data-testid="btn-telegram-self-test"
+                    :disabled="telegramActionBusy"
+                    @click="handleTestMyTelegram"
+                  >
+                    <Send :size="15" />
+                    <span>{{ telegramActionBusy ? 'Mengirim...' : 'Uji Pesan Telegram' }}</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    data-testid="btn-telegram-unlink-trigger"
+                    :disabled="telegramActionBusy"
+                    @click="confirmUnlinkOpen = true"
+                  >
+                    <Unlink :size="15" />
+                    <span>Putuskan Tautan</span>
+                  </button>
+                </template>
+                <template v-else>
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    data-testid="btn-telegram-connect"
+                    :disabled="telegramActionBusy"
+                    @click="handleStartTelegramLink"
+                  >
+                    <Send :size="15" />
+                    <span>
+                      {{
+                        telegramActionBusy
+                          ? 'Menyiapkan...'
+                          : telegramStatus.status === 'BLOCKED'
+                            ? 'Hubungkan Ulang Telegram'
+                            : 'Hubungkan Telegram'
+                      }}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    data-testid="btn-telegram-refresh-status"
+                    :disabled="telegramLoading"
+                    @click="fetchTelegramStatus(false)"
+                  >
+                    <RefreshCw :size="15" />
+                    <span>{{ telegramLoading ? 'Memeriksa...' : 'Muat Ulang Status' }}</span>
+                  </button>
+                </template>
               </div>
             </div>
 
-            <!-- Card 2: Aturan Tetap Pengingat -->
+            <!-- Konfirmasi Putuskan Tautan (In-App, tanpa window.confirm) -->
+            <div
+              v-if="confirmUnlinkOpen"
+              class="telegram-confirm-unlink"
+              data-testid="telegram-confirm-unlink-box"
+              role="alert"
+            >
+              <span>Putuskan tautan Telegram? Anda tidak lagi menerima pengingat harian maupun kabar kendala melalui Telegram sampai menghubungkannya kembali.</span>
+              <div class="telegram-confirm-actions">
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  :disabled="telegramActionBusy"
+                  @click="confirmUnlinkOpen = false"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-danger-sm btn-sm"
+                  data-testid="btn-telegram-unlink-confirm"
+                  :disabled="telegramActionBusy"
+                  @click="handleConfirmUnlinkTelegram"
+                >
+                  {{ telegramActionBusy ? 'Memutuskan...' : 'Ya, Putuskan Tautan' }}
+                </button>
+              </div>
+            </div>
+
+            <!-- Instruksi Deep Link 15 Menit -->
+            <div v-if="telegramLinkSession" class="telegram-deeplink-box" data-testid="telegram-deeplink-box">
+              <div class="telegram-deeplink-steps">
+                <strong>Langkah Menyambungkan Telegram (berlaku {{ telegramLinkSession.expiresInMinutes }} menit):</strong>
+                <ol>
+                  <li>Klik tombol <strong>Buka Bot @{{ telegramLinkSession.botUsername }} di Telegram</strong> di bawah ini.</li>
+                  <li>Di aplikasi Telegram, tekan tombol <strong>Start / Mulai</strong> di bagian bawah layar.</li>
+                  <li>Kembali ke halaman ini lalu klik <strong>Muat Ulang Status</strong> untuk memastikan status berubah menjadi <strong>Terhubung</strong>.</li>
+                </ol>
+              </div>
+              <div class="telegram-deeplink-actions">
+                <a
+                  :href="telegramLinkSession.deepLinkUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="btn btn-primary btn-sm"
+                  data-testid="link-telegram-deeplink"
+                >
+                  <ExternalLink :size="15" />
+                  <span>Buka Bot @{{ telegramLinkSession.botUsername }} di Telegram</span>
+                </a>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  data-testid="btn-copy-telegram-link"
+                  @click="copyTelegramDeepLink"
+                >
+                  <Copy :size="15" />
+                  <span>Salin Tautan</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  data-testid="btn-telegram-refresh-after-link"
+                  :disabled="telegramLoading"
+                  @click="fetchTelegramStatus(false)"
+                >
+                  <RefreshCw :size="15" />
+                  <span>{{ telegramLoading ? 'Memeriksa...' : 'Muat Ulang Status' }}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="device-channel-summary two-col">
+            <!-- Card 1: Aturan Tetap Pengingat -->
             <div class="device-channel-card">
               <div class="device-channel-card-top">
                 <span class="device-channel-name">Aturan Tetap Pengingat</span>
@@ -688,7 +979,7 @@ async function handleLogout() {
               </div>
             </div>
 
-            <!-- Card 3: Pusat Notifikasi & Email Resmi -->
+            <!-- Card 2: Pusat Notifikasi & Email Resmi -->
             <div class="device-channel-card">
               <div class="device-channel-card-top">
                 <span class="device-channel-name">Pusat Notifikasi &amp; Email Resmi</span>
@@ -702,14 +993,14 @@ async function handleLogout() {
 
           <div class="info-note-box" style="margin-top:0;margin-bottom:18px">
             <Bell :size="18" class="note-icon" />
-            <div class="tabular-nums">
-              Untuk menguji pengiriman notifikasi di perangkat ini, mendaftarkan ulang langganan perangkat, atau berhenti berlangganan pada perangkat ini, silakan buka pengaturan perangkat di halaman Pusat Notifikasi.
+            <div>
+              Seluruh riwayat pemberitahuan kerja Anda dapat dilihat kapan saja melalui halaman Pusat Notifikasi.
             </div>
           </div>
 
           <div style="display:flex;justify-content:flex-start">
             <router-link to="/notifications" class="btn btn-secondary" data-testid="btn-goto-notifications">
-              <span>Kelola Saluran &amp; Uji Perangkat di Pusat Notifikasi →</span>
+              <span>Buka Pusat Notifikasi →</span>
             </router-link>
           </div>
         </div>
@@ -1277,12 +1568,116 @@ input:focus {
   margin-top: 2px;
 }
 
-/* Panel 3: Device Channel Summary Cards */
+/* Panel 3: Telegram Connect Box & Channel Summary Cards */
+.telegram-connect-box {
+  padding: 16px 18px;
+  border: 1px solid var(--color-border-subtle, #DCE7E2);
+  border-radius: 10px;
+  background: var(--color-surface-subtle, #EFF5F2);
+  margin-bottom: 16px;
+}
+
+.telegram-connect-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.telegram-connect-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.telegram-connect-desc {
+  font-size: 13px;
+  color: var(--color-text-secondary, #5C6E68);
+  line-height: 1.5;
+  max-width: 680px;
+  margin: 0;
+}
+
+.telegram-blocked-text {
+  color: var(--color-status-red-fg, #991B1B);
+}
+
+.telegram-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-danger-sm {
+  background: #991B1B;
+  color: #FFFFFF;
+}
+
+.btn-danger-sm:hover:not(:disabled) {
+  background: #7F1D1D;
+}
+
+.telegram-confirm-unlink {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--color-status-amber-bg, #FEF3C7);
+  border: 1px solid var(--color-status-amber-border, #FCD34D);
+  color: var(--color-status-amber-fg, #92400E);
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.telegram-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.telegram-deeplink-box {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: #FFFFFF;
+  border: 1px solid var(--color-border-strong, #A9C7BC);
+}
+
+.telegram-deeplink-steps {
+  font-size: 12.5px;
+  color: var(--color-text-primary, #0E211B);
+  line-height: 1.55;
+  margin-bottom: 12px;
+}
+
+.telegram-deeplink-steps ol {
+  margin: 6px 0 0 18px;
+  padding: 0;
+}
+
+.telegram-deeplink-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .device-channel-summary {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
   margin-bottom: 16px;
+}
+
+.device-channel-summary.two-col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .device-channel-card {
