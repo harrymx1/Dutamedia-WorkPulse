@@ -11,6 +11,7 @@ import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 import {
   CANONICAL_TRIGGER_MATRIX,
+  DEFAULT_EMAIL_FROM_NAME,
   EMAIL_PROVIDER_PRESETS,
   TriggerMatrixMap,
   buildDefaultTriggerMatrixMap,
@@ -107,7 +108,7 @@ export class NotificationChannelConfigService {
         emailPresetCode: 'CUSTOM_SMTP',
         smtpPort: 587,
         smtpSecure: false,
-        emailFromName: `WorkPulse ${resolveCompanyDisplayName()}`,
+        emailFromName: DEFAULT_EMAIL_FROM_NAME,
         emailTimeoutMs: 8000,
         telegramEnabled: false,
         telegramTimeoutMs: 8000,

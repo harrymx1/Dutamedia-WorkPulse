@@ -234,7 +234,7 @@ Ringkasan operasional berikut mengacu pada dokumen teknis lengkap `Dokumen-Renca
 
 1. **Pemantauan Kesehatan 24 Jam:** periksa endpoint `GET /api/v1/health` secara berkala untuk memastikan status `database: ok`, `storage: ok`, dan penjadwal Cron aktif berjalan normal.
 2. **Keamanan Variabel Lingkungan Produksi:**
-   - Pastikan `COMPANY_DISPLAY_NAME="CV CIPTA DUTA TEKNOLOGI"`, `ALLOW_VERCEL_WILDCARD="false"`, `STORAGE_DRIVER="SUPABASE"` *(atau `S3`/`LOCAL_DISK` saat pindah ke server internal kantor)*, serta `AI_CONFIG_ENCRYPTION_KEY` (64 karakter hex) tersimpan aman di server backend.
+   - Pastikan `COMPANY_DISPLAY_NAME="CV Cipta Duta Teknologi (Dutamedia)"`, `ALLOW_VERCEL_PREVIEW_CORS` tidak bernilai `"true"` *(bawaan produksi terkunci `false`)*, `STORAGE_DRIVER="SUPABASE"` *(atau `S3`/`LOCAL_DISK` saat pindah ke server internal kantor)*, serta `AI_CONFIG_ENCRYPTION_KEY` (64 karakter hex) tersimpan aman di server backend.
    - Setelah *Go-Live* resmi, aktifkan **`PRODUCTION_LOCKED="true"`** di variabel lingkungan server backend agar skrip reset produksi tidak pernah bisa dijalankan secara tidak sengaja.
 3. **Jadwal *Backup* & Uji Pemulihan:**
    - Lakukan *backup* harian database PostgreSQL (terenkripsi) + simpan salinan luar server, serta *backup* berkala bucket penyimpanan berkas `workpulse-evidence`.

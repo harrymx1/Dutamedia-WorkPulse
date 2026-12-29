@@ -9,8 +9,8 @@
 - [ ] **Verifikasi 30 Akun Final** di `backend/prisma/data/company-production-data.ts` (sudah 100% lengkap: 3 akun inti `ACTIVE_CORE` + 27 akun `INVITED`, termasuk `dhika@dutamedia.com`, `lisa@dutamedia.com` PIC `FINANCE`, `ikhsan@dutamedia.com` di `Delivery`, `hari.wibowo@dutamedia.com` sejajar di `Sales`, dan `sugito@dutamedia.com` dengan `personalEmail: gita@dutamedia.com`).
 - [ ] **Konfirmasi 11 Penanggung Jawab Kategori Blocker** bersama Kepala Divisi terkait (dan siapkan daftar proyek aktif `Dio` & `Aisyaharani` bila ingin dimasukkan langsung di Hari ke-1).
 - [ ] **Verifikasi Variabel Lingkungan Backend di Render:**
-  - `COMPANY_DISPLAY_NAME="CV CIPTA DUTA TEKNOLOGI"`
-  - `ALLOW_VERCEL_WILDCARD="false"`
+  - `COMPANY_DISPLAY_NAME="CV Cipta Duta Teknologi (Dutamedia)"`
+  - `ALLOW_VERCEL_PREVIEW_CORS` *(tidak perlu ditambahkan — pastikan tidak bernilai `"true"` karena bawaan produksi sudah terkunci `false`)*
   - `STORAGE_DRIVER="SUPABASE"` *(atau `S3`/`LOCAL_DISK` bila pindah ke server kantor)*
   - `APP_PUBLIC_URL="https://dutamedia-workpulse.vercel.app"`
   - `BACKEND_PUBLIC_URL="https://dutamedia-workpulse-backend.onrender.com"`

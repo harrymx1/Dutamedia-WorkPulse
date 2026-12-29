@@ -38,7 +38,7 @@ Arsitektur produksi WorkPulse dirancang agar berjalan stabil 24 jam sehari, muda
 
 | Lapisan | Komponen Aktif | Mekanisme Keamanan & Keandalan |
 |---|---|---|
-| **Antarmuka Web (SPA)** | Vue 3 + TypeScript + Vite (Vercel / Nginx kantor) | Cookie sesi `HttpOnly`, penjaga rute per peran, CORS terkunci (`ALLOW_VERCEL_WILDCARD=false`). |
+| **Antarmuka Web (SPA)** | Vue 3 + TypeScript + Vite (Vercel / Nginx kantor) | Cookie sesi `HttpOnly`, penjaga rute per peran, CORS terkunci (`ALLOW_VERCEL_PREVIEW_CORS=false`). |
 | **Layanan Backend & Cron** | NestJS + Prisma ORM v7 (Render / server Node.js kantor) | Sandi `Argon2id`, `Helmet`, *rate-limit*, penjadwal Cron 5-menitan & `00:15 WIB` terkunci atomik di `system_job_locks` dengan pemulihan otomatis (*catch-up*). |
 | **Basis Data Relasional** | PostgreSQL 16 (39 model tabel + 6 trigger `trg_no_backdating`) | Buku besar poin *append-only* + kunci anti-ganda `idempotency_key`; *backup* harian terenkripsi. |
 | **Penyimpanan Berkas** | *Object Storage* Privat (`SUPABASE` / `S3` / `LOCAL_DISK`) | Validasi *magic bytes* & batas `≤ 5 MB`; berkas hanya dapat diunduh melalui `/api/v1/daily/evidences/:id/file` yang memeriksa hak akses pengguna. |

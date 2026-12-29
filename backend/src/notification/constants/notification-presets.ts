@@ -1,6 +1,7 @@
 import { EmailTransportType } from '@prisma/client';
 
-export const DEFAULT_COMPANY_DISPLAY_NAME = 'CV CIPTA DUTA TEKNOLOGI';
+export const DEFAULT_COMPANY_DISPLAY_NAME = 'CV Cipta Duta Teknologi (Dutamedia)';
+export const DEFAULT_EMAIL_FROM_NAME = 'WorkPulse Dutamedia';
 
 export function resolveCompanyDisplayName(env: NodeJS.ProcessEnv = process.env): string {
   const configured = String(env.COMPANY_DISPLAY_NAME || '').trim();

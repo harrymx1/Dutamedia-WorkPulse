@@ -13,6 +13,7 @@ import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 import {
   CANONICAL_TRIGGER_MATRIX,
+  DEFAULT_EMAIL_FROM_NAME,
   OutboundTriggerCode,
   maskEmailAddress,
   maskTelegramChatId,
@@ -358,7 +359,7 @@ export class OutboundNotificationService {
           subject: rendered.subject,
           html: rendered.emailHtml,
           text: rendered.emailText,
-          fromName: cfg.emailFromName || `WorkPulse ${resolveCompanyDisplayName()}`,
+          fromName: cfg.emailFromName || DEFAULT_EMAIL_FROM_NAME,
           fromAddress: cfg.emailFromAddress!,
           replyTo: cfg.emailReplyTo,
         });
@@ -477,7 +478,7 @@ export class OutboundNotificationService {
           subject: rendered.subject,
           html: rendered.emailHtml,
           text: rendered.emailText,
-          fromName: cfg.emailFromName || `WorkPulse ${resolveCompanyDisplayName()}`,
+          fromName: cfg.emailFromName || DEFAULT_EMAIL_FROM_NAME,
           fromAddress: cfg.emailFromAddress!,
           replyTo: cfg.emailReplyTo,
         });
@@ -511,7 +512,7 @@ export class OutboundNotificationService {
             subject: rendered.subject,
             html: rendered.emailHtml,
             text: rendered.emailText,
-            fromName: cfg.emailFromName || `WorkPulse ${resolveCompanyDisplayName()}`,
+            fromName: cfg.emailFromName || DEFAULT_EMAIL_FROM_NAME,
             fromAddress: cfg.emailFromAddress!,
             replyTo: cfg.emailReplyTo,
           });
@@ -674,7 +675,7 @@ export class OutboundNotificationService {
             subject: rendered.subject,
             html: rendered.emailHtml,
             text: rendered.emailText,
-            fromName: cfg.emailFromName || `WorkPulse ${resolveCompanyDisplayName()}`,
+            fromName: cfg.emailFromName || DEFAULT_EMAIL_FROM_NAME,
             fromAddress: cfg.emailFromAddress!,
             replyTo: cfg.emailReplyTo,
           });

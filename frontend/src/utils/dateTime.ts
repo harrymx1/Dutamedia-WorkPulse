@@ -1,7 +1,7 @@
 /**
  * Pusat Pengatur Format Tanggal & Jam WorkPulse (Paket #4).
  *
- * Seluruh tampilan layar dikunci 100% ke zona waktu resmi kantor PT Dutamedia:
+ * Seluruh tampilan layar dikunci 100% ke zona waktu resmi kantor CV CIPTA DUTA TEKNOLOGI (Dutamedia):
  * Asia/Jakarta (WIB / UTC+7), format 24 jam penuh, pemisah titik dua (:),
  * tanpa detik, dan selalu menyertakan akhiran "WIB" pada tampilan yang memuat jam.
  */

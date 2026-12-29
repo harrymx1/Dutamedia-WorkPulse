@@ -809,7 +809,7 @@ export async function executeProductionSeed(
     if (options.emailAdapterOverride) {
       resolvedEmailSender = {
         adapter: options.emailAdapterOverride,
-        fromName: 'WorkPulse Notification',
+        fromName: 'WorkPulse Dutamedia',
         fromAddress: 'no-reply@dutamedia.com',
         replyTo: 'gita@dutamedia.com',
       };

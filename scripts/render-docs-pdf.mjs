@@ -472,7 +472,7 @@ function generateTechnicalDiagrams() {
               <li>Vue 3 + TypeScript + Vite</li>
               <li>Pinia State + Vue Router RBAC</li>
               <li>Klien API dengan cookie sesi <code>HttpOnly</code></li>
-              <li>CORS ketat (<code>ALLOW_VERCEL_WILDCARD=false</code>)</li>
+              <li>CORS ketat (<code>ALLOW_VERCEL_PREVIEW_CORS=false</code>)</li>
             </ul>
           </div>
           <div class="box slate">
