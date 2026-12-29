@@ -576,6 +576,10 @@ describe('ExecutiveReportsView.vue (Prototipe 23 / EP13 - Laporan Eksekutif & An
     await divSelect.setValue('Delivery');
     await flushPromises();
     expect(fetchMock.mock.calls.some(([u]: [string]) => u.includes('function=Delivery'))).toBe(true);
+    expect((divSelect.element as HTMLSelectElement).value).toBe('Delivery');
+    expect(wrapper.find('[data-testid="reports-scope-badge"]').text()).toBe(
+      'Filter Divisi: Delivery',
+    );
   });
 });
 

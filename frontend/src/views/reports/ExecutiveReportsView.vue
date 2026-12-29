@@ -527,7 +527,7 @@ async function loadExecutiveReport() {
         excludedSlotsCount: data.summary.excludedSlotsCount ?? 0,
       },
     };
-    if (data.scope === 'DIVISION') {
+    if (data.scope === 'DIVISION' && (data.lockedFunction || (data.availableFunctions || []).length <= 1)) {
       selectedDivision.value = 'ALL';
     }
     hasLoaded.value = true;
@@ -549,7 +549,7 @@ async function loadCrossTeamSupportReport() {
       contributorSummary: data.contributorSummary || [],
       logs: data.logs || [],
     };
-    if (data.scope === 'DIVISION') {
+    if (data.scope === 'DIVISION' && (data.lockedFunction || (data.availableFunctions || []).length <= 1)) {
       selectedDivision.value = 'ALL';
     }
     hasLoaded.value = true;
@@ -571,7 +571,7 @@ async function loadCategoryAnalysisReport() {
       categoryBreakdown: data.categoryBreakdown || [],
       escalationCases: data.escalationCases || [],
     };
-    if (data.scope === 'DIVISION') {
+    if (data.scope === 'DIVISION' && (data.lockedFunction || (data.availableFunctions || []).length <= 1)) {
       selectedDivision.value = 'ALL';
     }
     hasLoaded.value = true;
@@ -591,7 +591,7 @@ async function loadWorkloadReport() {
       availableFunctions: data.availableFunctions || [],
       divisionWorkloads: data.divisionWorkloads || [],
     };
-    if (data.scope === 'DIVISION') {
+    if (data.scope === 'DIVISION' && (data.lockedFunction || (data.availableFunctions || []).length <= 1)) {
       selectedDivision.value = 'ALL';
     }
     hasLoaded.value = true;
