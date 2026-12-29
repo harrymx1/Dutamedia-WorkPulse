@@ -311,6 +311,79 @@ describe('CoachingService (WP-EP07 / Manager Coaching & 1-on-1 Notes - Prototipe
       expect(overview).toHaveLength(2);
       expect(overview.map((item) => item.user.fullName)).toEqual(['Adi QA', 'Citra Lead']);
     });
+
+    it('includes delegated Delivery division members for HEAD with active TemporaryReviewerAssignment', async () => {
+      mockPrisma.organizationalAssignment.findFirst = vi.fn().mockResolvedValue({
+        userId: 'head-adi',
+        role: CanonicalRole.HEAD,
+        function: 'Engineering',
+      });
+      (mockPrisma as any).temporaryReviewerAssignment = {
+        findMany: vi.fn().mockResolvedValue([{ targetFunction: 'Delivery' }]),
+        findFirst: vi.fn().mockResolvedValue({ id: 'tr-del-1' }),
+      };
+      mockPrisma.organizationalAssignment.findMany
+        .mockResolvedValueOnce([
+          {
+            userId: 'pm-1',
+            jobTitle: 'Project Manager',
+            function: 'Delivery',
+            effectiveDate: new Date('2026-01-01'),
+            user: { id: 'pm-1', fullName: 'Hadi PM', email: 'pm@dutamedia.com', status: UserStatus.ACTIVE },
+          },
+        ])
+        .mockResolvedValue([]);
+      mockPrisma.managerNote.findMany.mockResolvedValue([]);
+      mockPrisma.complianceEvent.findMany.mockResolvedValue([]);
+      mockPrisma.managerNote.count.mockResolvedValue(0);
+
+      const overview = await service.getTeamOverview('head-adi');
+      expect(overview).toHaveLength(1);
+      expect(overview[0].user.id).toBe('pm-1');
+      expect(mockPrisma.organizationalAssignment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            function: { in: ['Engineering', 'Delivery'] },
+          }),
+        }),
+      );
+    });
+
+    it('denies HEAD coaching access to same-division peer reporting directly to CEO (Hari Wibowo sejajar Fatchur Rozi)', async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({ id: 'usr-hari', fullName: 'Hari Wibowo' });
+      mockPrisma.organizationalAssignment.findFirst = vi
+        .fn()
+        .mockResolvedValueOnce({
+          userId: 'usr-rozi',
+          role: CanonicalRole.HEAD,
+          function: 'Sales',
+          directManagerId: 'usr-ceo',
+        })
+        .mockResolvedValueOnce({
+          userId: 'usr-hari',
+          role: CanonicalRole.EMPLOYEE,
+          function: 'Sales',
+          directManagerId: 'usr-ceo',
+        })
+        .mockResolvedValueOnce({
+          userId: 'usr-ceo',
+          role: CanonicalRole.CEO_MANAGEMENT,
+        })
+        .mockResolvedValueOnce({
+          userId: 'usr-ceo',
+          role: CanonicalRole.CEO_MANAGEMENT,
+          directManagerId: null,
+        });
+
+      await expect(
+        service.createManagerNote('usr-rozi', {
+          subjectUserId: 'usr-hari',
+          noteType: 'COACHING' as any,
+          visibility: 'SHARED_WITH_EMPLOYEE' as any,
+          content: 'Catatan tidak sah untuk rekan sejajar',
+        }),
+      ).rejects.toThrow(/tidak memiliki wewenang struktural/);
+    });
   });
 });
 

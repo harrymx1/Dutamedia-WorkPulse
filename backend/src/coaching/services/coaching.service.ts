@@ -111,9 +111,9 @@ export class CoachingService {
   }
 
   /**
-   * Memastikan hanya atasan langsung/berjenjang struktural, Kepala Divisi terkait, HRGA, CEO, atau System Admin
+   * Memastikan hanya atasan langsung/berjenjang struktural, Kepala Divisi terkait
+   * (termasuk divisi binaan Reviewer Sementara aktif), HRGA, CEO, atau System Admin
    * yang dapat membuat catatan coaching atau membaca catatan rahasia (CONFIDENTIAL_MANAGER_ONLY).
-   * Reviewer Sementara TIDAK memiliki hak akses ke Catatan Coaching.
    */
   private async verifyManagerialCoachingAccess(
     actorUserId: string,
@@ -152,12 +152,62 @@ export class CoachingService {
       orderBy: { effectiveDate: 'desc' },
     });
 
+    const isSubjectPeerToHead = async (): Promise<boolean> => {
+      if (!subjectAssignment) return false;
+      if (
+        subjectAssignment.role === CanonicalRole.HEAD ||
+        subjectAssignment.role === CanonicalRole.CEO_MANAGEMENT ||
+        subjectAssignment.role === CanonicalRole.SYSTEM_ADMIN
+      ) {
+        return true;
+      }
+      if (
+        subjectAssignment.directManagerId &&
+        subjectAssignment.directManagerId !== actorUserId
+      ) {
+        const directMgr = await this.prisma.organizationalAssignment.findFirst({
+          where: {
+            userId: subjectAssignment.directManagerId,
+            effectiveDate: { lte: today },
+            OR: [{ endDate: null }, { endDate: { gte: today } }],
+          },
+          orderBy: { effectiveDate: 'desc' },
+          select: { role: true },
+        });
+        if (directMgr?.role === CanonicalRole.CEO_MANAGEMENT) {
+          return true;
+        }
+      }
+      return false;
+    };
+
     if (
       actorRole === CanonicalRole.HEAD &&
       actorAssignment?.function &&
-      actorAssignment.function === subjectAssignment?.function
+      actorAssignment.function === subjectAssignment?.function &&
+      !(await isSubjectPeerToHead())
     ) {
       return;
+    }
+
+    // Periksa delegasi Reviewer Sementara aktif untuk Kepala Divisi / Peninjau
+    if (
+      actorRole === CanonicalRole.HEAD &&
+      subjectAssignment?.function &&
+      this.prisma.temporaryReviewerAssignment?.findFirst
+    ) {
+      const activeDelegation = await this.prisma.temporaryReviewerAssignment.findFirst({
+        where: {
+          delegateUserId: actorUserId,
+          targetFunction: subjectAssignment.function,
+          effectiveDate: { lte: today },
+          expiryDate: { gte: today },
+        },
+        select: { id: true },
+      });
+      if (activeDelegation && !(await isSubjectPeerToHead())) {
+        return;
+      }
     }
 
     // Periksa rantai atasan langsung/berjenjang (directManagerId)
@@ -264,11 +314,33 @@ export class CoachingService {
       });
       rawAssignments.push(...companyAssignments);
     } else if (actorRole === CanonicalRole.HEAD && actorAssignment?.function) {
+      const delegatedFunctions: string[] = [];
+      if (this.prisma.temporaryReviewerAssignment?.findMany) {
+        const tempReviews =
+          (await this.prisma.temporaryReviewerAssignment.findMany({
+            where: {
+              delegateUserId: managerUserId,
+              effectiveDate: { lte: today },
+              expiryDate: { gte: today },
+            },
+            select: { targetFunction: true },
+          })) || [];
+        for (const tr of tempReviews) {
+          if (tr?.targetFunction) delegatedFunctions.push(tr.targetFunction);
+        }
+      }
+      const managedFunctions = Array.from(
+        new Set([actorAssignment.function, ...delegatedFunctions]),
+      );
+
       const [divisionAssignments, hierarchyAssignments] = await Promise.all([
         this.prisma.organizationalAssignment.findMany({
           where: {
             userId: { not: managerUserId },
-            function: actorAssignment.function,
+            function:
+              managedFunctions.length === 1
+                ? (managedFunctions[0] as any)
+                : { in: managedFunctions as any },
             ...activeWindow,
             user: { status: UserStatus.ACTIVE },
           },
@@ -279,7 +351,45 @@ export class CoachingService {
         }),
         this.collectSubordinatesBFS(managerUserId, activeWindow),
       ]);
-      rawAssignments.push(...divisionAssignments, ...hierarchyAssignments);
+
+      // Saring rekan setingkat HEAD/CEO atau personel yang melapor langsung ke Direktur (sejajar HEAD)
+      const mgrIdsToCheck = Array.from(
+        new Set(
+          (divisionAssignments || [])
+            .map((a: any) => a?.directManagerId)
+            .filter((mid: any): mid is string => Boolean(mid) && mid !== managerUserId),
+        ),
+      );
+      const ceoIds = new Set<string>();
+      if (mgrIdsToCheck.length > 0) {
+        const ceoRows =
+          (await this.prisma.organizationalAssignment.findMany({
+            where: {
+              userId: { in: mgrIdsToCheck },
+              role: CanonicalRole.CEO_MANAGEMENT,
+              ...activeWindow,
+            },
+            select: { userId: true },
+          })) || [];
+        for (const r of ceoRows) {
+          if (r?.userId) ceoIds.add(r.userId);
+        }
+      }
+
+      const filteredDivisionAssignments = (divisionAssignments || []).filter((a: any) => {
+        if (
+          a.role === CanonicalRole.HEAD ||
+          a.role === CanonicalRole.CEO_MANAGEMENT ||
+          a.role === CanonicalRole.SYSTEM_ADMIN
+        ) {
+          return false;
+        }
+        if (a.directManagerId && ceoIds.has(a.directManagerId)) {
+          return false;
+        }
+        return true;
+      });
+      rawAssignments.push(...filteredDivisionAssignments, ...hierarchyAssignments);
     } else {
       const hierarchyAssignments = await this.collectSubordinatesBFS(
         managerUserId,

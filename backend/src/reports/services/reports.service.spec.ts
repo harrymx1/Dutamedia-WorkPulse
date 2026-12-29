@@ -597,5 +597,69 @@ describe('ReportsService (WP-EP13 - Laporan Eksekutif & Analitik Organisasi)', (
     expect(csv.data).toContain('"Tinggi / Padat"');
     expect(csv.data).toContain('"Rendah / Longgar"');
   });
+
+  it('allows HEAD with active TemporaryReviewerAssignment to view delegated Delivery report while rejecting Sales', async () => {
+    const orgPrisma: any = {
+      organizationalAssignment: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            userId: 'u-head-adi',
+            jobTitle: 'Technical Lead',
+            function: 'Engineering',
+            employmentStatus: 'PERMANENT',
+            role: CanonicalRole.HEAD,
+            directManagerId: null,
+            user: { fullName: 'Adi Setiawan' },
+          },
+          {
+            userId: 'u-del-1',
+            jobTitle: 'Project Manager',
+            function: 'Delivery',
+            employmentStatus: 'PERMANENT',
+            role: CanonicalRole.PROJECT_MANAGER,
+            directManagerId: 'u-head-adi',
+            user: { fullName: 'Staf Delivery' },
+          },
+          {
+            userId: 'u-sales-1',
+            jobTitle: 'Sales',
+            function: 'Sales',
+            employmentStatus: 'PERMANENT',
+            role: CanonicalRole.EMPLOYEE,
+            directManagerId: null,
+            user: { fullName: 'Staf Sales' },
+          },
+        ]),
+      },
+      temporaryReviewerAssignment: {
+        findMany: vi.fn().mockResolvedValue([{ targetFunction: 'Delivery' }]),
+      },
+      companyHoliday: { findMany: vi.fn().mockResolvedValue([]) },
+      dailyAccountabilityRecord: { findMany: vi.fn().mockResolvedValue([]) },
+      leaveRequest: { findMany: vi.fn().mockResolvedValue([]) },
+      boundedExemption: { findMany: vi.fn().mockResolvedValue([]) },
+      blockerTicket: { findMany: vi.fn().mockResolvedValue([]) },
+    };
+
+    const s = new ReportsService(orgPrisma);
+    const delReport = await s.getExecutiveReport('today', 'ALL', {
+      userId: 'u-head-adi',
+      userRole: CanonicalRole.HEAD,
+      userFunction: 'Engineering',
+      filterFunction: 'Delivery',
+    });
+    expect(delReport.lockedFunction).toBeNull();
+    expect(delReport.availableFunctions.map((f) => f.value)).toEqual(['Delivery', 'Engineering']);
+    expect(delReport.summary.totalEmployees).toBe(1);
+
+    await expect(
+      s.getExecutiveReport('today', 'ALL', {
+        userId: 'u-head-adi',
+        userRole: CanonicalRole.HEAD,
+        userFunction: 'Engineering',
+        filterFunction: 'Sales',
+      }),
+    ).rejects.toMatchObject({ code: ErrorCode.AUTH_FORBIDDEN_SCOPE });
+  });
 });
 

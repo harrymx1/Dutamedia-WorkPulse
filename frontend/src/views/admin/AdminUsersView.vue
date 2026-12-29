@@ -108,14 +108,12 @@ const CREATE_ROLE_OPTIONS = CANONICAL_ROLE_OPTIONS.filter(
 
 const CANONICAL_FUNCTION_OPTIONS = [
   { value: 'Engineering', label: 'Engineering' },
-  { value: 'Quality', label: 'Quality' },
   { value: 'OperationsInfrastructure', label: 'Operations & Infrastructure' },
-  { value: 'RnD', label: 'R&D' },
+  { value: 'RnD', label: 'R&D & Technical Advisory' },
   { value: 'Delivery', label: 'Delivery' },
-  { value: 'BusinessDevelopment', label: 'Business Development' },
-  { value: 'SalesEnablementPresales', label: 'Sales Enablement & Presales' },
+  { value: 'Sales', label: 'Sales' },
   { value: 'Finance', label: 'Finance' },
-  { value: 'HRGA', label: 'HRGA' },
+  { value: 'HRGA', label: 'HR & GA' },
   { value: 'Management', label: 'Management' },
 ] as const;
 
@@ -1208,6 +1206,7 @@ async function copyToClipboard(text: string, successText?: string) {
                         <strong class="user-name">{{ u.fullName }}</strong>
                         <span v-if="isInternStatus(u.employmentStatus)" class="badge-intern">Intern</span>
                         <span v-else-if="u.employmentStatus === 'CONTRACT'" class="badge-contract">Kontrak</span>
+                        <span v-else-if="u.employmentStatus === 'PROBATION'" class="badge-probation">Masa Percobaan</span>
                         <span v-if="u.isInternExpired" class="badge-intern-expired">Masa Magang Berakhir</span>
                       </div>
                       <span class="user-email-text mono-num">{{ u.email }}</span>
@@ -1683,9 +1682,15 @@ async function copyToClipboard(text: string, successText?: string) {
             </div>
           </div>
 
-          <div v-if="form.employmentStatus === 'INTERN' || form.employmentStatus === 'CONTRACT'" class="form-group">
+          <div v-if="form.employmentStatus === 'INTERN' || form.employmentStatus === 'CONTRACT' || form.employmentStatus === 'PROBATION'" class="form-group">
             <label for="new-end-date">
-              {{ form.employmentStatus === 'INTERN' ? 'Tanggal Selesai Magang *' : 'Tanggal Berakhir Kontrak (Opsional)' }}
+              {{
+                form.employmentStatus === 'INTERN'
+                  ? 'Tanggal Selesai Magang *'
+                  : form.employmentStatus === 'PROBATION'
+                    ? 'Tanggal Selesai Masa Percobaan (Opsional)'
+                    : 'Tanggal Berakhir Kontrak (Opsional)'
+              }}
             </label>
             <input
               id="new-end-date"

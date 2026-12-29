@@ -38,6 +38,7 @@ enum CanonicalRole {
 enum EmploymentStatus {
   PERMANENT
   CONTRACT
+  PROBATION
   INTERN
 
   @@map("employment_status_enum")
@@ -45,12 +46,10 @@ enum EmploymentStatus {
 
 enum CanonicalFunction {
   Engineering
-  Quality
   OperationsInfrastructure @map("Operations & Infrastructure")
   RnD                      @map("R&D")
   Delivery
-  BusinessDevelopment      @map("Business Development")
-  SalesEnablementPresales  @map("Sales Enablement & Presales")
+  Sales
   Finance
   HRGA
   Management

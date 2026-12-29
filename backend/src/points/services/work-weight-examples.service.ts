@@ -65,26 +65,50 @@ export class WorkWeightExamplesService {
   private async getActorOrgContext(actorUserId: string): Promise<{
     role: string;
     function: CanonicalFunction | null;
+    managedFunctions: CanonicalFunction[];
     isAdminLevel: boolean;
   }> {
     const today = toJakartaDateOnly(this.clockService.now());
-    const assignment = await this.prisma.organizationalAssignment.findFirst({
-      where: {
-        userId: actorUserId,
-        effectiveDate: { lte: today },
-        OR: [{ endDate: null }, { endDate: { gte: today } }],
-      },
-      orderBy: { effectiveDate: 'desc' },
-      select: {
-        role: true,
-        function: true,
-      },
-    });
+    const [assignment, tempReviews] = await Promise.all([
+      this.prisma.organizationalAssignment.findFirst({
+        where: {
+          userId: actorUserId,
+          effectiveDate: { lte: today },
+          OR: [{ endDate: null }, { endDate: { gte: today } }],
+        },
+        orderBy: { effectiveDate: 'desc' },
+        select: {
+          role: true,
+          function: true,
+        },
+      }),
+      this.prisma.temporaryReviewerAssignment?.findMany
+        ? this.prisma.temporaryReviewerAssignment.findMany({
+            where: {
+              delegateUserId: actorUserId,
+              effectiveDate: { lte: today },
+              expiryDate: { gte: today },
+            },
+            select: { targetFunction: true },
+          })
+        : Promise.resolve([]),
+    ]);
 
     const role = assignment?.role || CanonicalRole.EMPLOYEE;
+    const managedSet = new Set<CanonicalFunction>();
+    if (assignment?.function) {
+      managedSet.add(assignment.function);
+    }
+    for (const tr of tempReviews || []) {
+      if (tr?.targetFunction) {
+        managedSet.add(tr.targetFunction as CanonicalFunction);
+      }
+    }
+
     return {
       role,
       function: assignment?.function || null,
+      managedFunctions: Array.from(managedSet),
       isAdminLevel: ADMIN_LEVEL_ROLES.has(role),
     };
   }
@@ -102,7 +126,12 @@ export class WorkWeightExamplesService {
   }
 
   private assertCanManageDivision(
-    actorCtx: { role: string; function: CanonicalFunction | null; isAdminLevel: boolean },
+    actorCtx: {
+      role: string;
+      function: CanonicalFunction | null;
+      managedFunctions: CanonicalFunction[];
+      isAdminLevel: boolean;
+    },
     targetFunction?: CanonicalFunction | null,
   ): CanonicalFunction {
     if (!actorCtx.isAdminLevel && actorCtx.role !== CanonicalRole.HEAD) {
@@ -118,7 +147,7 @@ export class WorkWeightExamplesService {
       return targetFunction || actorCtx.function || CanonicalFunction.Engineering;
     }
 
-    if (!actorCtx.function) {
+    if (actorCtx.managedFunctions.length === 0) {
       throw new AppException({
         code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
         message: 'Penugasan divisi aktif Kepala Divisi tidak ditemukan.',
@@ -126,15 +155,18 @@ export class WorkWeightExamplesService {
       });
     }
 
-    if (targetFunction && targetFunction !== actorCtx.function) {
+    if (targetFunction && !actorCtx.managedFunctions.includes(targetFunction)) {
+      const allowedLabels = actorCtx.managedFunctions
+        .map((fn) => formatCanonicalDivisionLabel(fn))
+        .join(', ');
       throw new AppException({
         code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
-        message: `Kepala Divisi hanya berwenang mengelola contoh pekerjaan untuk divisi ${formatCanonicalDivisionLabel(actorCtx.function)}.`,
+        message: `Kepala Divisi hanya berwenang mengelola contoh pekerjaan untuk divisi ${allowedLabels}.`,
         statusCode: HttpStatus.FORBIDDEN,
       });
     }
 
-    return actorCtx.function;
+    return targetFunction || actorCtx.function || actorCtx.managedFunctions[0];
   }
 
   private groupExamplesByWeight(items: any[]) {
@@ -206,7 +238,7 @@ export class WorkWeightExamplesService {
 
     const accessibleDivisions = actorCtx.isAdminLevel
       ? CANONICAL_DIVISION_KEYS
-      : [selectedDivision];
+      : actorCtx.managedFunctions;
 
     const [items, allActiveRows, pointCfg] = await Promise.all([
       this.prisma.workWeightExample.findMany({

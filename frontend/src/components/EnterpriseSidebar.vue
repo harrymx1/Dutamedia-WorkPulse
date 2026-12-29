@@ -2,6 +2,7 @@
 import { computed, watch, onMounted, onUnmounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
+import { APP_CONFIG } from '../config/app';
 import { navForRole } from '../router/navigation';
 import { useLayout } from '../composables/useLayout';
 import { useUnreadNotifications } from '../composables/useUnreadNotifications';
@@ -199,8 +200,8 @@ function isItemActive(to: string): boolean {
       <div class="brand">
         <div class="brand-mark">WP</div>
         <div class="brand-info">
-          <div class="brand-name">WorkPulse</div>
-          <div class="brand-caption">Dutamedia</div>
+          <div class="brand-name">{{ APP_CONFIG.name }}</div>
+          <div class="brand-caption">{{ APP_CONFIG.organization }}</div>
         </div>
         <!-- Mobile close button (hanya muncul pada viewport mobile saat drawer terbuka) -->
         <button

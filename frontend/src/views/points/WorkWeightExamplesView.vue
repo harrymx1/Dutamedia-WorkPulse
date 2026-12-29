@@ -389,7 +389,7 @@ async function handleSeedStarter() {
           <div class="field-box">
             <label for="select-division">Divisi yang Dikelola</label>
             <select
-              v-if="canManageAllDivisions"
+              v-if="canManageAllDivisions || availableDivisions.length > 1"
               id="select-division"
               v-model="selectedDivision"
               class="input-control"

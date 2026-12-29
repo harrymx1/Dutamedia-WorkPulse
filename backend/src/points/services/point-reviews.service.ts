@@ -206,12 +206,48 @@ export class PointReviewsService {
           effectiveDate: { lte: today },
           OR: [{ endDate: null }, { endDate: { gte: today } }],
         },
-        select: { userId: true },
+        select: { userId: true, role: true, directManagerId: true },
       });
-      for (const r of divRows || []) {
-        if (r?.userId && r.userId !== ctx.actorUserId) {
-          eligible.add(r.userId);
+
+      const candidateManagerIds = Array.from(
+        new Set(
+          (divRows || [])
+            .map((r: any) => r?.directManagerId)
+            .filter((mid: any): mid is string => Boolean(mid) && mid !== ctx.actorUserId),
+        ),
+      );
+      const ceoManagerIds = new Set<string>();
+      if (candidateManagerIds.length > 0) {
+        const ceoRows =
+          (await (this.prisma as any).organizationalAssignment.findMany({
+            where: {
+              userId: { in: candidateManagerIds },
+              role: CanonicalRole.CEO_MANAGEMENT,
+              effectiveDate: { lte: today },
+              OR: [{ endDate: null }, { endDate: { gte: today } }],
+            },
+            select: { userId: true },
+          })) || [];
+        for (const cr of ceoRows) {
+          if (cr?.userId) ceoManagerIds.add(cr.userId);
         }
+      }
+
+      for (const r of divRows || []) {
+        if (!r?.userId || r.userId === ctx.actorUserId) continue;
+        // HEAD / Reviewer Sementara tidak boleh menilai rekan setingkat HEAD/CEO atau
+        // personel di divisi sama yang melapor langsung ke Direktur (sejajar HEAD).
+        if (
+          r.role === CanonicalRole.HEAD ||
+          r.role === CanonicalRole.CEO_MANAGEMENT ||
+          r.role === CanonicalRole.SYSTEM_ADMIN
+        ) {
+          continue;
+        }
+        if (r.directManagerId && ceoManagerIds.has(r.directManagerId)) {
+          continue;
+        }
+        eligible.add(r.userId);
       }
     }
 

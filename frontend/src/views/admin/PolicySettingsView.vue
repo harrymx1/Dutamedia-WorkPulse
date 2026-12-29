@@ -240,14 +240,12 @@ const formAllowGreenWithCarryOver = ref(true);
 
 const DIVISION_COMMITMENT_OPTIONS = [
   { value: 'Engineering', label: 'Engineering' },
-  { value: 'Quality', label: 'Quality' },
   { value: 'OperationsInfrastructure', label: 'Operations & Infrastructure' },
-  { value: 'RnD', label: 'R&D' },
+  { value: 'RnD', label: 'R&D & Technical Advisory' },
   { value: 'Delivery', label: 'Delivery' },
-  { value: 'BusinessDevelopment', label: 'Business Development' },
-  { value: 'SalesEnablementPresales', label: 'Sales Enablement & Presales' },
+  { value: 'Sales', label: 'Sales' },
   { value: 'Finance', label: 'Finance' },
-  { value: 'HRGA', label: 'HRGA' },
+  { value: 'HRGA', label: 'HR & GA' },
   { value: 'Management', label: 'Management' },
 ] as const;
 

@@ -97,13 +97,13 @@ describe('ScopeResolverService (WP-EP03-TK006 / SAD IV.4 3-Layer Authorization)'
       }) // Caller (Eng employee)
       .mockResolvedValueOnce({
         role: CanonicalRole.EMPLOYEE,
-        function: CanonicalFunction.Quality,
-      }); // Target (Quality employee)
+        function: CanonicalFunction.Delivery,
+      }); // Target (Delivery employee)
 
-    // Caller memiliki delegasi peninjau sementara untuk fungsi Quality
+    // Caller memiliki delegasi peninjau sementara untuk fungsi Delivery
     mockTempReviewerService.getActiveDelegationsForUser.mockResolvedValue([
       {
-        targetFunction: CanonicalFunction.Quality,
+        targetFunction: CanonicalFunction.Delivery,
         effectiveDate: new Date('2026-10-01'),
         expiryDate: new Date('2026-11-30'),
       },
@@ -145,6 +145,29 @@ describe('ScopeResolverService (WP-EP03-TK006 / SAD IV.4 3-Layer Authorization)'
 
     const canReviewBoss = await scopeResolver.canReviewUser('usr-delegate', 'usr-head');
     expect(canReviewBoss).toBe(false);
+  });
+
+  it('HEAD in same division CANNOT review peer who reports directly to CEO (Hari Wibowo sejajar Fatchur Rozi di Sales)', async () => {
+    mockOrgService.getUserActiveAssignment
+      .mockResolvedValueOnce({
+        role: CanonicalRole.HEAD,
+        function: CanonicalFunction.Sales,
+        directManagerId: 'usr-ceo',
+      }) // Caller: Fatchur Rozi (Head Sales)
+      .mockResolvedValueOnce({
+        role: CanonicalRole.EMPLOYEE,
+        function: CanonicalFunction.Sales,
+        directManagerId: 'usr-ceo',
+      }) // Target: Hari Wibowo (Sales, melapor langsung ke Direktur)
+      .mockResolvedValueOnce({
+        role: CanonicalRole.CEO_MANAGEMENT,
+        function: CanonicalFunction.Management,
+      }); // Manager target adalah CEO
+
+    mockTempReviewerService.getActiveDelegationsForUser.mockResolvedValue([]);
+
+    const canReviewPeer = await scopeResolver.canReviewUser('usr-rozi', 'usr-hari');
+    expect(canReviewPeer).toBe(false);
   });
 });
 

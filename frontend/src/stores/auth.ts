@@ -10,7 +10,7 @@ export interface UserProfile {
   status: string;
   jobTitle?: string | null;
   function?: string | null;
-  employmentStatus?: 'PERMANENT' | 'CONTRACT' | 'INTERN' | null;
+  employmentStatus?: 'PERMANENT' | 'CONTRACT' | 'PROBATION' | 'INTERN' | null;
   assignmentEffectiveDate?: string | null;
   assignmentEndDate?: string | null;
   managerName?: string | null;

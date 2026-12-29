@@ -31,14 +31,12 @@ const ROLE_LABELS: Record<CanonicalRole, string> = {
 
 const FUNCTION_LABELS: Record<CanonicalFunction, string> = {
   [CanonicalFunction.Engineering]: 'Engineering',
-  [CanonicalFunction.Quality]: 'Quality',
   [CanonicalFunction.OperationsInfrastructure]: 'Operations & Infrastructure',
-  [CanonicalFunction.RnD]: 'R&D',
+  [CanonicalFunction.RnD]: 'R&D & Technical Advisory',
   [CanonicalFunction.Delivery]: 'Delivery',
-  [CanonicalFunction.BusinessDevelopment]: 'Business Development',
-  [CanonicalFunction.SalesEnablementPresales]: 'Sales Enablement & Presales',
+  [CanonicalFunction.Sales]: 'Sales',
   [CanonicalFunction.Finance]: 'Finance',
-  [CanonicalFunction.HRGA]: 'HRGA',
+  [CanonicalFunction.HRGA]: 'HR & GA',
   [CanonicalFunction.Management]: 'Management',
 };
 

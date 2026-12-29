@@ -482,6 +482,48 @@ describe('DashboardService (WP-EP12 / Executive Pulse Dashboard & Project Risk R
     ).rejects.toThrow(/tidak memiliki akses/);
   });
 
+  it('allows HEAD with active TemporaryReviewerAssignment to view delegated Delivery metrics while rejecting Finance', async () => {
+    mockPrisma.user.count.mockResolvedValue(3);
+    mockPrisma.organizationalAssignment = {
+      findMany: vi.fn().mockResolvedValue([
+        { userId: 'head-adi', function: 'Engineering', role: 'HEAD', user: { fullName: 'Adi Setiawan' } },
+        { userId: 'pm-del', function: 'Delivery', role: 'PROJECT_MANAGER', user: { fullName: 'Dio Bayu' } },
+        { userId: 'fin-1', function: 'Finance', role: 'EMPLOYEE', user: { fullName: 'Oivi' } },
+      ]),
+    };
+    mockPrisma.temporaryReviewerAssignment = {
+      findMany: vi.fn().mockResolvedValue([{ targetFunction: 'Delivery' }]),
+    };
+    mockPrisma.dailyAccountabilityRecord.findMany.mockResolvedValue([
+      { id: 'rec-del', userId: 'pm-del', isMorningSubmitted: true, commitments: [] },
+    ]);
+    mockPrisma.blockerTicket.findMany.mockResolvedValue([]);
+
+    const delMetrics = await service.getPulseMetrics({
+      userId: 'head-adi',
+      userRole: 'HEAD',
+      userFunction: 'Engineering',
+      scope: 'function',
+      filterFunction: 'Delivery',
+    });
+    expect(delMetrics.totalEmployees).toBe(1);
+    expect(delMetrics.submittedCount).toBe(1);
+    expect(delMetrics.accessibleDivisions?.map((d: any) => d.value)).toEqual([
+      'Engineering',
+      'Delivery',
+    ]);
+
+    await expect(
+      service.getPulseMetrics({
+        userId: 'head-adi',
+        userRole: 'HEAD',
+        userFunction: 'Engineering',
+        scope: 'function',
+        filterFunction: 'Finance',
+      }),
+    ).rejects.toThrow(/tidak memiliki akses/);
+  });
+
   it('uses WIB workDate, includes active projects with future endDate, formats topBlockerTitle severity in Indonesian, and enforces 403 for non-lead employee', async () => {
     // 2026-11-21T18:00:00.000Z === 2026-11-22 01:00 WIB (calendar date 2026-11-22)
     mockClock.now.mockReturnValue(new Date('2026-11-21T18:00:00.000Z'));

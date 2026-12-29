@@ -181,7 +181,7 @@ describe('AiSettingsView (Siklus 4.5)', () => {
       },
     });
 
-  it('memuat konfigurasi AI, menampilkan masker kunci API, banner Shadow Mode, dan statistik 10 divisi', async () => {
+  it('memuat konfigurasi AI, menampilkan masker kunci API, banner Shadow Mode, dan statistik divisi dinamis', async () => {
     const wrapper = mountView();
     await flushPromises();
 

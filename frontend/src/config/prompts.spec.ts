@@ -6,20 +6,16 @@ import {
   resolveUserFunction,
 } from './prompts';
 
-describe('prompts.ts — Kamus 10 Fungsi Kanonikal (FR-12)', () => {
-  it('memetakan seluruh 10 fungsi kanonikal (format display maupun format enum Prisma) ke prompt divisinya sendiri', () => {
+describe('prompts.ts — Kamus 8 Fungsi Kanonikal CV CIPTA DUTA TEKNOLOGI', () => {
+  it('memetakan seluruh 8 fungsi kanonikal (format display maupun format enum Prisma) ke prompt divisinya sendiri', () => {
     const cases: Array<{ inputFn: string; expectedFn: string }> = [
       { inputFn: 'Engineering', expectedFn: 'Engineering' },
-      { inputFn: 'Quality', expectedFn: 'Quality' },
       { inputFn: 'Operations & Infrastructure', expectedFn: 'Operations & Infrastructure' },
       { inputFn: 'OperationsInfrastructure', expectedFn: 'Operations & Infrastructure' },
       { inputFn: 'R&D', expectedFn: 'R&D' },
       { inputFn: 'RnD', expectedFn: 'R&D' },
       { inputFn: 'Delivery', expectedFn: 'Delivery' },
-      { inputFn: 'Business Development', expectedFn: 'Business Development' },
-      { inputFn: 'BusinessDevelopment', expectedFn: 'Business Development' },
-      { inputFn: 'Sales Enablement & Presales', expectedFn: 'Sales Enablement & Presales' },
-      { inputFn: 'SalesEnablementPresales', expectedFn: 'Sales Enablement & Presales' },
+      { inputFn: 'Sales', expectedFn: 'Sales' },
       { inputFn: 'Finance', expectedFn: 'Finance' },
       { inputFn: 'HRGA', expectedFn: 'HRGA' },
       { inputFn: 'Management', expectedFn: 'Management' },

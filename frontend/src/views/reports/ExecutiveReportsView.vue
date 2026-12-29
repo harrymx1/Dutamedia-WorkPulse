@@ -402,10 +402,10 @@ function formatDepartmentLabel(fn?: string | null): string {
       return 'Operations & Infrastructure';
     case 'RnD':
       return 'R&D & Technical Advisory';
-    case 'SalesEnablementPresales':
-      return 'Sales Enablement & Presales';
-    case 'BusinessDevelopment':
-      return 'Business Development';
+    case 'Sales':
+      return 'Sales';
+    case 'HRGA':
+      return 'HR & GA';
     default:
       return fn || '-';
   }
@@ -1138,7 +1138,7 @@ onMounted(() => {
                   </td>
                   <td class="text-center">
                     <span
-                      :class="dept.employmentStatus === 'Intern' ? 'badge-intern' : dept.employmentStatus === 'Kontrak' ? 'badge-contract' : 'pill neutral'"
+                      :class="dept.employmentStatus === 'Intern' ? 'badge-intern' : dept.employmentStatus === 'Kontrak' ? 'badge-contract' : dept.employmentStatus === 'Masa Percobaan' ? 'badge-probation' : 'pill neutral'"
                     >
                       {{ dept.employmentStatus || 'Semua Status' }}
                     </span>

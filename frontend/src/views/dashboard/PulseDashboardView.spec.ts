@@ -244,7 +244,7 @@ describe('PulseDashboardView.vue (Prototipe 08 / EP12 - Pulse Dashboard & Except
     expect(wrapper.findAll('.scope-tab')).toHaveLength(0);
     expect(wrapper.find('[data-testid="filter-division-select"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="filter-project-select"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="active-scope-badge"]').text()).toBe('PT Dutamedia Mandiri Pratama');
+    expect(wrapper.find('[data-testid="active-scope-badge"]').text()).toBe('CV CIPTA DUTA TEKNOLOGI');
 
     await wrapper.find('[data-testid="filter-division-select"]').setValue('Engineering');
     await new Promise((resolve) => setTimeout(resolve, 50));

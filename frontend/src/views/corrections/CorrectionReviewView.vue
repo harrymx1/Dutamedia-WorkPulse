@@ -111,14 +111,12 @@ const ROLE_LABELS: Record<string, string> = {
 
 const FUNCTION_LABELS: Record<string, string> = {
   Engineering: 'Engineering',
-  Quality: 'Quality',
   OperationsInfrastructure: 'Operations & Infrastructure',
-  RnD: 'R&D',
+  RnD: 'R&D & Technical Advisory',
   Delivery: 'Delivery',
-  BusinessDevelopment: 'Business Development',
-  SalesEnablementPresales: 'Sales Enablement & Presales',
+  Sales: 'Sales',
   Finance: 'Finance',
-  HRGA: 'HRGA',
+  HRGA: 'HR & GA',
   Management: 'Management',
 };
 

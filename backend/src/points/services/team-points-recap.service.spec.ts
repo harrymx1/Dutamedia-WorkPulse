@@ -696,7 +696,7 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
         {
           userId: 'emp-sales-1',
           role: CanonicalRole.EMPLOYEE,
-          function: CanonicalFunction.BusinessDevelopment,
+          function: CanonicalFunction.Sales,
           jobTitle: 'Sales Executive',
           effectiveDate: new Date('2026-01-01'),
           endDate: null,

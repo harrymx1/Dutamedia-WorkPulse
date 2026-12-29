@@ -52,14 +52,12 @@ interface ProjectAuthorityRow {
 
 const PROJECT_DIVISION_OPTIONS = [
   { value: 'Engineering', label: 'Engineering' },
-  { value: 'Quality', label: 'Quality' },
   { value: 'OperationsInfrastructure', label: 'Operations & Infrastructure' },
-  { value: 'RnD', label: 'R&D' },
+  { value: 'RnD', label: 'R&D & Technical Advisory' },
   { value: 'Delivery', label: 'Delivery' },
-  { value: 'BusinessDevelopment', label: 'Business Development' },
-  { value: 'SalesEnablementPresales', label: 'Sales Enablement & Presales' },
+  { value: 'Sales', label: 'Sales' },
   { value: 'Finance', label: 'Finance' },
-  { value: 'HRGA', label: 'HRGA' },
+  { value: 'HRGA', label: 'HR & GA' },
   { value: 'Management', label: 'Management' },
 ] as const;
 
@@ -663,11 +661,12 @@ function showToast(msg: string, isError = false) {
                   <strong class="user-name">{{ asg.user?.fullName || '-' }}</strong>
                   <span class="user-email-text mono-num">{{ asg.user?.email || '-' }}</span>
                   <div
-                    v-if="isInternStatus(asg.employmentStatus) || asg.employmentStatus === 'CONTRACT'"
+                    v-if="isInternStatus(asg.employmentStatus) || asg.employmentStatus === 'CONTRACT' || asg.employmentStatus === 'PROBATION'"
                     class="user-status-badges"
                   >
                     <span v-if="isInternStatus(asg.employmentStatus)" class="badge-intern">Intern</span>
                     <span v-else-if="asg.employmentStatus === 'CONTRACT'" class="badge-contract">Kontrak</span>
+                    <span v-else-if="asg.employmentStatus === 'PROBATION'" class="badge-probation">Masa Percobaan</span>
                   </div>
                 </td>
                 <td>

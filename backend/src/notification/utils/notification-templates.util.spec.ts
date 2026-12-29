@@ -16,7 +16,7 @@ describe('notification-templates.util (Fase 6)', () => {
       rawToken: 'tok-undangan-xyz-123456',
       activationUrl: 'https://dutamedia-workpulse.vercel.app/activate?token=tok-undangan-xyz-123456',
       expiresAt: new Date('2027-01-01T10:00:00Z'),
-      companyName: 'PT Dutamedia Mandiri Pratama',
+      companyName: 'CV CIPTA DUTA TEKNOLOGI',
     });
 
     expect(rendered.subject).toContain('Undangan Aktivasi Akun WorkPulse');

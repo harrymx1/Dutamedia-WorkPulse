@@ -1,5 +1,5 @@
 /**
- * Kamus Resmi 10 Fungsi Kanonikal Dutamedia untuk Role-Based Output Prompt (PRD v1.6 FR-12 / AC-37).
+ * Kamus Resmi 8 Fungsi Kanonikal CV CIPTA DUTA TEKNOLOGI (DUTAMEDIA) untuk Role-Based Output Prompt.
  *
  * Panduan kontekstual sesuai fungsi organisasi pengguna saat pengisian Morning Check-in.
  * Murni inline hint non-binding berorientasi aksi (action-oriented) dalam Bahasa Indonesia.
@@ -8,18 +8,14 @@
 export const CANONICAL_PROMPT_HINTS: Record<string, string> = {
   Engineering:
     'Menyelesaikan implementasi fitur dan memastikan perubahan siap diuji',
-  Quality:
-    'Menyelesaikan pengujian fitur, verifikasi kualitas, atau penelusuran temuan defect hari ini',
   'Operations & Infrastructure':
     'Menyelesaikan konfigurasi atau pekerjaan infrastruktur yang direncanakan hari ini',
   'R&D':
     'Menyelesaikan eksplorasi teknis, evaluasi arsitektur, atau penyusunan rekomendasi riset hari ini',
   Delivery:
     'Menyelesaikan koordinasi atau pekerjaan yang mendukung delivery proyek hari ini',
-  'Business Development':
-    'Menyelesaikan penjajakan kemitraan, tindak lanjut prospek, atau penyusunan proposal bisnis hari ini',
-  'Sales Enablement & Presales':
-    'Menyelesaikan materi atau kebutuhan pendukung aktivitas penjualan hari ini',
+  Sales:
+    'Menyelesaikan tindak lanjut prospek, penawaran, atau materi pendukung penjualan hari ini',
   Finance:
     'Menyelesaikan rekonsiliasi atau proses administrasi keuangan yang menjadi prioritas hari ini',
   HRGA:
@@ -36,24 +32,19 @@ export const DEFAULT_FALLBACK_PROMPT =
 
 const FUNCTION_ALIAS_MAP: Record<string, string> = {
   engineering: 'Engineering',
-  quality: 'Quality',
-  qa: 'Quality',
-  'qa/qc': 'Quality',
   operationsinfrastructure: 'Operations & Infrastructure',
   'operations&infrastructure': 'Operations & Infrastructure',
   operations_infrastructure: 'Operations & Infrastructure',
   ops: 'Operations & Infrastructure',
   rnd: 'R&D',
   'r&d': 'R&D',
+  'r&d&technicaladvisory': 'R&D',
   delivery: 'Delivery',
-  businessdevelopment: 'Business Development',
-  business_development: 'Business Development',
-  salesenablementpresales: 'Sales Enablement & Presales',
-  'salesenablement&presales': 'Sales Enablement & Presales',
-  sales_enablement_presales: 'Sales Enablement & Presales',
-  commercial: 'Sales Enablement & Presales',
+  sales: 'Sales',
+  commercial: 'Sales',
   finance: 'Finance',
   hrga: 'HRGA',
+  'hr&ga': 'HRGA',
   management: 'Management',
   ceo: 'Management',
 };

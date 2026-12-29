@@ -58,6 +58,7 @@ describe('employment-status.util (Paket #1)', () => {
   it('formats employment status labels cleanly in Indonesian', () => {
     expect(formatEmploymentStatusLabel('PERMANENT')).toBe('Karyawan Tetap');
     expect(formatEmploymentStatusLabel('CONTRACT')).toBe('Kontrak');
+    expect(formatEmploymentStatusLabel('PROBATION')).toBe('Masa Percobaan');
     expect(formatEmploymentStatusLabel('INTERN')).toBe('Intern');
   });
 });

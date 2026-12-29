@@ -249,7 +249,7 @@ async function handleLogin() {
 
           <span class="screen-tag">PORTAL AKUNTABILITAS</span>
           <h2>Masuk ke WorkPulse</h2>
-          <p class="lead-text">Masukkan kredensial email Dutamedia dan kata sandi Anda.</p>
+          <p class="lead-text">Masukkan alamat email akun WorkPulse dan kata sandi Anda.</p>
 
           <!-- Banner Info Sambutan Pasca-Aktivasi -->
           <div v-if="noticeMessage" class="alert-banner info" data-testid="login-notice-banner" role="status">
@@ -276,14 +276,14 @@ async function handleLogin() {
             <!-- Field Email -->
             <div class="field-group">
               <div class="field-label-row">
-                <label for="login-email">Email Perusahaan</label>
+                <label for="login-email">Alamat Email Akun</label>
               </div>
               <div class="input-container">
                 <input
                   id="login-email"
                   v-model="email"
                   type="email"
-                  placeholder="nama@dutamedia.com"
+                  placeholder="nama@dutamedia.com atau email terdaftar"
                   autocomplete="username"
                   :aria-invalid="!!emailError"
                   required

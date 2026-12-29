@@ -221,7 +221,7 @@ type ScopeType = 'team' | 'function' | 'management';
 const isDynamicProjectLead = ref(false);
 
 /**
- * Aturan Cakupan Pulse Dashboard PT Dutamedia Mandiri Pratama:
+ * Aturan Cakupan Pulse Dashboard CV CIPTA DUTA TEKNOLOGI (DUTAMEDIA):
  * - team (Tim Proyek): Hanya untuk Project Lead (siapapun yang memimpin proyek di ProjectAuthorityMapping, atau PROJECT_MANAGER / SUPERVISOR)
  * - function (Divisi Saya): Hanya untuk Kepala Divisi (HEAD)
  * - management (Seluruh Perusahaan): Hanya untuk CEO (CEO_MANAGEMENT), SYSTEM_ADMIN, HRGA — dilengkapi filter per Divisi
@@ -271,12 +271,10 @@ const divisionOptions = [
   { value: 'ALL', label: 'Semua Divisi Perusahaan' },
   { value: 'Engineering', label: 'Divisi Engineering' },
   { value: 'Delivery', label: 'Divisi Delivery' },
-  { value: 'Quality', label: 'Divisi Quality Assurance' },
   { value: 'OperationsInfrastructure', label: 'Divisi Operations & Infrastructure' },
-  { value: 'SalesEnablementPresales', label: 'Divisi Sales Enablement & Presales' },
-  { value: 'BusinessDevelopment', label: 'Divisi Business Development' },
+  { value: 'Sales', label: 'Divisi Sales' },
   { value: 'Finance', label: 'Divisi Finance' },
-  { value: 'HRGA', label: 'Divisi HRGA' },
+  { value: 'HRGA', label: 'Divisi HR & GA' },
   { value: 'RnD', label: 'R&D & Technical Advisory' },
 ];
 
@@ -285,19 +283,33 @@ const divisionLabelMap: Record<string, string> = {
   ENGINEERING: 'Divisi Engineering',
   Delivery: 'Divisi Delivery',
   DELIVERY: 'Divisi Delivery',
-  Quality: 'Divisi Quality Assurance',
   OperationsInfrastructure: 'Divisi Operations & Infrastructure',
   OPERATIONS_INFRA: 'Divisi Operations & Infrastructure',
   RnD: 'R&D & Technical Advisory',
   RND_ADVISORY: 'R&D & Technical Advisory',
-  SalesEnablementPresales: 'Divisi Sales Enablement & Presales',
-  BusinessDevelopment: 'Divisi Business Development',
-  COMMERCIAL: 'Divisi Commercial & Sales',
+  Sales: 'Divisi Sales',
+  COMMERCIAL: 'Divisi Sales',
   Finance: 'Divisi Finance',
   FINANCE: 'Divisi Finance',
-  HRGA: 'Divisi HRGA',
+  HRGA: 'Divisi HR & GA',
   Management: 'Direksi & Manajemen',
 };
+
+const activeDivisionSelectOptions = computed(() => {
+  if (activeScope.value === 'function' && (metrics.value as any).accessibleDivisions?.length > 1) {
+    return [
+      { value: 'ALL', label: 'Semua Divisi Binaan' },
+      ...((metrics.value as any).accessibleDivisions || []),
+    ];
+  }
+  return divisionOptions;
+});
+
+const showDivisionFilter = computed(
+  () =>
+    activeScope.value === 'management' ||
+    (activeScope.value === 'function' && ((metrics.value as any).accessibleDivisions?.length || 0) > 1),
+);
 
 // Sinkronkan activeScope jika penugasan / role berubah
 watch(
@@ -455,7 +467,10 @@ async function loadDashboardData() {
       scope: activeScope.value,
       period: selectedPeriod.value,
     });
-    if (activeScope.value === 'management' && selectedDivision.value !== 'ALL') {
+    if (
+      (activeScope.value === 'management' || activeScope.value === 'function') &&
+      selectedDivision.value !== 'ALL'
+    ) {
       query.set('function', selectedDivision.value);
     }
     if (
@@ -539,13 +554,19 @@ const scopeBadgeLabel = computed(() => {
     return 'Tim Proyek Aktif';
   }
   if (activeScope.value === 'function') {
+    if (selectedDivision.value !== 'ALL') {
+      return divisionLabelMap[selectedDivision.value] || `Divisi ${selectedDivision.value}`;
+    }
+    if (((metrics.value as any).accessibleDivisions?.length || 0) > 1) {
+      return ((metrics.value as any).accessibleDivisions || []).map((d: any) => d.label).join(' & ');
+    }
     const fn = metrics.value.callerFunction || auth.user?.function || 'Engineering';
     return divisionLabelMap[fn] || `Divisi ${fn}`;
   }
   if (selectedDivision.value !== 'ALL') {
     return divisionLabelMap[selectedDivision.value] || `Divisi ${selectedDivision.value}`;
   }
-  return 'PT Dutamedia Mandiri Pratama';
+  return 'CV CIPTA DUTA TEKNOLOGI';
 });
 
 const scopeSubtitle = computed(() => {
@@ -793,15 +814,15 @@ onMounted(() => {
         </div>
 
         <div class="filter-tools">
-          <!-- Filter Divisi khusus pada cakupan Seluruh Perusahaan (CEO) -->
+          <!-- Filter Divisi pada cakupan Seluruh Perusahaan (CEO) atau Kepala Divisi dengan divisi binaan Reviewer Sementara -->
           <select
-            v-if="activeScope === 'management'"
+            v-if="showDivisionFilter"
             v-model="selectedDivision"
             class="filter-select"
             data-testid="filter-division-select"
             @change="loadDashboardData"
           >
-            <option v-for="div in divisionOptions" :key="div.value" :value="div.value">
+            <option v-for="div in activeDivisionSelectOptions" :key="div.value" :value="div.value">
               {{ div.label }}
             </option>
           </select>

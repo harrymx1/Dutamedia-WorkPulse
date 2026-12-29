@@ -214,4 +214,26 @@ describe('WorkWeightExamplesService (Fase 3.1)', () => {
       }),
     );
   });
+
+  it('HEAD dengan TemporaryReviewerAssignment aktif untuk Delivery boleh mengelola Delivery tetapi tetap ditolak untuk Finance', async () => {
+    mockPrisma.organizationalAssignment.findFirst.mockResolvedValue({
+      role: CanonicalRole.HEAD,
+      function: CanonicalFunction.Engineering,
+    });
+    (mockPrisma as any).temporaryReviewerAssignment = {
+      findMany: vi.fn().mockResolvedValue([{ targetFunction: CanonicalFunction.Delivery }]),
+    };
+    mockPrisma.workWeightExample.findMany.mockResolvedValue([]);
+
+    const manageDelivery = await service.getManageExamples('usr-head-adi', 'Delivery');
+    expect(manageDelivery.selectedDivision).toBe(CanonicalFunction.Delivery);
+    expect(manageDelivery.availableDivisions.map((d: any) => d.value)).toEqual([
+      CanonicalFunction.Engineering,
+      CanonicalFunction.Delivery,
+    ]);
+
+    await expect(service.getManageExamples('usr-head-adi', 'Finance')).rejects.toThrow(
+      /Kepala Divisi hanya berwenang/,
+    );
+  });
 });

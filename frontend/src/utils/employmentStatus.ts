@@ -1,4 +1,4 @@
-export type EmploymentStatusCode = 'PERMANENT' | 'CONTRACT' | 'INTERN';
+export type EmploymentStatusCode = 'PERMANENT' | 'CONTRACT' | 'PROBATION' | 'INTERN';
 
 export const EMPLOYMENT_STATUS_OPTIONS: Array<{
   value: EmploymentStatusCode;
@@ -6,6 +6,7 @@ export const EMPLOYMENT_STATUS_OPTIONS: Array<{
 }> = [
   { value: 'PERMANENT', label: 'Karyawan Tetap' },
   { value: 'CONTRACT', label: 'Kontrak' },
+  { value: 'PROBATION', label: 'Masa Percobaan' },
   { value: 'INTERN', label: 'Intern (Magang)' },
 ];
 
@@ -16,6 +17,7 @@ export const EMPLOYMENT_STATUS_FILTER_OPTIONS: Array<{
   { value: 'ALL', label: 'Semua Status Karyawan' },
   { value: 'PERMANENT', label: 'Karyawan Tetap' },
   { value: 'CONTRACT', label: 'Kontrak' },
+  { value: 'PROBATION', label: 'Masa Percobaan' },
   { value: 'INTERN', label: 'Intern (Magang)' },
 ];
 
@@ -25,6 +27,8 @@ export function formatEmploymentStatusLabel(status?: string | null): string {
       return 'Intern';
     case 'CONTRACT':
       return 'Kontrak';
+    case 'PROBATION':
+      return 'Masa Percobaan';
     case 'PERMANENT':
     default:
       return 'Karyawan Tetap';

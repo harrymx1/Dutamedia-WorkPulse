@@ -26,7 +26,7 @@ export class AssignOrgDto {
   function!: CanonicalFunction;
 
   @IsOptional()
-  @IsEnum(EmploymentStatus, { message: 'Status karyawan tidak valid (PERMANENT, CONTRACT, INTERN)' })
+  @IsEnum(EmploymentStatus, { message: 'Status karyawan tidak valid (PERMANENT, CONTRACT, PROBATION, INTERN)' })
   employmentStatus?: EmploymentStatus;
 
   @IsOptional()

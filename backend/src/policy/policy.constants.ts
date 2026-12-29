@@ -80,7 +80,7 @@ export function resolveCalendarDayContext(params: {
   const hCfg = params.holidayConfig || {};
   const normalOnTime = cfg.morningOnTimeCutoff || '09:00';
   const normalLock = cfg.morningLockCutoff || '09:30';
-  const normalEodOnTime = cfg.eodOnTimeCutoff || '17:00';
+  const normalEodOnTime = cfg.eodOnTimeCutoff || '18:00';
   const eodLock = cfg.eodLockCutoff || '21:00';
   const holidayExpectedOnTime =
     hCfg.holidayExpectedMorningOnTimeCutoff || cfg.holidayExpectedMorningOnTimeCutoff || '12:00';
@@ -174,12 +174,10 @@ export const DEFAULT_DIVISION_COMMITMENT_LIMIT: DivisionCommitmentLimit = {
 
 export const CANONICAL_DIVISION_KEYS: CanonicalFunction[] = [
   CanonicalFunction.Engineering,
-  CanonicalFunction.Quality,
   CanonicalFunction.OperationsInfrastructure,
   CanonicalFunction.RnD,
   CanonicalFunction.Delivery,
-  CanonicalFunction.BusinessDevelopment,
-  CanonicalFunction.SalesEnablementPresales,
+  CanonicalFunction.Sales,
   CanonicalFunction.Finance,
   CanonicalFunction.HRGA,
   CanonicalFunction.Management,
@@ -192,14 +190,20 @@ export function normalizeCanonicalDivisionKey(fn?: string | null): string {
   if (lower === 'operationsinfrastructure' || lower === 'operations & infrastructure') {
     return CanonicalFunction.OperationsInfrastructure;
   }
-  if (lower === 'rnd' || lower === 'r&d') {
+  if (lower === 'rnd' || lower === 'r&d' || lower === 'r&d & technical advisory') {
     return CanonicalFunction.RnD;
   }
-  if (lower === 'businessdevelopment' || lower === 'business development') {
-    return CanonicalFunction.BusinessDevelopment;
+  if (
+    lower === 'sales' ||
+    lower === 'businessdevelopment' ||
+    lower === 'business development' ||
+    lower === 'salesenablementpresales' ||
+    lower === 'sales enablement & presales'
+  ) {
+    return CanonicalFunction.Sales;
   }
-  if (lower === 'salesenablementpresales' || lower === 'sales enablement & presales') {
-    return CanonicalFunction.SalesEnablementPresales;
+  if (lower === 'hr & ga' || lower === 'hrga') {
+    return CanonicalFunction.HRGA;
   }
   const exact = CANONICAL_DIVISION_KEYS.find((k) => k.toLowerCase() === lower);
   return exact || raw;
@@ -213,13 +217,11 @@ export function formatCanonicalDivisionLabel(fn?: string | null): string {
       return 'Operations & Infrastructure';
     case CanonicalFunction.RnD:
     case 'R&D':
-      return 'R&D';
-    case CanonicalFunction.BusinessDevelopment:
-    case 'Business Development':
-      return 'Business Development';
-    case CanonicalFunction.SalesEnablementPresales:
-    case 'Sales Enablement & Presales':
-      return 'Sales Enablement & Presales';
+      return 'R&D & Technical Advisory';
+    case CanonicalFunction.Sales:
+      return 'Sales';
+    case CanonicalFunction.HRGA:
+      return 'HR & GA';
     default:
       return fn;
   }

@@ -1,6 +1,6 @@
 import { EmailTransportType } from '@prisma/client';
 
-export const DEFAULT_COMPANY_DISPLAY_NAME = 'PT Dutamedia Mandiri Pratama';
+export const DEFAULT_COMPANY_DISPLAY_NAME = 'CV CIPTA DUTA TEKNOLOGI';
 
 export function resolveCompanyDisplayName(env: NodeJS.ProcessEnv = process.env): string {
   const configured = String(env.COMPANY_DISPLAY_NAME || '').trim();
@@ -234,10 +234,10 @@ export const CANONICAL_TRIGGER_MATRIX: readonly TriggerMatrixEntry[] = [
   },
   {
     trigger: 'LEAVE_WORKFLOW',
-    label: 'Permohonan & Keputusan Cuti Resmi',
+    label: 'Pencatatan & Perubahan Cuti Resmi',
     description:
-      'Pemberitahuan pengajuan cuti baru untuk ditinjau serta keputusan persetujuan atau penolakan cuti.',
-    recipient: 'Atasan / HRGA penyetuju cuti atau karyawan pemohon',
+      'Pemberitahuan saat HRGA atau pimpinan mencatat maupun memperbarui data cuti resmi karyawan.',
+    recipient: 'Karyawan pemilik catatan cuti resmi',
     inApp: true,
     email: true,
     telegram: true,

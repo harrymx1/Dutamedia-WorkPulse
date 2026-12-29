@@ -151,6 +151,20 @@ textarea.mono-num::placeholder {
   white-space: nowrap;
 }
 
+.badge-probation {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #FCD34D;
+  white-space: nowrap;
+}
+
 .badge-permanent {
   display: inline-flex;
   align-items: center;

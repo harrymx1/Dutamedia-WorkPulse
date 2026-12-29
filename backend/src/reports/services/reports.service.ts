@@ -451,12 +451,59 @@ export class ReportsService {
     };
   }
 
+  private async resolveHeadAllowedFunctions(
+    userId: string | undefined,
+    callerFunction: string | null | undefined,
+    today: Date,
+  ): Promise<string[]> {
+    const allowed = new Set<string>();
+    if (callerFunction) {
+      allowed.add(callerFunction);
+    }
+    if (userId && this.prisma.temporaryReviewerAssignment?.findMany) {
+      try {
+        const tempReviews =
+          (await this.prisma.temporaryReviewerAssignment.findMany({
+            where: {
+              delegateUserId: userId,
+              effectiveDate: { lte: today },
+              expiryDate: { gte: today },
+            },
+            select: { targetFunction: true },
+          })) || [];
+        for (const tr of tempReviews) {
+          if (tr?.targetFunction) {
+            allowed.add(String(tr.targetFunction));
+          }
+        }
+      } catch {
+        // Abaikan jika mock uji tidak menyediakan tabel temporaryReviewerAssignment
+      }
+    }
+    return Array.from(allowed);
+  }
+
   private matchesFunctionFilter(fnCode: string, filterValue: string): boolean {
     const target = filterValue.trim().toLowerCase();
     return (
       fnCode.toLowerCase() === target ||
       this.formatDepartmentName(fnCode).toLowerCase() === target
     );
+  }
+
+  private matchesScopedFunction(
+    fnCode: string,
+    effectiveFunctionFilter: string,
+    isHeadCaller: boolean,
+    allowedFunctions: string[],
+  ): boolean {
+    if (effectiveFunctionFilter !== 'ALL') {
+      return this.matchesFunctionFilter(fnCode, effectiveFunctionFilter);
+    }
+    if (isHeadCaller) {
+      return allowedFunctions.some((fn) => this.matchesFunctionFilter(fnCode, fn));
+    }
+    return true;
   }
 
   private toDateOnlyString(d: Date | string): string {
@@ -506,12 +553,13 @@ export class ReportsService {
           function: true,
           employmentStatus: true,
           role: true,
+          directManagerId: true,
         },
       });
 
       const uniqueAllUsers = new Map<
         string,
-        { function: string; employmentStatus: string; role: string | null }
+        { function: string; employmentStatus: string; role: string | null; directManagerId: string | null }
       >();
       for (const a of activeAssignments || []) {
         if (!uniqueAllUsers.has(a.userId)) {
@@ -519,6 +567,7 @@ export class ReportsService {
             function: String(a.function || 'Umum'),
             employmentStatus: String(a.employmentStatus || 'PERMANENT'),
             role: a.role ? String(a.role) : null,
+            directManagerId: a.directManagerId ? String(a.directManagerId) : null,
           });
         }
       }
@@ -527,18 +576,21 @@ export class ReportsService {
       const callerRole = options?.userRole || callerInfo?.role || null;
       const isHeadCaller = callerRole === CanonicalRole.HEAD;
       const callerFunction = callerInfo?.function || options?.userFunction || null;
+      const headAllowedFunctions = isHeadCaller
+        ? await this.resolveHeadAllowedFunctions(options?.userId, callerFunction, today)
+        : [];
 
       if (
         isHeadCaller &&
         options?.filterFunction &&
         options.filterFunction !== 'ALL' &&
-        (!callerFunction || !this.matchesFunctionFilter(callerFunction, options.filterFunction))
+        !headAllowedFunctions.some((fn) => this.matchesFunctionFilter(fn, options.filterFunction!))
       ) {
         throw new AppException({
           statusCode: HttpStatus.FORBIDDEN,
           code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
           message:
-            'Sebagai Kepala Divisi, Anda hanya berwenang mengakses dan mengunduh laporan divisi Anda sendiri.',
+            'Sebagai Kepala Divisi, Anda hanya berwenang mengakses dan mengunduh laporan divisi Anda sendiri atau divisi binaan Reviewer Sementara aktif.',
         });
       }
 
@@ -547,7 +599,7 @@ export class ReportsService {
       );
 
       const availableFunctions = (
-        isHeadCaller ? (callerFunction ? [callerFunction] : []) : distinctFunctionCodes
+        isHeadCaller ? headAllowedFunctions : distinctFunctionCodes
       )
         .map((code) => ({
           value: code,
@@ -556,7 +608,13 @@ export class ReportsService {
         .sort((a, b) => a.label.localeCompare(b.label, 'id'));
 
       const effectiveFunctionFilter = isHeadCaller
-        ? callerFunction || '__UNASSIGNED_HEAD__'
+        ? options?.filterFunction && options.filterFunction !== 'ALL'
+          ? options.filterFunction
+          : headAllowedFunctions.length === 1
+            ? headAllowedFunctions[0]
+            : headAllowedFunctions.length > 1
+              ? 'ALL'
+              : '__UNASSIGNED_HEAD__'
         : options?.filterFunction && options.filterFunction !== 'ALL'
           ? options.filterFunction
           : 'ALL';
@@ -566,7 +624,23 @@ export class ReportsService {
         if (normalizedEmpFilter !== 'ALL' && info.employmentStatus !== normalizedEmpFilter) {
           continue;
         }
-        if (
+        if (isHeadCaller) {
+          const isDirectReport = Boolean(options?.userId && info.directManagerId === options.userId);
+          if (effectiveFunctionFilter === 'ALL') {
+            const inAllowed = headAllowedFunctions.some((fn) =>
+              this.matchesFunctionFilter(info.function, fn),
+            );
+            if (!inAllowed && !isDirectReport) continue;
+          } else if (
+            !this.matchesFunctionFilter(info.function, effectiveFunctionFilter) &&
+            !(
+              (!options?.filterFunction || options.filterFunction === 'ALL') &&
+              isDirectReport
+            )
+          ) {
+            continue;
+          }
+        } else if (
           effectiveFunctionFilter !== 'ALL' &&
           !this.matchesFunctionFilter(info.function, effectiveFunctionFilter)
         ) {
@@ -798,8 +872,9 @@ export class ReportsService {
         period,
         employmentStatusFilter: normalizedEmpFilter,
         scope: isHeadCaller ? 'DIVISION' : 'COMPANY',
-        lockedFunction: isHeadCaller ? callerFunction : null,
-        functionFilter: isHeadCaller ? callerFunction || 'ALL' : effectiveFunctionFilter,
+        lockedFunction:
+          isHeadCaller && headAllowedFunctions.length === 1 ? headAllowedFunctions[0] : null,
+        functionFilter: effectiveFunctionFilter,
         availableFunctions,
         periodRange: {
           startDate: range.startStr,
@@ -950,10 +1025,10 @@ export class ReportsService {
         return 'Operations & Infrastructure';
       case 'RnD':
         return 'R&D & Technical Advisory';
-      case 'SalesEnablementPresales':
-        return 'Sales Enablement & Presales';
-      case 'BusinessDevelopment':
-        return 'Business Development';
+      case 'Sales':
+        return 'Sales';
+      case 'HRGA':
+        return 'HR & GA';
       default:
         return fn;
     }
@@ -1034,6 +1109,7 @@ export class ReportsService {
     uniqueAllUsers: Map<string, ActiveUserMeta>;
     isHeadCaller: boolean;
     callerFunction: string | null;
+    allowedFunctions: string[];
     availableFunctions: Array<{ value: string; label: string }>;
     effectiveFunctionFilter: string;
   }> {
@@ -1079,18 +1155,21 @@ export class ReportsService {
     const callerRole = options?.userRole || callerInfo?.role || null;
     const isHeadCaller = callerRole === CanonicalRole.HEAD;
     const callerFunction = callerInfo?.function || options?.userFunction || null;
+    const headAllowedFunctions = isHeadCaller
+      ? await this.resolveHeadAllowedFunctions(options?.userId, callerFunction, today)
+      : [];
 
     if (
       isHeadCaller &&
       options?.filterFunction &&
       options.filterFunction !== 'ALL' &&
-      (!callerFunction || !this.matchesFunctionFilter(callerFunction, options.filterFunction))
+      !headAllowedFunctions.some((fn) => this.matchesFunctionFilter(fn, options.filterFunction!))
     ) {
       throw new AppException({
         statusCode: HttpStatus.FORBIDDEN,
         code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
         message:
-          'Sebagai Kepala Divisi, Anda hanya berwenang mengakses dan mengunduh laporan divisi Anda sendiri.',
+          'Sebagai Kepala Divisi, Anda hanya berwenang mengakses dan mengunduh laporan divisi Anda sendiri atau divisi binaan Reviewer Sementara aktif.',
       });
     }
 
@@ -1099,7 +1178,7 @@ export class ReportsService {
     );
 
     const availableFunctions = (
-      isHeadCaller ? (callerFunction ? [callerFunction] : []) : distinctFunctionCodes
+      isHeadCaller ? headAllowedFunctions : distinctFunctionCodes
     )
       .map((code) => ({
         value: code,
@@ -1108,7 +1187,13 @@ export class ReportsService {
       .sort((a, b) => a.label.localeCompare(b.label, 'id'));
 
     const effectiveFunctionFilter = isHeadCaller
-      ? callerFunction || '__UNASSIGNED_HEAD__'
+      ? options?.filterFunction && options.filterFunction !== 'ALL'
+        ? options.filterFunction
+        : headAllowedFunctions.length === 1
+          ? headAllowedFunctions[0]
+          : headAllowedFunctions.length > 1
+            ? 'ALL'
+            : '__UNASSIGNED_HEAD__'
       : options?.filterFunction && options.filterFunction !== 'ALL'
         ? options.filterFunction
         : 'ALL';
@@ -1116,7 +1201,8 @@ export class ReportsService {
     return {
       uniqueAllUsers,
       isHeadCaller,
-      callerFunction,
+      callerFunction: headAllowedFunctions.length === 1 ? headAllowedFunctions[0] : null,
+      allowedFunctions: headAllowedFunctions,
       availableFunctions,
       effectiveFunctionFilter,
     };
@@ -1191,6 +1277,7 @@ export class ReportsService {
       uniqueAllUsers,
       isHeadCaller,
       callerFunction,
+      allowedFunctions,
       availableFunctions,
       effectiveFunctionFilter,
     } = await this.resolveActiveUsersAndScope(today, options);
@@ -1249,9 +1336,18 @@ export class ReportsService {
         requesterMeta?.function || c.requesterFunction || 'Umum';
 
       if (
-        effectiveFunctionFilter !== 'ALL' &&
-        !this.matchesFunctionFilter(supporterFunction, effectiveFunctionFilter) &&
-        !this.matchesFunctionFilter(requesterFunction, effectiveFunctionFilter)
+        !this.matchesScopedFunction(
+          supporterFunction,
+          effectiveFunctionFilter,
+          isHeadCaller,
+          allowedFunctions,
+        ) &&
+        !this.matchesScopedFunction(
+          requesterFunction,
+          effectiveFunctionFilter,
+          isHeadCaller,
+          allowedFunctions,
+        )
       ) {
         continue;
       }
@@ -1371,7 +1467,7 @@ export class ReportsService {
       period,
       scope: isHeadCaller ? 'DIVISION' : 'COMPANY',
       lockedFunction: isHeadCaller ? callerFunction : null,
-      functionFilter: isHeadCaller ? callerFunction || 'ALL' : effectiveFunctionFilter,
+      functionFilter: effectiveFunctionFilter,
       availableFunctions,
       periodRange: {
         startDate: range.startStr,
@@ -1454,6 +1550,7 @@ export class ReportsService {
       uniqueAllUsers,
       isHeadCaller,
       callerFunction,
+      allowedFunctions,
       availableFunctions,
       effectiveFunctionFilter,
     } = await this.resolveActiveUsersAndScope(today, options);
@@ -1517,9 +1614,18 @@ export class ReportsService {
       const assignedOwnerFn = ownerMeta?.function || 'Umum';
 
       if (
-        effectiveFunctionFilter !== 'ALL' &&
-        !this.matchesFunctionFilter(raisedByFn, effectiveFunctionFilter) &&
-        !this.matchesFunctionFilter(assignedOwnerFn, effectiveFunctionFilter)
+        !this.matchesScopedFunction(
+          raisedByFn,
+          effectiveFunctionFilter,
+          isHeadCaller,
+          allowedFunctions,
+        ) &&
+        !this.matchesScopedFunction(
+          assignedOwnerFn,
+          effectiveFunctionFilter,
+          isHeadCaller,
+          allowedFunctions,
+        )
       ) {
         continue;
       }
@@ -1725,7 +1831,7 @@ export class ReportsService {
       period,
       scope: isHeadCaller ? 'DIVISION' : 'COMPANY',
       lockedFunction: isHeadCaller ? callerFunction : null,
-      functionFilter: isHeadCaller ? callerFunction || 'ALL' : effectiveFunctionFilter,
+      functionFilter: effectiveFunctionFilter,
       categoryFilter: normalizedCategory,
       availableFunctions,
       availableCategories,
@@ -1871,6 +1977,7 @@ export class ReportsService {
       uniqueAllUsers,
       isHeadCaller,
       callerFunction,
+      allowedFunctions,
       availableFunctions,
       effectiveFunctionFilter,
     } = await this.resolveActiveUsersAndScope(today, options);
@@ -1889,8 +1996,12 @@ export class ReportsService {
         continue;
       }
       if (
-        effectiveFunctionFilter !== 'ALL' &&
-        !this.matchesFunctionFilter(info.function, effectiveFunctionFilter)
+        !this.matchesScopedFunction(
+          info.function,
+          effectiveFunctionFilter,
+          isHeadCaller,
+          allowedFunctions,
+        )
       ) {
         continue;
       }
@@ -2229,7 +2340,7 @@ export class ReportsService {
       employmentStatusFilter: normalizedEmpFilter,
       scope: isHeadCaller ? 'DIVISION' : 'COMPANY',
       lockedFunction: isHeadCaller ? callerFunction : null,
-      functionFilter: isHeadCaller ? callerFunction || 'ALL' : effectiveFunctionFilter,
+      functionFilter: effectiveFunctionFilter,
       availableFunctions,
       periodRange: {
         startDate: range.startStr,

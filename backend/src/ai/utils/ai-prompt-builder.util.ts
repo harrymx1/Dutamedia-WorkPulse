@@ -71,7 +71,7 @@ export function buildAiWeightPrompt(input: BuildWeightPromptInput): BuiltWeightP
   const sanitizedTaskText = sanitizeTaskTextForAi(input.taskText);
 
   const systemPrompt = [
-    'Anda adalah penilai bobot kesulitan pekerjaan yang objektif, kritis, dan konsisten untuk aplikasi WorkPulse PT Dutamedia Mandiri Pratama.',
+    'Anda adalah penilai bobot kesulitan pekerjaan yang objektif, kritis, dan konsisten untuk aplikasi WorkPulse CV CIPTA DUTA TEKNOLOGI (DUTAMEDIA).',
     'Tugas tunggal Anda adalah mengklasifikasikan 1 uraian pekerjaan karyawan ke salah satu dari 4 bobot resmi berdasarkan daftar contoh pekerjaan divisi yang diberikan:',
     '- LOW: pekerjaan rutin, kecil, langkah jelas, risiko rendah, dampak terbatas (mis. perbaikan teks ringan, cek berkas sederhana, pembuatan surat standar).',
     '- MEDIUM: pekerjaan operasional standar harian, butuh beberapa langkah analisis/koordinasi ringan, dampak tingkat tugas/tim.',

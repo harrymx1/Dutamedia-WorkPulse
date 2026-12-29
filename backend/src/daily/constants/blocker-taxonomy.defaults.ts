@@ -149,8 +149,8 @@ export const DEFAULT_BLOCKER_CATEGORIES: readonly DefaultBlockerCategorySeed[] =
     groupOrder: 40,
     name: 'Klien & Calon Klien',
     examples: 'Klien lambat kirim data/umpan balik, jadwal demo/UAT diundur klien, calon klien belum balas penawaran',
-    defaultDivision: CanonicalFunction.SalesEnablementPresales,
-    defaultDivisionLabel: 'Sales & Commercial',
+    defaultDivision: CanonicalFunction.Sales,
+    defaultDivisionLabel: 'Sales',
     sortOrder: 10,
     isSystemDefault: true,
   },
@@ -277,15 +277,13 @@ export const DEFAULT_BLOCKER_IMPACTS: readonly DefaultBlockerImpactSeed[] = [
 
 export const CANONICAL_FUNCTION_LABELS: Record<string, string> = {
   Engineering: 'Engineering',
-  Quality: 'Quality Assurance',
   OperationsInfrastructure: 'Operations & Infrastructure',
   RnD: 'R&D & Technical Advisory',
-  Delivery: 'Delivery & Project Management',
-  BusinessDevelopment: 'Business Development',
-  SalesEnablementPresales: 'Sales & Commercial',
+  Delivery: 'Delivery',
+  Sales: 'Sales',
   Finance: 'Finance',
-  HRGA: 'HRGA & Legal',
-  Management: 'Executive Management',
+  HRGA: 'HR & GA',
+  Management: 'Management',
 };
 
 export const DYNAMIC_BLOCKER_TYPE_LABELS: Record<string, string> = Object.fromEntries(

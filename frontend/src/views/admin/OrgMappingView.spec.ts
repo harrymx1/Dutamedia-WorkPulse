@@ -355,9 +355,9 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
                 {
                   id: 'asg-perm',
                   userId: 'u-perm',
-                  jobTitle: 'Business Development Executive',
+                  jobTitle: 'Sales Executive',
                   role: 'EMPLOYEE',
-                  function: 'SalesEnablementPresales',
+                  function: 'Sales',
                   employmentStatus: 'PERMANENT',
                   directManagerId: null,
                   effectiveDate: '2026-11-01',

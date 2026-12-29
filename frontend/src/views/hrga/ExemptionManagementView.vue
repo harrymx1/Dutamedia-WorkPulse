@@ -341,6 +341,7 @@ onMounted(() => {
               <label for="catSelect">Kategori Pengecualian <span class="req">*</span></label>
               <select id="catSelect" v-model="formCategory" required>
                 <option value="Dinas Luar">Dinas Luar (Penugasan Luar Kantor / Klien)</option>
+                <option value="Libur Pengganti Jadwal Shift">Libur Pengganti Jadwal Shift (Tim Operasional / Shift)</option>
                 <option value="Pelatihan Sertifikasi">Pelatihan / Sertifikasi Profesional</option>
                 <option value="Cuti Khusus">Cuti Khusus / Dispensasi Resmi Perusahaan</option>
                 <option value="Tugas Khusus">Tugas Khusus Manajemen Eksekutif</option>
@@ -420,6 +421,7 @@ onMounted(() => {
               >
                 <option value="ALL">Semua Kategori</option>
                 <option value="Dinas Luar">Dinas Luar</option>
+                <option value="Libur Pengganti Jadwal Shift">Libur Pengganti Jadwal Shift</option>
                 <option value="Pelatihan Sertifikasi">Pelatihan Sertifikasi</option>
                 <option value="Cuti Khusus">Cuti Khusus</option>
                 <option value="Tugas Khusus">Tugas Khusus</option>

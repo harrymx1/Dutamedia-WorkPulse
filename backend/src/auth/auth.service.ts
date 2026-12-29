@@ -50,12 +50,12 @@ function formatFunctionLabel(fn?: string | null): string | null {
   switch (fn) {
     case 'OperationsInfrastructure':
       return 'Operations & Infrastructure';
-    case 'BusinessDevelopment':
-      return 'Business Development';
-    case 'SalesEnablementPresales':
-      return 'Sales Enablement & Presales';
     case 'RnD':
-      return 'R&D';
+      return 'R&D & Technical Advisory';
+    case 'Sales':
+      return 'Sales';
+    case 'HRGA':
+      return 'HR & GA';
     default:
       return fn;
   }

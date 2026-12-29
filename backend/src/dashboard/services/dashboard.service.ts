@@ -83,10 +83,42 @@ export class DashboardService {
     };
   }
 
+  private async resolveHeadAllowedFunctions(
+    userId: string | undefined,
+    callerFunction: string | null | undefined,
+    today: Date,
+  ): Promise<string[]> {
+    const allowed = new Set<string>();
+    if (callerFunction) {
+      allowed.add(callerFunction);
+    }
+    if (userId && this.prisma.temporaryReviewerAssignment?.findMany) {
+      try {
+        const tempReviews =
+          (await this.prisma.temporaryReviewerAssignment.findMany({
+            where: {
+              delegateUserId: userId,
+              effectiveDate: { lte: today },
+              expiryDate: { gte: today },
+            },
+            select: { targetFunction: true },
+          })) || [];
+        for (const tr of tempReviews) {
+          if (tr?.targetFunction) {
+            allowed.add(String(tr.targetFunction));
+          }
+        }
+      } catch {
+        // Abaikan jika mock uji tidak menyediakan tabel temporaryReviewerAssignment
+      }
+    }
+    return Array.from(allowed);
+  }
+
   private assertHeadDivisionScope(
     scope: string | undefined,
     callerRole: string | null | undefined,
-    callerFunction: string | null | undefined,
+    allowedFunctions: string[],
     filterFunction?: string,
   ) {
     if (
@@ -94,13 +126,16 @@ export class DashboardService {
       callerRole === CanonicalRole.HEAD &&
       filterFunction &&
       filterFunction !== 'ALL' &&
-      callerFunction &&
-      filterFunction !== callerFunction
+      allowedFunctions.length > 0 &&
+      !allowedFunctions.includes(filterFunction)
     ) {
+      const allowedLabel = allowedFunctions
+        .map((fn) => formatCanonicalDivisionLabel(fn))
+        .join(', ');
       throw new AppException({
         statusCode: HttpStatus.FORBIDDEN,
         code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
-        message: `Sebagai Head Divisi ${callerFunction}, Anda tidak memiliki akses ke data Divisi ${filterFunction}.`,
+        message: `Sebagai Head Divisi ${allowedLabel}, Anda tidak memiliki akses ke data Divisi ${formatCanonicalDivisionLabel(filterFunction)}.`,
       });
     }
   }
@@ -169,12 +204,18 @@ export class DashboardService {
       : null;
     const callerFunction = callerAssignment?.function || options?.userFunction || null;
     const callerRole = callerAssignment?.role || options?.userRole || null;
+    const headAllowedFunctions =
+      callerRole === CanonicalRole.HEAD
+        ? await this.resolveHeadAllowedFunctions(options?.userId, callerFunction, today)
+        : callerFunction
+          ? [callerFunction]
+          : [];
 
-    // Penegakan otorisasi lintas divisi untuk HEAD pada scope=function
+    // Penegakan otorisasi lintas divisi untuk HEAD pada scope=function (termasuk divisi Reviewer Sementara aktif)
     this.assertHeadDivisionScope(
       options?.scope,
       callerRole,
-      callerFunction,
+      headAllowedFunctions,
       options?.filterFunction,
     );
 
@@ -263,13 +304,22 @@ export class DashboardService {
 
     // Filter berdasarkan Scope / Divisi / Proyek bila konteks organisasi tersedia
     let targetDivision: string | null = null;
+    let targetDivisionsMulti: string[] | null = null;
     if (options?.scope === 'function') {
-      targetDivision =
-        callerRole === CanonicalRole.HEAD
-          ? callerFunction
-          : options.filterFunction && options.filterFunction !== 'ALL'
+      if (callerRole === CanonicalRole.HEAD) {
+        if (options.filterFunction && options.filterFunction !== 'ALL') {
+          targetDivision = options.filterFunction;
+        } else if (headAllowedFunctions.length > 1) {
+          targetDivisionsMulti = headAllowedFunctions;
+        } else {
+          targetDivision = callerFunction;
+        }
+      } else {
+        targetDivision =
+          options.filterFunction && options.filterFunction !== 'ALL'
             ? options.filterFunction
             : callerFunction;
+      }
     } else if (options?.scope === 'management') {
       if (options.filterFunction && options.filterFunction !== 'ALL') {
         targetDivision = options.filterFunction;
@@ -291,11 +341,37 @@ export class DashboardService {
 
     // 1. Tentukan himpunan userId berdasarkan filter Divisi (jika ada)
     let divisionUserIds: Set<string> | null = null;
-    if (targetDivision) {
+    if (targetDivisionsMulti && targetDivisionsMulti.length > 0) {
+      const normalizedTargets = targetDivisionsMulti.map((d) =>
+        d.toLowerCase().replace(/[^a-z0-9]/g, ''),
+      );
+      divisionUserIds = new Set(
+        activeAssignments
+          .filter((a) => {
+            if (options?.userId && a.directManagerId === options.userId) return true;
+            if (!a.function) return false;
+            if (targetDivisionsMulti!.includes(a.function)) return true;
+            const normFunc = String(a.function).toLowerCase().replace(/[^a-z0-9]/g, '');
+            return normalizedTargets.some(
+              (nt) => normFunc === nt || normFunc.includes(nt) || nt.includes(normFunc),
+            );
+          })
+          .map((a) => a.userId),
+      );
+    } else if (targetDivision) {
       const normalizedTarget = targetDivision.toLowerCase().replace(/[^a-z0-9]/g, '');
       divisionUserIds = new Set(
         activeAssignments
           .filter((a) => {
+            if (
+              options?.scope === 'function' &&
+              callerRole === CanonicalRole.HEAD &&
+              options?.userId &&
+              (!options.filterFunction || options.filterFunction === 'ALL') &&
+              a.directManagerId === options.userId
+            ) {
+              return true;
+            }
             if (!a.function) return false;
             if (a.function === targetDivision) return true;
             const normFunc = String(a.function).toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -1421,6 +1497,10 @@ export class DashboardService {
       completionRatePercent: participationRate,
       isProjectLead,
       callerFunction,
+      accessibleDivisions: headAllowedFunctions.map((fn) => ({
+        value: fn,
+        label: formatCanonicalDivisionLabel(fn),
+      })),
       ledProjects: callerLedMappings.map((m) => ({
         projectCode: m.projectCode,
         projectName: m.projectName,
@@ -1623,7 +1703,7 @@ export class DashboardService {
             OR: [{ endDate: null }, { endDate: { gte: today } }],
             user: { status: UserStatus.ACTIVE },
           },
-          select: { userId: true, function: true, role: true, employmentStatus: true },
+          select: { userId: true, function: true, role: true, employmentStatus: true, directManagerId: true },
         })) || [];
     }
 
@@ -1632,11 +1712,17 @@ export class DashboardService {
       : null;
     const callerFunction = callerAssignment?.function || options?.userFunction || null;
     const callerRole = callerAssignment?.role || options?.userRole || null;
+    const headAllowedFunctions =
+      callerRole === CanonicalRole.HEAD
+        ? await this.resolveHeadAllowedFunctions(options?.userId, callerFunction, today)
+        : callerFunction
+          ? [callerFunction]
+          : [];
 
     this.assertHeadDivisionScope(
       options?.scope,
       callerRole,
-      callerFunction,
+      headAllowedFunctions,
       options?.filterFunction,
     );
 
@@ -1754,16 +1840,35 @@ export class DashboardService {
     }
 
     if (effectiveScope === 'function') {
-      const targetDiv =
+      const headAllowed =
         callerRole === CanonicalRole.HEAD
-          ? callerFunction
+          ? await this.resolveHeadAllowedFunctions(options?.userId, callerFunction, today)
+          : callerFunction
+            ? [callerFunction]
+            : [];
+      const targetDivs: string[] =
+        callerRole === CanonicalRole.HEAD
+          ? options?.filterFunction &&
+            options.filterFunction !== 'ALL' &&
+            headAllowed.includes(options.filterFunction)
+            ? [options.filterFunction]
+            : headAllowed
           : options?.filterFunction && options.filterFunction !== 'ALL'
-            ? options.filterFunction
-            : callerFunction;
-      if (targetDiv && activeAssignments.length > 0) {
+            ? [options.filterFunction]
+            : callerFunction
+              ? [callerFunction]
+              : [];
+      if (targetDivs.length > 0 && activeAssignments.length > 0) {
+        const normalizedTargetDivs = targetDivs.map((d) => normalizeFn(d));
         const divUserIds = new Set(
           activeAssignments
-            .filter((a) => normalizeFn(a.function) === normalizeFn(targetDiv))
+            .filter(
+              (a) =>
+                normalizedTargetDivs.includes(normalizeFn(a.function)) ||
+                (callerRole === CanonicalRole.HEAD &&
+                  options?.userId &&
+                  a.directManagerId === options.userId),
+            )
             .map((a) => a.userId),
         );
         if (options?.userId) divUserIds.add(options.userId);

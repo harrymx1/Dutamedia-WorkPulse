@@ -57,9 +57,34 @@ export class ScopeResolverService {
     }
 
     // 3. Evaluasi Wewenang Kepala Divisi (HEAD Scope)
+    // Catatan tata kelola: HEAD tidak berwenang meninjau rekan setingkat HEAD/CEO atau
+    // personel di divisi sama yang melapor langsung ke Direktur (CEO_MANAGEMENT) secara sejajar.
     if (callerRole === CanonicalRole.HEAD) {
       if (callerAssignment && callerAssignment.function === targetAssignment.function) {
-        return true;
+        const targetRole = targetAssignment.role;
+        const isPeerLeadership =
+          targetRole === CanonicalRole.HEAD ||
+          targetRole === CanonicalRole.CEO_MANAGEMENT ||
+          targetRole === CanonicalRole.SYSTEM_ADMIN;
+
+        if (!isPeerLeadership) {
+          let isDirectReportToCeo = false;
+          if (
+            targetAssignment.directManagerId &&
+            targetAssignment.directManagerId !== callerId
+          ) {
+            const targetManager = await this.orgService.getUserActiveAssignment(
+              targetAssignment.directManagerId,
+              targetDate,
+            );
+            if (targetManager?.role === CanonicalRole.CEO_MANAGEMENT) {
+              isDirectReportToCeo = true;
+            }
+          }
+          if (!isDirectReportToCeo) {
+            return true;
+          }
+        }
       }
     }
 

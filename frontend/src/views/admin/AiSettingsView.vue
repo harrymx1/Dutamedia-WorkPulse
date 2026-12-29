@@ -184,14 +184,12 @@ const accuracyResult = ref<AccuracyResult | null>(null);
 
 const DIVISION_OPTIONS = [
   { value: 'Engineering', label: 'Engineering' },
-  { value: 'Quality', label: 'Quality' },
   { value: 'OperationsInfrastructure', label: 'Operations & Infrastructure' },
-  { value: 'RnD', label: 'R&D' },
+  { value: 'RnD', label: 'R&D & Technical Advisory' },
   { value: 'Delivery', label: 'Delivery' },
-  { value: 'BusinessDevelopment', label: 'Business Development' },
-  { value: 'SalesEnablementPresales', label: 'Sales Enablement & Presales' },
+  { value: 'Sales', label: 'Sales' },
   { value: 'Finance', label: 'Finance' },
-  { value: 'HRGA', label: 'HRGA' },
+  { value: 'HRGA', label: 'HR & GA' },
   { value: 'Management', label: 'Management' },
 ];
 
@@ -995,13 +993,13 @@ onMounted(() => {
         </div>
       </section>
 
-      <!-- KARTU 3: KESIAPAN 10 DIVISI, KUOTA & AKURASI NYATA -->
+      <!-- KARTU 3: KESIAPAN CONTOH ACUAN DIVISI, KUOTA & AKURASI NYATA -->
       <section class="card" data-testid="card-ai-stats">
         <div class="card-header">
           <div class="card-title-group">
             <BarChart3 :size="18" class="icon-primary" />
             <div>
-              <h2>3. Kesiapan 10 Divisi, Kuota Harian, &amp; Akurasi Nyata</h2>
+              <h2>3. Kesiapan Contoh Acuan Divisi, Kuota Harian, &amp; Akurasi Nyata</h2>
               <p>
                 Pantau kelengkapan contoh bobot per divisi, efisiensi penyimpanan sementara (cache),
                 dan tingkat kesesuaian saran AI terhadap keputusan final atasan.
@@ -1066,7 +1064,9 @@ onMounted(() => {
 
           <div class="stats-split-grid">
             <div>
-              <h3 class="sub-heading">Kesiapan Contoh Acuan 10 Divisi</h3>
+              <h3 class="sub-heading">
+                Kesiapan Contoh Acuan per Divisi ({{ statsData.divisionReadiness.totalDivisionsCount }} Divisi)
+              </h3>
               <div class="table-wrap">
                 <table class="data-table compact">
                   <thead>

@@ -707,7 +707,7 @@ export class AiConfigService {
       }),
     ]);
 
-    // 1. Kesiapan Contoh 10 Divisi
+    // 1. Kesiapan Contoh per Divisi (dinamis sesuai daftar divisi resmi aktif)
     const divisionReadiness = CANONICAL_DIVISION_KEYS.map((fnKey) => {
       const rows = examples.filter((e) => e.function === fnKey);
       const counts = {

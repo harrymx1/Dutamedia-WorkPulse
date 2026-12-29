@@ -47,7 +47,7 @@ import * as argon2 from 'argon2';
 import * as crypto from 'crypto';
 
 /**
- * WorkPulse Master Database Seeder (Selaras Bagan Resmi PT Dutamedia Mandiri Pratama — CR-013)
+ * WorkPulse Master Database Seeder (Selaras Struktur 8 Divisi CV CIPTA DUTA TEKNOLOGI / DUTAMEDIA)
  *
  * Menginisialisasi dan menyinkronkan data fondasi perusahaan Dutamedia secara deterministik & idempoten:
  * 1. Akun Pimpinan, Head Divisi, Project Manager, Technical Lead, dan Staf Operasional
@@ -81,7 +81,7 @@ async function hashPassword(plainText: string): Promise<string> {
 }
 
 async function main() {
-  console.log('🌱 [WorkPulse Seed] Memulai sinkronisasi basis data PT Dutamedia Mandiri Pratama...');
+  console.log('🌱 [WorkPulse Seed] Memulai sinkronisasi basis data CV CIPTA DUTA TEKNOLOGI (DUTAMEDIA)...');
 
   // Tanggal kerja hari ini dalam zona waktu Asia/Jakarta (memenuhi trigger trg_no_backdating)
   const todayStr = new Intl.DateTimeFormat('en-CA', {
@@ -101,7 +101,7 @@ async function main() {
   const defaultPasswordHash = await hashPassword('Password123!');
 
   // =========================================================================
-  // 1. SEED USERS (Akun Resmi Sesuai Bagan Organisasi PT Dutamedia Mandiri Pratama)
+  // 1. SEED USERS (Akun Contoh Pengembangan — CV CIPTA DUTA TEKNOLOGI)
   // =========================================================================
   console.log('👤 [1/6] Seeding & Sinkronisasi Akun Pengguna...');
 
@@ -400,7 +400,7 @@ async function main() {
       function: CanonicalFunction.Management,
       directManagerId: null,
       effectiveDate: monthStartDate,
-      assignmentReason: 'Executive Leadership governance PT Dutamedia Mandiri Pratama',
+      assignmentReason: 'Executive Leadership governance CV CIPTA DUTA TEKNOLOGI',
       createdByUserId: adminUser.id,
     },
     {
@@ -421,7 +421,7 @@ async function main() {
       function: CanonicalFunction.Engineering,
       directManagerId: direkturUser.id,
       effectiveDate: monthStartDate,
-      assignmentReason: 'Penetapan Kepala Divisi Engineering PT Dutamedia Mandiri Pratama',
+      assignmentReason: 'Penetapan Kepala Divisi Engineering CV CIPTA DUTA TEKNOLOGI',
       createdByUserId: adminUser.id,
     },
     {
@@ -472,7 +472,7 @@ async function main() {
       function: CanonicalFunction.Delivery,
       directManagerId: direkturUser.id,
       effectiveDate: monthStartDate,
-      assignmentReason: 'Penetapan Kepala Divisi Delivery PT Dutamedia Mandiri Pratama',
+      assignmentReason: 'Penetapan Kepala Divisi Delivery CV CIPTA DUTA TEKNOLOGI',
       createdByUserId: adminUser.id,
     },
     {
@@ -567,25 +567,25 @@ async function main() {
       assignmentReason: 'Penugasan Principal Engineer — R&D & Technical Advisory',
       createdByUserId: hrgaUser.id,
     },
-    // 5. Divisi Commercial: Head of Sales Enablement & Presales melapor ke CEO & membawahi Business Development
+    // 5. Divisi Sales: Head of Sales melapor ke CEO & membawahi Sales Executive
     {
       userId: headSalesUser.id,
-      jobTitle: 'Head of Sales Enablement & Presales',
+      jobTitle: 'Head of Sales',
       role: CanonicalRole.HEAD,
-      function: CanonicalFunction.SalesEnablementPresales,
+      function: CanonicalFunction.Sales,
       directManagerId: direkturUser.id,
       effectiveDate: monthStartDate,
-      assignmentReason: 'Penetapan Head of Sales Enablement & Presales (Commercial)',
+      assignmentReason: 'Penetapan Head of Sales',
       createdByUserId: adminUser.id,
     },
     {
       userId: salesBdUser.id,
-      jobTitle: 'Business Development Executive',
+      jobTitle: 'Sales Executive',
       role: CanonicalRole.EMPLOYEE,
-      function: CanonicalFunction.SalesEnablementPresales,
+      function: CanonicalFunction.Sales,
       directManagerId: headSalesUser.id,
       effectiveDate: monthStartDate,
-      assignmentReason: 'Penugasan Business Development Executive di bawah Head of Sales Enablement & Presales',
+      assignmentReason: 'Penugasan Sales Executive di bawah Head of Sales',
       createdByUserId: hrgaUser.id,
     },
     // 6. Divisi Finance: Senior Finance Staff melapor ke CEO & membawahi Staff Finance
@@ -776,12 +776,10 @@ async function main() {
         zeroCommitmentRequiresReason: true,
         divisionCommitmentLimits: {
           Engineering: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
-          Quality: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
           OperationsInfrastructure: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
           RnD: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
           Delivery: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
-          BusinessDevelopment: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
-          SalesEnablementPresales: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
+          Sales: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
           Finance: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
           HRGA: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
           Management: { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 },
@@ -2238,10 +2236,10 @@ async function main() {
     },
   });
 
-  console.log('✅ [WorkPulse Seed] Sukses! Seluruh data struktur organisasi PT Dutamedia Mandiri Pratama telah sinkron.');
+  console.log('✅ [WorkPulse Seed] Sukses! Seluruh data struktur organisasi CV CIPTA DUTA TEKNOLOGI telah sinkron.');
   console.log(`
   ════════════════════════════════════════════════════════════════════════════
-  DAFTAR AKUN RESMI PT DUTAMEDIA MANDIRI PRATAMA (Password: Password123!)
+  DAFTAR AKUN CONTOH PENGEMBANGAN CV CIPTA DUTA TEKNOLOGI (Password: Password123!)
   ════════════════════════════════════════════════════════════════════════════
   • CEO (Management)         : direktur@dutamedia.com       (Hendra Wijaya)
   • System Admin             : admin@dutamedia.com          (Sistem Administrator)

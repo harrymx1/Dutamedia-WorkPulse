@@ -63,12 +63,30 @@ export async function assertUserIsNotIntern(
   }
 }
 
+export function normalizeEmploymentStatusFilter(
+  status?: string | null,
+): EmploymentStatus | null {
+  const upper = String(status || '').trim().toUpperCase();
+  if (!upper || upper === 'ALL') return null;
+  if (
+    upper === 'PERMANENT' ||
+    upper === 'CONTRACT' ||
+    upper === 'PROBATION' ||
+    upper === 'INTERN'
+  ) {
+    return upper as EmploymentStatus;
+  }
+  return null;
+}
+
 export function formatEmploymentStatusLabel(status?: string | null): string {
   switch (status) {
     case 'INTERN':
       return 'Intern';
     case 'CONTRACT':
       return 'Kontrak';
+    case 'PROBATION':
+      return 'Masa Percobaan';
     case 'PERMANENT':
     default:
       return 'Karyawan Tetap';

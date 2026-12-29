@@ -339,9 +339,9 @@ export const WAITING_FOR_FUNCTION_OPTIONS: ReadonlyArray<{ value: string; label:
   { value: 'Delivery', label: 'Divisi Delivery (Proyek, Produk & QA)' },
   { value: 'OperationsInfrastructure', label: 'Divisi Operations & Infrastructure (IT, Server & Jaringan)' },
   { value: 'RnD', label: 'Divisi R&D & Technical Advisory (Arsitektur & Riset)' },
-  { value: 'SalesEnablementPresales', label: 'Divisi Commercial / Sales & Presales' },
+  { value: 'Sales', label: 'Divisi Sales (Penjualan & Komersial)' },
   { value: 'Finance', label: 'Divisi Finance (Keuangan & Pembayaran)' },
-  { value: 'HRGA', label: 'Divisi HRGA & Corporate Legal (SDM, GA & Hukum)' },
+  { value: 'HRGA', label: 'Divisi HR & GA (SDM, GA & Legal)' },
 ];
 
 const dynamicBlockerTypeMap: Record<string, BlockerTypeOption> = {};

@@ -319,8 +319,8 @@ const formattedFunction = computed(() => {
   if (fn) {
     if (fn === 'OperationsInfrastructure') return 'Operations & Infrastructure';
     if (fn === 'RnD') return 'R&D & Technical Advisory';
-    if (fn === 'SalesEnablementPresales') return 'Commercial (Sales Enablement & Presales)';
-    if (fn === 'BusinessDevelopment') return 'Commercial (Business Development)';
+    if (fn === 'Sales') return 'Sales';
+    if (fn === 'HRGA') return 'HR & GA';
     return fn;
   }
 
@@ -571,7 +571,7 @@ async function handleLogout() {
               <span class="info-label">Status Karyawan</span>
               <span class="info-value" data-testid="info-employment-status">
                 <span
-                  :class="isInternUser ? 'badge-intern' : authStore.user?.employmentStatus === 'CONTRACT' ? 'badge-contract' : 'badge-permanent'"
+                  :class="isInternUser ? 'badge-intern' : authStore.user?.employmentStatus === 'CONTRACT' ? 'badge-contract' : authStore.user?.employmentStatus === 'PROBATION' ? 'badge-probation' : 'badge-permanent'"
                 >
                   {{ formattedEmploymentStatus }}
                 </span>

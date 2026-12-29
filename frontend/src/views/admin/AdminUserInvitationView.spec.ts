@@ -223,8 +223,8 @@ describe('AdminUsersView & AdminUserInvitationView (Audit #25 - Kelola Pengguna 
       text: 'Operations & Infrastructure',
     });
     expect(funcOptions).toContainEqual({
-      value: 'SalesEnablementPresales',
-      text: 'Sales Enablement & Presales',
+      value: 'Sales',
+      text: 'Sales',
     });
   });
 

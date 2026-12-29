@@ -63,50 +63,7 @@ const RAW_STARTER_EXAMPLES: Array<{
   },
 
   // =========================================================================
-  // 2. QUALITY (QA)
-  // =========================================================================
-  {
-    function: CanonicalFunction.Quality,
-    weight: WorkWeight.LOW,
-    items: [
-      ['Memeriksa ulang 1 perbaikan tampilan kecil atau teks yang baru selesai dikerjakan tim teknis', 'Lampirkan tangkapan layar hasil verifikasi'],
-      ['Membuat atau merapikan 3–5 butir skenario uji sederhana pada fitur kecil', 'Daftar langkah uji jelas dan mudah diikuti'],
-      ['Mengonfirmasi ulang 1 laporan bug lama apakah masih muncul di lingkungan uji coba', 'Sertakan langkah pengulangan dan hasil uji'],
-      ['Memperbarui status daftar uji harian setelah sesi pengecekan rutin', 'Seluruh hasil tercatat rapi'],
-    ],
-  },
-  {
-    function: CanonicalFunction.Quality,
-    weight: WorkWeight.MEDIUM,
-    items: [
-      ['Menjalankan pengujian fungsional penuh 1 modul fitur baru dari awal sampai akhir', 'Mencakup alur normal dan alur kesalahan input'],
-      ['Menguji kesesuaian tampilan di ukuran layar laptop dan ponsel (uji responsif 1 halaman lengkap)', 'Sertakan bukti hasil uji di kedua ukuran layar'],
-      ['Menulis paket skenario uji otomatis untuk 1 fitur alur kerja yang belum terlindungi tes', 'Semua skenario lulus stabil'],
-      ['Membuat laporan temuan bug rinci lengkap dengan rekaman langkah, data uji, dan bukti gambar', 'Memudahkan programmer langsung menemukan akar masalah'],
-    ],
-  },
-  {
-    function: CanonicalFunction.Quality,
-    weight: WorkWeight.HIGH,
-    items: [
-      ['Menjalankan uji menyeluruh (regresi penuh) seluruh alur utama sistem menjelang rilis versi baru', 'Mencakup hak akses tiap jabatan dan batas tanggal/jam'],
-      ['Menyusun skenario uji resmi UAT untuk 1 paket perubahan besar lintas peran dan lintas divisi', 'Lengkap dengan data contoh uji dan ekspektasi hasil'],
-      ['Melakukan uji keamanan hak akses antar peran dan antar divisi pada seluruh rute sensitif aplikasi', 'Memastikan tidak ada celah data bocor ke divisi lain'],
-      ['Memverifikasi langsung perbaikan dari serangkaian bug kritis pasca-rilis hingga siap dipakai klien', 'Teruji di lingkungan simulasi nyata'],
-    ],
-  },
-  {
-    function: CanonicalFunction.Quality,
-    weight: WorkWeight.VERY_HIGH,
-    items: [
-      ['Memimpin verifikasi kesiapan peluncuran produksi penuh (Go-Live Sign-Off) seluruh modul sistem', 'Menjamin 0 bug kritis sebelum digunakan seluruh kantor/klien'],
-      ['Mengawal langsung pengujian bersama klien (Client UAT) untuk sistem inti hingga berita acara disetujui', 'Semua catatan revisi klien terpantau hingga tuntas'],
-      ['Merancang standar pengujian otomatis terpadu untuk seluruh aplikasi agar berjalan konsisten', 'Menekan angka kegagalan rilis berulang'],
-    ],
-  },
-
-  // =========================================================================
-  // 3. OPERATIONS & INFRASTRUCTURE
+  // 2. OPERATIONS & INFRASTRUCTURE
   // =========================================================================
   {
     function: CanonicalFunction.OperationsInfrastructure,
@@ -184,6 +141,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     items: [
       ['Merancang peta arsitektur teknologi utama produk strategis perusahaan untuk kebutuhan jangka panjang', 'Disetujui manajemen dan menjadi standar tim'],
       ['Memimpin riset dan pembangunan inti teknologi pembeda baru yang menentukan daya saing produk kantor', 'Berhasil diuji di skenario nyata perusahaan/klien'],
+      ['Mengawal audit teknis arsitektur sistem kritis klien/perusahaan dengan rekomendasi perbaikan menyeluruh', 'Diserahkan resmi dan dipakai menjadi panduan lintas tim'],
     ],
   },
 
@@ -223,83 +181,49 @@ const RAW_STARTER_EXAMPLES: Array<{
     items: [
       ['Menyelamatkan proyek kritis berisiko tinggi yang mengalami keterlambatan berat lintas divisi sampai kembali aman', 'Ada rencana pemulihan nyata dan target tercapai'],
       ['Mengawal peluncuran langsung (Go-Live) proyek strategis klien bernilai besar bersama seluruh pimpinan tim', 'Sistem aktif dipakai klien tanpa kendala besar'],
+      ['Memimpin verifikasi kesiapan serah terima penuh (UAT & Go-Live Sign-Off) proyek inti hingga berita acara disetujui klien', 'Seluruh temuan kritis tertutup tuntas'],
     ],
   },
 
   // =========================================================================
-  // 6. BUSINESS DEVELOPMENT
+  // 5. SALES (Menggabungkan Business Development & Sales Enablement/Presales)
   // =========================================================================
   {
-    function: CanonicalFunction.BusinessDevelopment,
+    function: CanonicalFunction.Sales,
     weight: WorkWeight.LOW,
     items: [
       ['Mengirim pesan tindak lanjut rutin atau menyapa ulang calon mitra/klien yang sudah dihubungi sebelumnya', 'Bukti tangkapan layar komunikasi atau catatan hasil'],
       ['Mencari dan mendata 5–10 daftar kontak prospek baru ke buku daftar prospek tim', 'Data kontak tervalidasi lengkap'],
-      ['Memperbarui status catatan perkembangan 1 peluang kerja sama yang sedang berjalan', 'Status dan rencana langkah berikutnya jelas'],
+      ['Merapikan 1–2 slide presentasi produk standar atau memperbarui daftar harga paket reguler', 'Dokumen diperbarui rapi dan terbagi ke tim'],
+      ['Menjawab pertanyaan dasar calon klien terkait spesifikasi standar produk perusahaan', 'Tanggapan jelas dan sesuai brosur resmi'],
     ],
   },
   {
-    function: CanonicalFunction.BusinessDevelopment,
+    function: CanonicalFunction.Sales,
     weight: WorkWeight.MEDIUM,
     items: [
       ['Melaksanakan pertemuan perkenalan atau penjajakan awal dengan 1 calon mitra/klien potensial', 'Notulen kebutuhan klien dan jadwal tindak lanjut'],
-      ['Menyusun dokumen profil kerja sama atau ringkasan penawaran awal yang disesuaikan kebutuhan prospek', 'Berkas siap kirim dan telah ditinjau'],
-      ['Melakukan analisis singkat peluang pasar atau mitra baru untuk 1 bidang industri tertentu', 'Laporan ringkas berisi potensi dan saran langkah'],
-    ],
-  },
-  {
-    function: CanonicalFunction.BusinessDevelopment,
-    weight: WorkWeight.HIGH,
-    items: [
-      ['Menyusun dokumen proposal kerja sama strategis lengkap beserta hitungan skema harga bersama tim terkait', 'Siap dipresentasikan ke direksi calon klien'],
-      ['Memimpin negosiasi ketentuan komersial dan jadwal dengan calon mitra strategis hingga mendekati kesepakatan', 'Ada poin kesepakatan tertulis yang jelas'],
-      ['Membangun skema kemitraan baru lintas perusahaan yang membuka jalur pemasukan berulang', 'Disetujui manajemen kedua belah pihak'],
-    ],
-  },
-  {
-    function: CanonicalFunction.BusinessDevelopment,
-    weight: WorkWeight.VERY_HIGH,
-    items: [
-      ['Menutup kesepakatan kontrak kerja sama strategis bernilai besar hingga penandatanganan resmi selesai', 'Kontrak sah ditandatangani dan serah terima ke tim Delivery'],
-      ['Membuka dan mengamankan akun klien korporasi/instansi kunci baru melalui proses tender penuh', 'Lolos seluruh tahapan presentasi hingga pengumuman pemenang'],
-    ],
-  },
-
-  // =========================================================================
-  // 7. SALES ENABLEMENT & PRESALES
-  // =========================================================================
-  {
-    function: CanonicalFunction.SalesEnablementPresales,
-    weight: WorkWeight.LOW,
-    items: [
-      ['Merapikan 1–2 slide presentasi produk standar atau memperbarui daftar harga paket reguler', 'Dokumen diperbarui rapi dan terbagi ke tim'],
-      ['Menjawab pertanyaan dasar calon klien terkait spesifikasi standar produk perusahaan', 'Tanggapan jelas dan sesuai brosur resmi'],
-      ['Mengarsipkan rekaman demo atau tanya-jawab umum klien ke folder pengetahuan tim', 'Tersusun rapi menurut kategori produk'],
-    ],
-  },
-  {
-    function: CanonicalFunction.SalesEnablementPresales,
-    weight: WorkWeight.MEDIUM,
-    items: [
       ['Menyiapkan bahan presentasi solusi dan alur demo langsung khusus menyesuaikan kebutuhan 1 calon klien', 'Siap dipakai saat rapat demo'],
       ['Memandu sesi demo produk interaktif bersama tim teknis/klien dan mencatat kebutuhan spesifiknya', 'Ada daftar pertanyaan teknis dan jawaban lanjutan'],
       ['Menghitung perkiraan komponen kebutuhan proyek bersama Delivery untuk penyusunan penawaran', 'Rincian lingkup kerja jelas dan realistis'],
     ],
   },
   {
-    function: CanonicalFunction.SalesEnablementPresales,
+    function: CanonicalFunction.Sales,
     weight: WorkWeight.HIGH,
     items: [
-      ['Menyusun dokumen teknis proposal tender lengkap (arsitektur solusi, jadwal, dan batasan layanan) lintas tim', 'Memenuhi seluruh syarat dokumen pengadaan klien'],
+      ['Menyusun dokumen proposal kerja sama/tender lengkap (arsitektur solusi, jadwal, dan skema harga) lintas tim', 'Siap dipresentasikan ke direksi calon klien'],
+      ['Memimpin negosiasi ketentuan komersial dan jadwal dengan calon mitra strategis hingga mendekati kesepakatan', 'Ada poin kesepakatan tertulis yang jelas'],
       ['Melakukan presentasi solusi teknis tingkat lanjut langsung di hadapan pimpinan/tim penguji calon klien besar', 'Semua keberatan teknis klien terjawab tuntas'],
       ['Membangun paket peragaan produk (demo sandbox) khusus skenario industri klien yang rumit', 'Dapat dicoba langsung tanpa error'],
     ],
   },
   {
-    function: CanonicalFunction.SalesEnablementPresales,
+    function: CanonicalFunction.Sales,
     weight: WorkWeight.VERY_HIGH,
     items: [
-      ['Memimpin sisi solusi dan presentasi teknis pada tender proyek strategis bernilai besar hingga lolos tahap akhir', 'Menjadi penentu kelulusan penawaran perusahaan'],
+      ['Menutup kesepakatan kontrak kerja sama strategis bernilai besar hingga penandatanganan resmi selesai', 'Kontrak sah ditandatangani dan serah terima ke tim Delivery'],
+      ['Membuka dan mengamankan akun klien korporasi/instansi kunci baru melalui proses tender penuh', 'Lolos seluruh tahapan presentasi hingga pengumuman pemenang'],
       ['Menyusun buku pedoman penawaran dan standar nilai produk baru untuk seluruh tim komersial', 'Menjadi acuan resmi penjualan seluruh lini'],
     ],
   },
@@ -340,6 +264,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     items: [
       ['Menyelesaikan penyusunan laporan keuangan tahunan dan mendampingi penuh proses audit eksternal/pajak', 'Seluruh temuan auditor terjawab lengkap dengan bukti'],
       ['Merancang ulang skema pengendalian anggaran dan penagihan perusahaan untuk menekan piutang macet', 'Disetujui Direksi dan diterapkan lintas divisi'],
+      ['Menyusun perencanaan keuangan strategis tahunan perusahaan beserta skenario arus kas dan rasio keamanan modal', 'Disahkan Direksi sebagai acuan anggaran tahun berjalan'],
     ],
   },
 
@@ -379,11 +304,12 @@ const RAW_STARTER_EXAMPLES: Array<{
     items: [
       ['Menyelesaikan penyusunan peraturan perusahaan resmi atau penanganan sengketa ketenagakerjaan/kontrak besar', 'Memenuhi regulasi hukum dan disetujui Direksi'],
       ['Memimpin pembaruan struktur jabatan, penilaian performa menyeluruh, dan kesiapan audit hukum perusahaan', 'Selesai lintas seluruh divisi tepat waktu'],
+      ['Mengawal pengurusan perizinan usaha/legalitas badan hukum utama perusahaan hingga terbit resmi tanpa kendala', 'Dokumen legalitas sah terverifikasi dan terarsip'],
     ],
   },
 
   // =========================================================================
-  // 10. MANAGEMENT
+  // 8. MANAGEMENT
   // =========================================================================
   {
     function: CanonicalFunction.Management,
@@ -391,6 +317,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     items: [
       ['Meninjau laporan progres harian tim serta menyetujui pengajuan rutin berisiko rendah', 'Respon tepat waktu dalam hari kerja'],
       ['Memberikan arahan singkat 1-on-1 untuk membuka keraguan teknis/operasional anggota tim', 'Tim langsung bisa lanjut bekerja'],
+      ['Memeriksa kelengkapan laporan singkat mingguan divisi dan memberi catatan tindak lanjut cepat', 'Arahan jelas tercatat untuk tim'],
     ],
   },
   {
@@ -399,6 +326,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     items: [
       ['Melakukan sesi pembinaan 1-on-1 mendalam bersama anggota tim yang mengalami penurunan ritme kerja', 'Ada catatan Coaching dan rencana perbaikan konkret'],
       ['Mengevaluasi pemerataan beban kerja mingguan divisi dan menyeimbangkan pembagian tugas antar anggota', 'Tidak ada anggota menumpuk beban berlebihan'],
+      ['Memimpin rapat koordinasi lintas peran bulanan untuk menyelaraskan prioritas dan kendala antar tim', 'Daftar keputusan dan penanggung jawab terbagikan'],
     ],
   },
   {
@@ -407,6 +335,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     items: [
       ['Menyelesaikan masalah hambatan lintas divisi yang sudah tertahan dan menyepakati aturan main bersama', 'Kendala terbuka dan proyek bergerak kembali'],
       ['Menyusun rencana target kerja kuartalan divisi beserta indikator capaiannya untuk disahkan pimpinan', 'Target terukur dan selaras tujuan perusahaan'],
+      ['Meninjau ulang standar penilaian dan kapasitas sumber daya lintas proyek untuk semester mendatang', 'Rekomendasi disetujui untuk diterapkan'],
     ],
   },
   {
@@ -415,6 +344,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     items: [
       ['Menetapkan kebijakan operasional strategis perusahaan atau menyelamatkan hubungan dengan mitra/klien utama', 'Dampak langsung pada kelangsungan bisnis perusahaan'],
       ['Memimpin tinjauan performa perusahaan menyeluruh dan keputusan penyesuaian struktur/sumber daya utama', 'Terdokumentasi resmi dan dikomunikasikan jelas'],
+      ['Mengesahkan peta jalan bisnis tahunan serta alokasi anggaran strategis seluruh divisi perusahaan', 'Menjadi pedoman resmi seluruh pimpinan divisi'],
     ],
   },
 ];
