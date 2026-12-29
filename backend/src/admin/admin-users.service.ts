@@ -165,7 +165,7 @@ export class AdminUsersService {
         summary.needsAttention += 1;
       } else if (u.status === UserStatus.INVITED) {
         summary.invited += 1;
-        if (effInvStatus === 'PENDING') {
+        if (!effInvStatus || effInvStatus === 'PENDING') {
           summary.invitedPending += 1;
         } else if (effInvStatus === 'EXPIRED') {
           summary.invitedExpired += 1;
@@ -219,7 +219,7 @@ export class AdminUsersService {
       if (options.status) {
         const invSt = item.invitation?.status;
         if (options.status === 'INVITED_PENDING') {
-          if (item.status !== UserStatus.INVITED || invSt !== 'PENDING') return false;
+          if (item.status !== UserStatus.INVITED || (invSt && invSt !== 'PENDING')) return false;
         } else if (options.status === 'INVITED_EXPIRED') {
           if (item.status !== UserStatus.INVITED || invSt !== 'EXPIRED') return false;
         } else if (options.status === 'INVITED_REVOKED') {

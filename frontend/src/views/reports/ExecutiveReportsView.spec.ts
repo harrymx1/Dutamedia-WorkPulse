@@ -539,5 +539,43 @@ describe('ExecutiveReportsView.vue (Prototipe 23 / EP13 - Laporan Eksekutif & An
     expect(wrapper.text()).toContain('Aditya Nugroho');
     expect(wrapper.text()).toContain('Frontend Engineer');
   });
+
+  it('shows division filter dropdown for dual-division HEAD (scope DIVISION with lockedFunction null and >1 availableFunctions)', async () => {
+    fetchMock.mockImplementation((url: string) => {
+      if (url.includes('/reports/executive')) {
+        return makeOkResponse({
+          ...baseCompanyPayload,
+          scope: 'DIVISION',
+          lockedFunction: null,
+          functionFilter: url.includes('function=Delivery') ? 'Delivery' : 'ALL',
+          availableFunctions: [
+            { value: 'Delivery', label: 'Delivery' },
+            { value: 'Engineering', label: 'Engineering' },
+          ],
+        });
+      }
+      return makeOkResponse({});
+    });
+
+    const wrapper = mount(ExecutiveReportsView, {
+      global: {
+        plugins: [router],
+        stubs: { RouterLink: true },
+      },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="reports-scope-badge"]').text()).toBe(
+      'Divisi Binaan: Delivery & Engineering',
+    );
+    const divSelect = wrapper.find('[data-testid="reports-division-filter"]');
+    expect(divSelect.exists()).toBe(true);
+    expect(wrapper.find('[data-testid="reports-division-locked"]').exists()).toBe(false);
+    expect(divSelect.text()).toContain('Semua Divisi Binaan');
+
+    await divSelect.setValue('Delivery');
+    await flushPromises();
+    expect(fetchMock.mock.calls.some(([u]: [string]) => u.includes('function=Delivery'))).toBe(true);
+  });
 });
 

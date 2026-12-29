@@ -253,7 +253,7 @@ function generateTechnicalDiagrams() {
         <text x="355" y="50" text-anchor="middle" fill="#064E3B" font-size="10.5" font-weight="700">Komitmen, EOD, Lembur, Bukti, Blocker</text>
         <path d="M 495 255 L 448 86 L 240 86" fill="none" stroke="#1D4ED8" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#arrB)"/>
         <rect x="262" y="74" width="180" height="19" rx="4" fill="#FFFFFF"/>
-        <text x="352" y="87" text-anchor="middle" fill="#1D4ED8" font-size="10.2" font-weight="600">Rapor Poin, Cuti Saya, Notifikasi</text>
+        <text x="352" y="87" text-anchor="middle" fill="#1D4ED8" font-size="10.2" font-weight="600">Rapor Poin, Riwayat Saya, Notifikasi</text>
 
         <path d="M 240 192 L 456 192 L 495 288" fill="none" stroke="#065F46" stroke-width="2" marker-end="url(#arrG)"/>
         <rect x="252" y="174" width="204" height="20" rx="4" fill="#FFFFFF"/>
@@ -995,7 +995,7 @@ function generateInfographics() {
         <div class="card">
           <h3>4. Cuti Resmi &amp; Jadwal Shift Ops</h3>
           <ul>
-            <li><strong>Cuti Saya</strong> bersifat <em>hanya baca</em> — pencatatan cuti resmi dilakukan satu pintu oleh <strong>HRGA</strong>.</li>
+            <li><strong>Riwayat Cuti &amp; Dispensasi</strong> di <strong>Riwayat Saya</strong> bersifat <em>hanya baca</em> — pencatatan cuti resmi dilakukan satu pintu oleh <strong>HRGA</strong>.</li>
             <li><strong>Tim Ops &amp; Infra (Shift):</strong> saat ambil libur pengganti Senin–Jumat, HRGA mencatatnya di <strong>Manajemen Dispensasi (Libur Pengganti Jadwal Shift)</strong> agar otomatis bebas Tidak Lapor.</li>
             <li><strong>Security &amp; OB:</strong> tetap dapat lapor Sabtu sampai 21:00 WIB berpoin penuh.</li>
           </ul>
@@ -1069,7 +1069,7 @@ function generateInfographics() {
             <h3>Rekap Poin &amp; Beban Kerja Tim</h3>
             <ul>
               <li>Urut alfabetis per divisi — <strong>bukan peringkat adu skor (#1, #2, #3)</strong>.</li>
-              <li>Lihat kolom <strong>Komposisi Bobot (Low–Very High)</strong> &amp; <strong>Tugas Tertahan Blocker</strong> untuk membaca beban kerja nyata.</li>
+              <li>Lihat kolom <strong>Komposisi Bobot (Low–Very High)</strong> untuk membaca beban kerja nyata (didukung pantauan kendala di <strong>Pulse Dashboard</strong>).</li>
               <li>Tutup Buku Bulanan dikunci otomatis <strong>Hari Kerja ke-3 bulan berikutnya</strong>.</li>
             </ul>
           </div>
@@ -1106,7 +1106,7 @@ function generateInfographics() {
         <div class="card mint">
           <h3>4. Administrasi Satu Pintu HRGA &amp; Saluran Notifikasi</h3>
           <ul>
-            <li><strong>Pencatatan Cuti Resmi:</strong> dicatat satu pintu oleh HRGA/Direktur/Admin (karyawan melihat riwayat <em>hanya baca</em> di <strong>Cuti Saya</strong>).</li>
+            <li><strong>Pencatatan Cuti Resmi:</strong> dicatat satu pintu oleh HRGA/Direktur/Admin (karyawan melihat riwayat <em>hanya baca</em> di <strong>Riwayat Saya</strong>).</li>
             <li><strong>Jadwal Shift Ops &amp; Infra:</strong> Head Ops kirim jadwal libur pengganti mingguan tiap Jumat sore → HRGA catat di <strong>Manajemen Dispensasi</strong> kategori <strong>Libur Pengganti Jadwal Shift</strong> (otomatis menghapus Tidak Lapor &amp; membatalkan pengurangan poin).</li>
             <li><strong>Kelola Akun &amp; Struktur:</strong> isi <strong>Email Pribadi</strong> untuk undangan aktivasi, atur status <strong>Masa Percobaan (Probation)</strong>, <strong>Reviewer Sementara</strong>, &amp; <strong>16 PIC Kategori Blocker</strong>.</li>
             <li><strong>Saluran Notifikasi:</strong> atur Email (SMTP/Brevo/Resend), Bot Telegram, &amp; <strong>Matriks 12 Pemicu</strong> di <code>/admin/notifications</code>.</li>

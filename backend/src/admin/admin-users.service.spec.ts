@@ -168,6 +168,42 @@ describe('AdminUsersService (WP-EP02-TK004 / DEC-005)', () => {
       const empRes = await service.listUsers({ employmentStatus: EmploymentStatus.INTERN });
       expect(empRes.data.map((u) => u.id)).toEqual(['u-2']);
     });
+
+    it('counts INVITED users without an issued token yet in invitedPending and includes them in INVITED_PENDING filter', async () => {
+      mockPrisma.user.findMany.mockResolvedValue([
+        ...sampleUsers,
+        {
+          id: 'u-5',
+          fullName: 'Karyawan Seed Belum Diundang',
+          email: 'seed.invited@dutamedia.com',
+          status: UserStatus.INVITED,
+          createdAt: new Date('2026-12-01T00:00:00Z'),
+          invitation: [],
+          orgAssignments: [
+            {
+              role: CanonicalRole.EMPLOYEE,
+              function: CanonicalFunction.Engineering,
+              jobTitle: 'Staff Engineer',
+              employmentStatus: EmploymentStatus.PERMANENT,
+              effectiveDate: new Date('2026-12-01'),
+              endDate: null,
+              directManager: null,
+            },
+          ],
+        },
+      ]);
+
+      const pendingRes = await service.listUsers({ status: 'INVITED_PENDING' });
+      expect(pendingRes.summary.total).toBe(5);
+      expect(pendingRes.summary.invited).toBe(3);
+      expect(pendingRes.summary.invitedPending).toBe(2);
+      expect(
+        pendingRes.summary.active +
+          pendingRes.summary.invitedPending +
+          pendingRes.summary.needsAttention,
+      ).toBe(pendingRes.summary.total);
+      expect(pendingRes.data.map((u) => u.id)).toEqual(['u-2', 'u-5']);
+    });
   });
 
   describe('resendInvitation (WP-EP02-TK004)', () => {

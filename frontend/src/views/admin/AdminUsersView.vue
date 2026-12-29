@@ -344,7 +344,7 @@ function computeFallbackSummary(rows: AdminUserRow[]): UserDirectorySummary {
     } else if (row.status === 'INVITED') {
       counts.invited += 1;
       const eff = getEffectiveInvitationStatus(row.invitation);
-      if (eff === 'PENDING') {
+      if (!eff || eff === 'PENDING') {
         counts.invitedPending += 1;
       } else if (eff === 'EXPIRED') {
         counts.invitedExpired += 1;
@@ -1034,7 +1034,7 @@ async function copyToClipboard(text: string, successText?: string) {
             <span class="metric-pill blue">Berlaku</span>
           </div>
           <div class="metric-value mono-num">{{ summary.invitedPending }}</div>
-          <div class="metric-sub">Tautan undangan masih aktif</div>
+          <div class="metric-sub">Belum aktivasi (siap diundang / tautan aktif)</div>
         </button>
 
         <button

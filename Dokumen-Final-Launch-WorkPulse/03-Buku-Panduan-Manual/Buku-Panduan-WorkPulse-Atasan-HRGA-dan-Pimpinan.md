@@ -14,7 +14,7 @@ WorkPulse memisahkan hak akses secara tegas sesuai peran nyata di perusahaan aga
 
 | Peran Sistem | Contoh Jabatan Nyata | Cakupan Pengawasan | Kewenangan Khusus |
 |---|---|---|---|
-| **Karyawan (`EMPLOYEE`)** | Developer, IT Support, Finance, Sales, GA, Magang | Diri sendiri | Laporan harian 4 tab, Lapor & Beri Bantuan Blocker, Cuti Saya (*hanya baca*), Rapor Poin Saya, Klarifikasi 2 hari kerja. |
+| **Karyawan (`EMPLOYEE`)** | Developer, IT Support, Finance, Sales, GA, Magang | Diri sendiri | Laporan harian 4 tab, Lapor & Beri Bantuan Blocker, arsip cuti & dispensasi (*hanya baca* di `Riwayat Saya`), Rapor Poin Saya, Klarifikasi 2 hari kerja. |
 | **Supervisor (`SUPERVISOR`)** | Technical Lead (`Nicko Yan Utama`) | Bawahan langsung & proyek dipimpin | `Antrean Blocker`, `Pemeriksaan Poin Tim`, `Review Koreksi`, `Catatan Coaching`, `Penyesuaian Poin` (`±30`), `Pulse Dashboard` (Tim Proyek). |
 | **Manajer Proyek (`PROJECT_MANAGER`)** | Product Manager (`Dio`), Project Manager (`Aisyaharani`) | Proyek aktif di `Pemetaan Proyek` | `Antrean Blocker` proyek, `Radar Risiko Proyek`, `Pulse Dashboard` (Tim Proyek), `Penyesuaian Poin` proyek (`±20`), usulan `-25/-50` ke Head/Direktur. |
 | **Kepala Divisi (`HEAD`)** | Head of Engineering (`Adi`), Head Ops (`Nasrul`), Head R&D (`Annas`), Head Sales (`Fatchur Rozi`), Finance (`Lisa`) | Divisi sendiri **+ divisi delegasi `Reviewer Sementara` aktif + bawahan langsung lintas divisi** | Seluruh pengawasan tim divisi, mengelola `Contoh Bobot Tugas` divisi binaan, menetapkan `-20/-25`, mengajukan `-50` ke Direktur, `Laporan Eksekutif` divisi. |
@@ -92,15 +92,15 @@ Menu **`Penuaan & Eskalasi`** menampilkan tiket kendala yang mendekati atau mele
 
 ### 4.1 Membaca `Rekap Poin & Beban Kerja Tim`
 - Tabel diurutkan **alfabetis per divisi — bukan peringkat adu skor (`#1, #2, #3`)**.
-- Perhatikan dua kolom penting di samping skor bulanan:
+- Perhatikan dua sudut pandang penting di samping skor bulanan:
   - **`Komposisi Bobot (Low / Medium / High / Very High)`:** melihat apakah seorang staf terlalu sering dibebani tugas `High/Very High` atau hanya mengerjakan tugas `Low`.
-  - **`Tugas Tertahan Blocker`:** membantu pimpinan membedakan anggota yang kurang produktif dengan anggota yang kerjanya tertahan kendala lintas tim.
+  - **Konfirmasi kendala pada `Pulse Dashboard` & `Antrean Blocker`:** membantu pimpinan membedakan anggota yang kurang produktif dengan anggota yang kerjanya tertahan kendala lintas tim.
 - **Menggunakan `+ Penyesuaian Poin Manual` (`±30` Head/Atasan · `±20` PM Proyek · `> ±30` Direktur):**
   - Wajib memilih **objek pekerjaan/tiket terkait**, memilih kategori alasan, dan menulis alasan minimal 15 karakter.
   - Dibatasi kuota bulanan agar tetap objektif dan tercatat permanen di `Catatan Riwayat Poin`.
 - **`Tutup Buku Akhir Bulan`:** pada **Hari Kerja ke-3 bulan berikutnya**, seluruh rapor bulan sebelumnya dikunci permanen sebagai laporan resmi (juga dapat diekspor ke CSV).
 
-<!-- SLOT-GAMBAR: gambar/09-rekap-poin-tim-dan-penyesuaian-manual.png | Layar Rekap Poin Tim alfabetis dengan kolom Komposisi Bobot, Tugas Tertahan Blocker, dan modal Penyesuaian Poin Manual terikat objek -->
+<!-- SLOT-GAMBAR: gambar/09-rekap-poin-tim-dan-penyesuaian-manual.png | Layar Rekap Poin Tim alfabetis dengan kolom Komposisi Bobot (Low / Medium / High / Very High) dan tombol Sesuaikan Poin terikat objek -->
 
 ### 4.2 `Pulse Dashboard` & `Laporan Eksekutif` (4 Tab + CSV)
 - **`Pulse Dashboard`:** memantau tingkat pengisian harian, daftar belum lapor (otomatis mengecualikan cuti, dispensasi, & akhir pekan/libur), tugas berlanjut berulang tanpa Blocker, serta `Radar Risiko Proyek`. Bagi Kepala Divisi yang merangkap `Reviewer Sementara` (seperti `Adi Setiawan`), tersedia pilihan divisi binaan (`Engineering` / `Delivery` / `Semua Divisi Binaan`).
@@ -148,8 +148,8 @@ Di halaman **`Pengaturan Layanan AI`** (`/admin/ai-settings`), Direktur atau Adm
 - **`Kategori & Dampak Blocker` (`/admin/blocker-taxonomy`):** mengelola 16 kategori, 9 dampak, serta menunjuk atau mengganti **`Penanggung Jawab Kategori`** (hanya staf non-magang).
 
 ### 6.3 Prosedur Satu Pintu HR & GA: `Pencatatan Cuti Resmi` & `Manajemen Dispensasi` (`Libur Pengganti Jadwal Shift`)
-- **`Pencatatan Cuti Resmi` (`/hrga/leave-queue`):** seluruh cuti tahunan, cuti sakit berdokumen, dan cuti khusus karyawan dicatat satu pintu oleh **HR & GA** (atau Direktur/Admin) setelah disetujui secara administratif. Karyawan otomatis melihat riwayat cutinya secara *hanya baca* di menu **`Cuti Saya`**, dibebaskan dari kewajiban lapor harian, dan target bulanannya disesuaikan otomatis.
-- **`Manajemen Dispensasi` (`/hrga/exemptions`) — Prosedur Jadwal *Shift* Tim `Operations & Infrastructure`:**
+- **`Pencatatan Cuti Resmi` (`/admin/leaves`):** seluruh cuti tahunan, cuti sakit berdokumen, dan cuti khusus karyawan dicatat satu pintu oleh **HR & GA** (atau Direktur/Admin) setelah disetujui secara administratif. Karyawan otomatis melihat riwayat cutinya secara *hanya baca* di halaman **`Riwayat Saya`** (`/daily/history`), dibebaskan dari kewajiban lapor harian, dan target bulanannya disesuaikan otomatis.
+- **`Manajemen Dispensasi` (`/exemptions`) — Prosedur Jadwal *Shift* Tim `Operations & Infrastructure`:**
   1. Setiap **Jumat sore**, Kepala Divisi `Operations & Infrastructure` (`Moch. Nasrulloh`) mengirimkan daftar jadwal hari libur pengganti minggu depan (bagi staf *shift* yang masuk di hari Sabtu/Minggu) kepada **HR & GA (`Sagita Wulandari`)**.
   2. HR & GA mencatat tanggal libur pengganti tersebut di **`Manajemen Dispensasi`** dengan memilih kategori **`Libur Pengganti Jadwal Shift`**.
   3. Bila terjadi pergantian jadwal mendadak dan dispensasi baru dicatat pada hari yang sama atau keesokan harinya, sistem **tetap aman**: penyimpanan dispensasi otomatis menghapus catatan `Tidak Lapor` pada tanggal tersebut dan membatalkan pengurangan poin terkait.
@@ -191,7 +191,7 @@ Bagian ini disusun khusus bagi Direktur, Kepala Divisi, PM, dan HR & GA agar set
 Menghitung jumlah tugas mendorong kebiasaan memecah 1 pekerjaan kecil menjadi banyak tugas ringan agar angkanya terlihat tinggi, sedangkan menghitung lama jam kerja berisiko menghargai orang yang lambat bekerja dibanding orang yang tuntas cepat. Dengan menilai **tingkat kesulitan (`Low/Medium/High/Very High`) disertai bukti nyata *Before–After***, staf yang menyelesaikan 1 pekerjaan besar berdampak tinggi dihargai setara dan adil.
 
 ### 2. Mengapa Tidak Ada Peringkat Adu Skor (`#1, #2, #3`) dan Hanya Tabel Rekap Alfabetis?
-Setiap divisi dan jabatan memiliki sifat pekerjaan berbeda (misalnya tim operasional harian vs tim riset/proyek panjang). Memajang peringkat adu skor memicu persaingan tidak sehat, keengganan membantu rekan divisi lain, dan kecenderungan menggelembungkan bobot tugas. Tabel alfabetis lengkap dengan kolom **Komposisi Bobot** dan **Tugas Tertahan Blocker** lebih akurat dipakai pimpinan untuk pembinaan dan pemerataan beban kerja.
+Setiap divisi dan jabatan memiliki sifat pekerjaan berbeda (misalnya tim operasional harian vs tim riset/proyek panjang). Memajang peringkat adu skor memicu persaingan tidak sehat, keengganan membantu rekan divisi lain, dan kecenderungan menggelembungkan bobot tugas. Tabel alfabetis lengkap dengan kolom **Komposisi Bobot (`Low/Medium/High/Very High`)** (dipadukan dengan pantauan kendala di `Pulse Dashboard` dan `Antrean Blocker`) lebih akurat dipakai pimpinan untuk pembinaan dan pemerataan beban kerja.
 
 ### 3. Mengapa Karyawan Magang Dilarang Menjadi PIC Blocker / Peran Atasan, Namun Tetap Boleh Membantu?
 Karyawan magang masih dalam tahap belajar dengan masa tugas terbatas sehingga tidak adil bila dibebani tanggung jawab batas waktu SLA perusahaan beserta risiko pengurangan poin keterlambatan, atau diberi wewenang menilai poin karyawan tetap. Sebaliknya, melarang magang berpartisipasi sama sekali juga keliru; karena itu dibuka **2 jalur resmi** (`Undang Rekan Bantu` → `Beri Bantuan` dan penautan `Blocker yang Dikerjakan` pada tugas harian) agar kontribusi mereka tetap dihargai poin di bawah pengawasan PIC tetap.

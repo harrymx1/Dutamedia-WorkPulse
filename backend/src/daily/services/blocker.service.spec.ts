@@ -2028,7 +2028,19 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
       });
       expect(resOnLeave.owner?.id).toBe('head-gunawan');
       expect(resOnLeave.reason).toBe('CATEGORY_OWNER');
+      expect(resOnLeave.routingNote).toContain('cuti resmi');
       expect(resOnLeave.routingNote).toContain('atasan langsung');
+
+      // Kasus 1B: Reza TIDAK sedang cuti tetapi akunnya belum aktif (INVITED/INACTIVE) -> pesan jujur "belum aktif atau tidak tersedia"
+      mockPrisma.leaveRequest.findFirst.mockResolvedValue(null);
+      const resNotActive = await service.resolveSuggestedOwner('emp-adit', {
+        type: BlockerType.NETWORK,
+        ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY,
+      });
+      expect(resNotActive.owner?.id).toBe('head-gunawan');
+      expect(resNotActive.reason).toBe('CATEGORY_OWNER');
+      expect(resNotActive.routingNote).toContain('belum aktif atau tidak tersedia');
+      expect(resNotActive.routingNote).not.toContain('cuti resmi');
 
       // Kasus 2: Pelapor adalah Reza sendiri -> langsung naik ke atasannya (Pak Gunawan), tidak ke dirinya sendiri
       mockPrisma.leaveRequest.findFirst.mockResolvedValue(null);

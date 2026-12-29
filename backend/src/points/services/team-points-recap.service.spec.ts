@@ -54,7 +54,10 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
       blockerTicket: { findMany: vi.fn().mockResolvedValue([]) },
       commitment: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) },
       additionalWork: { findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(null) },
-      overtimeReport: { findUnique: vi.fn().mockResolvedValue(null) },
+      overtimeReport: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        findMany: vi.fn().mockResolvedValue([]),
+      },
       auditLog: {
         create: vi.fn().mockImplementation(async ({ data }: any) => {
           auditLogs.push(data);
@@ -174,12 +177,15 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
       { weight: WorkWeight.MEDIUM, approvedWeight: null, dailyRecord: { userId: 'emp-adi' } },
       { weight: WorkWeight.VERY_HIGH, approvedWeight: WorkWeight.VERY_HIGH, dailyRecord: { userId: 'emp-zara' } },
     ]);
+    prismaMock.overtimeReport.findMany.mockResolvedValue([
+      { userId: 'emp-adi', weight: WorkWeight.MEDIUM, approvedWeight: WorkWeight.MEDIUM },
+    ]);
 
     const recap = await service.getTeamPointsRecap('hrga-1', { periodMonth: '2026-12' });
     expect(recap.isTrialPeriod).toBe(true);
     expect(recap.rows.map((r: any) => r.fullName)).toEqual(['Adi Pratama', 'Zara Putri']);
-    expect(recap.rows[0].weightDistribution).toEqual({ LOW: 0, MEDIUM: 1, HIGH: 1, VERY_HIGH: 0 });
-    expect(recap.summary.totalWeightDistribution).toEqual({ LOW: 0, MEDIUM: 1, HIGH: 1, VERY_HIGH: 1 });
+    expect(recap.rows[0].weightDistribution).toEqual({ LOW: 0, MEDIUM: 2, HIGH: 1, VERY_HIGH: 0 });
+    expect(recap.summary.totalWeightDistribution).toEqual({ LOW: 0, MEDIUM: 2, HIGH: 1, VERY_HIGH: 1 });
 
     // Filter kategori/pencarian yang menghasilkan 0 baris tetap mempertahankan adjustableEmployees bagi Head
     prismaMock.organizationalAssignment.findFirst.mockResolvedValueOnce({

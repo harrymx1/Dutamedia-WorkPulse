@@ -1759,8 +1759,11 @@ export class BlockerService {
               }
             }
 
-            // Penanggung jawab kategori sedang cuti resmi (atau tidak aktif):
+            // Penanggung jawab kategori sedang cuti resmi atau belum aktif / tidak tersedia:
             // sesuai DEC-014 & DEC-017, hanya ke Reviewer Sementara aktif atau naik ke atasan langsungnya (N+1 -> N+2 -> CEO)
+            const unavailabilityReason = onLeave
+              ? 'Penanggung jawab kategori sedang cuti resmi'
+              : 'Penanggung jawab kategori belum aktif atau tidak tersedia';
             const catOwnerAssign = this.prisma.organizationalAssignment?.findFirst
               ? await this.prisma.organizationalAssignment.findFirst({
                   where: {
@@ -1784,8 +1787,7 @@ export class BlockerService {
                     owner: delegateOwner,
                     reason: 'CATEGORY_OWNER',
                     divisionLabel: catLabel,
-                    routingNote:
-                      'Penanggung jawab kategori sedang cuti resmi, sehingga dialihkan otomatis ke Reviewer Sementara aktif.',
+                    routingNote: `${unavailabilityReason}, sehingga dialihkan otomatis ke Reviewer Sementara aktif.`,
                   };
                 }
               }
@@ -1817,8 +1819,7 @@ export class BlockerService {
                 owner: chainOwner,
                 reason: 'CATEGORY_OWNER',
                 divisionLabel: catLabel,
-                routingNote:
-                  'Penanggung jawab kategori sedang cuti resmi, sehingga diteruskan otomatis ke atasan langsungnya.',
+                routingNote: `${unavailabilityReason}, sehingga diteruskan otomatis ke atasan langsungnya.`,
               };
             }
           }

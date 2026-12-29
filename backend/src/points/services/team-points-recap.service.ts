@@ -5,6 +5,9 @@ import {
   CommitmentOutcome,
   NotificationChannel,
   NotificationStatus,
+  OvertimeOutcome,
+  OvertimeReportType,
+  PointApprovalStatus,
   PointLedgerStatus,
   PointSourceType,
   UserStatus,
@@ -429,7 +432,7 @@ export class TeamPointsRecapService {
     const isPeriodClosed = closingByUserId.size > 0;
 
     // Tarik ledger & komposisi ukuran tugas untuk seluruh user sekaligus (hemat query)
-    const [allLedgerEntries, allCommitments, allAdditionalWorks] =
+    const [allLedgerEntries, allCommitments, allAdditionalWorks, allOvertimeReports] =
       userIds.length > 0
         ? await Promise.all([
             (this.prisma as any).pointLedgerEntry?.findMany
@@ -498,8 +501,34 @@ export class TeamPointsRecapService {
                   },
                 })
               : Promise.resolve([]),
+            (this.prisma as any).overtimeReport?.findMany
+              ? (this.prisma as any).overtimeReport.findMany({
+                  where: {
+                    userId: { in: userIds },
+                    reportType: OvertimeReportType.NEW_OVERTIME_TASK,
+                    workDate: { gte: firstDate, lte: lastDate },
+                    outcome: {
+                      in: [
+                        OvertimeOutcome.COMPLETED,
+                        OvertimeOutcome.ADDITIONAL_PROGRESS,
+                      ],
+                    },
+                    weightApprovalStatus: {
+                      in: [
+                        PointApprovalStatus.APPROVED,
+                        PointApprovalStatus.REVISED,
+                      ],
+                    },
+                  },
+                  select: {
+                    userId: true,
+                    weight: true,
+                    approvedWeight: true,
+                  },
+                })
+              : Promise.resolve([]),
           ])
-        : [[], [], []];
+        : [[], [], [], []];
 
     const ledgerEntriesByUser = new Map<string, any[]>();
     const ledgerAggByUser = new Map<
@@ -544,6 +573,11 @@ export class TeamPointsRecapService {
     for (const aw of allAdditionalWorks || []) {
       const uid = aw.dailyRecord?.userId;
       if (uid) addWeightToUser(uid, (aw.approvedWeight || aw.weight || WorkWeight.MEDIUM) as WorkWeight);
+    }
+    for (const ot of allOvertimeReports || []) {
+      if (ot?.userId) {
+        addWeightToUser(ot.userId, (ot.approvedWeight || ot.weight || WorkWeight.MEDIUM) as WorkWeight);
+      }
     }
 
     const searchNorm = (params?.search || '').trim().toLowerCase();

@@ -161,15 +161,15 @@ Karyawan **Magang (PKL)** tidak dijadikan Penanggung Jawab Utama (PIC) tiket Blo
 
 ---
 
-## Bab 5 — Koreksi Laporan, `Cuti Saya`, Jadwal *Shift* Ops & Security/OB, & Riwayat Saya
+## Bab 5 — Koreksi Laporan, Riwayat Cuti & Dispensasi, Jadwal *Shift* Ops & Security/OB, & Riwayat Saya
 
 ### 5.1 Mengajukan `Koreksi Komitmen Pagi` & `Koreksi Evaluasi Sore`
 - **`Koreksi Komitmen Pagi`** (jendela 24 jam) dan **`Koreksi Evaluasi Sore`** (jendela 48 jam) khusus digunakan untuk **memperbaiki laporan yang sudah sempat dikirim** (bukan untuk mengisi hari yang kosong karena `Tidak Lapor`).
 - Perubahan kecil (*minor*, seperti perbaikan salah ketik tanpa mengubah target/hasil) dapat langsung berlaku; perubahan besar (*material*, seperti mengubah hasil atau revisi bobot sebelum poin dikunci) akan masuk antrean persetujuan atasan dan otomatis menghitung ulang selisih poin bila disetujui.
 
-### 5.2 Melihat Riwayat Cuti Resmi di Menu `Cuti Saya` (*Hanya Baca*)
+### 5.2 Melihat Riwayat Cuti Resmi & Dispensasi di `Riwayat Saya` (`/daily/history`, *Hanya Baca*)
 - Di WorkPulse **CV CIPTA DUTA TEKNOLOGI**, pencatatan cuti resmi dilakukan **satu pintu oleh HR & GA** setelah permohonan cuti Anda disetujui secara administratif.
-- Menu **`Cuti Saya`** bersifat **hanya baca (*read-only*)** untuk mengecek daftar tanggal cuti resmi Anda yang sudah tercatat di sistem. Selama tanggal cuti resmi tercatat, Anda **tidak perlu mengirim laporan harian**, tidak akan menerima pengingat, dan target poin bulanan Anda otomatis berkurang sesuai jumlah hari cuti.
+- Pada halaman **`Riwayat Saya`** (`/daily/history`), bagian **`Riwayat Cuti & Dispensasi Resmi Tercatat`** bersifat **hanya baca (*read-only*)** untuk mengecek daftar tanggal cuti resmi dan dispensasi Anda yang sudah tercatat di sistem. Selama tanggal cuti resmi tercatat, Anda **tidak perlu mengirim laporan harian**, tidak akan menerima pengingat, dan target poin bulanan Anda otomatis berkurang sesuai jumlah hari cuti.
 
 ### 5.3 Panduan Khusus Jadwal *Shift* Tim `Operations & Infrastructure` & Hari Sabtu `Security / OB`
 - **Tim `Operations & Infrastructure` (Jadwal *Shift*):**

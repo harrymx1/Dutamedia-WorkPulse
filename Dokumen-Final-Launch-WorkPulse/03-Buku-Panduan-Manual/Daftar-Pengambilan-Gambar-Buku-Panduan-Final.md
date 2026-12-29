@@ -20,7 +20,7 @@ node scripts/render-docs-pdf.mjs --manuals
 | **3** | `03-my-today-morning-commitment.png` | Karyawan (`Gunawan`) | `/today` (Tab 1) | Formulir `Morning Commitment`, pilihan 4 bobot (`Low/Medium/High/Very High`), tombol unggah bukti *Before*, dan panel **`Contoh Pekerjaan Divisi`** yang terbuka di samping. |
 | **4** | `04-my-today-eod-dan-lembur.png` | Karyawan (`Gunawan`) | `/today` (Tab 3 & Tab 4) | Tampilan `EOD Outcome` dengan unggah bukti *After* dan/atau tampilan Tab 4 **`Laporan Lembur`** terpisah. |
 | **5** | `05-lapor-blocker-16-kategori-9-dampak.png` | Karyawan / Magang | `/raise-blockers` | Modal/form `Lapor Blocker` menampilkan dropdown 16 Kategori dalam 5 kelompok dan kotak centang 9 Dampak (pilih 1–3). |
-| **6** | `06-rapor-poin-saya-dan-riwayat-2-tanggal.png` | Karyawan (`Gunawan`) | `/my-points` | 3 kartu angka utama (`Poin Kinerja +`, `Pengurangan -`, `Skor Bersih & % Target`), tabel `Riwayat Catatan Poin` yang memperlihatkan 2 tanggal (`tanggal kerja` & `dicatat ... WIB`), serta tombol `Ajukan Klarifikasi`. |
+| **6** | `06-rapor-poin-saya-dan-riwayat-2-tanggal.png` | Karyawan (`Gunawan`) | `/points/me` | 3 kartu angka utama (`Poin Kinerja +`, `Pengurangan -`, `Skor Bersih & % Target`), tabel `Riwayat Catatan Poin` yang memperlihatkan waktu pencatatan, serta tombol `Ajukan Klarifikasi`. |
 
 ---
 
@@ -30,9 +30,9 @@ node scripts/render-docs-pdf.mjs --manuals
 |---|---|---|---|---|
 | **7** | `07-antrean-blocker-dan-jeda-sla.png` | `Technical Lead` (`Nicko`) atau `Head` (`Adi`) | `/blockers` | Daftar tiket kendala dengan detail Kategori & Multi-Dampak lengkap (tanpa badge singkatan kaku), indikator batas waktu/jeda SLA, dan tombol tindakan PIC. |
 | **8** | `08-pemeriksaan-poin-tim-1-kartu-gabungan.png` | `Head of Engineering` (`Adi Setiawan`) | `/points/reviews` | 1 kartu gabungan per karyawan dengan pratinjau bukti *Before–After*, persetujuan terpisah Bobot vs Lembur, tombol `Setujui Sekaligus`, dan centang `Simpan ke Daftar Contoh Acuan Divisi`. |
-| **9** | `09-rekap-poin-tim-dan-penyesuaian-manual.png` | `Head` (`Adi`) atau `Direktur` (`Eka`) | `/points/team-recap` | Tabel alfabetis `Rekap Poin Tim` (tanpa nomor peringkat), kolom `Komposisi Bobot` & `Tugas Tertahan Blocker`, serta tombol `+ Penyesuaian Poin Manual`. |
+| **9** | `09-rekap-poin-tim-dan-penyesuaian-manual.png` | `Head` (`Adi`) atau `Direktur` (`Eka`) | `/points/team-recap` | Tabel alfabetis `Rekap Poin Tim` (tanpa nomor peringkat), kolom `Komposisi Bobot (Low / Medium / High / Very High)`, serta tombol `Sesuaikan Poin`. |
 | **10** | `10-contoh-bobot-tugas-dan-pengaturan-ai.png` | `Head` (`Adi`) / `Direktur` (`Eka`) | `/point-examples` & `/admin/ai-settings` | Pemilih divisi `Engineering` & `Delivery` milik `Adi Setiawan` di `/point-examples` atau Kartu 3 `/admin/ai-settings` menampilkan **`8 / 8`** divisi siap (bebas teks `"10 Divisi"`). |
-| **11** | `11-hrga-cuti-resmi-dan-dispensasi-shift.png` | `HR & GA` (`Sagita Wulandari`) | `/hrga/exemptions` | Formulir `Manajemen Dispensasi` menampilkan pilihan kategori **`Libur Pengganti Jadwal Shift`** serta tautan/tampilan `Pencatatan Cuti Resmi`. |
+| **11** | `11-hrga-cuti-resmi-dan-dispensasi-shift.png` | `HR & GA` (`Sagita Wulandari`) | `/exemptions` | Formulir `Manajemen Dispensasi` menampilkan pilihan kategori **`Libur Pengganti Jadwal Shift`** serta tautan menu `Pencatatan Cuti Resmi` (`/admin/leaves`). |
 | **12** | `12-saluran-notifikasi-email-telegram-12-pemicu.png` | `Admin Sistem` atau `HR & GA` | `/admin/notifications` | Kartu status `Email` & `Telegram Bot` aktif beserta tab **`Matriks Pemicu (12)`** yang menampilkan label pemicu #11 **`Pencatatan & Perubahan Cuti Resmi`**. |
 
 ---

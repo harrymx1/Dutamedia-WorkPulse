@@ -443,7 +443,11 @@ const groupedCategoryOptions = computed(() => {
   }));
 });
 
-const isDivisionLocked = computed(() => currentMeta.value.scope === 'DIVISION');
+const isDivisionLocked = computed(() => {
+  if (currentMeta.value.scope !== 'DIVISION') return false;
+  if (currentMeta.value.lockedFunction) return true;
+  return divisionOptions.value.length <= 1;
+});
 
 const lockedFunctionLabel = computed(() => {
   if (currentMeta.value.lockedFunction) {
@@ -459,6 +463,9 @@ const scopeLabelText = computed(() => {
   if (selectedDivision.value !== 'ALL') {
     const matched = divisionOptions.value.find((d) => d.value === selectedDivision.value);
     return `Filter Divisi: ${matched?.label || formatDepartmentLabel(selectedDivision.value)}`;
+  }
+  if (currentMeta.value.scope === 'DIVISION' && divisionOptions.value.length > 1) {
+    return `Divisi Binaan: ${divisionOptions.value.map((d) => d.label).join(' & ')}`;
   }
   return 'Seluruh Perusahaan';
 });
@@ -912,7 +919,9 @@ onMounted(() => {
               aria-label="Filter Divisi"
               @change="loadReport"
             >
-              <option value="ALL">Semua Divisi</option>
+              <option value="ALL">
+                {{ currentMeta.scope === 'DIVISION' ? 'Semua Divisi Binaan' : 'Semua Divisi' }}
+              </option>
               <option
                 v-for="div in divisionOptions"
                 :key="div.value"
