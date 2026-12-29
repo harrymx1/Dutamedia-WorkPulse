@@ -2,7 +2,7 @@
 
 **Perusahaan:** CV CIPTA DUTA TEKNOLOGI (`DUTAMEDIA`)  
 **Sasaran Pembaca:** Supervisor / Technical Lead, Project Manager, Kepala Divisi (`Head`), HR & GA, Direktur (`CEO`), dan Admin Sistem  
-**Alamat Aplikasi:** `https://dutamedia-workpulse.vercel.app`
+**Alamat Aplikasi:** `https://workpulse.dutamedia.com`
 
 ---
 
@@ -232,7 +232,7 @@ Walaupun jam kerja resmi perusahaan dimulai `08:00 WIB`, karyawan kerap mengawal
 
 Ringkasan operasional berikut mengacu pada dokumen teknis lengkap `Dokumen-Rencana-Final-Launch/Panduan-Operasi-Server-Produksi-dan-Backup-WorkPulse.md`:
 
-1. **Pemantauan Kesehatan 24 Jam:** periksa endpoint `GET /api/v1/health` secara berkala untuk memastikan status `database: ok`, `storage: ok`, dan penjadwal Cron aktif berjalan normal.
+1. **Pemantauan Kesehatan 24 Jam:** periksa endpoint `GET /api/health/ready` (serta `GET /api/health/live`) secara berkala untuk memastikan status `"status": "ok"`, `"database": "up"`, `"storage": "up"`, dan penjadwal Cron aktif berjalan normal.
 2. **Keamanan Variabel Lingkungan Produksi:**
    - Pastikan `COMPANY_DISPLAY_NAME="CV Cipta Duta Teknologi (Dutamedia)"`, `ALLOW_VERCEL_PREVIEW_CORS` tidak bernilai `"true"` *(bawaan produksi terkunci `false`)*, `STORAGE_DRIVER="SUPABASE"` *(atau `S3`/`LOCAL_DISK` saat pindah ke server internal kantor)*, serta `AI_CONFIG_ENCRYPTION_KEY` (64 karakter hex) tersimpan aman di server backend.
    - Setelah *Go-Live* resmi, aktifkan **`PRODUCTION_LOCKED="true"`** di variabel lingkungan server backend agar skrip reset produksi tidak pernah bisa dijalankan secara tidak sengaja.

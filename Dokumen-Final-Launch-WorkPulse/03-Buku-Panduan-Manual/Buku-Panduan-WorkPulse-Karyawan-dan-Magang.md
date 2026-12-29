@@ -2,7 +2,7 @@
 
 **Perusahaan:** CV CIPTA DUTA TEKNOLOGI (`DUTAMEDIA`)  
 **Sasaran Pembaca:** Seluruh Karyawan Tetap, Karyawan Kontrak, Karyawan Masa Percobaan (*Probation*), dan Karyawan Magang (PKL)  
-**Alamat Aplikasi:** `https://dutamedia-workpulse.vercel.app`  
+**Alamat Aplikasi:** `https://workpulse.dutamedia.com`  
 **Bantuan Teknis & Akun:** HR & GA (`Sagita Wulandari`) atau Admin Sistem (`admin@dutamedia.com`)
 
 ---

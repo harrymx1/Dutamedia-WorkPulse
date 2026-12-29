@@ -30,7 +30,7 @@ Diagram Aliran Data (*Data Flow Diagram*) berikut menggambarkan batas sistem Wor
 
 ## 2. Diagram Arsitektur Produksi 24 Jam
 
-Arsitektur produksi WorkPulse dirancang agar berjalan stabil 24 jam sehari, mudah dipantau lewat `/api/v1/health`, aman dengan enkripsi `AES-256-GCM` untuk seluruh kunci rahasia, dan **100% portabel** (siap dipindahkan dari Vercel + Render + Supabase ke server internal kantor cukup dengan mengubah variabel lingkungan `.env` tanpa mengubah kode aplikasi).
+Arsitektur produksi WorkPulse dirancang agar berjalan stabil 24 jam sehari pada domain resmi `https://workpulse.dutamedia.com`, mudah dipantau lewat `/api/health/ready` (dan `/api/health/live`), aman dengan enkripsi `AES-256-GCM` untuk seluruh kunci rahasia, dan **100% portabel** (siap dijalankan pada server Docker/Nginx internal kantor maupun layanan cloud cukup dengan mengubah variabel lingkungan `.env` tanpa mengubah kode aplikasi).
 
 ![Diagram Arsitektur Produksi 24 Jam WorkPulse](gambar/Arsitektur-Produksi-24-Jam.png)
 

@@ -467,19 +467,19 @@ function generateTechnicalDiagrams() {
           </div>
           <div class="arrow-banner">HTTPS TLS 1.3 ↓</div>
           <div class="box blue">
-            <h3>2. Frontend SPA (Vercel)</h3>
+            <h3>2. Frontend SPA (Nginx Server Kantor / Cloud)</h3>
             <ul>
-              <li>Vue 3 + TypeScript + Vite</li>
-              <li>Pinia State + Vue Router RBAC</li>
+              <li>Domain: <code>workpulse.dutamedia.com</code></li>
+              <li>Vue 3 + TypeScript + Vite + Proxy <code>/api/</code></li>
               <li>Klien API dengan cookie sesi <code>HttpOnly</code></li>
-              <li>CORS ketat (<code>ALLOW_VERCEL_PREVIEW_CORS=false</code>)</li>
+              <li>CORS ketat (preview Vercel diblokir)</li>
             </ul>
           </div>
           <div class="box slate">
             <h3>Pemantau 24 Jam</h3>
             <ul>
-              <li>Endpoint <code>GET /api/v1/health</code></li>
-              <li>Cek koneksi DB + Storage + status Cron</li>
+              <li>Endpoint <code>GET /api/health/ready</code> &amp; <code>/api/health/live</code></li>
+              <li>Cek koneksi DB (<code>up</code>) + Storage (<code>up</code>) + Cron</li>
             </ul>
           </div>
         </div>

@@ -29,7 +29,7 @@ Seluruh komponen WorkPulse berjalan dalam 1 paket Docker Compose (`docker-compos
    openssl rand -hex 32   # pakai untuk AI_CONFIG_ENCRYPTION_KEY (simpan salinan aman!)
    ```
 3. Isi nilai wajib pada `.env.production`:
-   - `FRONTEND_URL` = domain resmi HTTPS kantor (contoh: `https://workpulse.perusahaan.com`).
+   - `FRONTEND_URL` = domain resmi HTTPS kantor (`https://workpulse.dutamedia.com`).
    - `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, serta `DATABASE_URL` yang sesuai.
    - `JWT_SECRET` = hasil `openssl rand -hex 32` (minimal 32 karakter; server akan menolak menyala bila kosong/lemah).
    - `STORAGE_DRIVER=LOCAL_DISK` (untuk penyimpanan persisten di server kantor).
@@ -49,7 +49,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.production up -d
 ```
 
 ### Langkah 3 — Pasang HTTPS di Depan Port `APP_HTTP_PORT` (8080)
-- Arahkan reverse proxy HTTPS kantor (Nginx host + Certbot Let's Encrypt, Caddy, atau Cloudflare Tunnel) dari `https://workpulse.perusahaan.com` ke `http://127.0.0.1:8080`.
+- Arahkan reverse proxy HTTPS kantor (Nginx host + Certbot Let's Encrypt, Caddy, atau Cloudflare Tunnel) dari `https://workpulse.dutamedia.com` ke `http://127.0.0.1:8080`.
 - Pastikan proxy meneruskan header `Host`, `X-Forwarded-For`, dan `X-Forwarded-Proto: https` agar pembatasan rate-limit dan cookie `Secure` bekerja tepat.
 
 ### Langkah 4 — Verifikasi Kesehatan Layanan

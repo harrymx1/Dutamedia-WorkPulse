@@ -795,7 +795,7 @@ export async function executeProductionSeed(
       orderBy: { fullName: 'asc' },
     });
 
-    const appPublicUrl = (env.APP_PUBLIC_URL || 'https://dutamedia-workpulse.vercel.app').replace(
+    const appPublicUrl = (env.APP_PUBLIC_URL || 'https://workpulse.dutamedia.com').replace(
       /\/+$/,
       '',
     );
