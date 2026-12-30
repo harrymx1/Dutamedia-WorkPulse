@@ -18,7 +18,8 @@ Tujuan catatan ini:
 | **T5-04** | Kelompok 2 — 4 Halaman *My Today* (`/daily/morning`, `/daily/additional-work`, `/daily/eod`, `/daily/overtime`) di layar HP (`≤ 768px`) | Ubah bar 4 tab harian di layar HP menjadi 1 baris tombol kapsul geser kiri–kanan (`~48px`), otomatis menengahkan tab aktif, & sembunyikan tombol duplikat `Laporkan Blocker` di bar tab HP | Menghemat ~87px tinggi layar HP di seluruh 4 halaman *My Today* dan menghapus garis bawah hijau yang melayang di tengah; tampilan desktop tidak berubah | Selesai & Teruji (`95ebc8b`) |
 | **T5-05** | Kelompok 1 — `/login`, `/activate`, `/reset-password` di layar HP sangat sempit (`≤ 380px`, mis. Samsung Galaxy A55 `360px`) | Rapatkan jarak tepi dalam kartu (`14px`) & sesuaikan ukuran huruf baris opsi + input pada layar `≤ 380px` agar `Ingat email di perangkat ini` + `Belum aktivasi akun?` tampil utuh 1 baris tanpa terlipat & placeholder email tidak terpotong | Menjaga kerapian layar HP `360px` sekaligus keseragaman lebar 3 halaman autentikasi; tampilan desktop & layar `≥ 381px` tidak berubah | Selesai & Teruji (`5e94581`) |
 | **T5-06** | Kelompok 2 — `/daily/morning` (Desktop & Mobile) | Ringkas label `Status Awal Hari (Initial Daily Status)` menjadi `Status Awal Hari` | Tangkapan layar `03-my-today-morning-commitment.png` di 2 Buku Panduan PDF perlu disesuaikan pada penutupan Tahap 5 / awal Tahap 6 | Selesai & Teruji (`113d351`) |
-| **T5-07** | Kelompok 1 — `/login`, `/activate`, `/reset-password` (Layar HP `360px` & `≤ 900px`) | Perbaiki ukuran huruf langsung di `.checkbox-label` (`11.5px; font-weight: 500`) agar tidak tertimpa `label { 13px; 700 }` dan kunci lebar grid mobile dengan `minmax(0, 1fr)` + `min-width: 0` sehingga `scrollWidth === clientWidth` (`0px` meluap) di `360×800` & `393×852` | Menjamin tampilan login & aktivasi di HP `360px` tidak pernah meluap ke kanan saat sosialisasi Tahap 8 | Selesai & Teruji |
+| **T5-07** | Kelompok 1 — `/login`, `/activate`, `/reset-password` (Layar HP `360px` & `≤ 900px`) | Perbaiki ukuran huruf langsung di `.checkbox-label` (`11.5px; font-weight: 500`) agar tidak tertimpa `label { 13px; 700 }` dan kunci lebar grid mobile dengan `minmax(0, 1fr)` + `min-width: 0` sehingga `scrollWidth === clientWidth` (`0px` meluap) di `360×800` & `393×852` | Menjamin tampilan login & aktivasi di HP `360px` tidak pernah meluap ke kanan saat sosialisasi Tahap 8 | Selesai & Teruji Live (`3a98874`) |
+| **T5-08** | Kelompok 1 — Navigasi Halaman Tamu (`/login` ↔ `/activate` ↔ `/reset-password`) | Tambahkan penanda `hasCheckedSession` di `auth.ts` & `router/index.ts` agar `/api/v1/auth/me` hanya dicek 1 kali saat awal buka situs, bukan berulang kali setiap klik pindah tab | Perpindahan tab Masuk ↔ Aktivasi langsung instan tanpa jeda jaringan & tanpa menumpuk error `401` di Console | Selesai & Teruji |
 
 ---
 
@@ -246,4 +247,29 @@ Tujuan catatan ini:
 - **Verifikasi & Commit:**
   - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
   - `vitest run` (`LoginView.spec.ts`, `ActivateView.spec.ts`, `ResetPasswordView.spec.ts`): **3/3 file uji (23/23 skenario) LULUS**.
-  - Verifikasi langsung Chrome DevTools pada `https://dutamedia-workpulse.vercel.app` (`360×800` & `393×852`): `scrollWidth === clientWidth`, `0` elemen meluap.
+  - Verifikasi langsung Chrome DevTools pada `https://dutamedia-workpulse.vercel.app` (`360×800` & `393×852`, commit `3a98874`): **5/5 PASS**, `scrollWidth === clientWidth`, `0` elemen meluap.
+
+---
+
+### T5-08 — Hentikan Pemanggilan Berulang `/api/v1/auth/me` (`401`) Saat Berpindah Tab Login ↔ Aktivasi
+
+- **Tanggal:** 30 Desember 2026
+- **Kelompok & Halaman Terdampak:**
+  - Kelompok 1 — navigasi antar halaman tamu (`/login`, `/activate`, `/reset-password`) melalui `frontend/src/stores/auth.ts` dan `frontend/src/router/index.ts`.
+- **Kenapa Diubah (Alasan):**
+  - Sebelumnya `router.beforeEach` terus memanggil `GET /api/v1/auth/me` setiap kali pengguna belum login berpindah antara `/login`, `/activate`, dan `/reset-password`. Hal ini menyebabkan panggilan jaringan berulang, perpindahan tab terasa menunggu respons server, dan Console menumpuk banyak log merah `401 (Unauthorized)`.
+- **Kondisi Sebelumnya:**
+  - `useAuthStore` belum memiliki penanda `hasCheckedSession`, sehingga `router.beforeEach` hanya memeriksa `!authStore.isAuthenticated` pada setiap perpindahan rute tamu.
+- **Apa yang Diubah (Detail File & Kode):**
+  - `frontend/src/stores/auth.ts`: menambahkan state `hasCheckedSession` (bernilai `true` setelah `fetchMe()`, `login()`, atau `logout()` selesai).
+  - `frontend/src/router/index.ts`: menambahkan syarat `!authStore.hasCheckedSession` pada blok pemulihan sesi halaman tamu/akar/404.
+  - `frontend/src/router/navigation.spec.ts`: menambahkan pengujian unit yang memastikan navigasi `/login` → `/activate` → `/login` → `/reset-password` hanya memanggil `fetchMe()` tepat 1 kali.
+- **Hasil Setelahnya:**
+  - Pengecekan sesi untuk pengguna tamu berjalan maksimal 1 kali saat awal buka situs; perpindahan tab `Masuk Sistem` ↔ `Aktivasi Akun` ↔ `Atur Ulang Kata Sandi` maupun halaman masuk setelah `logout` berjalan instan tanpa panggilan `/api/v1/auth/me` tambahan.
+  - Perlindungan rute internal (`requiresAuth`) tetap memeriksa sesi penuh saat pengguna mengakses halaman internal.
+- **Dampak ke Tahap 6 (Buku Panduan & Video Demo):**
+  - Transisi pindah tab pada video demo Tahap 6 menjadi instan tanpa jeda jaringan.
+- **Verifikasi & Commit:**
+  - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
+  - `vitest run` (`navigation.spec.ts`, `LoginView.spec.ts`, `ActivateView.spec.ts`, `ResetPasswordView.spec.ts`): **4/4 file uji (44/44 skenario) LULUS**.
+  - Didorong ke `origin/main` untuk pembaruan otomatis Vercel.

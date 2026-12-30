@@ -302,9 +302,10 @@ export const router = createRouter({
 router.beforeEach(async (to, _from, next) => {
   const authStore = useAuthStore();
 
-  // Pulihkan sesi (cookie) sekali bila belum diketahui, untuk rute akar, guest-only, & halaman 404
+  // Pulihkan sesi (cookie) sekali saja bila belum pernah diperiksa, untuk rute akar, guest-only, & halaman 404
   if (
     !authStore.isAuthenticated &&
+    !authStore.hasCheckedSession &&
     (to.path === '/' || to.meta.guestOnly || to.meta.errorKind === 'not-found')
   ) {
     await authStore.fetchMe();

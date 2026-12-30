@@ -71,6 +71,7 @@ function sanitizeUserProfile(u: UserProfile | null | undefined): UserProfile | n
 
 export const useAuthStore = defineStore('auth', () => {
   const user = ref<UserProfile | null>(null);
+  const hasCheckedSession = ref<boolean>(false);
   const isLoading = ref<boolean>(false);
   const error = ref<string | null>(null);
 
@@ -87,6 +88,7 @@ export const useAuthStore = defineStore('auth', () => {
         body: JSON.stringify({ email, password }),
       });
       user.value = sanitizeUserProfile(res.data.user);
+      hasCheckedSession.value = true;
       return user.value!;
     } catch (err: any) {
       error.value = err.message || 'Login gagal';
@@ -104,6 +106,7 @@ export const useAuthStore = defineStore('auth', () => {
       // Abaikan error jaringan saat logout
     } finally {
       user.value = null;
+      hasCheckedSession.value = true;
       isLoading.value = false;
     }
   }
@@ -166,6 +169,7 @@ export const useAuthStore = defineStore('auth', () => {
       user.value = null;
       return null;
     } finally {
+      hasCheckedSession.value = true;
       isLoading.value = false;
     }
   }
@@ -193,6 +197,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   return {
     user,
+    hasCheckedSession,
     isLoading,
     error,
     isAuthenticated,

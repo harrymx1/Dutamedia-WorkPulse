@@ -269,6 +269,25 @@ describe('Navigasi & RBAC frontend (Aturan Poin 1, 2, dan 3)', () => {
     fetchMeSpy.mockRestore();
   });
 
+  it('tidak memanggil ulang /auth/me saat berpindah tab Login <-> Aktivasi setelah sesi dicek sekali (T5-08)', async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const authStore = useAuthStore(pinia);
+    const fetchMeSpy = vi.spyOn(authStore, 'fetchMe').mockImplementation(async () => {
+      authStore.user = null;
+      authStore.hasCheckedSession = true;
+      return null;
+    });
+
+    await router.push('/login');
+    await router.push('/activate');
+    await router.push('/login');
+    await router.push('/reset-password');
+
+    expect(fetchMeSpy).toHaveBeenCalledTimes(1);
+    fetchMeSpy.mockRestore();
+  });
+
   it('pengecualian permanen menyembunyikan menu & memblokir rute komitmen harian namun tetap membuka Lapor Blocker (DEC-022)', () => {
     const permanentExemptCtx: UserAccessContext = {
       role: 'EMPLOYEE',
