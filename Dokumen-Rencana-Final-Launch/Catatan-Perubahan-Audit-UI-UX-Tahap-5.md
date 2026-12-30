@@ -14,7 +14,8 @@ Tujuan catatan ini:
 |---|---|---|---|---|
 | **T5-01** | Kelompok 1 — `/login`, `/activate`, `/reset-password` | Perapian panel kiri (hapus lencana *"Sistem Akuntabilitas Harian"*, tengahkan vertikal, ganti *"Dutamedia Accountability"* menjadi *"Dutamedia"*, hapus *"· Dutamedia"* di catatan versi bawah menjadi *"WorkPulse v1.5"*, buat panel kiri tetap diam saat panel kanan di-scroll) & hapus label hijau kecil di atas judul panel kanan | Wajib perbarui tangkapan layar `01-halaman-login-dan-aktivasi.png` pada 2 Buku Panduan PDF dan gunakan tampilan baru ini saat merekam video demo Tahap 6 | Selesai & Teruji (`e01069f`) |
 | **T5-02** | Kelompok 1 — `/login`, `/activate`, `/reset-password` | Hilangkan lompatan horizontal akibat batang gulir (scrollbar) saat pindah tab di desktop & samakan ukuran jarak tepi kartu Login pada layar HP (`≤ 480px`) agar 100% identik dengan Aktivasi dan Atur Ulang Kata Sandi | Mencakup penyelarasan tangkapan layar `01-halaman-login-dan-aktivasi.png` dan transisi halus tab Masuk ↔ Aktivasi pada rekaman video demo Tahap 6 | Selesai & Teruji (`a4a8097`) |
-| **T5-03** | Kelompok 2–6 (Seluruh Halaman Internal di HP/Tablet `≤ 992px`) | Gabungkan ikon Lonceng Notifikasi + Inisial Profil sejajar di kanan atas `WorkPulse` pada header mobile & sembunyikan baris breadcrumb `TopBar` di layar HP/tablet (`≤ 992px`) | Tampilan layar HP seluruh halaman (terutama 4 halaman *My Today*) menjadi jauh lebih lega tanpa 2 bar header bertumpuk; tampilan desktop tidak berubah | Selesai & Teruji |
+| **T5-03** | Kelompok 2–6 (Seluruh Halaman Internal di HP/Tablet `≤ 992px`) | Gabungkan ikon Lonceng Notifikasi + Inisial Profil sejajar di kanan atas `WorkPulse` pada header mobile & sembunyikan baris breadcrumb `TopBar` di layar HP/tablet (`≤ 992px`) | Tampilan layar HP seluruh halaman (terutama 4 halaman *My Today*) menjadi jauh lebih lega tanpa 2 bar header bertumpuk; tampilan desktop tidak berubah | Selesai & Teruji (`8ce4415`) |
+| **T5-04** | Kelompok 2 — 4 Halaman *My Today* (`/daily/morning`, `/daily/additional-work`, `/daily/eod`, `/daily/overtime`) di layar HP (`≤ 768px`) | Ubah bar 4 tab harian di layar HP menjadi 1 baris tombol kapsul geser kiri–kanan (`~48px`), otomatis menengahkan tab aktif, & sembunyikan tombol duplikat `Laporkan Blocker` di bar tab HP | Menghemat ~87px tinggi layar HP di seluruh 4 halaman *My Today* dan menghapus garis bawah hijau yang melayang di tengah; tampilan desktop tidak berubah | Selesai & Teruji |
 
 ---
 
@@ -129,4 +130,37 @@ Tujuan catatan ini:
 - **Verifikasi & Commit:**
   - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
   - `vitest run` (`App.spec.ts`, `TopBar.spec.ts`, `EscalationAgingView.spec.ts`, `MorningCommitmentView.spec.ts`): **4/4 file uji (40/40 skenario) LULUS**.
+  - Commit `8ce4415` didorong ke `origin/main` untuk pembaruan otomatis Vercel.
+
+---
+
+### T5-04 — Bar 4 Tab Harian *My Today* Menjadi 1 Baris Kapsul Geser di Layar HP (`≤ 768px`)
+
+- **Tanggal:** 30 Desember 2026
+- **Kelompok & Halaman Terdampak:**
+  - Kelompok 2 Langkah 6–9 (4 halaman *My Today* di layar HP `≤ 768px`):
+    - `frontend/src/views/daily/MorningCommitmentView.vue`
+    - `frontend/src/views/daily/AdditionalWorkView.vue`
+    - `frontend/src/views/daily/EodOutcomeView.vue`
+    - `frontend/src/views/daily/OvertimeReportView.vue`
+- **Kenapa Diubah (Alasan):**
+  1. Pada layar ponsel (`360px`–`375px`), bar tab 1–4 (`Morning Commitment`, `Additional Work`, `EOD Outcome`, `Laporan Lembur`) patah menjadi 2 baris ditambah baris ke-3 berisi tombol `Laporkan Blocker` sendirian di kanan sehingga memakan tinggi `~135px` sebelum judul halaman.
+  2. Garis bawah hijau tab aktif tampak melayang di tengah kotak putih karena masih ada baris tab ke-3/4 dan tombol di bawahnya.
+  3. Tombol `Laporkan Blocker` pada bar tab HP bersifat ganda karena menu `Lapor Blocker` sudah ada di menu hamburger `[☰]`.
+- **Kondisi Sebelumnya:**
+  - Pada `@media (max-width: 768px)`, `.workflow-bar` memakai `flex-direction: column;`, `.step-items` memakai `flex-wrap: wrap;` (patah jadi 2 baris), `.step-item.active` memakai garis bawah `border-bottom`, dan `.workflow-actions` menaruh tombol `Laporkan Blocker` di baris terpisah di bawahnya.
+- **Apa yang Diubah (Detail File & Kode):**
+  - Pada ke-4 file `frontend/src/views/daily/{MorningCommitmentView,AdditionalWorkView,EodOutcomeView,OvertimeReportView}.vue`:
+    1. Pada `@media (max-width: 768px)`, mengubah `.workflow-bar` menjadi 1 baris ringkas (`padding: 8px 12px; flex-direction: row;`) dan `.step-items` menjadi 1 baris geser horizontal halus (`flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;`) tanpa menimbulkan gulir samping pada halaman utama (`min-width: 0; max-width: 100%;`).
+    2. Mengubah tiap `.step-item` di HP menjadi tombol kapsul (`border-radius: 999px; border: 1px solid ...; padding: 6px 11px; white-space: nowrap;`) dengan tab aktif berlatar hijau lembut (`#EBF5F0`) dan garis tepi hijau penuh (tanpa garis bawah melayang).
+    3. Menyembunyikan `.workflow-actions` (`Laporkan Blocker`) pada layar HP `≤ 768px` karena aksesnya sudah tersedia di menu hamburger `[☰]`.
+    4. Menambahkan `stepItemsRef` + fungsi `centerActiveStepTab()` pada `onMounted` agar saat pengguna HP membuka tab ke-3 (`EOD Outcome`) atau tab ke-4 (`Laporan Lembur`), kapsul tab aktif otomatis tergeser ke area terlihat tanpa menggeser gulir vertikal halaman.
+    5. Pada layar komputer/desktop (`> 768px`), tampilan bar tab 1–4 dan tombol `Laporkan Blocker` tetap 100% seperti semula.
+- **Hasil Setelahnya:**
+  - Tinggi bar tab *My Today* di layar HP turun dari `~135px` menjadi `~48px` (hemat `~87px`), jauh lebih bersih, simetris, tanpa garis melayang, dan tab aktif selalu otomatis terlihat pada ke-4 halaman.
+- **Dampak ke Tahap 6 (Buku Panduan & Video Demo):**
+  - Tidak mengubah tampilan desktop maupun tangkapan layar pada 2 Buku Panduan PDF; meningkatkan kenyamanan langsung karyawan saat membuka WorkPulse di HP pada sesi sosialisasi Tahap 8.
+- **Verifikasi & Commit:**
+  - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
+  - `vitest run` ke-4 file uji *My Today* (`MorningCommitmentView.spec.ts`, `AdditionalWorkView.spec.ts`, `EodOutcomeView.spec.ts`, `OvertimeReportView.spec.ts`): **4/4 file uji (77/77 skenario) LULUS**.
   - Didorong ke `origin/main` untuk pembaruan otomatis Vercel.

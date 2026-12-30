@@ -1065,7 +1065,18 @@ function showToast(msg: string, isError = false) {
   }
 }
 
+const stepItemsRef = ref<HTMLElement | null>(null);
+
+function centerActiveStepTab() {
+  const container = stepItemsRef.value;
+  const activeEl = container?.querySelector('.step-item.active') as HTMLElement | null;
+  if (container && activeEl && container.scrollWidth > container.clientWidth) {
+    container.scrollLeft = Math.max(0, activeEl.offsetLeft - (container.clientWidth - activeEl.offsetWidth) / 2);
+  }
+}
+
 onMounted(() => {
+  centerActiveStepTab();
   loadTodayState();
 });
 </script>
@@ -1077,7 +1088,7 @@ onMounted(() => {
 
     <!-- Daily Workflow Step Bar -->
     <nav class="workflow-bar" aria-label="Alur Akuntabilitas Harian">
-      <div class="step-items">
+      <div ref="stepItemsRef" class="step-items">
         <AccessLink to="/daily/morning" class="step-item">
           <span class="step-num">1</span>
           <span>Morning Commitment</span>
@@ -3292,24 +3303,55 @@ textarea.input-control {
 
 @media (max-width: 768px) {
   .workflow-bar {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    padding: 10px 16px;
+    padding: 8px 12px;
+    flex-direction: row;
+    align-items: center;
+    gap: 0;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .step-items {
-    gap: 10px 16px;
-    flex-wrap: wrap;
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding-bottom: 1px;
+  }
+
+  .step-items::-webkit-scrollbar {
+    display: none;
   }
 
   .step-item {
-    padding: 6px 0;
+    flex: 0 0 auto;
     font-size: 12.5px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-surface);
+    white-space: nowrap;
+  }
+
+  .step-item.active {
+    background: #EBF5F0;
+    border-color: var(--color-brand-primary);
+    color: var(--color-brand-primary);
+  }
+
+  .step-num {
+    width: 18px;
+    height: 18px;
+    font-size: 10.5px;
   }
 
   .workflow-actions {
-    justify-content: flex-start;
+    display: none;
   }
 
   .main-content {

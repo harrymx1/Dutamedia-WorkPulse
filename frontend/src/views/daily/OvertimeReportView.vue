@@ -685,7 +685,18 @@ async function handleDelete(report: SubmittedOvertimeReport) {
   }
 }
 
+const stepItemsRef = ref<HTMLElement | null>(null);
+
+function centerActiveStepTab() {
+  const container = stepItemsRef.value;
+  const activeEl = container?.querySelector('.step-item.active') as HTMLElement | null;
+  if (container && activeEl && container.scrollWidth > container.clientWidth) {
+    container.scrollLeft = Math.max(0, activeEl.offsetLeft - (container.clientWidth - activeEl.offsetWidth) / 2);
+  }
+}
+
 onMounted(() => {
+  centerActiveStepTab();
   const queryWorkDate =
     typeof route?.query?.workDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(route.query.workDate.trim())
       ? route.query.workDate.trim()
@@ -702,7 +713,7 @@ onMounted(() => {
 
     <!-- Daily Workflow Step Bar -->
     <nav class="workflow-bar" aria-label="Alur Akuntabilitas Harian">
-      <div class="step-items">
+      <div ref="stepItemsRef" class="step-items">
         <AccessLink to="/daily/morning" class="step-item">
           <span class="step-num">1</span>
           <span>Morning Commitment</span>
@@ -2483,29 +2494,55 @@ onMounted(() => {
 
 @media (max-width: 768px) {
   .workflow-bar {
-    padding: 12px 16px;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
+    padding: 8px 12px;
+    flex-direction: row;
+    align-items: center;
+    gap: 0;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .step-items {
-    flex-wrap: wrap;
-    gap: 6px 8px;
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    padding-bottom: 1px;
+  }
+
+  .step-items::-webkit-scrollbar {
+    display: none;
   }
 
   .step-item {
-    font-size: 12px;
-    padding: 4px 8px;
+    flex: 0 0 auto;
+    font-size: 12.5px;
+    padding: 6px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--color-border-subtle);
+    background: var(--color-surface);
     white-space: nowrap;
   }
 
+  .step-item.active {
+    background: #EBF5F0;
+    border-color: var(--color-brand-primary);
+    color: var(--color-brand-primary);
+  }
+
+  .step-num {
+    width: 18px;
+    height: 18px;
+    font-size: 10.5px;
+  }
+
   .workflow-actions {
-    width: 100%;
-    display: flex;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: 8px;
+    display: none;
   }
 
   .main-content {
