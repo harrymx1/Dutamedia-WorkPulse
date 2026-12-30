@@ -4,15 +4,28 @@ import { RouterView, useRoute } from 'vue-router';
 import { useAuthStore } from './stores/auth';
 import EnterpriseSidebar from './components/EnterpriseSidebar.vue';
 import { useLayout } from './composables/useLayout';
-import { Menu } from 'lucide-vue-next';
+import { useUnreadNotifications } from './composables/useUnreadNotifications';
+import { getUserInitials } from './utils/initials';
+import { Bell, Menu } from 'lucide-vue-next';
 
 const route = useRoute();
 const auth = useAuthStore();
 const { openSidebar } = useLayout();
+const { globalUnreadCount } = useUnreadNotifications();
 
 // Tampilkan Enterprise Shell 2-kolom hanya untuk pengguna login pada halaman aplikasi non-guest & non-error
 const showAppShell = computed(() => {
   return auth.isAuthenticated && !route.meta.guestOnly && !route.meta.errorKind;
+});
+
+const mobileUserInitials = computed(() => {
+  return getUserInitials(auth.user?.fullName, auth.user?.email);
+});
+
+const mobileUserTitle = computed(() => {
+  if (!auth.user?.fullName) return 'Profil Pengguna';
+  const clean = auth.user.fullName.replace(/\s*\([^)]*\)/g, '').trim();
+  return `Profil: ${clean || auth.user.fullName}`;
 });
 </script>
 
@@ -27,19 +40,50 @@ const showAppShell = computed(() => {
     <EnterpriseSidebar />
     <main class="main-viewport" data-testid="main-viewport">
       <!-- Mobile Bar (Hanya muncul di viewport <= 992px) -->
-      <header class="mobile-top-header">
-        <button
-          type="button"
-          class="mobile-hamburger-btn"
-          data-testid="nav-toggle"
-          aria-label="Buka navigasi menu"
-          @click="openSidebar"
-        >
-          <Menu :size="20" />
-        </button>
-        <div class="mobile-brand-wrap">
-          <div class="mobile-brand-mark">WP</div>
-          <span class="mobile-brand-title">WorkPulse</span>
+      <header class="mobile-top-header" data-testid="mobile-top-header">
+        <div class="mobile-header-left">
+          <button
+            type="button"
+            class="mobile-hamburger-btn"
+            data-testid="nav-toggle"
+            aria-label="Buka navigasi menu"
+            @click="openSidebar"
+          >
+            <Menu :size="20" />
+          </button>
+          <div class="mobile-brand-wrap">
+            <div class="mobile-brand-mark">WP</div>
+            <span class="mobile-brand-title">WorkPulse</span>
+          </div>
+        </div>
+
+        <div class="mobile-header-right">
+          <router-link
+            to="/notifications"
+            class="mobile-header-btn"
+            :title="globalUnreadCount > 0 ? `Notifikasi (${globalUnreadCount} belum dibaca)` : 'Notifikasi'"
+            :aria-label="globalUnreadCount > 0 ? `Notifikasi (${globalUnreadCount} belum dibaca)` : 'Notifikasi'"
+            data-testid="mobile-header-notifications"
+          >
+            <Bell :size="17" />
+            <span
+              v-if="globalUnreadCount > 0"
+              class="mobile-notif-badge"
+              data-testid="mobile-header-notif-badge"
+            >
+              {{ globalUnreadCount > 99 ? '99+' : globalUnreadCount }}
+            </span>
+          </router-link>
+
+          <router-link
+            to="/profile"
+            class="mobile-header-avatar"
+            :title="mobileUserTitle"
+            aria-label="Profil Pengguna"
+            data-testid="mobile-header-profile-avatar"
+          >
+            <span>{{ mobileUserInitials }}</span>
+          </router-link>
         </div>
       </header>
 
@@ -90,35 +134,56 @@ const showAppShell = computed(() => {
   .mobile-top-header {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 12px;
-    padding: 10px 16px;
+    height: 56px;
+    padding: 0 16px;
     background: #FFFFFF;
     border-bottom: 1px solid var(--color-border-subtle, #DCE7E2);
     position: sticky;
     top: 0;
     z-index: 40;
+    flex-shrink: 0;
+  }
+
+  .mobile-header-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .mobile-header-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
   }
 
   .mobile-hamburger-btn {
     background: transparent;
     border: 1px solid var(--color-border-subtle, #DCE7E2);
-    border-radius: 6px;
-    padding: 6px;
+    border-radius: 8px;
+    width: 36px;
+    height: 36px;
+    padding: 0;
     color: var(--color-text-primary, #0E211B);
     display: grid;
     place-items: center;
     cursor: pointer;
+    flex-shrink: 0;
   }
 
   .mobile-brand-wrap {
     display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
   }
 
   .mobile-brand-mark {
-    width: 24px;
-    height: 24px;
+    width: 26px;
+    height: 26px;
     border-radius: 6px;
     background: var(--color-brand-primary, #00674D);
     color: #FFFFFF;
@@ -126,12 +191,73 @@ const showAppShell = computed(() => {
     font-weight: 800;
     display: grid;
     place-items: center;
+    flex-shrink: 0;
   }
 
   .mobile-brand-title {
     font-weight: 800;
     font-size: 15px;
     color: var(--color-brand-primary, #00674D);
+    white-space: nowrap;
+  }
+
+  .mobile-header-btn {
+    position: relative;
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    border: 1px solid var(--color-border-subtle, #DCE7E2);
+    background: var(--color-surface, #FFFFFF);
+    color: var(--color-text-secondary, #5C6E68);
+    display: grid;
+    place-items: center;
+    text-decoration: none;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    flex-shrink: 0;
+  }
+
+  .mobile-header-btn:hover {
+    background: var(--color-surface-subtle, #EFF5F2);
+    color: var(--color-brand-primary, #00674D);
+    border-color: #A7F3D0;
+  }
+
+  .mobile-notif-badge {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #DC2626;
+    color: #FFFFFF;
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #FFFFFF;
+    box-shadow: 0 1px 3px rgba(220, 38, 38, 0.35);
+    pointer-events: none;
+  }
+
+  .mobile-header-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: #CCFBF1;
+    color: var(--color-brand-primary, #00674D);
+    font-weight: 800;
+    font-size: 13px;
+    display: grid;
+    place-items: center;
+    text-decoration: none;
+    cursor: pointer;
+    user-select: none;
+    flex-shrink: 0;
   }
 }
 

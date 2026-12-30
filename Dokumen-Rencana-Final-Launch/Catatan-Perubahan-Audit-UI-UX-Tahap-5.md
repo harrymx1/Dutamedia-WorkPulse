@@ -13,7 +13,8 @@ Tujuan catatan ini:
 | ID | Kelompok & Halaman | Ringkasan Perubahan | Dampak ke Tahap 6 | Status |
 |---|---|---|---|---|
 | **T5-01** | Kelompok 1 — `/login`, `/activate`, `/reset-password` | Perapian panel kiri (hapus lencana *"Sistem Akuntabilitas Harian"*, tengahkan vertikal, ganti *"Dutamedia Accountability"* menjadi *"Dutamedia"*, hapus *"· Dutamedia"* di catatan versi bawah menjadi *"WorkPulse v1.5"*, buat panel kiri tetap diam saat panel kanan di-scroll) & hapus label hijau kecil di atas judul panel kanan | Wajib perbarui tangkapan layar `01-halaman-login-dan-aktivasi.png` pada 2 Buku Panduan PDF dan gunakan tampilan baru ini saat merekam video demo Tahap 6 | Selesai & Teruji (`e01069f`) |
-| **T5-02** | Kelompok 1 — `/login`, `/activate`, `/reset-password` | Hilangkan lompatan horizontal akibat batang gulir (scrollbar) saat pindah tab di desktop & samakan ukuran jarak tepi kartu Login pada layar HP (`≤ 480px`) agar 100% identik dengan Aktivasi dan Atur Ulang Kata Sandi | Mencakup penyelarasan tangkapan layar `01-halaman-login-dan-aktivasi.png` dan transisi halus tab Masuk ↔ Aktivasi pada rekaman video demo Tahap 6 | Selesai & Teruji |
+| **T5-02** | Kelompok 1 — `/login`, `/activate`, `/reset-password` | Hilangkan lompatan horizontal akibat batang gulir (scrollbar) saat pindah tab di desktop & samakan ukuran jarak tepi kartu Login pada layar HP (`≤ 480px`) agar 100% identik dengan Aktivasi dan Atur Ulang Kata Sandi | Mencakup penyelarasan tangkapan layar `01-halaman-login-dan-aktivasi.png` dan transisi halus tab Masuk ↔ Aktivasi pada rekaman video demo Tahap 6 | Selesai & Teruji (`a4a8097`) |
+| **T5-03** | Kelompok 2–6 (Seluruh Halaman Internal di HP/Tablet `≤ 992px`) | Gabungkan ikon Lonceng Notifikasi + Inisial Profil sejajar di kanan atas `WorkPulse` pada header mobile & sembunyikan baris breadcrumb `TopBar` di layar HP/tablet (`≤ 992px`) | Tampilan layar HP seluruh halaman (terutama 4 halaman *My Today*) menjadi jauh lebih lega tanpa 2 bar header bertumpuk; tampilan desktop tidak berubah | Selesai & Teruji |
 
 ---
 
@@ -93,4 +94,39 @@ Tujuan catatan ini:
 - **Verifikasi & Commit:**
   - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
   - `vitest run` (`LoginView.spec.ts`, `ActivateView.spec.ts`, `ResetPasswordView.spec.ts`): **3/3 file uji (23/23 skenario) LULUS**.
+  - Commit `a4a8097` didorong ke `origin/main` untuk pembaruan otomatis Vercel.
+
+---
+
+### T5-03 — Penyederhanaan Header Mobile: Pindahkan Lonceng & Inisial ke Baris Atas dan Sembunyikan Breadcrumb di HP/Tablet (`≤ 992px`)
+
+- **Tanggal:** 30 Desember 2026
+- **Kelompok & Halaman Terdampak:**
+  - Seluruh halaman internal setelah login pada tampilan ponsel & tablet (`lebar ≤ 992px`), termasuk 4 halaman *My Today* (`/daily/morning`, `/daily/additional-work`, `/daily/eod`, `/daily/overtime`), melalui `frontend/src/App.vue` dan `frontend/src/components/TopBar.vue`.
+- **Kenapa Diubah (Alasan):**
+  1. Pada layar ponsel (`360px`–`375px`), tampil 2 baris header putih bertumpuk sebelum judul halaman: baris 1 `[☰] [WP] WorkPulse` (dengan sisi kanan kosong luas) dan baris 2 breadcrumb (`Workspace / My Today / Morning Commitment`) yang patah menjadi 2 baris + ikon lonceng & inisial profil.
+  2. Pada 4 halaman *My Today*, tumpukan ini masih ditambah baris 4 tab langkah & tombol `Laporkan Blocker` sehingga area isi utama terdorong jauh ke bawah.
+  3. Teks breadcrumb di layar sempit mengulang judul halaman yang sudah besar tepat di bawahnya.
+- **Kondisi Sebelumnya:**
+  - `.mobile-top-header` di `App.vue` hanya berisi tombol menu hamburger `[☰]` dan logo `[WP] WorkPulse` di kiri, sementara sisi kanannya kosong.
+  - `TopBar.vue` tetap tampil penuh di layar `≤ 992px` sehingga breadcrumb, ikon lonceng, dan inisial muncul sebagai baris putih kedua di bawah header mobile.
+- **Apa yang Diubah (Detail File & Kode):**
+  - Pada `frontend/src/App.vue`:
+    1. Menambahkan tombol **Lonceng Notifikasi** (`/notifications`, lengkap dengan lencana angka merah belum dibaca `globalUnreadCount`) dan **Inisial Profil** (`/profile`, lingkaran inisial 2 huruf) di sisi kanan `.mobile-top-header`, sejajar rapi dengan `[☰] [WP] WorkPulse` (`height: 56px; justify-content: space-between;`).
+  - Pada `frontend/src/components/TopBar.vue`:
+    1. Mendeteksi apakah halaman mengirim tombol aksi khusus (`hasCustomActions` via `useSlots().actions`, saat ini hanya halaman `Penuaan & Eskalasi` dengan tombol `Segarkan Data`).
+    2. Pada layar `≤ 992px`, `.topbar:not(.has-custom-actions)` disembunyikan penuh (`display: none;`) sehingga 31 dari 32 halaman internal langsung tampil tanpa baris kedua/breadcrumb.
+    3. Khusus halaman dengan tombol aksi khusus (`Penuaan & Eskalasi`), breadcrumb dan ikon lonceng/inisial duplikat disembunyikan di `≤ 992px` sehingga hanya tombol `Segarkan Data` yang tampil ringkas rata kanan.
+    4. Pada layar desktop (`≥ 993px`), tidak ada perubahan apa pun.
+  - Pada `frontend/src/App.spec.ts`:
+    1. Menambahkan pengujian unit yang memastikan ikon lonceng (`/notifications`) dan inisial profil (`/profile`) terpasang pada `.mobile-top-header` saat pengguna sudah login.
+- **Hasil Setelahnya:**
+  - Di layar ponsel (`360px`–`375px`) dan tablet (`≤ 992px`), seluruh halaman internal kini hanya memiliki **1 baris header atas** yang ringkas dan seimbang (`[☰] [WP] WorkPulse` di kiri, `[🔔 angka] [Inisial]` di kanan).
+  - Baris breadcrumb yang mengganggu hilang di HP sehingga judul halaman dan isi utama langsung naik lebih tinggi, sementara pengguna HP tetap langsung melihat indikator notifikasi belum dibaca dan bisa membuka Notifikasi/Profil dalam 1 ketuk.
+  - Tampilan desktop (`≥ 993px`) tetap 100% utuh seperti sebelumnya.
+- **Dampak ke Tahap 6 (Buku Panduan & Video Demo):**
+  - Tidak mengubah tangkapan layar desktop pada 2 Buku Panduan PDF maupun rekaman video demo desktop Tahap 6; sekaligus membuat tampilan saat karyawan mencoba lewat HP pada sesi sosialisasi Tahap 8 jauh lebih rapi dan nyaman.
+- **Verifikasi & Commit:**
+  - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
+  - `vitest run` (`App.spec.ts`, `TopBar.spec.ts`, `EscalationAgingView.spec.ts`, `MorningCommitmentView.spec.ts`): **4/4 file uji (40/40 skenario) LULUS**.
   - Didorong ke `origin/main` untuk pembaruan otomatis Vercel.

@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, useSlots } from 'vue';
 import { getActivePinia } from 'pinia';
 import { useAuthStore } from '../stores/auth';
 import { getUserInitials } from '../utils/initials';
 import { useUnreadNotifications } from '../composables/useUnreadNotifications';
 import { Bell } from 'lucide-vue-next';
 
+const slots = useSlots();
+const hasCustomActions = computed(() => Boolean(slots.actions));
 const { globalUnreadCount } = useUnreadNotifications();
 
 interface Props {
@@ -50,7 +52,11 @@ const breadcrumbSegments = computed<string[]>(() => {
 </script>
 
 <template>
-  <header class="topbar" data-testid="global-topbar">
+  <header
+    class="topbar"
+    :class="{ 'has-custom-actions': hasCustomActions }"
+    data-testid="global-topbar"
+  >
     <div class="topbar-left">
       <slot name="breadcrumb">
         <nav class="breadcrumb-nav" aria-label="Breadcrumb">
@@ -233,14 +239,23 @@ const breadcrumbSegments = computed<string[]>(() => {
 }
 
 @media (max-width: 992px) {
-  .topbar {
-    position: static;
+  .topbar:not(.has-custom-actions) {
+    display: none;
   }
-}
 
-@media (max-width: 640px) {
-  .topbar {
-    padding: 0 16px;
+  .topbar.has-custom-actions {
+    position: static;
+    height: auto;
+    padding: 10px 16px;
+    justify-content: flex-end;
+    background: transparent;
+    border-bottom: 0;
+  }
+
+  .topbar.has-custom-actions .topbar-left,
+  .topbar.has-custom-actions .notif-btn,
+  .topbar.has-custom-actions .topbar-avatar {
+    display: none;
   }
 }
 </style>
