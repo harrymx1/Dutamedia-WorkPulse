@@ -2983,11 +2983,11 @@ textarea.input-control {
 }
 
 .eod-summary-card {
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
   border-left-width: 4px;
   border-radius: var(--radius-md);
   padding: 14px 16px;
-  background: var(--color-surface);
+  background: var(--color-canvas);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -3006,7 +3006,7 @@ textarea.input-control {
 }
 
 .summary-card-neutral {
-  border-left-color: var(--color-border-strong, var(--color-border));
+  border-left-color: var(--color-border-strong, var(--color-border-subtle));
 }
 
 .summary-card-top {
@@ -3030,7 +3030,7 @@ textarea.input-control {
   flex-direction: column;
   gap: 4px;
   padding-top: 8px;
-  border-top: 1px dashed var(--color-border);
+  border-top: 1px dashed var(--color-border-subtle);
   font-size: 13px;
 }
 
@@ -3052,7 +3052,7 @@ textarea.input-control {
 }
 
 .final-status-summary-card {
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
   border-left-width: 4px;
   border-radius: var(--radius-md);
   padding: 16px;
@@ -3087,7 +3087,7 @@ textarea.input-control {
   margin-top: 14px;
   padding: 12px 14px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-subtle);
   background: var(--color-surface);
   display: flex;
   flex-direction: column;

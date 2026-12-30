@@ -23,7 +23,8 @@ Tujuan catatan ini:
 | **T5-09** | Kelompok 2–6 — Tombol `Laporkan Blocker` (4 Halaman *My Today* Desktop + Ikon Cepat Header Mobile) | Ubah warna tombol `Laporkan Blocker` dari putih/hover hijau menjadi merah lembut (`#FEF2F2`) → hover merah solid (`#DC2626`) di 4 halaman *My Today*, serta tambahkan ikon `[⚠]` merah cepat di sebelah kiri lonceng pada header mobile (`App.vue`, khusus peran yang berhak akses `/raise-blockers`) | Perlu menyelaraskan tangkapan layar `03-my-today-morning-commitment.png` dan `04-my-today-eod-dan-lembur.png` pada 2 Buku Panduan PDF saat penutupan Tahap 5 / awal Tahap 6 | Selesai & Teruji (`a843be9`) |
 | **T5-10** | Kelompok 2–6 — Kartu Ringkasan Komitmen (`/daily/morning`), Bukti Pekerjaan (`EvidenceBeforeAfterCard`), Pekerjaan Tambahan, & Tombol `Ke Atas` di Layar HP (`≤ 640px`) | Susun vertikal header & metadata kartu komitmen di HP agar `Komitmen #1` tidak terlipat & isi lebar penuh; perbaiki bug overflow URL bukti pekerjaan (`minmax(0, 1fr)` + `min-width: 0`); ringkas tombol `Ke Atas` jadi bulat `40×40px` ikon `↑` di HP | Menjamin seluruh halaman ber-bukti pekerjaan (Pagi, Tambahan, Sore, Lembur, Riwayat, Pemeriksaan Poin) bebas meluap di layar HP `360px`–`440px`; desktop tidak berubah | Selesai & Teruji Live (`5731b71`) |
 | **T5-11** | Kelompok 2 — `/daily/additional-work` (Spanduk Kuning Terkunci Pasca-EOD) | Perbarui teks spanduk terkunci pasca-EOD agar langsung mengarahkan pekerjaan lembur ke tautan klik tab **Laporan Lembur** (`/daily/overtime`) hari ini atau maksimal hari kerja berikutnya | Menyelaraskan teks bantuan layar dengan fitur tab ke-4 **Laporan Lembur** sebelum sosialisasi & rekaman video demo Tahap 6 | Selesai & Teruji (`1f16281`) |
-| **T5-12** | Kelompok 2–6 — Tombol `Ke Atas` di Layar HP (`≤ 640px`) | Naikkan sedikit posisi tombol bulat `↑` dari `bottom: 14px` menjadi `bottom: calc(26px + env(safe-area-inset-bottom, 0px))` & `right: 16px` | Lebih nyaman disentuh jempol & aman dari garis navigasi bawah HP; tampilan desktop tidak berubah | Selesai & Teruji |
+| **T5-12** | Kelompok 2–6 — Tombol `Ke Atas` di Layar HP (`≤ 640px`) | Naikkan sedikit posisi tombol bulat `↑` dari `bottom: 14px` menjadi `bottom: calc(26px + env(safe-area-inset-bottom, 0px))` & `right: 16px` | Lebih nyaman disentuh jempol & aman dari garis navigasi bawah HP; tampilan desktop tidak berubah | Selesai & Teruji (`5415470`) |
+| **T5-13** | Kelompok 2 — `/daily/eod` (Ringkasan EOD Terkunci) | Perbaiki 5 typo variabel CSS `var(--color-border)` yang tidak terdefinisi menjadi `var(--color-border-subtle)` & beri latar lembut `var(--color-canvas)` pada `.eod-summary-card` | Memunculkan kembali kotak batas jelas antar komitmen, garis aksen warna kiri `4px`, garis putus-putus metadata, dan batas kotak Status Akhir / Prioritas Besok; perbarui `04-my-today-eod-dan-lembur.png` di Tahap 6 | Selesai & Teruji |
 
 ---
 
@@ -382,4 +383,26 @@ Tujuan catatan ini:
 - **Verifikasi & Commit:**
   - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
   - `vitest run` (`BackToTopButton.spec.ts`): **1/1 file uji (5/5 skenario) LULUS**.
+  - Commit `5415470` didorong ke `origin/main` untuk pembaruan otomatis Vercel.
+
+---
+
+### T5-13 — Memperbaiki Variabel CSS `--color-border` yang Hilang pada Pembatas Kartu Ringkasan EOD Terkunci (`/daily/eod`)
+
+- **Tanggal:** 30 Desember 2026
+- **Kelompok & Halaman Terdampak:**
+  - Kelompok 2 Langkah 8: `/daily/eod` (`frontend/src/views/daily/EodOutcomeView.vue`).
+- **Kenapa Diubah (Alasan):**
+  - Saat EOD sudah terkunci, kartu Komitmen #1, Komitmen #2, Pekerjaan Tambahan, Status Akhir Hari, dan Prioritas Besok tampak tidak memiliki batas kartu maupun pembatas antar item karena CSS memakai variabel `var(--color-border)` yang tidak terdefinisi di `main.css`.
+- **Kondisi Sebelumnya:**
+  - 5 aturan CSS di `EodOutcomeView.vue` (`.eod-summary-card`, `.summary-card-neutral`, `.summary-meta-grid`, `.final-status-summary-card`, `.tomorrow-priority-readonly`) merujuk `var(--color-border)` sehingga seluruh garis tepi dan garis warna kiri `4px` diabaikan browser; `.eod-summary-card` juga memakai latar putih `var(--color-surface)` di atas panel putih.
+- **Apa yang Diubah (Detail File & Kode):**
+  - `frontend/src/views/daily/EodOutcomeView.vue`: mengganti ke-5 kemunculan `var(--color-border)` menjadi `var(--color-border-subtle)` (`#DCE7E2`) dan mengganti latar `.eod-summary-card` menjadi `var(--color-canvas)` (`#F7FAF9`, seragam dengan kartu ringkasan `MorningCommitmentView.vue`).
+- **Hasil Setelahnya:**
+  - Tiap komitmen & pekerjaan tambahan pada ringkasan EOD terkunci kini terpisah jelas dalam kotak kartu lembut bergaris tepi rapi lengkap dengan garis aksen warna `4px` di sisi kiri (hijau untuk *Selesai Penuh*, kuning untuk *Selesai Sebagian*, merah untuk *Belum Selesai*), serta garis pemisah putus-putus metadata dan batas kotak Status Akhir / Prioritas Besok kembali tampil utuh.
+- **Dampak ke Tahap 6 (Buku Panduan & Video Demo):**
+  - Tangkapan layar `04-my-today-eod-dan-lembur.png` pada 2 Buku Panduan PDF perlu ikut diperbarui saat penutupan Tahap 5 / awal Tahap 6.
+- **Verifikasi & Commit:**
+  - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
+  - `vitest run` (`EodOutcomeView.spec.ts`): **1/1 file uji (25/25 skenario) LULUS**.
   - Didorong ke `origin/main` untuk pembaruan otomatis Vercel.
