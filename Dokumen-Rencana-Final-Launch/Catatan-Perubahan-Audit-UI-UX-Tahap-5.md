@@ -16,7 +16,8 @@ Tujuan catatan ini:
 | **T5-02** | Kelompok 1 — `/login`, `/activate`, `/reset-password` | Hilangkan lompatan horizontal akibat batang gulir (scrollbar) saat pindah tab di desktop & samakan ukuran jarak tepi kartu Login pada layar HP (`≤ 480px`) agar 100% identik dengan Aktivasi dan Atur Ulang Kata Sandi | Mencakup penyelarasan tangkapan layar `01-halaman-login-dan-aktivasi.png` dan transisi halus tab Masuk ↔ Aktivasi pada rekaman video demo Tahap 6 | Selesai & Teruji (`a4a8097`) |
 | **T5-03** | Kelompok 2–6 (Seluruh Halaman Internal di HP/Tablet `≤ 992px`) | Gabungkan ikon Lonceng Notifikasi + Inisial Profil sejajar di kanan atas `WorkPulse` pada header mobile & sembunyikan baris breadcrumb `TopBar` di layar HP/tablet (`≤ 992px`) | Tampilan layar HP seluruh halaman (terutama 4 halaman *My Today*) menjadi jauh lebih lega tanpa 2 bar header bertumpuk; tampilan desktop tidak berubah | Selesai & Teruji (`8ce4415`) |
 | **T5-04** | Kelompok 2 — 4 Halaman *My Today* (`/daily/morning`, `/daily/additional-work`, `/daily/eod`, `/daily/overtime`) di layar HP (`≤ 768px`) | Ubah bar 4 tab harian di layar HP menjadi 1 baris tombol kapsul geser kiri–kanan (`~48px`), otomatis menengahkan tab aktif, & sembunyikan tombol duplikat `Laporkan Blocker` di bar tab HP | Menghemat ~87px tinggi layar HP di seluruh 4 halaman *My Today* dan menghapus garis bawah hijau yang melayang di tengah; tampilan desktop tidak berubah | Selesai & Teruji (`95ebc8b`) |
-| **T5-05** | Kelompok 1 — `/login`, `/activate`, `/reset-password` di layar HP sangat sempit (`≤ 380px`, mis. Samsung Galaxy A55 `360px`) | Rapatkan jarak tepi dalam kartu (`14px`) & sesuaikan ukuran huruf baris opsi + input pada layar `≤ 380px` agar `Ingat email di perangkat ini` + `Belum aktivasi akun?` tampil utuh 1 baris tanpa terlipat & placeholder email tidak terpotong | Menjaga kerapian layar HP `360px` sekaligus keseragaman lebar 3 halaman autentikasi; tampilan desktop & layar `≥ 381px` tidak berubah | Selesai & Teruji |
+| **T5-05** | Kelompok 1 — `/login`, `/activate`, `/reset-password` di layar HP sangat sempit (`≤ 380px`, mis. Samsung Galaxy A55 `360px`) | Rapatkan jarak tepi dalam kartu (`14px`) & sesuaikan ukuran huruf baris opsi + input pada layar `≤ 380px` agar `Ingat email di perangkat ini` + `Belum aktivasi akun?` tampil utuh 1 baris tanpa terlipat & placeholder email tidak terpotong | Menjaga kerapian layar HP `360px` sekaligus keseragaman lebar 3 halaman autentikasi; tampilan desktop & layar `≥ 381px` tidak berubah | Selesai & Teruji (`5e94581`) |
+| **T5-06** | Kelompok 2 — `/daily/morning` (Desktop & Mobile) | Ringkas label `Status Awal Hari (Initial Daily Status)` menjadi `Status Awal Hari` | Tangkapan layar `03-my-today-morning-commitment.png` di 2 Buku Panduan PDF perlu disesuaikan pada penutupan Tahap 5 / awal Tahap 6 | Selesai & Teruji |
 
 ---
 
@@ -193,4 +194,27 @@ Tujuan catatan ini:
 - **Verifikasi & Commit:**
   - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
   - `vitest run` (`LoginView.spec.ts`, `ActivateView.spec.ts`, `ResetPasswordView.spec.ts`): **3/3 file uji (23/23 skenario) LULUS**.
+  - Commit `5e94581` didorong ke `origin/main` untuk pembaruan otomatis Vercel.
+
+---
+
+### T5-06 — Meringkas Label `Status Awal Hari (Initial Daily Status)` Menjadi `Status Awal Hari`
+
+- **Tanggal:** 30 Desember 2026
+- **Kelompok & Halaman Terdampak:**
+  - Kelompok 2 Langkah 6: `/daily/morning` (`frontend/src/views/daily/MorningCommitmentView.vue`) — berlaku untuk tampilan desktop maupun mobile.
+- **Kenapa Diubah (Alasan):**
+  - Label `Status Awal Hari (Initial Daily Status)` terlalu panjang sehingga melipat menjadi 2 baris di kartu *Jadwal & Batas Pengisian Hari Ini* pada layar HP dan mencampur istilah bahasa Inggris yang tidak diperlukan.
+- **Kondisi Sebelumnya:**
+  - Kolom kanan bawah kartu *Jadwal & Batas Pengisian Hari Ini* menampilkan label `Status Awal Hari (Initial Daily Status)`.
+- **Apa yang Diubah (Detail File & Kode):**
+  - `frontend/src/views/daily/MorningCommitmentView.vue`: mengganti teks `<span class="context-label">Status Awal Hari (Initial Daily Status)</span>` menjadi `<span class="context-label">Status Awal Hari</span>`.
+  - `frontend/src/views/daily/MorningCommitmentView.spec.ts`: menyesuaikan pemeriksaan unit test dari `'Initial Daily Status'` menjadi `'Status Awal Hari'`.
+- **Hasil Setelahnya:**
+  - Label tampil ringkas dalam 1 baris (`Status Awal Hari`) sejajar dengan `Status Waktu` baik di layar HP maupun desktop.
+- **Dampak ke Tahap 6 (Buku Panduan & Video Demo):**
+  - Tangkapan layar `03-my-today-morning-commitment.png` pada 2 Buku Panduan PDF dapat ikut diperbarui saat peremajaan tangkapan layar akhir Tahap 5 / awal Tahap 6.
+- **Verifikasi & Commit:**
+  - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
+  - `vitest run` (`MorningCommitmentView.spec.ts`): **1/1 file uji (30/30 skenario) LULUS**.
   - Didorong ke `origin/main` untuk pembaruan otomatis Vercel.

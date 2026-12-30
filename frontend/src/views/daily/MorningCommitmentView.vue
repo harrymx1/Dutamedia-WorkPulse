@@ -1261,7 +1261,7 @@ onUnmounted(() => {
               </div>
             </div>
             <div class="context-item" data-testid="context-item-initial-status">
-              <span class="context-label">Status Awal Hari (Initial Daily Status)</span>
+              <span class="context-label">Status Awal Hari</span>
               <div class="context-value">
                 <span v-if="activeLeave" class="badge badge-neutral">CUTI (DIKECUALIKAN)</span>
                 <span v-else-if="activeExemption" class="badge badge-neutral">DISPENSASI (DIKECUALIKAN)</span>

@@ -56,7 +56,7 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     expect(wrapper.text()).toContain('Morning Commitment');
     expect(wrapper.text()).toContain('Konteks Hari Ini');
     expect(wrapper.text()).toContain('Batas On-Time');
-    expect(wrapper.text()).toContain('Initial Daily Status');
+    expect(wrapper.text()).toContain('Status Awal Hari');
   });
 
   it('renders restructured and decluttered context metric cards with dynamic date badge (IMP-027)', async () => {
