@@ -795,5 +795,30 @@ input[aria-invalid="true"] {
     padding: 24px 18px;
   }
 }
+
+@media (max-width: 380px) {
+  .form-card {
+    padding: 22px 14px;
+  }
+  input:not([type="checkbox"]) {
+    font-size: 13px;
+    padding: 0 12px;
+  }
+  input.has-trailing-icon {
+    padding-right: 40px;
+  }
+  .form-options-row {
+    gap: 8px;
+    font-size: 11.5px;
+  }
+  .checkbox-label {
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .form-options-row .forgot-link {
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+}
 </style>
 

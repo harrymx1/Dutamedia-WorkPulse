@@ -15,7 +15,8 @@ Tujuan catatan ini:
 | **T5-01** | Kelompok 1 — `/login`, `/activate`, `/reset-password` | Perapian panel kiri (hapus lencana *"Sistem Akuntabilitas Harian"*, tengahkan vertikal, ganti *"Dutamedia Accountability"* menjadi *"Dutamedia"*, hapus *"· Dutamedia"* di catatan versi bawah menjadi *"WorkPulse v1.5"*, buat panel kiri tetap diam saat panel kanan di-scroll) & hapus label hijau kecil di atas judul panel kanan | Wajib perbarui tangkapan layar `01-halaman-login-dan-aktivasi.png` pada 2 Buku Panduan PDF dan gunakan tampilan baru ini saat merekam video demo Tahap 6 | Selesai & Teruji (`e01069f`) |
 | **T5-02** | Kelompok 1 — `/login`, `/activate`, `/reset-password` | Hilangkan lompatan horizontal akibat batang gulir (scrollbar) saat pindah tab di desktop & samakan ukuran jarak tepi kartu Login pada layar HP (`≤ 480px`) agar 100% identik dengan Aktivasi dan Atur Ulang Kata Sandi | Mencakup penyelarasan tangkapan layar `01-halaman-login-dan-aktivasi.png` dan transisi halus tab Masuk ↔ Aktivasi pada rekaman video demo Tahap 6 | Selesai & Teruji (`a4a8097`) |
 | **T5-03** | Kelompok 2–6 (Seluruh Halaman Internal di HP/Tablet `≤ 992px`) | Gabungkan ikon Lonceng Notifikasi + Inisial Profil sejajar di kanan atas `WorkPulse` pada header mobile & sembunyikan baris breadcrumb `TopBar` di layar HP/tablet (`≤ 992px`) | Tampilan layar HP seluruh halaman (terutama 4 halaman *My Today*) menjadi jauh lebih lega tanpa 2 bar header bertumpuk; tampilan desktop tidak berubah | Selesai & Teruji (`8ce4415`) |
-| **T5-04** | Kelompok 2 — 4 Halaman *My Today* (`/daily/morning`, `/daily/additional-work`, `/daily/eod`, `/daily/overtime`) di layar HP (`≤ 768px`) | Ubah bar 4 tab harian di layar HP menjadi 1 baris tombol kapsul geser kiri–kanan (`~48px`), otomatis menengahkan tab aktif, & sembunyikan tombol duplikat `Laporkan Blocker` di bar tab HP | Menghemat ~87px tinggi layar HP di seluruh 4 halaman *My Today* dan menghapus garis bawah hijau yang melayang di tengah; tampilan desktop tidak berubah | Selesai & Teruji |
+| **T5-04** | Kelompok 2 — 4 Halaman *My Today* (`/daily/morning`, `/daily/additional-work`, `/daily/eod`, `/daily/overtime`) di layar HP (`≤ 768px`) | Ubah bar 4 tab harian di layar HP menjadi 1 baris tombol kapsul geser kiri–kanan (`~48px`), otomatis menengahkan tab aktif, & sembunyikan tombol duplikat `Laporkan Blocker` di bar tab HP | Menghemat ~87px tinggi layar HP di seluruh 4 halaman *My Today* dan menghapus garis bawah hijau yang melayang di tengah; tampilan desktop tidak berubah | Selesai & Teruji (`95ebc8b`) |
+| **T5-05** | Kelompok 1 — `/login`, `/activate`, `/reset-password` di layar HP sangat sempit (`≤ 380px`, mis. Samsung Galaxy A55 `360px`) | Rapatkan jarak tepi dalam kartu (`14px`) & sesuaikan ukuran huruf baris opsi + input pada layar `≤ 380px` agar `Ingat email di perangkat ini` + `Belum aktivasi akun?` tampil utuh 1 baris tanpa terlipat & placeholder email tidak terpotong | Menjaga kerapian layar HP `360px` sekaligus keseragaman lebar 3 halaman autentikasi; tampilan desktop & layar `≥ 381px` tidak berubah | Selesai & Teruji |
 
 ---
 
@@ -163,4 +164,33 @@ Tujuan catatan ini:
 - **Verifikasi & Commit:**
   - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
   - `vitest run` ke-4 file uji *My Today* (`MorningCommitmentView.spec.ts`, `AdditionalWorkView.spec.ts`, `EodOutcomeView.spec.ts`, `OvertimeReportView.spec.ts`): **4/4 file uji (77/77 skenario) LULUS**.
+  - Commit `95ebc8b` didorong ke `origin/main` untuk pembaruan otomatis Vercel.
+
+---
+
+### T5-05 — Penyesuaian Layar HP Sempit (`≤ 380px` / Samsung Galaxy A55 `360px`) pada 3 Halaman Autentikasi
+
+- **Tanggal:** 30 Desember 2026
+- **Kelompok & Halaman Terdampak:**
+  - Kelompok 1 Langkah 1–3 pada layar HP sempit (`≤ 380px`):
+    - `frontend/src/views/auth/LoginView.vue`
+    - `frontend/src/views/auth/ActivateView.vue`
+    - `frontend/src/views/auth/ResetPasswordView.vue`
+- **Kenapa Diubah (Alasan):**
+  1. Pada perangkat selebar `360px` (Samsung Galaxy A55), ruang dalam kartu putih (`294px`) kurang `~14px` untuk menampung `[ ] Ingat email di perangkat ini` dan `Belum aktivasi akun?` dalam 1 baris sehingga keduanya terlipat menjadi 2 baris.
+  2. Teks contoh di kotak email (`nama@dutamedia.com atau email terdaftar`) juga sedikit terpotong menjadi `terda` pada layar `360px`.
+- **Kondisi Sebelumnya:**
+  - Hanya tersedia breakpoint `@media (max-width: 480px)` dengan `.form-card { padding: 24px 18px; }`, `.form-options-row { font-size: 13px; }`, dan `input { font-size: 14px; }`.
+- **Apa yang Diubah (Detail File & Kode):**
+  - Menambahkan blok `@media (max-width: 380px)` pada `LoginView.vue`, `ActivateView.vue`, dan `ResetPasswordView.vue`:
+    1. Menyesuaikan `.form-card { padding: 22px 14px; }` dan `input:not([type="checkbox"]) { font-size: 13px; padding: 0 12px; }` (serta `padding-right: 40px` untuk input berikon mata) secara seragam di ketiga halaman agar lebar kartu tetap 100% sama.
+    2. Khusus di `LoginView.vue`, menyesuaikan `.form-options-row` (`gap: 8px; font-size: 11.5px;`), `.checkbox-label` (`gap: 6px; white-space: nowrap;`), dan `.form-options-row .forgot-link` (`font-size: 11.5px; white-space: nowrap;`).
+- **Hasil Setelahnya:**
+  - Pada Samsung Galaxy A55 (`360px`) maupun iPhone SE (`375px`), baris `[ ] Ingat email di perangkat ini` dan `Belum aktivasi akun?` tampil utuh dalam **1 baris rata kiri–kanan** tanpa terlipat, dan teks contoh email tampil penuh tanpa terpotong.
+  - Tampilan perangkat `≥ 381px` (iPhone 16, Pixel, desktop) tidak berubah sama sekali.
+- **Dampak ke Tahap 6 (Buku Panduan & Video Demo):**
+  - Tidak mengubah tangkapan layar desktop pada 2 Buku Panduan PDF maupun rekaman video demo desktop; memastikan karyawan yang membuka WorkPulse di HP Android `360px` saat sosialisasi Tahap 8 melihat halaman masuk yang rapi.
+- **Verifikasi & Commit:**
+  - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
+  - `vitest run` (`LoginView.spec.ts`, `ActivateView.spec.ts`, `ResetPasswordView.spec.ts`): **3/3 file uji (23/23 skenario) LULUS**.
   - Didorong ke `origin/main` untuk pembaruan otomatis Vercel.

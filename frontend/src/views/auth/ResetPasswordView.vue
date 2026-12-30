@@ -989,4 +989,17 @@ input[aria-invalid='true'] {
     gap: 10px;
   }
 }
+
+@media (max-width: 380px) {
+  .form-card {
+    padding: 22px 14px;
+  }
+  input:not([type='checkbox']) {
+    font-size: 13px;
+    padding: 0 12px;
+  }
+  input.has-trailing-icon {
+    padding-right: 40px;
+  }
+}
 </style>
