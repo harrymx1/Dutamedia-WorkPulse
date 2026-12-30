@@ -21,7 +21,8 @@ Tujuan catatan ini:
 | **T5-07** | Kelompok 1 — `/login`, `/activate`, `/reset-password` (Layar HP `360px` & `≤ 900px`) | Perbaiki ukuran huruf langsung di `.checkbox-label` (`11.5px; font-weight: 500`) agar tidak tertimpa `label { 13px; 700 }` dan kunci lebar grid mobile dengan `minmax(0, 1fr)` + `min-width: 0` sehingga `scrollWidth === clientWidth` (`0px` meluap) di `360×800` & `393×852` | Menjamin tampilan login & aktivasi di HP `360px` tidak pernah meluap ke kanan saat sosialisasi Tahap 8 | Selesai & Teruji Live (`3a98874`) |
 | **T5-08** | Kelompok 1 — Navigasi Halaman Tamu (`/login` ↔ `/activate` ↔ `/reset-password`) | Tambahkan penanda `hasCheckedSession` di `auth.ts` & `router/index.ts` agar `/api/v1/auth/me` hanya dicek 1 kali saat awal buka situs, bukan berulang kali setiap klik pindah tab | Perpindahan tab Masuk ↔ Aktivasi langsung instan tanpa jeda jaringan & tanpa menumpuk error `401` di Console | Selesai & Teruji (`2b00762`) |
 | **T5-09** | Kelompok 2–6 — Tombol `Laporkan Blocker` (4 Halaman *My Today* Desktop + Ikon Cepat Header Mobile) | Ubah warna tombol `Laporkan Blocker` dari putih/hover hijau menjadi merah lembut (`#FEF2F2`) → hover merah solid (`#DC2626`) di 4 halaman *My Today*, serta tambahkan ikon `[⚠]` merah cepat di sebelah kiri lonceng pada header mobile (`App.vue`, khusus peran yang berhak akses `/raise-blockers`) | Perlu menyelaraskan tangkapan layar `03-my-today-morning-commitment.png` dan `04-my-today-eod-dan-lembur.png` pada 2 Buku Panduan PDF saat penutupan Tahap 5 / awal Tahap 6 | Selesai & Teruji (`a843be9`) |
-| **T5-10** | Kelompok 2–6 — Kartu Ringkasan Komitmen (`/daily/morning`), Bukti Pekerjaan (`EvidenceBeforeAfterCard`), Pekerjaan Tambahan, & Tombol `Ke Atas` di Layar HP (`≤ 640px`) | Susun vertikal header & metadata kartu komitmen di HP agar `Komitmen #1` tidak terlipat & isi lebar penuh; perbaiki bug overflow URL bukti pekerjaan (`minmax(0, 1fr)` + `min-width: 0`); ringkas tombol `Ke Atas` jadi bulat `40×40px` ikon `↑` di HP | Menjamin seluruh halaman ber-bukti pekerjaan (Pagi, Tambahan, Sore, Lembur, Riwayat, Pemeriksaan Poin) bebas meluap di layar HP `360px`–`440px`; desktop tidak berubah | Selesai & Teruji |
+| **T5-10** | Kelompok 2–6 — Kartu Ringkasan Komitmen (`/daily/morning`), Bukti Pekerjaan (`EvidenceBeforeAfterCard`), Pekerjaan Tambahan, & Tombol `Ke Atas` di Layar HP (`≤ 640px`) | Susun vertikal header & metadata kartu komitmen di HP agar `Komitmen #1` tidak terlipat & isi lebar penuh; perbaiki bug overflow URL bukti pekerjaan (`minmax(0, 1fr)` + `min-width: 0`); ringkas tombol `Ke Atas` jadi bulat `40×40px` ikon `↑` di HP | Menjamin seluruh halaman ber-bukti pekerjaan (Pagi, Tambahan, Sore, Lembur, Riwayat, Pemeriksaan Poin) bebas meluap di layar HP `360px`–`440px`; desktop tidak berubah | Selesai & Teruji Live (`5731b71`) |
+| **T5-11** | Kelompok 2 — `/daily/additional-work` (Spanduk Kuning Terkunci Pasca-EOD) | Perbarui teks spanduk terkunci pasca-EOD agar langsung mengarahkan pekerjaan lembur ke tautan klik tab **Laporan Lembur** (`/daily/overtime`) hari ini atau maksimal hari kerja berikutnya | Menyelaraskan teks bantuan layar dengan fitur tab ke-4 **Laporan Lembur** sebelum sosialisasi & rekaman video demo Tahap 6 | Selesai & Teruji |
 
 ---
 
@@ -336,4 +337,26 @@ Tujuan catatan ini:
 - **Verifikasi & Commit:**
   - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
   - `vitest run` (`MorningCommitmentView.spec.ts`, `AdditionalWorkView.spec.ts`, `BackToTopButton.spec.ts`): **3/3 file uji (51/51 skenario) LULUS**.
+  - Commit `5731b71` didorong ke `origin/main` untuk pembaruan otomatis Vercel, dan terverifikasi live di Chrome DevTools (`360×800` & `440×956` — tombol `Ke Atas` bulat `40×40px` muncul tepat di pojok kanan bawah saat digulir turun).
+
+---
+
+### T5-11 — Penyelarasan Teks Spanduk Terkunci Pasca-EOD di `Additional Work` ke Tab **Laporan Lembur**
+
+- **Tanggal:** 30 Desember 2026
+- **Kelompok & Halaman Terdampak:**
+  - Kelompok 2 Langkah 7: `/daily/additional-work` (`frontend/src/views/daily/AdditionalWorkView.vue`).
+- **Kenapa Diubah (Alasan):**
+  - Kalimat lama di spanduk kuning terkunci pasca-EOD masih mengatakan *"silakan catat pada hari kerja berikutnya"* tanpa mengarahkan ke tab ke-4 **Laporan Lembur** (`/daily/overtime`), padahal lembur pasca-EOD sekarang sudah bisa langsung dicatat hari itu juga (atau maksimal hari kerja berikutnya) melalui tab **Laporan Lembur**.
+- **Kondisi Sebelumnya:**
+  - Spanduk kuning hanya memuat tautan ke `Lapor Blocker` dan menyarankan pencatatan lembur pada hari kerja berikutnya tanpa tautan ke `/daily/overtime`.
+- **Apa yang Diubah (Detail File & Kode):**
+  - `frontend/src/views/daily/AdditionalWorkView.vue`: memperbarui isi `.locked-banner-desc` agar menyertakan tautan klik `<AccessLink to="/daily/overtime" class="alert-link-inline">Laporan Lembur</AccessLink>` dengan keterangan *"hari ini atau maksimal hari kerja berikutnya"*.
+- **Hasil Setelahnya:**
+  - Pengguna yang membuka `Additional Work` setelah EOD ditutup langsung mendapat arahan akurat dan bisa klik 1 kali menuju tab **Laporan Lembur**.
+- **Dampak ke Tahap 6 (Buku Panduan & Video Demo):**
+  - Selaras dengan penjelasan alur **Laporan Lembur** pada 2 Buku Panduan PDF & video demo Tahap 6.
+- **Verifikasi & Commit:**
+  - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
+  - `vitest run` (`AdditionalWorkView.spec.ts`): **1/1 file uji (16/16 skenario) LULUS**.
   - Didorong ke `origin/main` untuk pembaruan otomatis Vercel.
