@@ -205,15 +205,11 @@ async function handleResetPassword() {
         <div class="brand-mark">WP</div>
         <div>
           <div class="brand-title">WorkPulse</div>
-          <div class="brand-tagline">Dutamedia Accountability</div>
+          <div class="brand-tagline">{{ APP_CONFIG.organization }}</div>
         </div>
       </div>
 
       <div class="brand-content">
-        <div class="badge-eyebrow">
-          <span class="pulse-dot"></span>
-          Sistem Akuntabilitas Harian
-        </div>
         <h1>Komitmen jelas,<br>hambatan tuntas</h1>
         <p>
           Platform transparansi kerja harian untuk mengenali risiko sejak dini dan memastikan hambatan operasional ditangani secara objektif dan terukur
@@ -251,7 +247,7 @@ async function handleResetPassword() {
       </div>
 
       <div class="brand-footer">
-        <span>{{ APP_CONFIG.brandVersionLabel }}</span>
+        <span>{{ APP_CONFIG.name }} {{ APP_CONFIG.version }}</span>
         <span>Internal Workspace Environment</span>
       </div>
     </aside>
@@ -262,7 +258,7 @@ async function handleResetPassword() {
           <div class="brand-mark">WP</div>
           <div>
             <div class="mobile-brand-title">WorkPulse</div>
-            <div class="mobile-brand-sub">Dutamedia Accountability</div>
+            <div class="mobile-brand-sub">{{ APP_CONFIG.organization }}</div>
           </div>
         </div>
 
@@ -323,7 +319,6 @@ async function handleResetPassword() {
           </div>
 
           <div v-else>
-            <span class="screen-tag">PEMULIHAN AKSES</span>
             <h2>Atur Ulang Kata Sandi</h2>
             <p class="lead-text">
               Buat kata sandi baru untuk akun Anda di bawah ini.
@@ -487,14 +482,18 @@ async function handleResetPassword() {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  position: relative;
-  overflow: hidden;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  align-self: start;
+  overflow-y: auto;
 }
 
 .brand-header {
   display: flex;
   align-items: center;
   gap: 12px;
+  flex-shrink: 0;
 }
 
 .brand-mark {
@@ -517,41 +516,17 @@ async function handleResetPassword() {
 }
 
 .brand-tagline {
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 13px;
+  letter-spacing: 0.02em;
   color: #A9C9BC;
   margin-top: 2px;
   font-weight: 600;
 }
 
 .brand-content {
+  margin: auto 0;
   padding: 24px 0;
   max-width: 480px;
-}
-
-.badge-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  font-weight: 800;
-  color: #BDE8D7;
-  background: rgba(255, 255, 255, 0.08);
-  padding: 5px 12px;
-  border-radius: 999px;
-  margin-bottom: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.pulse-dot {
-  width: 7px;
-  height: 7px;
-  background: #52D8A1;
-  border-radius: 50%;
-  box-shadow: 0 0 0 4px rgba(82, 216, 161, 0.25);
 }
 
 .brand-content h1 {
@@ -610,6 +585,7 @@ async function handleResetPassword() {
   gap: 16px;
   color: #A9C9BC;
   font-size: 12px;
+  flex-shrink: 0;
 }
 
 .interactive-main {
@@ -647,16 +623,6 @@ async function handleResetPassword() {
 
 .back-to-login-link:hover {
   text-decoration: underline;
-}
-
-.screen-tag {
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--color-brand-primary);
-  font-weight: 800;
-  margin-bottom: 8px;
-  display: inline-block;
 }
 
 h2 {
@@ -785,11 +751,9 @@ input[aria-invalid='true'] {
 }
 
 .mobile-brand-sub {
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--color-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
 }
 
 .account-preview-card {

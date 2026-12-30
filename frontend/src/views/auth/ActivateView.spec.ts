@@ -61,16 +61,24 @@ describe('ActivateView.vue (WP-EP02-TK005 / Prototipe 01 Tab Aktivasi)', () => {
     expect(wrapper.text()).not.toContain('Fokus pada Hasil, Tuntaskan Kendala.');
   });
 
-  it('renders dynamic brand version label "WorkPulse v1.5 · Dutamedia" without technical jargon (IMP-008)', () => {
+  it('renders clean brand tagline "Dutamedia" and version label "WorkPulse v1.5" without redundant labels (IMP-008 / T5-01)', () => {
     const wrapper = mount(ActivateView, {
       global: {
         plugins: [router],
       },
     });
 
+    const tagline = wrapper.find('.brand-tagline');
+    expect(tagline.exists()).toBe(true);
+    expect(tagline.text()).toBe('Dutamedia');
+    expect(wrapper.find('.badge-eyebrow').exists()).toBe(false);
+    expect(wrapper.find('.screen-tag').exists()).toBe(false);
+
     const footer = wrapper.find('.brand-footer');
     expect(footer.exists()).toBe(true);
-    expect(footer.text()).toContain('WorkPulse v1.5 · Dutamedia');
+    expect(footer.text()).toContain('WorkPulse v1.5');
+    expect(footer.text()).not.toContain('WorkPulse v1.5 · Dutamedia');
+    expect(wrapper.text()).not.toContain('Dutamedia Accountability');
     expect(wrapper.text()).not.toContain('Clean-Slate Architecture');
     expect(wrapper.text()).not.toContain('WorkPulse v2.0');
   });

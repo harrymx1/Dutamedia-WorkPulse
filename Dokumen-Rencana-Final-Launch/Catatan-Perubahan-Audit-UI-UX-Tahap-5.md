@@ -1,0 +1,62 @@
+# Catatan Perubahan & Penyesuaian Audit UI/UX Menyeluruh (Tahap 5)
+
+Dokumen ini mencatat secara lengkap, konkret, dan berurutan setiap perbaikan tampilan, tata letak, teks, maupun perilaku aplikasi yang dilakukan selama pengujian manual Tahap 5 (*Grand Final Manual Test* 37/37 halaman).
+
+Tujuan catatan ini:
+1. Menjadi dasar sinkronisasi akhir ke repositori perusahaan (`company/main`) setelah seluruh audit Tahap 5 tuntas.
+2. Menjadi daftar periksa wajib di **Tahap 6** agar tangkapan layar Buku Panduan Manual PDF, slide presentasi, dan video demo 100% sesuai dengan tampilan terbaru sistem.
+
+---
+
+## Ringkasan Indeks Perubahan
+
+| ID | Kelompok & Halaman | Ringkasan Perubahan | Dampak ke Tahap 6 | Status |
+|---|---|---|---|---|
+| **T5-01** | Kelompok 1 — `/login`, `/activate`, `/reset-password` | Perapian panel kiri (hapus lencana *"Sistem Akuntabilitas Harian"*, tengahkan vertikal, ganti *"Dutamedia Accountability"* menjadi *"Dutamedia"*, hapus *"· Dutamedia"* di catatan versi bawah menjadi *"WorkPulse v1.5"*, buat panel kiri tetap diam saat panel kanan di-scroll) & hapus label hijau kecil di atas judul panel kanan | Wajib perbarui tangkapan layar `01-halaman-login-dan-aktivasi.png` pada 2 Buku Panduan PDF dan gunakan tampilan baru ini saat merekam video demo Tahap 6 | Selesai & Teruji (51/51 test lulus) |
+
+---
+
+## Rincian Setiap Perubahan
+
+### T5-01 — Perapian Tampilan & Gulir 3 Halaman Autentikasi (`/login`, `/activate`, `/reset-password`)
+
+- **Tanggal:** 30 Desember 2026
+- **Kelompok & Halaman Terdampak:**
+  - Kelompok 1 Langkah 1: `/login` (`frontend/src/views/auth/LoginView.vue`)
+  - Kelompok 1 Langkah 2: `/activate` (`frontend/src/views/auth/ActivateView.vue`)
+  - Kelompok 1 Langkah 3: `/reset-password` (`frontend/src/views/auth/ResetPasswordView.vue`)
+- **Kenapa Diubah (Alasan):**
+  1. Kotak lonjong bertuliskan *"SISTEM AKUNTABILITAS HARIAN"* di panel kiri membuat tampilan terlalu penuh dan mendorong judul utama turun dari tengah vertikal.
+  2. Teks *"Dutamedia Accountability"* di bawah logo *"WorkPulse"* masih memakai bahasa Inggris yang kurang pas dengan bahasa aplikasi dan tidak seragam dengan pojok kiri atas setelah masuk aplikasi (*"Dutamedia"*).
+  3. Karena nama *"Dutamedia"* dipindahkan tepat di bawah *"WorkPulse"* pada bagian atas panel kiri, teks *"· Dutamedia"* di catatan kaki bawah (*"WorkPulse v1.5 · Dutamedia"*) menjadi pengulangan sehingga cukup menampilkan nomor versi aplikasi saja.
+  4. Label hijau kecil di atas judul formulir panel kanan (`PORTAL AKUNTABILITAS`, `UNDANGAN BARU`, `PEMULIHAN AKSES`) berlebihan karena judul besar dan tab/tautan di atasnya sudah jelas.
+  5. Pada halaman `/activate` (dan `/reset-password`) saat formulir kanan lebih panjang dari tinggi layar, panel hijau kiri ikut melar dan terdorong turun ke bawah sehingga isi panel kiri (termasuk baris bawah) terpotong dari layar sebelum di-scroll.
+- **Kondisi Sebelumnya:**
+  - Panel kiri menampilkan subjudul `DUTAMEDIA ACCOUNTABILITY` (huruf kapital semua) di bawah `WorkPulse`, baik di desktop maupun di header seluler.
+  - Panel kiri menampilkan kotak lonjong `.badge-eyebrow` bertuliskan `SISTEM AKUNTABILITAS HARIAN` dengan titik hijau di atas judul *"Komitmen jelas, hambatan tuntas"*.
+  - Baris bawah kiri panel menampilkan `WorkPulse v1.5 · Dutamedia`.
+  - Panel kanan menampilkan `.screen-tag` huruf kapital hijau: `PORTAL AKUNTABILITAS` (`/login`), `UNDANGAN BARU` (`/activate`), dan `PEMULIHAN AKSES` (`/reset-password`).
+  - Panel kiri `.brand-story` menggunakan `position: relative; overflow: hidden;` tanpa batas tinggi layar (`height: 100vh`), sehingga tinggi panel kiri ikut melar mengikuti panjang formulir kanan dan ikut bergerak saat layar di-scroll.
+- **Apa yang Diubah (Detail File & Kode):**
+  - Pada `frontend/src/views/auth/LoginView.vue`, `frontend/src/views/auth/ActivateView.vue`, dan `frontend/src/views/auth/ResetPasswordView.vue`:
+    1. Menghapus elemen `<div class="badge-eyebrow">...</div>` beserta aturan CSS `.badge-eyebrow` dan `.pulse-dot`.
+    2. Menambahkan `margin: auto 0;` pada `.brand-content` (dan `flex-shrink: 0;` pada `.brand-header` & `.brand-footer`) agar kelompok judul, deskripsi, dan 3 poin fitur tepat berada di tengah vertikal ruang panel kiri.
+    3. Mengganti teks `Dutamedia Accountability` menjadi `{{ APP_CONFIG.organization }}` (`Dutamedia`) pada `.brand-tagline` (desktop) dan `.mobile-brand-sub` (seluler), serta menghapus `text-transform: uppercase;` agar tampil normal `Dutamedia` seragam dengan menu kiri setelah login.
+    4. Mengganti teks baris bawah kiri dari `{{ APP_CONFIG.brandVersionLabel }}` menjadi `{{ APP_CONFIG.name }} {{ APP_CONFIG.version }}` (`WorkPulse v1.5`).
+    5. Menghapus elemen `<span class="screen-tag">...</span>` (`PORTAL AKUNTABILITAS`, `UNDANGAN BARU`, `PEMULIHAN AKSES`) beserta aturan CSS `.screen-tag`.
+    6. Mengubah `.brand-story` pada layar desktop (`> 900px`) menjadi `position: sticky; top: 0; height: 100vh; align-self: start; overflow-y: auto;` agar panel hijau kiri selalu pas 1 layar penuh dan tetap diam di tempat saat formulir kanan di-scroll. Pada layar `≤ 900px`, `.brand-story` tetap disembunyikan (`display: none;`) seperti semula.
+  - Pada `frontend/src/views/auth/LoginView.spec.ts` dan `frontend/src/views/auth/ActivateView.spec.ts`:
+    - Memperbarui pengujian unit agar memverifikasi subjudul `Dutamedia`, baris versi `WorkPulse v1.5` (tanpa pengulangan `· Dutamedia`), serta memastikan tidak ada lagi `.badge-eyebrow` maupun `.screen-tag`.
+- **Hasil Setelahnya:**
+  - Ketiga halaman (`/login`, `/activate`, `/reset-password`) tampil lebih bersih, ringkas, dan seragam.
+  - Di pojok kiri atas tampil `WorkPulse` dengan subjudul `Dutamedia` (tanpa *"Accountability"*), dan di kiri bawah tampil ringkas `WorkPulse v1.5` (tanpa pengulangan *"Dutamedia"*).
+  - Kelompok teks utama (*"Komitmen jelas, hambatan tuntas"* + penjelas + 3 poin) tepat berada di tengah vertikal panel hijau.
+  - Formulir kanan langsung menampilkan tab/tautan kembali lalu judul utama (`Masuk ke WorkPulse`, `Aktivasi Akun`, `Atur Ulang Kata Sandi`) tanpa label hijau kecil di atasnya.
+  - Saat halaman `/activate` atau `/reset-password` di-scroll ke bawah, hanya panel formulir kanan yang bergerak sementara panel hijau kiri tetap tampil utuh 100% dan diam di tempat.
+- **Dampak ke Tahap 6 (Buku Panduan & Video Demo):**
+  - Tangkapan layar `Dokumen-Final-Launch-WorkPulse/03-Buku-Panduan-Manual/gambar/01-halaman-login-dan-aktivasi.png` perlu diambil ulang dan 2 PDF Buku Panduan perlu di-render ulang pada penutupan Tahap 5 / awal Tahap 6 agar cocok 100% dengan tampilan terbaru ini.
+  - Rekaman video demo Tahap 6 akan otomatis memakai tampilan terbaru ini.
+- **Verifikasi & Commit:**
+  - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
+  - `vitest run`: **51/51 file uji (402/402 skenario) LULUS**.
+  - Didorong ke `origin/main` untuk pembaruan otomatis Vercel *(sinkronisasi ke `company/main` dilakukan setelah seluruh Kelompok 1–6 selesai diaudit)*.
