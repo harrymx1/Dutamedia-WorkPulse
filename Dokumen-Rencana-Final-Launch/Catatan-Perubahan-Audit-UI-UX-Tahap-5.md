@@ -22,7 +22,8 @@ Tujuan catatan ini:
 | **T5-08** | Kelompok 1 — Navigasi Halaman Tamu (`/login` ↔ `/activate` ↔ `/reset-password`) | Tambahkan penanda `hasCheckedSession` di `auth.ts` & `router/index.ts` agar `/api/v1/auth/me` hanya dicek 1 kali saat awal buka situs, bukan berulang kali setiap klik pindah tab | Perpindahan tab Masuk ↔ Aktivasi langsung instan tanpa jeda jaringan & tanpa menumpuk error `401` di Console | Selesai & Teruji (`2b00762`) |
 | **T5-09** | Kelompok 2–6 — Tombol `Laporkan Blocker` (4 Halaman *My Today* Desktop + Ikon Cepat Header Mobile) | Ubah warna tombol `Laporkan Blocker` dari putih/hover hijau menjadi merah lembut (`#FEF2F2`) → hover merah solid (`#DC2626`) di 4 halaman *My Today*, serta tambahkan ikon `[⚠]` merah cepat di sebelah kiri lonceng pada header mobile (`App.vue`, khusus peran yang berhak akses `/raise-blockers`) | Perlu menyelaraskan tangkapan layar `03-my-today-morning-commitment.png` dan `04-my-today-eod-dan-lembur.png` pada 2 Buku Panduan PDF saat penutupan Tahap 5 / awal Tahap 6 | Selesai & Teruji (`a843be9`) |
 | **T5-10** | Kelompok 2–6 — Kartu Ringkasan Komitmen (`/daily/morning`), Bukti Pekerjaan (`EvidenceBeforeAfterCard`), Pekerjaan Tambahan, & Tombol `Ke Atas` di Layar HP (`≤ 640px`) | Susun vertikal header & metadata kartu komitmen di HP agar `Komitmen #1` tidak terlipat & isi lebar penuh; perbaiki bug overflow URL bukti pekerjaan (`minmax(0, 1fr)` + `min-width: 0`); ringkas tombol `Ke Atas` jadi bulat `40×40px` ikon `↑` di HP | Menjamin seluruh halaman ber-bukti pekerjaan (Pagi, Tambahan, Sore, Lembur, Riwayat, Pemeriksaan Poin) bebas meluap di layar HP `360px`–`440px`; desktop tidak berubah | Selesai & Teruji Live (`5731b71`) |
-| **T5-11** | Kelompok 2 — `/daily/additional-work` (Spanduk Kuning Terkunci Pasca-EOD) | Perbarui teks spanduk terkunci pasca-EOD agar langsung mengarahkan pekerjaan lembur ke tautan klik tab **Laporan Lembur** (`/daily/overtime`) hari ini atau maksimal hari kerja berikutnya | Menyelaraskan teks bantuan layar dengan fitur tab ke-4 **Laporan Lembur** sebelum sosialisasi & rekaman video demo Tahap 6 | Selesai & Teruji |
+| **T5-11** | Kelompok 2 — `/daily/additional-work` (Spanduk Kuning Terkunci Pasca-EOD) | Perbarui teks spanduk terkunci pasca-EOD agar langsung mengarahkan pekerjaan lembur ke tautan klik tab **Laporan Lembur** (`/daily/overtime`) hari ini atau maksimal hari kerja berikutnya | Menyelaraskan teks bantuan layar dengan fitur tab ke-4 **Laporan Lembur** sebelum sosialisasi & rekaman video demo Tahap 6 | Selesai & Teruji (`1f16281`) |
+| **T5-12** | Kelompok 2–6 — Tombol `Ke Atas` di Layar HP (`≤ 640px`) | Naikkan sedikit posisi tombol bulat `↑` dari `bottom: 14px` menjadi `bottom: calc(26px + env(safe-area-inset-bottom, 0px))` & `right: 16px` | Lebih nyaman disentuh jempol & aman dari garis navigasi bawah HP; tampilan desktop tidak berubah | Selesai & Teruji |
 
 ---
 
@@ -359,4 +360,26 @@ Tujuan catatan ini:
 - **Verifikasi & Commit:**
   - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
   - `vitest run` (`AdditionalWorkView.spec.ts`): **1/1 file uji (16/16 skenario) LULUS**.
+  - Commit `1f16281` didorong ke `origin/main` untuk pembaruan otomatis Vercel.
+
+---
+
+### T5-12 — Menggeser Sedikit Lebih Atas Posisi Tombol `Ke Atas` di Layar HP (`≤ 640px`)
+
+- **Tanggal:** 30 Desember 2026
+- **Kelompok & Halaman Terdampak:**
+  - Seluruh halaman yang memakai komponen `frontend/src/components/BackToTopButton.vue` pada tampilan HP (`≤ 640px`).
+- **Kenapa Diubah (Alasan):**
+  - Posisi `bottom: 14px` di layar HP terlalu mepet dengan tepi bawah layar / garis gestur ponsel.
+- **Kondisi Sebelumnya:**
+  - `@media (max-width: 640px)` menempatkan `.back-to-top-btn` pada `right: 14px; bottom: 14px;`.
+- **Apa yang Diubah (Detail File & Kode):**
+  - `frontend/src/components/BackToTopButton.vue`: mengubah posisi mobile menjadi `right: 16px; bottom: calc(26px + env(safe-area-inset-bottom, 0px));`.
+- **Hasil Setelahnya:**
+  - Tombol bulat `↑` naik sedikit (`+12px` + area aman bawah HP) sehingga lebih seimbang dan mudah disentuh tanpa mengganggu tampilan desktop.
+- **Dampak ke Tahap 6 (Buku Panduan & Video Demo):**
+  - Tidak berdampak pada tangkapan layar maupun rekaman video demo desktop.
+- **Verifikasi & Commit:**
+  - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
+  - `vitest run` (`BackToTopButton.spec.ts`): **1/1 file uji (5/5 skenario) LULUS**.
   - Didorong ke `origin/main` untuk pembaruan otomatis Vercel.
