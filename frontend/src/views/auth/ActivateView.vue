@@ -458,7 +458,9 @@ async function handleActivate() {
 
 <style scoped>
 .app-container {
+  height: 100vh;
   min-height: 100vh;
+  overflow: hidden;
   display: grid;
   grid-template-columns: minmax(360px, 0.95fr) minmax(460px, 1.05fr);
 }
@@ -470,10 +472,7 @@ async function handleActivate() {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  position: sticky;
-  top: 0;
   height: 100vh;
-  align-self: start;
   overflow-y: auto;
 }
 
@@ -577,10 +576,11 @@ async function handleActivate() {
 }
 
 .interactive-main {
-  min-height: 100%;
+  height: 100vh;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
   display: flex;
-  justify-content: center;
-  align-items: center;
+  flex-direction: column;
   background: var(--color-canvas);
   padding: 32px 20px;
 }
@@ -588,6 +588,7 @@ async function handleActivate() {
 .card-wrapper {
   width: 100%;
   max-width: 440px;
+  margin: auto;
 }
 
 .form-card {
@@ -954,10 +955,19 @@ input[aria-invalid="true"] {
 
 @media (max-width: 900px) {
   .app-container {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
     grid-template-columns: 1fr;
   }
   .brand-story {
     display: none;
+  }
+  .interactive-main {
+    height: auto;
+    min-height: 100vh;
+    overflow-y: visible;
+    scrollbar-gutter: auto;
   }
   .mobile-brand-header {
     display: flex;

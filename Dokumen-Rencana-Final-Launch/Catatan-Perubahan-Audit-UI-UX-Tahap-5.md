@@ -12,7 +12,8 @@ Tujuan catatan ini:
 
 | ID | Kelompok & Halaman | Ringkasan Perubahan | Dampak ke Tahap 6 | Status |
 |---|---|---|---|---|
-| **T5-01** | Kelompok 1 — `/login`, `/activate`, `/reset-password` | Perapian panel kiri (hapus lencana *"Sistem Akuntabilitas Harian"*, tengahkan vertikal, ganti *"Dutamedia Accountability"* menjadi *"Dutamedia"*, hapus *"· Dutamedia"* di catatan versi bawah menjadi *"WorkPulse v1.5"*, buat panel kiri tetap diam saat panel kanan di-scroll) & hapus label hijau kecil di atas judul panel kanan | Wajib perbarui tangkapan layar `01-halaman-login-dan-aktivasi.png` pada 2 Buku Panduan PDF dan gunakan tampilan baru ini saat merekam video demo Tahap 6 | Selesai & Teruji (51/51 test lulus) |
+| **T5-01** | Kelompok 1 — `/login`, `/activate`, `/reset-password` | Perapian panel kiri (hapus lencana *"Sistem Akuntabilitas Harian"*, tengahkan vertikal, ganti *"Dutamedia Accountability"* menjadi *"Dutamedia"*, hapus *"· Dutamedia"* di catatan versi bawah menjadi *"WorkPulse v1.5"*, buat panel kiri tetap diam saat panel kanan di-scroll) & hapus label hijau kecil di atas judul panel kanan | Wajib perbarui tangkapan layar `01-halaman-login-dan-aktivasi.png` pada 2 Buku Panduan PDF dan gunakan tampilan baru ini saat merekam video demo Tahap 6 | Selesai & Teruji (`e01069f`) |
+| **T5-02** | Kelompok 1 — `/login`, `/activate`, `/reset-password` | Hilangkan lompatan horizontal akibat batang gulir (scrollbar) saat pindah tab di desktop & samakan ukuran jarak tepi kartu Login pada layar HP (`≤ 480px`) agar 100% identik dengan Aktivasi dan Atur Ulang Kata Sandi | Mencakup penyelarasan tangkapan layar `01-halaman-login-dan-aktivasi.png` dan transisi halus tab Masuk ↔ Aktivasi pada rekaman video demo Tahap 6 | Selesai & Teruji |
 
 ---
 
@@ -59,4 +60,37 @@ Tujuan catatan ini:
 - **Verifikasi & Commit:**
   - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
   - `vitest run`: **51/51 file uji (402/402 skenario) LULUS**.
-  - Didorong ke `origin/main` untuk pembaruan otomatis Vercel *(sinkronisasi ke `company/main` dilakukan setelah seluruh Kelompok 1–6 selesai diaudit)*.
+  - Commit `e01069f` didorong ke `origin/main` untuk pembaruan otomatis Vercel *(sinkronisasi ke `company/main` dilakukan setelah seluruh Kelompok 1–6 selesai diaudit)*.
+
+---
+
+### T5-02 — Penyeragaman Posisi & Lebar Kartu Putih Tanpa Lompatan Batang Gulir pada 3 Halaman Autentikasi (`/login`, `/activate`, `/reset-password`)
+
+- **Tanggal:** 30 Desember 2026
+- **Kelompok & Halaman Terdampak:**
+  - Kelompok 1 Langkah 1: `/login` (`frontend/src/views/auth/LoginView.vue`)
+  - Kelompok 1 Langkah 2: `/activate` (`frontend/src/views/auth/ActivateView.vue`)
+  - Kelompok 1 Langkah 3: `/reset-password` (`frontend/src/views/auth/ResetPasswordView.vue`)
+- **Kenapa Diubah (Alasan):**
+  1. Saat pengguna berpindah tab antara `Masuk Sistem` (`/login`, tanpa batang gulir) dan `Aktivasi Akun` (`/activate`, muncul batang gulir vertikal ~17px di Windows), garis batas panel hijau kiri bergeser `9px` dan kartu putih melompat `14px` ke kiri sehingga secara visual tampak seolah lebar kartu berubah.
+  2. Pada layar ponsel (`≤ 480px`), `LoginView.vue` sebelumnya belum memiliki aturan `@media (max-width: 480px)` seperti `ActivateView.vue` dan `ResetPasswordView.vue`, sehingga lebar bagian dalam kartu putih Login pada layar HP (`375px`) memang `28px` lebih sempit dibanding kartu Aktivasi.
+- **Kondisi Sebelumnya:**
+  - `.app-container` memakai `min-height: 100vh;` sehingga gulir terjadi di tingkat jendela browser utama (hanya muncul di `/activate` dan `/reset-password`, tidak muncul di `/login`).
+  - `.interactive-main` memakai `align-items: center;` tanpa `scrollbar-gutter: stable;`.
+  - `LoginView.vue` tidak memiliki blok `@media (max-width: 480px)` untuk menyamakan `padding` `.interactive-main` (`20px 14px`) dan `.form-card` (`24px 18px`).
+- **Apa yang Diubah (Detail File & Kode):**
+  - Pada `frontend/src/views/auth/LoginView.vue`, `frontend/src/views/auth/ActivateView.vue`, dan `frontend/src/views/auth/ResetPasswordView.vue`:
+    1. Mengatur `.app-container` di layar desktop (`> 900px`) dengan `height: 100vh; min-height: 100vh; overflow: hidden;` agar hanya 1 area gulir khusus pada kolom kanan dan panel hijau kiri selalu terkunci utuh setinggi `100vh`.
+    2. Mengatur `.interactive-main` dengan `height: 100vh; overflow-y: auto; scrollbar-gutter: stable; display: flex; flex-direction: column;` serta `.card-wrapper` dengan `margin: auto;` agar ruang batang gulir dipesan tetap (tidak ada lompatan posisi 1 piksel pun saat pindah tab) dan kartu yang lebih panjang dari tinggi layar tidak pernah terpotong di bagian atas.
+    3. Mereset kembali `.app-container` (`height: auto; overflow: visible;`) dan `.interactive-main` (`height: auto; overflow-y: visible; scrollbar-gutter: auto;`) pada `@media (max-width: 900px)` agar gulir layar ponsel/tablet tetap alami penuh 1 layar.
+    4. Menambahkan blok `@media (max-width: 480px)` yang persis sama pada `LoginView.vue` (`.interactive-main { padding: 20px 14px; }`, `.form-card { padding: 24px 18px; }`) sehingga ukuran kartu Login, Aktivasi, dan Atur Ulang Kata Sandi 100% sama di layar HP `375px`.
+- **Hasil Setelahnya:**
+  - Di layar desktop, garis batas panel hijau, posisi horizontal kartu putih, dan lebar kartu putih (`440px`) 100% identik dan diam tanpa pergeseran saat berpindah tab `Masuk Sistem` ↔ `Aktivasi Akun` maupun di `/reset-password`.
+  - Di layar HP (`375px`), lebar luar dan ruang dalam kartu putih Login, Aktivasi, dan Atur Ulang Kata Sandi 100% sama rata.
+- **Dampak ke Tahap 6 (Buku Panduan & Video Demo):**
+  - Tangkapan layar `01-halaman-login-dan-aktivasi.png` pada 2 Buku Panduan PDF akan diambil ulang memakai versi final setelah T5-01 & T5-02.
+  - Transisi pindah tab pada video demo Tahap 6 tampil mulus tanpa loncatan tata letak.
+- **Verifikasi & Commit:**
+  - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
+  - `vitest run` (`LoginView.spec.ts`, `ActivateView.spec.ts`, `ResetPasswordView.spec.ts`): **3/3 file uji (23/23 skenario) LULUS**.
+  - Didorong ke `origin/main` untuk pembaruan otomatis Vercel.
