@@ -19,7 +19,8 @@ Tujuan catatan ini:
 | **T5-05** | Kelompok 1 — `/login`, `/activate`, `/reset-password` di layar HP sangat sempit (`≤ 380px`, mis. Samsung Galaxy A55 `360px`) | Rapatkan jarak tepi dalam kartu (`14px`) & sesuaikan ukuran huruf baris opsi + input pada layar `≤ 380px` agar `Ingat email di perangkat ini` + `Belum aktivasi akun?` tampil utuh 1 baris tanpa terlipat & placeholder email tidak terpotong | Menjaga kerapian layar HP `360px` sekaligus keseragaman lebar 3 halaman autentikasi; tampilan desktop & layar `≥ 381px` tidak berubah | Selesai & Teruji (`5e94581`) |
 | **T5-06** | Kelompok 2 — `/daily/morning` (Desktop & Mobile) | Ringkas label `Status Awal Hari (Initial Daily Status)` menjadi `Status Awal Hari` | Tangkapan layar `03-my-today-morning-commitment.png` di 2 Buku Panduan PDF perlu disesuaikan pada penutupan Tahap 5 / awal Tahap 6 | Selesai & Teruji (`113d351`) |
 | **T5-07** | Kelompok 1 — `/login`, `/activate`, `/reset-password` (Layar HP `360px` & `≤ 900px`) | Perbaiki ukuran huruf langsung di `.checkbox-label` (`11.5px; font-weight: 500`) agar tidak tertimpa `label { 13px; 700 }` dan kunci lebar grid mobile dengan `minmax(0, 1fr)` + `min-width: 0` sehingga `scrollWidth === clientWidth` (`0px` meluap) di `360×800` & `393×852` | Menjamin tampilan login & aktivasi di HP `360px` tidak pernah meluap ke kanan saat sosialisasi Tahap 8 | Selesai & Teruji Live (`3a98874`) |
-| **T5-08** | Kelompok 1 — Navigasi Halaman Tamu (`/login` ↔ `/activate` ↔ `/reset-password`) | Tambahkan penanda `hasCheckedSession` di `auth.ts` & `router/index.ts` agar `/api/v1/auth/me` hanya dicek 1 kali saat awal buka situs, bukan berulang kali setiap klik pindah tab | Perpindahan tab Masuk ↔ Aktivasi langsung instan tanpa jeda jaringan & tanpa menumpuk error `401` di Console | Selesai & Teruji |
+| **T5-08** | Kelompok 1 — Navigasi Halaman Tamu (`/login` ↔ `/activate` ↔ `/reset-password`) | Tambahkan penanda `hasCheckedSession` di `auth.ts` & `router/index.ts` agar `/api/v1/auth/me` hanya dicek 1 kali saat awal buka situs, bukan berulang kali setiap klik pindah tab | Perpindahan tab Masuk ↔ Aktivasi langsung instan tanpa jeda jaringan & tanpa menumpuk error `401` di Console | Selesai & Teruji (`2b00762`) |
+| **T5-09** | Kelompok 2–6 — Tombol `Laporkan Blocker` (4 Halaman *My Today* Desktop + Ikon Cepat Header Mobile) | Ubah warna tombol `Laporkan Blocker` dari putih/hover hijau menjadi merah lembut (`#FEF2F2`) → hover merah solid (`#DC2626`) di 4 halaman *My Today*, serta tambahkan ikon `[⚠]` merah cepat di sebelah kiri lonceng pada header mobile (`App.vue`, khusus peran yang berhak akses `/raise-blockers`) | Perlu menyelaraskan tangkapan layar `03-my-today-morning-commitment.png` dan `04-my-today-eod-dan-lembur.png` pada 2 Buku Panduan PDF saat penutupan Tahap 5 / awal Tahap 6 | Selesai & Teruji |
 
 ---
 
@@ -272,4 +273,32 @@ Tujuan catatan ini:
 - **Verifikasi & Commit:**
   - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
   - `vitest run` (`navigation.spec.ts`, `LoginView.spec.ts`, `ActivateView.spec.ts`, `ResetPasswordView.spec.ts`): **4/4 file uji (44/44 skenario) LULUS**.
+  - Commit `2b00762` didorong ke `origin/main` untuk pembaruan otomatis Vercel.
+
+---
+
+### T5-09 — Tombol `Laporkan Blocker` Bernuansa Merah Genting & Ikon Cepat `[⚠]` di Header Mobile
+
+- **Tanggal:** 30 Desember 2026
+- **Kelompok & Halaman Terdampak:**
+  - 4 Halaman *My Today* (`MorningCommitmentView.vue`, `AdditionalWorkView.vue`, `EodOutcomeView.vue`, `OvertimeReportView.vue`).
+  - Header mobile seluruh halaman internal (`frontend/src/App.vue`).
+- **Kenapa Diubah (Alasan):**
+  1. Tombol `Laporkan Blocker` sebelumnya berwarna putih dengan hover hijau sehingga tidak mencerminkan sifat genting/kendala operasional.
+  2. Setelah tombol tersebut disembunyikan di bar tab HP pada `T5-04`, pengguna HP membutuhkan akses 1 ketuk yang cepat tanpa memakan baris tambahan.
+- **Kondisi Sebelumnya:**
+  - `.btn-report-blocker` di 4 halaman *My Today* memakai latar `var(--color-surface)` (putih), teks hitam, dan `:hover` hijau (`var(--color-brand-primary)`).
+  - Header mobile di `App.vue` hanya memuat tombol lonceng notifikasi dan inisial profil di sisi kanan.
+- **Apa yang Diubah (Detail File & Kode):**
+  - Pada 4 file `frontend/src/views/daily/{MorningCommitmentView,AdditionalWorkView,EodOutcomeView,OvertimeReportView}.vue`: mengubah `.btn-report-blocker` menjadi latar merah lembut (`#FEF2F2`), garis tepi `#FCA5A5`, ikon & teks `#B91C1C`, serta `:hover` merah solid (`#DC2626`) dengan teks putih (`#FFFFFF`).
+  - Pada `frontend/src/App.vue`: menambahkan tombol ikon segitiga peringatan merah (`AlertTriangle`) di sebelah kiri lonceng notifikasi (`.mobile-header-right`, `gap: 8px`) menuju `/raise-blockers`, dengan pengaman hak akses `canAccessRoute('/raise-blockers', auth.user)` agar hanya tampil untuk peran operasional yang berhak melapor Blocker.
+  - Pada `frontend/src/App.spec.ts`: menambahkan verifikasi unit test bahwa ikon cepat Lapor Blocker tampil untuk karyawan (`EMPLOYEE`) dan tersembunyi untuk `SYSTEM_ADMIN`.
+- **Hasil Setelahnya:**
+  - Di desktop, tombol `Laporkan Blocker` di 4 halaman *My Today* langsung terlihat sebagai tombol kendala berwarna merah lembut yang berubah menjadi merah tegas saat diarahkan kursor.
+  - Di HP (`360px`–`992px`), pengguna operasional dapat mengetuk ikon merah `[⚠]` di pojok kanan atas (sebelah kiri lonceng) dari halaman mana pun untuk langsung membuka `Lapor Blocker`, sambil tetap menyisakan ruang tengah yang lega di layar `360px`.
+- **Dampak ke Tahap 6 (Buku Panduan & Video Demo):**
+  - Tangkapan layar `03-my-today-morning-commitment.png` dan `04-my-today-eod-dan-lembur.png` pada 2 Buku Panduan PDF perlu diambil ulang pada akhir Tahap 5 / awal Tahap 6 agar menampilkan warna tombol `Laporkan Blocker` terbaru.
+- **Verifikasi & Commit:**
+  - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
+  - `vitest run` (`App.spec.ts`, `MorningCommitmentView.spec.ts`, `AdditionalWorkView.spec.ts`, `EodOutcomeView.spec.ts`, `OvertimeReportView.spec.ts`): **5/5 file uji (80/80 skenario) LULUS**.
   - Didorong ke `origin/main` untuk pembaruan otomatis Vercel.

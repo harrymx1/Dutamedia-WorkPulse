@@ -6,7 +6,8 @@ import EnterpriseSidebar from './components/EnterpriseSidebar.vue';
 import { useLayout } from './composables/useLayout';
 import { useUnreadNotifications } from './composables/useUnreadNotifications';
 import { getUserInitials } from './utils/initials';
-import { Bell, Menu } from 'lucide-vue-next';
+import { canAccessRoute } from './router/navigation';
+import { AlertTriangle, Bell, Menu } from 'lucide-vue-next';
 
 const route = useRoute();
 const auth = useAuthStore();
@@ -16,6 +17,10 @@ const { globalUnreadCount } = useUnreadNotifications();
 // Tampilkan Enterprise Shell 2-kolom hanya untuk pengguna login pada halaman aplikasi non-guest & non-error
 const showAppShell = computed(() => {
   return auth.isAuthenticated && !route.meta.guestOnly && !route.meta.errorKind;
+});
+
+const canRaiseBlocker = computed(() => {
+  return canAccessRoute('/raise-blockers', auth.user);
 });
 
 const mobileUserInitials = computed(() => {
@@ -58,6 +63,17 @@ const mobileUserTitle = computed(() => {
         </div>
 
         <div class="mobile-header-right">
+          <router-link
+            v-if="canRaiseBlocker"
+            to="/raise-blockers"
+            class="mobile-header-btn blocker-btn"
+            title="Laporkan Blocker"
+            aria-label="Laporkan Blocker"
+            data-testid="mobile-header-raise-blocker"
+          >
+            <AlertTriangle :size="17" />
+          </router-link>
+
           <router-link
             to="/notifications"
             class="mobile-header-btn"
@@ -156,7 +172,7 @@ const mobileUserTitle = computed(() => {
   .mobile-header-right {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     flex-shrink: 0;
   }
 
@@ -221,6 +237,18 @@ const mobileUserTitle = computed(() => {
     background: var(--color-surface-subtle, #EFF5F2);
     color: var(--color-brand-primary, #00674D);
     border-color: #A7F3D0;
+  }
+
+  .mobile-header-btn.blocker-btn {
+    background: #FEF2F2;
+    border-color: #FCA5A5;
+    color: #B91C1C;
+  }
+
+  .mobile-header-btn.blocker-btn:hover {
+    background: #DC2626;
+    border-color: #DC2626;
+    color: #FFFFFF;
   }
 
   .mobile-notif-badge {

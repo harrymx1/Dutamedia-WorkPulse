@@ -1588,9 +1588,9 @@ onMounted(() => {
   height: 34px;
   padding: 0 12px;
   border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
-  color: var(--color-text-primary);
+  background: #FEF2F2;
+  border: 1px solid #FCA5A5;
+  color: #B91C1C;
   font-weight: 600;
   font-size: 13px;
   display: inline-flex;
@@ -1602,9 +1602,9 @@ onMounted(() => {
 }
 
 .btn-report-blocker:hover {
-  background: var(--color-surface-subtle);
-  border-color: var(--color-brand-primary);
-  color: var(--color-brand-primary);
+  background: #DC2626;
+  border-color: #DC2626;
+  color: #FFFFFF;
   text-decoration: none;
 }
 

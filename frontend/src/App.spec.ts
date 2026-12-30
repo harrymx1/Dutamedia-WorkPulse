@@ -46,6 +46,7 @@ describe('App.vue', () => {
       history: createWebHistory(),
       routes: [
         { path: '/daily/morning', component: { template: '<div>Morning</div>' } },
+        { path: '/raise-blockers', component: { template: '<div>Raise Blocker</div>' } },
         { path: '/notifications', component: { template: '<div>Notifications</div>' } },
         { path: '/profile', component: { template: '<div>Profile</div>' } },
       ],
@@ -61,12 +62,49 @@ describe('App.vue', () => {
       },
     });
 
+    const blockerBtn = wrapper.find('[data-testid="mobile-header-raise-blocker"]');
     const notif = wrapper.find('[data-testid="mobile-header-notifications"]');
     const avatar = wrapper.find('[data-testid="mobile-header-profile-avatar"]');
+    expect(blockerBtn.exists()).toBe(true);
+    expect(blockerBtn.attributes('href')).toBe('/raise-blockers');
     expect(notif.exists()).toBe(true);
     expect(notif.attributes('href')).toBe('/notifications');
     expect(avatar.exists()).toBe(true);
     expect(avatar.attributes('href')).toBe('/profile');
     expect(avatar.text()).toBe('HT');
+  });
+
+  it('hides mobile raise-blocker icon for SYSTEM_ADMIN without /raise-blockers access (T5-09)', async () => {
+    const pinia = createPinia();
+    const authStore = useAuthStore(pinia);
+    authStore.user = {
+      id: 'adm-1',
+      fullName: 'Sistem Administrator',
+      email: 'admin@dutamedia.com',
+      role: 'SYSTEM_ADMIN',
+      status: 'ACTIVE',
+    };
+
+    const router = createRouter({
+      history: createWebHistory(),
+      routes: [
+        { path: '/admin/users', component: { template: '<div>Users</div>' } },
+        { path: '/notifications', component: { template: '<div>Notifications</div>' } },
+        { path: '/profile', component: { template: '<div>Profile</div>' } },
+      ],
+    });
+
+    await router.push('/admin/users');
+    await router.isReady();
+
+    const wrapper = mount(App, {
+      global: {
+        plugins: [router, pinia],
+        stubs: { EnterpriseSidebar: true },
+      },
+    });
+
+    expect(wrapper.find('[data-testid="mobile-header-raise-blocker"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="mobile-header-notifications"]').exists()).toBe(true);
   });
 });
