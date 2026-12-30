@@ -205,6 +205,9 @@ async function handleOpen(item: WorkEvidenceItem) {
   border-radius: 10px;
   padding: 10px 12px;
   background: #f8fafc;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .ebac-wrapper.is-compact {
@@ -268,12 +271,12 @@ async function handleOpen(item: WorkEvidenceItem) {
 }
 
 .ebac-grid.single-col {
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 @media (max-width: 640px) {
   .ebac-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -282,6 +285,9 @@ async function handleOpen(item: WorkEvidenceItem) {
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   padding: 8px 10px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .ebac-col-title {
@@ -302,6 +308,8 @@ async function handleOpen(item: WorkEvidenceItem) {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .ebac-item {
@@ -316,6 +324,8 @@ async function handleOpen(item: WorkEvidenceItem) {
   text-align: left;
   width: 100%;
   min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .ebac-item:hover {

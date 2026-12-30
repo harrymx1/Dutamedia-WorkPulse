@@ -3694,6 +3694,64 @@ select.input-control {
   .risk-options {
     grid-template-columns: 1fr;
   }
+
+  .summary-body {
+    padding: 12px;
+  }
+
+  .summary-card {
+    padding: 12px 14px;
+    min-width: 0;
+  }
+
+  .summary-card-top {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .summary-slot-badge {
+    flex-wrap: wrap;
+  }
+
+  .slot-number {
+    white-space: nowrap;
+  }
+
+  .summary-risk-pill {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .meta-field {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .meta-label {
+    min-width: 0;
+  }
+
+  .meta-pill {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .meta-link {
+    max-width: 100%;
+  }
+
+  .callout-entry {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+
+  .callout-tag {
+    min-width: 0;
+  }
 }
 
 .blocker-cta-box {

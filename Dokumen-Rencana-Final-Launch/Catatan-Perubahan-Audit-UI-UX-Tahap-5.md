@@ -20,7 +20,8 @@ Tujuan catatan ini:
 | **T5-06** | Kelompok 2 — `/daily/morning` (Desktop & Mobile) | Ringkas label `Status Awal Hari (Initial Daily Status)` menjadi `Status Awal Hari` | Tangkapan layar `03-my-today-morning-commitment.png` di 2 Buku Panduan PDF perlu disesuaikan pada penutupan Tahap 5 / awal Tahap 6 | Selesai & Teruji (`113d351`) |
 | **T5-07** | Kelompok 1 — `/login`, `/activate`, `/reset-password` (Layar HP `360px` & `≤ 900px`) | Perbaiki ukuran huruf langsung di `.checkbox-label` (`11.5px; font-weight: 500`) agar tidak tertimpa `label { 13px; 700 }` dan kunci lebar grid mobile dengan `minmax(0, 1fr)` + `min-width: 0` sehingga `scrollWidth === clientWidth` (`0px` meluap) di `360×800` & `393×852` | Menjamin tampilan login & aktivasi di HP `360px` tidak pernah meluap ke kanan saat sosialisasi Tahap 8 | Selesai & Teruji Live (`3a98874`) |
 | **T5-08** | Kelompok 1 — Navigasi Halaman Tamu (`/login` ↔ `/activate` ↔ `/reset-password`) | Tambahkan penanda `hasCheckedSession` di `auth.ts` & `router/index.ts` agar `/api/v1/auth/me` hanya dicek 1 kali saat awal buka situs, bukan berulang kali setiap klik pindah tab | Perpindahan tab Masuk ↔ Aktivasi langsung instan tanpa jeda jaringan & tanpa menumpuk error `401` di Console | Selesai & Teruji (`2b00762`) |
-| **T5-09** | Kelompok 2–6 — Tombol `Laporkan Blocker` (4 Halaman *My Today* Desktop + Ikon Cepat Header Mobile) | Ubah warna tombol `Laporkan Blocker` dari putih/hover hijau menjadi merah lembut (`#FEF2F2`) → hover merah solid (`#DC2626`) di 4 halaman *My Today*, serta tambahkan ikon `[⚠]` merah cepat di sebelah kiri lonceng pada header mobile (`App.vue`, khusus peran yang berhak akses `/raise-blockers`) | Perlu menyelaraskan tangkapan layar `03-my-today-morning-commitment.png` dan `04-my-today-eod-dan-lembur.png` pada 2 Buku Panduan PDF saat penutupan Tahap 5 / awal Tahap 6 | Selesai & Teruji |
+| **T5-09** | Kelompok 2–6 — Tombol `Laporkan Blocker` (4 Halaman *My Today* Desktop + Ikon Cepat Header Mobile) | Ubah warna tombol `Laporkan Blocker` dari putih/hover hijau menjadi merah lembut (`#FEF2F2`) → hover merah solid (`#DC2626`) di 4 halaman *My Today*, serta tambahkan ikon `[⚠]` merah cepat di sebelah kiri lonceng pada header mobile (`App.vue`, khusus peran yang berhak akses `/raise-blockers`) | Perlu menyelaraskan tangkapan layar `03-my-today-morning-commitment.png` dan `04-my-today-eod-dan-lembur.png` pada 2 Buku Panduan PDF saat penutupan Tahap 5 / awal Tahap 6 | Selesai & Teruji (`a843be9`) |
+| **T5-10** | Kelompok 2–6 — Kartu Ringkasan Komitmen (`/daily/morning`), Bukti Pekerjaan (`EvidenceBeforeAfterCard`), Pekerjaan Tambahan, & Tombol `Ke Atas` di Layar HP (`≤ 640px`) | Susun vertikal header & metadata kartu komitmen di HP agar `Komitmen #1` tidak terlipat & isi lebar penuh; perbaiki bug overflow URL bukti pekerjaan (`minmax(0, 1fr)` + `min-width: 0`); ringkas tombol `Ke Atas` jadi bulat `40×40px` ikon `↑` di HP | Menjamin seluruh halaman ber-bukti pekerjaan (Pagi, Tambahan, Sore, Lembur, Riwayat, Pemeriksaan Poin) bebas meluap di layar HP `360px`–`440px`; desktop tidak berubah | Selesai & Teruji |
 
 ---
 
@@ -301,4 +302,38 @@ Tujuan catatan ini:
 - **Verifikasi & Commit:**
   - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
   - `vitest run` (`App.spec.ts`, `MorningCommitmentView.spec.ts`, `AdditionalWorkView.spec.ts`, `EodOutcomeView.spec.ts`, `OvertimeReportView.spec.ts`): **5/5 file uji (80/80 skenario) LULUS**.
+  - Commit `a843be9` didorong ke `origin/main` untuk pembaruan otomatis Vercel.
+
+---
+
+### T5-10 — Perapian Kartu Ringkasan Komitmen Pagi, Perbaikan Overflow `Bukti Pekerjaan`, & Tombol `Ke Atas` Ringkas di Layar HP (`≤ 640px`)
+
+- **Tanggal:** 30 Desember 2026
+- **Kelompok & Halaman Terdampak:**
+  - `frontend/src/views/daily/MorningCommitmentView.vue` (kartu ringkasan komitmen terkunci di HP `≤ 640px`).
+  - `frontend/src/components/EvidenceBeforeAfterCard.vue` (berdampak positif ke seluruh halaman ber-bukti: Komitmen Pagi, Pekerjaan Tambahan, Evaluasi Sore, Laporan Lembur, Riwayat Saya, Pemeriksaan Poin Tim).
+  - `frontend/src/views/daily/AdditionalWorkView.vue` (kartu `.work-card` di HP).
+  - `frontend/src/components/BackToTopButton.vue` (tombol `Ke Atas` di HP `≤ 640px`).
+- **Kenapa Diubah (Alasan):**
+  1. Pada `/daily/morning` di layar HP (`360px`–`440px`), tulisan `Komitmen #1` terlipat jadi 2 baris (`Komitmen` / `#1`) dan baris metadata (`Proyek:`, `Terhambat Blocker:`, `Potensi Hambatan:`) terjepit di sisi kanan karena kolom label kiri `min-width: 125px`.
+  2. Pada `/daily/additional-work` di layar `360px`, kotak `BUKTI PEKERJAAN` dengan tautan URL panjang melar melewati batas kartu dan layar kanan karena `grid-template-columns: 1fr` (tanpa `minmax(0, 1fr)`) dan kolom tidak memiliki `min-width: 0`.
+  3. Akibat halaman melar ke kanan, tombol `Ke Atas` ikut terdorong keluar layar, dan di layar HP kapsul lebar `↑ Ke Atas` mudah menutupi tombol di kanan bawah.
+- **Kondisi Sebelumnya:**
+  - `.summary-card-top`, `.meta-field`, dan `.callout-entry` di `MorningCommitmentView.vue` tetap berjajar horizontal di layar HP `≤ 640px`.
+  - `.ebac-grid` di `EvidenceBeforeAfterCard.vue` memakai `1fr` tanpa `minmax(0, 1fr)` dan `.ebac-wrapper` / `.ebac-col` / `.ebac-items` belum memakai `min-width: 0; max-width: 100%; overflow: hidden;`.
+  - `.back-to-top-btn` di layar `≤ 640px` tetap berupa kapsul lebar bertuliskan `Ke Atas`.
+- **Apa yang Diubah (Detail File & Kode):**
+  - `MorningCommitmentView.vue` (`@media (max-width: 640px)`): menyusun vertikal `.summary-card-top` (`Komitmen #1` utuh 1 baris di atas, 3 lencana rapi di bawahnya) serta `.meta-field` & `.callout-entry` (label di atas, isi lebar penuh 100% di bawahnya tanpa `min-width: 125px`).
+  - `EvidenceBeforeAfterCard.vue`: mengubah `1fr` → `minmax(0, 1fr)` dan menambahkan `min-width: 0; max-width: 100%; overflow: hidden;` pada `.ebac-wrapper`, `.ebac-col`, `.ebac-items`, dan `.ebac-item`.
+  - `AdditionalWorkView.vue`: menambahkan `min-width: 0; max-width: 100%;` pada `.work-card` dan `.work-main`, serta jarak tepi mobile `12px 14px`.
+  - `BackToTopButton.vue` (`@media (max-width: 640px)`): mengubah tombol menjadi bulat ringkas `40×40px` (`right: 14px; bottom: 14px;`) hanya ikon panah `↑` (teks `Ke Atas` disembunyikan khusus di HP, tetap penuh di desktop).
+- **Hasil Setelahnya:**
+  - Kartu komitmen di `/daily/morning` pada HP jauh lebih rapi dan lega dibaca.
+  - Kotak `BUKTI PEKERJAAN` (termasuk tautan URL panjang) 100% terpotong elipsis rapi di dalam batas kartu pada layar `360px` tanpa pernah meluap ke kanan.
+  - Tombol `Ke Atas` tampil ringkas bulat `↑` tepat di pojok kanan bawah layar HP tanpa terdorong keluar maupun menutupi konten.
+- **Dampak ke Tahap 6 (Buku Panduan & Video Demo):**
+  - Tampilan desktop dan tangkapan layar Buku Panduan PDF tidak berubah; tampilan HP di seluruh alur harian kini 100% bebas meluap.
+- **Verifikasi & Commit:**
+  - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
+  - `vitest run` (`MorningCommitmentView.spec.ts`, `AdditionalWorkView.spec.ts`, `BackToTopButton.spec.ts`): **3/3 file uji (51/51 skenario) LULUS**.
   - Didorong ke `origin/main` untuk pembaruan otomatis Vercel.

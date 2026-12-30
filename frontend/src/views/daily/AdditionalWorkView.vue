@@ -1826,6 +1826,13 @@ select.input-control {
   background: var(--color-canvas);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.work-main {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .work-header-row {
@@ -2196,6 +2203,11 @@ select.input-control {
 
   .panel {
     min-width: 0;
+    max-width: 100%;
+  }
+
+  .work-card {
+    padding: 12px 14px;
   }
 
   .panel-head {

@@ -108,11 +108,16 @@ onUnmounted(() => {
 
 @media (max-width: 640px) {
   .back-to-top-btn {
-    right: 16px;
-    bottom: 16px;
-    height: 36px;
-    padding: 0 12px;
-    font-size: 12px;
+    right: 14px;
+    bottom: 14px;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .back-to-top-btn span {
+    display: none;
   }
 }
 </style>
