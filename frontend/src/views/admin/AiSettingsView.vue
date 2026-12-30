@@ -411,7 +411,7 @@ onMounted(() => {
 
 <template>
   <div class="ai-settings-page" data-testid="ai-settings-page">
-    <TopBar breadcrumb="Administration / Pengaturan Layanan AI" />
+    <TopBar breadcrumb="Administrasi / Pengaturan Layanan AI" />
 
     <ToastPopup
       :toast-message="toastMessage"

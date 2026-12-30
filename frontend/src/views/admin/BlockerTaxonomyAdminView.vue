@@ -609,7 +609,7 @@ onMounted(() => {
 
 <template>
   <div class="taxonomy-admin-page">
-    <TopBar breadcrumb="Administration / Kategori & Dampak Blocker" />
+    <TopBar breadcrumb="Administrasi / Kategori & Dampak Blocker" />
 
     <ToastPopup
       :toast-message="toastMessage"

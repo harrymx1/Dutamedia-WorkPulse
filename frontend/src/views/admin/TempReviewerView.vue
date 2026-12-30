@@ -618,7 +618,7 @@ function showToast(msg: string, isError = false) {
 
 <template>
   <div class="admin-layout">
-    <TopBar breadcrumb="Administration / Reviewer Sementara" />
+    <TopBar breadcrumb="Administrasi / Reviewer Sementara" />
 
     <ToastPopup
       :toast-message="toastMessage"

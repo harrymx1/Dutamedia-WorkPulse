@@ -1475,7 +1475,7 @@ onMounted(() => {
 <template>
   <div class="queue-layout">
     <!-- Topbar Navigation -->
-    <TopBar breadcrumb="Management / Antrean Eskalasi Blocker" />
+    <TopBar breadcrumb="Manajemen / Antrean Blocker" />
 
     <!-- Toasts -->
     <ToastPopup

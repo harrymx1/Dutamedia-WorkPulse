@@ -263,7 +263,7 @@ onMounted(() => {
 <template>
   <div class="coaching-layout">
     <!-- Topbar Navigation -->
-    <TopBar breadcrumb="Management / Catatan Coaching" />
+    <TopBar breadcrumb="Manajemen / Catatan Coaching" />
 
     <!-- Toasts -->
     <ToastPopup

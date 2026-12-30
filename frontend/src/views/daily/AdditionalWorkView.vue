@@ -548,7 +548,7 @@ async function confirmDeleteWork(item: AdditionalWorkItem) {
 async function addAdditionalWork() {
   errorMessage.value = null;
   if (!recordId.value && !isMorningMissedPostCutoff.value) {
-    showToast('Silakan isi Morning Commitment hari ini terlebih dahulu sebelum mencatat pekerjaan tambahan.', true);
+    showToast('Silakan isi Komitmen Pagi hari ini terlebih dahulu sebelum mencatat pekerjaan tambahan.', true);
     return;
   }
 
@@ -716,22 +716,22 @@ onMounted(() => {
 <template>
   <div class="daily-layout">
     <!-- Topbar Navigation -->
-    <TopBar breadcrumb="Workspace / My Today / Additional Work" />
+    <TopBar breadcrumb="Ruang Kerja / Hari Ini / Pekerjaan Tambahan" />
 
     <!-- Daily Workflow Step Bar -->
     <nav class="workflow-bar" aria-label="Alur Akuntabilitas Harian">
       <div ref="stepItemsRef" class="step-items">
         <AccessLink to="/daily/morning" class="step-item">
           <span class="step-num">1</span>
-          <span>Morning Commitment</span>
+          <span>Komitmen Pagi</span>
         </AccessLink>
         <AccessLink to="/daily/additional-work" class="step-item active">
           <span class="step-num">2</span>
-          <span>Additional Work</span>
+          <span>Pekerjaan Tambahan</span>
         </AccessLink>
         <AccessLink to="/daily/eod" class="step-item">
           <span class="step-num">3</span>
-          <span>EOD Outcome</span>
+          <span>Evaluasi Sore</span>
         </AccessLink>
         <AccessLink to="/daily/overtime" class="step-item">
           <span class="step-num">4</span>
@@ -763,7 +763,7 @@ onMounted(() => {
     <main class="main-content">
       <div class="page-heading">
         <div>
-          <h1>Additional Work (Pekerjaan Tambahan)</h1>
+          <h1>Pekerjaan Tambahan</h1>
           <p class="subtitle" data-testid="additional-work-subtitle">
             Catat pekerjaan dadakan, penugasan baru dari atasan, atau insiden operasional yang muncul di siang hari secara transparan tanpa mengubah baseline komitmen pagi.
           </p>
@@ -823,9 +823,9 @@ onMounted(() => {
       <div v-else-if="!recordId && !isMorningLocked && !loading" class="alert-box" role="alert">
         <AlertCircle :size="20" />
         <div>
-          <strong>Belum Mengisi Morning Commitment:</strong>
+          <strong>Belum Mengisi Komitmen Pagi:</strong>
           Silakan kirimkan komitmen pagi terlebih dahulu sebelum menambahkan pekerjaan tambahan siang hari.
-          <AccessLink to="/daily/morning" class="alert-link">Buka Morning Commitment &rarr;</AccessLink>
+          <AccessLink to="/daily/morning" class="alert-link">Buka Komitmen Pagi &rarr;</AccessLink>
         </div>
       </div>
 
@@ -873,7 +873,7 @@ onMounted(() => {
             <div class="locked-banner-content">
               <strong>Pengisian Komitmen Pagi Melewati Batas Waktu ({{ morningLockCutoff }} WIB)</strong>
               <p class="locked-banner-desc">
-                Status pengisian pagi hari ini tetap tercatat jujur sebagai <strong>Tidak Mengisi Pagi (No Submission)</strong>, namun Anda tetap dapat mencatat pekerjaan yang dikerjakan hari ini dan mengisi <em>Evaluasi Sore (EOD Outcome)</em> sebelum batas malam ditutup.
+                Status pengisian pagi hari ini tetap tercatat jujur sebagai <strong>Tidak Mengisi Pagi (No Submission)</strong>, namun Anda tetap dapat mencatat pekerjaan yang dikerjakan hari ini dan mengisi <em>Evaluasi Sore</em> sebelum batas malam ditutup.
               </p>
             </div>
           </div>

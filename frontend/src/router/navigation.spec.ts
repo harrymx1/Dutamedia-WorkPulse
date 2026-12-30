@@ -37,7 +37,7 @@ describe('Navigasi & RBAC frontend (Aturan Poin 1, 2, dan 3)', () => {
     expect(links).not.toContain('/coaching');
 
     const groups = navForRole({ role: 'EMPLOYEE', hasSubordinates: false }).map((g) => g.title);
-    expect(groups).toEqual(['Workspace']);
+    expect(groups).toEqual(['Ruang Kerja']);
   });
 
   it('Poin 1: Grup Administration HANYA tampil dan bisa diakses oleh SYSTEM_ADMIN, HRGA, dan CEO_MANAGEMENT (TIDAK untuk HEAD/SUPERVISOR/PM/EMPLOYEE)', () => {
@@ -56,7 +56,7 @@ describe('Navigasi & RBAC frontend (Aturan Poin 1, 2, dan 3)', () => {
     // 1. SYSTEM_ADMIN, HRGA, CEO_MANAGEMENT melihat seluruh menu Administration
     for (const adminRole of ADMIN_LEVEL) {
       const groups = navForRole(adminRole).map((g) => g.title);
-      expect(groups, `${adminRole} wajib melihat grup Administration`).toContain('Administration');
+      expect(groups, `${adminRole} wajib melihat grup Administrasi`).toContain('Administrasi');
       const links = flatten(adminRole);
       for (const p of adminPaths) {
         expect(links, `${adminRole} wajib melihat ${p}`).toContain(p);
@@ -68,7 +68,7 @@ describe('Navigasi & RBAC frontend (Aturan Poin 1, 2, dan 3)', () => {
     const nonAdminRoles = ['HEAD', 'SUPERVISOR', 'PROJECT_MANAGER', 'EMPLOYEE'];
     for (const role of nonAdminRoles) {
       const groups = navForRole(role).map((g) => g.title);
-      expect(groups, `${role} TIDAK boleh melihat grup Administration`).not.toContain('Administration');
+      expect(groups, `${role} TIDAK boleh melihat grup Administrasi`).not.toContain('Administrasi');
       const links = flatten(role);
       for (const p of adminPaths) {
         expect(links, `${role} TIDAK boleh melihat ${p}`).not.toContain(p);
@@ -145,9 +145,9 @@ describe('Navigasi & RBAC frontend (Aturan Poin 1, 2, dan 3)', () => {
       expect(links).not.toContain('/notifications'); // Diakses melalui ikon lonceng + badge di TopBar
 
       const groups = navForRole(execRole).map((g) => g.title);
-      expect(groups).not.toContain('Workspace');
-      expect(groups).toContain('Management');
-      expect(groups).toContain('Administration');
+      expect(groups).not.toContain('Ruang Kerja');
+      expect(groups).toContain('Manajemen');
+      expect(groups).toContain('Administrasi');
 
       // Tetap bisa mengakses /notifications & /profile via TopBar
       expect(canAccessRoute('/notifications', execRole)).toBe(true);
@@ -158,9 +158,9 @@ describe('Navigasi & RBAC frontend (Aturan Poin 1, 2, dan 3)', () => {
   it('seluruh peran operasional tetap memiliki akses ke grup Workspace (IMP-026)', () => {
     for (const role of OPERATIONAL_ROLES) {
       const groups = navForRole(role).map((g) => g.title);
-      expect(groups, `peran ${role} harus memiliki grup Workspace`).toContain('Workspace');
+      expect(groups, `peran ${role} harus memiliki grup Ruang Kerja`).toContain('Ruang Kerja');
       const links = flatten(role);
-      expect(links, `peran ${role} harus memiliki My Today`).toContain('/daily/morning');
+      expect(links, `peran ${role} harus memiliki Hari Ini`).toContain('/daily/morning');
     }
   });
 

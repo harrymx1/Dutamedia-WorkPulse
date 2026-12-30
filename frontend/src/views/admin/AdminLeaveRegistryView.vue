@@ -242,7 +242,7 @@ onMounted(() => {
 
 <template>
   <div class="leave-registry-layout">
-    <TopBar breadcrumb="Administration / Pencatatan Cuti Resmi" />
+    <TopBar breadcrumb="Administrasi / Pencatatan Cuti Resmi" />
 
     <!-- Toasts -->
     <ToastPopup

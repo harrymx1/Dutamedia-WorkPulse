@@ -79,7 +79,7 @@ describe('PulseDashboardView.vue (Prototipe 08 / EP12 - Pulse Dashboard & Except
 
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    expect(wrapper.find('h1').text()).toBe('Management Dashboard');
+    expect(wrapper.find('h1').text()).toBe('Dasbor WorkPulse');
     expect(wrapper.text()).toContain('Belum Mengisi Komitmen');
     expect(wrapper.text()).toContain('Komitmen Waspada (Yellow)');
     expect(wrapper.text()).toContain('Komitmen Kritis (Merah)');
@@ -106,7 +106,7 @@ describe('PulseDashboardView.vue (Prototipe 08 / EP12 - Pulse Dashboard & Except
     await functionTab.trigger('click');
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    expect(wrapper.find('h1').text()).toBe('Management Dashboard');
+    expect(wrapper.find('h1').text()).toBe('Dasbor WorkPulse');
     expect(wrapper.find('.eyebrow').exists()).toBe(false);
   });
 
@@ -131,7 +131,7 @@ describe('PulseDashboardView.vue (Prototipe 08 / EP12 - Pulse Dashboard & Except
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     // Default pendaratan HEAD adalah Divisi Saya dengan judul konsisten Management Dashboard
-    expect(wrapper.find('h1').text()).toBe('Management Dashboard');
+    expect(wrapper.find('h1').text()).toBe('Dasbor WorkPulse');
     expect(wrapper.find('[data-testid="active-scope-badge"]').text()).toBe('Divisi Engineering');
     // Head non-Project Lead hanya punya 1 mode sehingga bar tab pengalih tidak ditampilkan
     const tabs = wrapper.findAll('.scope-tab');
@@ -215,7 +215,7 @@ describe('PulseDashboardView.vue (Prototipe 08 / EP12 - Pulse Dashboard & Except
 
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    expect(wrapper.find('h1').text()).toBe('Management Dashboard');
+    expect(wrapper.find('h1').text()).toBe('Dasbor WorkPulse');
     expect(wrapper.findAll('.scope-tab')).toHaveLength(0);
     expect(wrapper.find('[data-testid="active-scope-badge"]').text()).toBe('Tim Proyek Aktif');
     expect(wrapper.find('[data-testid="filter-project-select"]').exists()).toBe(true);

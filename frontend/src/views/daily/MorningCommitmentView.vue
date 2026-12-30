@@ -762,7 +762,7 @@ function saveLocalDraft(silent = false) {
     window.localStorage.setItem(getDraftStorageKey(), JSON.stringify(draftPayload));
     draftSavedAt.value = savedAtIso;
     if (!silent) {
-      showToast('Draf Morning Commitment berhasil disimpan secara lokal.');
+      showToast('Draf Komitmen Pagi berhasil disimpan secara lokal.');
     }
   } catch {
     if (!silent) {
@@ -1109,7 +1109,7 @@ async function submitMorningCheckin() {
     });
 
     clearLocalDraft(true);
-    showToast('Morning Commitment berhasil dikirim dan dicatat.');
+    showToast('Komitmen Pagi berhasil dikirim dan dicatat.');
     morningSubmittedAt.value = res.data?.morningSubmittedAt
       ? new Date(res.data.morningSubmittedAt).toISOString()
       : new Date().toISOString();
@@ -1120,7 +1120,7 @@ async function submitMorningCheckin() {
       // Abaikan pada lingkungan tanpa implementasi scrollTo
     }
   } catch (err: any) {
-    errorMessage.value = err.message || 'Gagal mengirim Morning Commitment.';
+    errorMessage.value = err.message || 'Gagal mengirim Komitmen Pagi.';
     // Jika backend melaporkan sudah disubmit (konflik multi-tab), sinkronkan state agar langsung ke mode terkunci
     if (
       err.code === 'BUSINESS_RULE_ALREADY_SUBMITTED' ||
@@ -1175,22 +1175,22 @@ onUnmounted(() => {
 <template>
   <div class="daily-layout">
     <!-- Topbar Navigation -->
-    <TopBar breadcrumb="Workspace / My Today / Morning Commitment" />
+    <TopBar breadcrumb="Ruang Kerja / Hari Ini / Komitmen Pagi" />
 
     <!-- Daily Workflow Step Bar -->
     <nav class="workflow-bar" aria-label="Alur Akuntabilitas Harian">
       <div ref="stepItemsRef" class="step-items">
         <AccessLink to="/daily/morning" class="step-item active">
           <span class="step-num">1</span>
-          <span>Morning Commitment</span>
+          <span>Komitmen Pagi</span>
         </AccessLink>
         <AccessLink to="/daily/additional-work" class="step-item">
           <span class="step-num">2</span>
-          <span>Additional Work</span>
+          <span>Pekerjaan Tambahan</span>
         </AccessLink>
         <AccessLink to="/daily/eod" class="step-item">
           <span class="step-num">3</span>
-          <span>EOD Outcome</span>
+          <span>Evaluasi Sore</span>
         </AccessLink>
         <AccessLink to="/daily/overtime" class="step-item">
           <span class="step-num">4</span>
@@ -1222,7 +1222,7 @@ onUnmounted(() => {
     <main class="main-content">
       <div class="page-heading">
         <div>
-          <h1>Morning Commitment</h1>
+          <h1>Komitmen Pagi</h1>
           <p class="subtitle">
             Tetapkan {{ commitmentRangeLabel }} komitmen terukur yang akan Anda tuntaskan hari ini. Identifikasi risiko secara transparan agar tim dapat memberikan dukungan tepat waktu.
           </p>
@@ -1325,7 +1325,7 @@ onUnmounted(() => {
         <CheckCircle2 :size="20" class="text-green" />
         <div class="submitted-banner-content">
           <div class="submitted-banner-title">
-            <strong>Morning Commitment Telah Terkunci (Baseline Locked):</strong>
+            <strong>Komitmen Pagi Telah Terkunci:</strong>
             <span> Disubmit pada <span class="wp-datetime">{{ formatTime(morningSubmittedAt) }}</span>.</span>
           </div>
           <p class="submitted-banner-desc">
@@ -1360,7 +1360,7 @@ onUnmounted(() => {
         <Lock :size="20" />
         <div>
           <strong>Batas Cut-Off ({{ morningLockCutoff }} WIB) Telah Berakhir — Formulir Terkunci:</strong>
-          Jendela pengisian Morning Commitment hari ini telah ditutup sesuai Kebijakan Sistem. Anda tetap dapat mencatat pekerjaan dadakan di halaman <em>Additional Work</em> dan menyelesaikan <em>EOD Outcome</em> sore hari.
+          Jendela pengisian Komitmen Pagi hari ini telah ditutup sesuai Kebijakan Sistem. Anda tetap dapat mencatat pekerjaan dadakan di halaman <em>Pekerjaan Tambahan</em> dan menyelesaikan <em>Evaluasi Sore</em> sore hari.
         </div>
       </div>
 
@@ -1697,7 +1697,7 @@ onUnmounted(() => {
           <p class="submitted-banner-desc">
             Semalam melanjutkan salah satu tugas di bawah lewat lembur? Laporkan hasil lembur tanggal
             <strong>{{ formatDateWib(previousWorkdayOvertimeReminder.workDate, previousWorkdayOvertimeReminder.workDate) }}</strong>
-            terlebih dahulu sebelum mengirim Morning Commitment (batas pukul
+            terlebih dahulu sebelum mengirim Komitmen Pagi (batas pukul
             <strong>{{ previousWorkdayOvertimeReminder.cutoffTime }} WIB</strong>) agar tugas yang sudah tuntas tidak ikut tersalin lagi.
           </p>
           <div class="submitted-banner-actions">
@@ -2304,7 +2304,7 @@ onUnmounted(() => {
               :disabled="submitting"
               @click="submitMorningCheckin"
             >
-              <span>{{ submitting ? 'Mengirim...' : 'Kirim Morning Commitment' }}</span>
+              <span>{{ submitting ? 'Mengirim...' : 'Kirim Komitmen Pagi' }}</span>
             </button>
           </div>
         </div>

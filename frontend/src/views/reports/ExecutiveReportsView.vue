@@ -763,7 +763,7 @@ onMounted(() => {
 
 <template>
   <div class="reports-layout">
-    <TopBar breadcrumb="Management / Laporan Eksekutif" />
+    <TopBar breadcrumb="Manajemen / Laporan Eksekutif" />
 
     <!-- Toasts -->
     <ToastPopup

@@ -244,7 +244,7 @@ onMounted(() => {
 <template>
   <div class="exemption-layout">
     <!-- Topbar Navigation -->
-    <TopBar breadcrumb="Administration / Manajemen Dispensasi" />
+    <TopBar breadcrumb="Administrasi / Manajemen Dispensasi" />
 
     <!-- Toasts -->
     <ToastPopup

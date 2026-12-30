@@ -132,8 +132,8 @@ const authStore = useAuthStore();
 const isInvitationsMode = computed(() => props.mode === 'invitations');
 const pageBreadcrumb = computed(() =>
   isInvitationsMode.value
-    ? 'Administration / Undangan Karyawan'
-    : 'Administration / Kelola Pengguna',
+    ? 'Administrasi / Undangan Karyawan'
+    : 'Administrasi / Kelola Pengguna',
 );
 const pageTitle = computed(() =>
   isInvitationsMode.value

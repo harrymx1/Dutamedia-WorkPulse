@@ -390,7 +390,7 @@ onMounted(() => {
 <template>
   <div class="daily-layout">
     <!-- Topbar Navigation -->
-    <TopBar breadcrumb="Workspace / My History" />
+    <TopBar breadcrumb="Ruang Kerja / Riwayat Saya" />
 
     <!-- Toasts -->
     <ToastPopup

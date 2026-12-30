@@ -1955,7 +1955,7 @@ onMounted(async () => {
 
 <template>
   <div class="page-wrap">
-    <TopBar breadcrumb="Management / Pemeriksaan Poin Tim" />
+    <TopBar breadcrumb="Manajemen / Pemeriksaan Poin Tim" />
     <ToastPopup
       :toast-message="toastMessage"
       :error-message="errorMessage"

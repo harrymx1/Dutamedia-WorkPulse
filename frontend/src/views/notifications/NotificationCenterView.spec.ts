@@ -263,7 +263,7 @@ describe('NotificationCenterView.vue (Prototipe 07 / EP11 - Web Notification Cen
     expect(wrapper.text()).toContain('Rincian Perubahan Kebijakan Operasional');
     expect(wrapper.text()).toContain('09:00 → 09:30 WIB');
     expect(wrapper.text()).toContain('23:59 → 10:00 WIB');
-    expect(wrapper.text()).toContain('Buka Morning Commitment');
+    expect(wrapper.text()).toContain('Buka Komitmen Pagi');
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await wrapper.vm.$nextTick();
@@ -327,7 +327,7 @@ describe('NotificationCenterView.vue (Prototipe 07 / EP11 - Web Notification Cen
     expect(wrapper.find('.modal-card').exists()).toBe(false);
   });
 
-  it('renders "Buka Antrean Eskalasi Blocker" button inside modal for EMPLOYEE with active Temporary Reviewer delegation', async () => {
+  it('renders "Buka Antrean Blocker" button inside modal for EMPLOYEE with active Temporary Reviewer delegation', async () => {
     const authStore = useAuthStore();
     authStore.user = {
       id: 'usr-siti',
@@ -378,7 +378,7 @@ describe('NotificationCenterView.vue (Prototipe 07 / EP11 - Web Notification Cen
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(wrapper.find('.modal-card').exists()).toBe(true);
-    expect(wrapper.text()).toContain('Buka Antrean Eskalasi Blocker');
+    expect(wrapper.text()).toContain('Buka Antrean Blocker');
   });
 
   it('renders multi-line Policy Owner reassignment notification cleanly in list preview and detail modal', async () => {
@@ -541,7 +541,7 @@ describe('NotificationCenterView.vue (Prototipe 07 / EP11 - Web Notification Cen
     expect(wrapper.text()).toContain('Waktu Diterima:');
     expect(wrapper.text()).not.toContain('Tipe Event:');
     expect(wrapper.text()).not.toContain('BLOCKER_RAISED');
-    expect(wrapper.text()).toContain('Buka Antrean Eskalasi Blocker');
+    expect(wrapper.text()).toContain('Buka Antrean Blocker');
   });
 
   it('omits any legacy "Tindak Lanjut Anda:" row and displays collaborative feedback with Pelapor row in BLOCKER_SUPPORT_REJECTED modal', async () => {
@@ -871,7 +871,7 @@ describe('NotificationCenterView.vue (Prototipe 07 / EP11 - Web Notification Cen
 
     const link2 = wrapper.find('[data-testid="notification-action-link"]');
     expect(link2.exists()).toBe(true);
-    expect(link2.text()).toContain('Buka Antrean Eskalasi Blocker');
+    expect(link2.text()).toContain('Buka Antrean Blocker');
     expect(link2.attributes('href')).toBe('/blockers?ticketId=blk-q-77');
 
     vi.unstubAllGlobals();

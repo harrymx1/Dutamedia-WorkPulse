@@ -342,7 +342,7 @@ async function handleSeedStarter() {
 
 <template>
   <div class="admin-layout">
-    <TopBar breadcrumb="Management / Contoh Bobot Tugas" />
+    <TopBar breadcrumb="Manajemen / Contoh Bobot Tugas" />
 
     <ToastPopup
       :toast-message="toastMessage"

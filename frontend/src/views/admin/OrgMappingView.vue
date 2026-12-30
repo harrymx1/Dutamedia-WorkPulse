@@ -542,7 +542,7 @@ function showToast(msg: string, isError = false) {
 
 <template>
   <div class="admin-layout">
-    <TopBar breadcrumb="Administration / Pemetaan Organisasi" />
+    <TopBar breadcrumb="Administrasi / Struktur Organisasi" />
 
     <!-- Toast Notification -->
     <ToastPopup

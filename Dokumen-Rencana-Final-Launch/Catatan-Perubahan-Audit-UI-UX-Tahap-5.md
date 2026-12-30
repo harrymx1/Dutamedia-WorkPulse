@@ -427,4 +427,34 @@ Tujuan catatan ini:
 - **Verifikasi & Commit:**
   - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
   - `vitest run` (`EodOutcomeView.spec.ts`): **1/1 file uji (25/25 skenario) LULUS**.
+  - Commit `e5e3750` didorong ke `origin/main` untuk pembaruan otomatis Vercel.
+
+---
+
+### T5-15 — Penyeragaman Nama Grup, Menu Sidebar, 4 Tab Harian, & Jalur Halaman Atas (Breadcrumb) ke Bahasa Indonesia
+
+- **Tanggal:** 30 Desember 2026
+- **Kelompok & Halaman Terdampak:**
+  - Seluruh halaman internal aplikasi (`frontend/src/router/navigation.ts`, `frontend/src/components/EnterpriseSidebar.vue`, 4 halaman kerja harian, serta 26 halaman internal lainnya).
+- **Kenapa Diubah (Alasan):**
+  - Frasa `My Today` kurang tepat secara bahasa dan janggal karena 27 dari 29 menu di bilah samping sudah berbahasa Indonesia; 4 tab harian dan judulnya juga campur antara Inggris (`Morning Commitment`, `EOD Outcome & Daily Reflection`), campuran (`Additional Work (Pekerjaan Tambahan)`), dan Indonesia (`Laporan Lembur`); serta beberapa jalur halaman atas (`breadcrumb`) tidak sinkron dengan nama menu di bilah samping (`My History`, `Notifications`, `Pemetaan Organisasi`, `Antrean Eskalasi Blocker`, `Blocker`).
+- **Kondisi Sebelumnya:**
+  - Grup sidebar: `Workspace`, `Management`, `Administration`.
+  - Menu sidebar: `My Today`, `Pulse Dashboard`.
+  - 4 tab & judul harian: `Morning Commitment`, `Additional Work` / `Additional Work (Pekerjaan Tambahan)`, `EOD Outcome` / `EOD Outcome & Daily Reflection`, `Laporan Lembur`.
+  - Judul halaman `/dashboard`: `Management Dashboard`.
+  - Jalur atas halaman memakai prefix `Workspace /`, `Management /`, `Administration /` serta 5 nama halaman yang tidak seragam dengan sidebar.
+- **Apa yang Diubah (Detail File & Kode):**
+  - `frontend/src/router/navigation.ts` & `frontend/src/components/EnterpriseSidebar.vue`: menambah `key` tetap (`workspace` / `management` / `administration`) untuk menjaga logika RBAC & `data-testid`, mengubah judul 3 grup menjadi **`Ruang Kerja`**, **`Manajemen`**, **`Administrasi`**, serta mengubah menu `My Today` → **`Hari Ini`** dan `Pulse Dashboard` → **`Dasbor WorkPulse`** (seluruh menu `Blocker` tetap dipertahankan sebagai istilah fitur resmi).
+  - `MorningCommitmentView.vue`, `AdditionalWorkView.vue`, `EodOutcomeView.vue`, `OvertimeReportView.vue`: menyeragamkan 4 tab, judul `<h1>`, jalur atas, tombol utama, dan pesan internal menjadi **`Komitmen Pagi`**, **`Pekerjaan Tambahan`**, **`Evaluasi Sore`**, dan **`Laporan Lembur`**.
+  - `PulseDashboardView.vue`: menyelaraskan jalur atas dan `<h1>` menjadi **`Manajemen / Dasbor WorkPulse`** dan **`Dasbor WorkPulse`**.
+  - Seluruh 26 halaman internal lainnya: menyeragamkan prefix jalur atas menjadi `Ruang Kerja /`, `Manajemen /`, `Administrasi /` dan menyamakan 5 nama jalur atas (`Riwayat Saya`, `Notifikasi`, `Struktur Organisasi`, `Antrean Blocker`, `Lapor Blocker`) beserta label tombol aksi terkait di `NotificationCenterView.vue` dan tautan kembali di `RaiseBlockerView.vue` / halaman koreksi.
+  - 11 file uji otomatis frontend diperbarui agar menguji label Bahasa Indonesia yang baru.
+- **Hasil Setelahnya:**
+  - Seluruh bilah samping, 4 tab kerja harian, judul halaman terkait, dan jalur halaman atas 100% seragam dalam Bahasa Indonesia yang mudah dipahami seluruh karyawan kantor, dengan istilah kerja khusus (`Blocker`, `Coaching`, `Reviewer`, `AI`, `WorkPulse`) tetap dipertahankan secara konsisten.
+- **Dampak ke Tahap 6 (Buku Panduan & Video Demo):**
+  - Seluruh tangkapan layar buku panduan dan 5 dokumen launch yang masih menyebut istilah lama (`My Today`, `Morning Commitment`, `Additional Work`, `EOD Outcome`, `Pulse Dashboard`) wajib diselaraskan dan dirender ulang ke 2 PDF Buku Panduan pada Tahap 6 sebelum rekaman video demo.
+- **Verifikasi & Commit:**
+  - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
+  - `vitest run` (seluruh suite frontend): **51/51 file uji (405/405 skenario) LULUS**.
   - Didorong ke `origin/main` untuk pembaruan otomatis Vercel.

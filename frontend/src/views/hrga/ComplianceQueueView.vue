@@ -204,7 +204,7 @@ onMounted(() => {
 <template>
   <div class="compliance-layout">
     <!-- Topbar Navigation -->
-    <TopBar breadcrumb="Administration / Antrean Kepatuhan" />
+    <TopBar breadcrumb="Administrasi / Antrean Kepatuhan" />
 
     <!-- Toasts -->
     <ToastPopup

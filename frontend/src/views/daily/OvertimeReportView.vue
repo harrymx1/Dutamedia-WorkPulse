@@ -709,22 +709,22 @@ onMounted(() => {
 
 <template>
   <div class="daily-layout">
-    <TopBar breadcrumb="Workspace / My Today / Laporan Lembur" />
+    <TopBar breadcrumb="Ruang Kerja / Hari Ini / Laporan Lembur" />
 
     <!-- Daily Workflow Step Bar -->
     <nav class="workflow-bar" aria-label="Alur Akuntabilitas Harian">
       <div ref="stepItemsRef" class="step-items">
         <AccessLink to="/daily/morning" class="step-item">
           <span class="step-num">1</span>
-          <span>Morning Commitment</span>
+          <span>Komitmen Pagi</span>
         </AccessLink>
         <AccessLink to="/daily/additional-work" class="step-item">
           <span class="step-num">2</span>
-          <span>Additional Work</span>
+          <span>Pekerjaan Tambahan</span>
         </AccessLink>
         <AccessLink to="/daily/eod" class="step-item">
           <span class="step-num">3</span>
-          <span>EOD Outcome</span>
+          <span>Evaluasi Sore</span>
         </AccessLink>
         <AccessLink to="/daily/overtime" class="step-item active">
           <span class="step-num">4</span>

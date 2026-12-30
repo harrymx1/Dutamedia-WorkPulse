@@ -62,7 +62,7 @@ describe('BlockerQueueView.vue (WP-EP06 / Prototipe 09 - Antrean Eskalasi Blocke
     await flushPromises();
 
     expect(wrapper.text()).toContain('Antrean Eskalasi Blocker');
-    expect(wrapper.text()).toContain('Management');
+    expect(wrapper.text()).toContain('Manajemen');
     expect(wrapper.text()).toContain('Kritis Belum Selesai');
     expect(wrapper.text()).toContain('Menunggu Respons');
     expect(wrapper.text()).toContain('Terima & Tangani');

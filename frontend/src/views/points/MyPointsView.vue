@@ -569,7 +569,7 @@ onMounted(() => {
 
 <template>
   <div class="page-wrap">
-    <TopBar breadcrumb="Workspace / Rapor Poin Saya" />
+    <TopBar breadcrumb="Ruang Kerja / Rapor Poin Saya" />
     <ToastPopup
       :toast-message="toastMessage"
       :error-message="errorMessage"

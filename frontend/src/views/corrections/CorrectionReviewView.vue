@@ -520,7 +520,7 @@ onMounted(() => {
 <template>
   <div class="review-layout">
     <!-- Topbar Navigation -->
-    <TopBar breadcrumb="Management / Review Koreksi" />
+    <TopBar breadcrumb="Manajemen / Review Koreksi" />
 
     <!-- Toasts -->
     <ToastPopup

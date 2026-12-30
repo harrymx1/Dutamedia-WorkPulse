@@ -541,7 +541,7 @@ function handleScopeChange(scope: 'team' | 'function' | 'management') {
   loadDashboardData();
 }
 
-const scopeTitle = computed(() => 'Management Dashboard');
+const scopeTitle = computed(() => 'Dasbor WorkPulse');
 
 const scopeBadgeLabel = computed(() => {
   if (activeScope.value === 'team') {
@@ -747,7 +747,7 @@ onMounted(() => {
 <template>
   <div class="dashboard-layout">
     <!-- Topbar -->
-    <TopBar breadcrumb="Management / Pulse Dashboard" />
+    <TopBar breadcrumb="Manajemen / Dasbor WorkPulse" />
 
     <!-- Toasts -->
     <ToastPopup

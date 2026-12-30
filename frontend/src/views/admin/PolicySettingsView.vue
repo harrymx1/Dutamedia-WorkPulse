@@ -1513,7 +1513,7 @@ onUnmounted(() => {
 <template>
   <div class="admin-layout">
     <!-- Top Navigation Bar -->
-    <TopBar breadcrumb="Administration / Pengaturan Kebijakan" />
+    <TopBar breadcrumb="Administrasi / Pengaturan Kebijakan" />
 
     <!-- Toast Notifications -->
     <ToastPopup

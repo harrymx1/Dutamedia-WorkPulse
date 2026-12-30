@@ -71,7 +71,8 @@ export interface NavItem {
 }
 
 export interface NavGroup {
-  title: 'Workspace' | 'Management' | 'Administration';
+  key: 'workspace' | 'management' | 'administration';
+  title: 'Ruang Kerja' | 'Manajemen' | 'Administrasi';
   items: NavItem[];
 }
 
@@ -131,9 +132,10 @@ function seesBlockersInManagementGroup(ctx: ResolvedAccessContext): boolean {
 
 export const navGroups: NavGroup[] = [
   {
-    title: 'Workspace',
+    key: 'workspace',
+    title: 'Ruang Kerja',
     items: [
-      { label: 'My Today', to: '/daily/morning', roles: OPERATIONAL_ROLES, iconName: 'Clock' },
+      { label: 'Hari Ini', to: '/daily/morning', roles: OPERATIONAL_ROLES, iconName: 'Clock' },
       { label: 'Lapor Blocker', to: '/raise-blockers', roles: OPERATIONAL_ROLES, iconName: 'AlertTriangle' },
       { label: 'Antrean Blocker', to: '/blockers', roles: ['EMPLOYEE'], onlyWhenNotInManagementBlockers: true, iconName: 'ShieldAlert' },
       { label: 'Riwayat Saya', to: '/daily/history', roles: OPERATIONAL_ROLES, iconName: 'CalendarDays' },
@@ -144,9 +146,10 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
-    title: 'Management',
+    key: 'management',
+    title: 'Manajemen',
     items: [
-      { label: 'Pulse Dashboard', to: '/dashboard', roles: ALL_MANAGERIAL, allowProjectLead: true, iconName: 'Activity' },
+      { label: 'Dasbor WorkPulse', to: '/dashboard', roles: ALL_MANAGERIAL, allowProjectLead: true, iconName: 'Activity' },
       { label: 'Antrean Blocker', to: '/blockers', roles: ALL_MANAGERIAL, allowProjectLead: true, allowTemporaryReviewer: true, allowCategoryOwner: true, iconName: 'ShieldAlert' },
       { label: 'Catatan Coaching', to: '/coaching', requiresSubordinates: true, iconName: 'MessagesSquare' },
       { label: 'Radar Risiko Proyek', to: '/projects/risk', roles: ALL_MANAGERIAL, allowProjectLead: true, iconName: 'FolderGit2' },
@@ -159,7 +162,8 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
-    title: 'Administration',
+    key: 'administration',
+    title: 'Administrasi',
     items: [
       { label: 'Antrean Kepatuhan', to: '/compliance', roles: ADMIN_LEVEL, iconName: 'ClipboardCheck' },
       { label: 'Manajemen Dispensasi', to: '/exemptions', roles: ADMIN_LEVEL, iconName: 'CalendarRange' },
@@ -315,7 +319,7 @@ export function canAccessRoute(
     return ALL_AUTHENTICATED_ROLES.includes(ctx.role);
   }
 
-  // Sub-rute My Today mengikuti aturan Workspace (/daily/morning)
+  // Sub-rute Hari Ini mengikuti aturan Ruang Kerja (/daily/morning)
   const normalizedPath =
     path === '/daily/additional-work' ||
     path === '/daily/eod' ||
@@ -326,7 +330,7 @@ export function canAccessRoute(
 
   if (ctx.role === 'SYSTEM_ADMIN' || ctx.role === 'CEO_MANAGEMENT') {
     const workspacePaths =
-      navGroups.find((g) => g.title === 'Workspace')?.items.map((i) => i.to) || [];
+      navGroups.find((g) => g.key === 'workspace')?.items.map((i) => i.to) || [];
     if (
       workspacePaths.includes(normalizedPath) &&
       normalizedPath !== '/notifications' &&
@@ -360,13 +364,14 @@ export function navForRole(
   return navGroups
     .filter((g) => {
       // IMP-026 & DEC-019: SYSTEM_ADMIN dan CEO_MANAGEMENT tidak mengisi komitmen harian operasional,
-      // grup 'Workspace' disembunyikan (notifikasi tetap diakses lewat lonceng + badge merah di TopBar kanan atas).
-      if ((ctx.role === 'SYSTEM_ADMIN' || ctx.role === 'CEO_MANAGEMENT') && g.title === 'Workspace') {
+      // grup 'Ruang Kerja' disembunyikan (notifikasi tetap diakses lewat lonceng + badge merah di TopBar kanan atas).
+      if ((ctx.role === 'SYSTEM_ADMIN' || ctx.role === 'CEO_MANAGEMENT') && g.key === 'workspace') {
         return false;
       }
       return true;
     })
     .map((g) => ({
+      key: g.key,
       title: g.title,
       items: g.items.filter((i) => canAccessNavItem(i, ctx)),
     }))

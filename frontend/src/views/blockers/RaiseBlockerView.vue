@@ -1552,7 +1552,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="blocker-layout">
     <!-- Topbar Navigation -->
-    <TopBar breadcrumb="Workspace / Blocker" />
+    <TopBar breadcrumb="Ruang Kerja / Lapor Blocker" />
 
     <!-- Toasts -->
     <ToastPopup
@@ -1569,10 +1569,10 @@ onBeforeUnmount(() => {
         to="/daily/morning"
         class="back-nav-link"
         data-testid="back-nav-link"
-        title="Kembali ke Ruang Kerja My Today"
+        title="Kembali ke Hari Ini"
       >
         <ArrowLeft :size="15" />
-        <span>Kembali ke Ruang Kerja My Today</span>
+        <span>Kembali ke Hari Ini</span>
       </router-link>
 
       <!-- Banner Konteks saat datang dari Morning Commitment RED (DEC-020 Cara A) -->
@@ -1585,15 +1585,15 @@ onBeforeUnmount(() => {
         <div class="morning-return-content">
           <AlertTriangle :size="18" />
           <div>
-            <strong>Membuat Tiket Blocker untuk Morning Commitment:</strong>
-            Draf komitmen pagi Anda sudah tersimpan otomatis. Setelah tiket ini dikirim, Anda akan langsung diarahkan kembali ke Morning Commitment dengan tiket baru sudah otomatis tertaut.
+            <strong>Membuat Tiket Blocker untuk Komitmen Pagi:</strong>
+            Draf komitmen pagi Anda sudah tersimpan otomatis. Setelah tiket ini dikirim, Anda akan langsung diarahkan kembali ke Komitmen Pagi dengan tiket baru sudah otomatis tertaut.
           </div>
         </div>
         <router-link
           :to="{ path: '/daily/morning', query: { returnSlot: morningReturnSlot } }"
           class="btn-secondary btn-return-cancel"
         >
-          Batal &amp; Kembali ke Morning Commitment
+          Batal &amp; Kembali ke Komitmen Pagi
         </router-link>
       </div>
 

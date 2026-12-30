@@ -1022,7 +1022,7 @@ async function submitEod(bypassMismatchConfirm = false) {
     });
 
     clearLocalDraft(true);
-    showToast('Evaluasi EOD Outcome berhasil dikirim dan dicatat.');
+    showToast('Evaluasi Sore berhasil dikirim dan dicatat.');
     eodSubmittedAt.value = res.data?.eodSubmittedAt
       ? new Date(res.data.eodSubmittedAt).toISOString()
       : new Date().toISOString();
@@ -1067,22 +1067,22 @@ onMounted(() => {
 <template>
   <div class="daily-layout">
     <!-- Topbar Navigation -->
-    <TopBar breadcrumb="Workspace / My Today / EOD Outcome" />
+    <TopBar breadcrumb="Ruang Kerja / Hari Ini / Evaluasi Sore" />
 
     <!-- Daily Workflow Step Bar -->
     <nav class="workflow-bar" aria-label="Alur Akuntabilitas Harian">
       <div ref="stepItemsRef" class="step-items">
         <AccessLink to="/daily/morning" class="step-item">
           <span class="step-num">1</span>
-          <span>Morning Commitment</span>
+          <span>Komitmen Pagi</span>
         </AccessLink>
         <AccessLink to="/daily/additional-work" class="step-item">
           <span class="step-num">2</span>
-          <span>Additional Work</span>
+          <span>Pekerjaan Tambahan</span>
         </AccessLink>
         <AccessLink to="/daily/eod" class="step-item active">
           <span class="step-num">3</span>
-          <span>EOD Outcome</span>
+          <span>Evaluasi Sore</span>
         </AccessLink>
         <AccessLink to="/daily/overtime" class="step-item">
           <span class="step-num">4</span>
@@ -1114,7 +1114,7 @@ onMounted(() => {
     <main class="main-content">
       <div class="page-heading">
         <div>
-          <h1>EOD Outcome & Daily Reflection</h1>
+          <h1>Evaluasi Sore</h1>
           <p class="subtitle" data-testid="eod-subtitle">
             Evaluasi capaian nyata komitmen harian Anda di akhir jam kerja. Lakukan refleksi mandiri secara transparan dan tentukan tindak lanjut tugas secara akuntabel.
           </p>
@@ -1273,9 +1273,9 @@ onMounted(() => {
       >
         <AlertCircle :size="20" />
         <div>
-          <strong>Belum Mengisi Morning Commitment:</strong>
+          <strong>Belum Mengisi Komitmen Pagi:</strong>
           Silakan kirimkan komitmen pagi terlebih dahulu sebelum mengisi evaluasi akhir hari.
-          <AccessLink to="/daily/morning" class="alert-link">Buka Morning Commitment &rarr;</AccessLink>
+          <AccessLink to="/daily/morning" class="alert-link">Buka Komitmen Pagi &rarr;</AccessLink>
         </div>
       </div>
 
@@ -2117,7 +2117,7 @@ onMounted(() => {
                 :disabled="isFormLocked"
               ></textarea>
               <span class="field-sub" style="font-size: 12px; color: var(--color-text-secondary); margin-top: 4px; display: block;">
-                Catatan ini akan otomatis muncul sebagai banner pengingat konteks di bagian atas formulir Morning Commitment esok hari. Bersifat murni referensi dan tidak menjadi komitmen otomatis.
+                Catatan ini akan otomatis muncul sebagai banner pengingat konteks di bagian atas formulir Komitmen Pagi esok hari. Bersifat murni referensi dan tidak menjadi komitmen otomatis.
               </span>
             </div>
           </template>

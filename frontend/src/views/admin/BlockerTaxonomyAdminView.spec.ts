@@ -115,7 +115,7 @@ describe('BlockerTaxonomyAdminView.vue (Gelombang 2B — Master Kategori & Dampa
     const wrapper = mount(BlockerTaxonomyAdminView);
     await flushPromises();
 
-    expect(wrapper.find('.topbar-stub').text()).toBe('Administration / Kategori & Dampak Blocker');
+    expect(wrapper.find('.topbar-stub').text()).toBe('Administrasi / Kategori & Dampak Blocker');
     expect(wrapper.text()).toContain('Teknis & Kode Program');
     expect(wrapper.text()).toContain('Bambang Pratama');
 

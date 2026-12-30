@@ -101,7 +101,7 @@ describe('EodCorrectionRequestView.vue (WP-EP09 / Prototipe 16b - Koreksi Evalua
     await flushPromises();
 
     expect(wrapper.text()).toContain('Tidak Ada Komitmen Hari Ini');
-    expect(wrapper.text()).toContain('Buka Morning Commitment');
+    expect(wrapper.text()).toContain('Buka Komitmen Pagi');
     expect(wrapper.find('form').exists()).toBe(false);
   });
 

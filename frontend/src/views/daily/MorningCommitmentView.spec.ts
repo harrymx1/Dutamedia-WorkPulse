@@ -53,7 +53,7 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
 
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    expect(wrapper.text()).toContain('Morning Commitment');
+    expect(wrapper.text()).toContain('Komitmen Pagi');
     expect(wrapper.text()).toContain('Konteks Hari Ini');
     expect(wrapper.text()).toContain('Batas On-Time');
     expect(wrapper.text()).toContain('Status Awal Hari');
@@ -340,7 +340,7 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     expect(textarea.attributes('disabled')).toBeUndefined();
 
     // 2. Tombol submit tersedia di action footer
-    const submitBtn = wrapper.findAll('button').find(b => b.text().includes('Kirim Morning Commitment'));
+    const submitBtn = wrapper.findAll('button').find(b => b.text().includes('Kirim Komitmen Pagi'));
     expect(submitBtn).toBeDefined();
 
     // 3. Banner terkunci tidak ditampilkan
@@ -388,7 +388,7 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
 
     // 1. Banner status terkunci ditampilkan dengan benar
     expect(wrapper.find('.alert-banner.submitted').exists()).toBe(true);
-    expect(wrapper.text()).toContain('Morning Commitment Telah Terkunci (Baseline Locked)');
+    expect(wrapper.text()).toContain('Komitmen Pagi Telah Terkunci');
     expect(wrapper.text()).toContain('SUBMITTED (Terkunci)');
 
     // 2. Tampilan beralih ke Summary View resmi (tidak ada lagi input textarea yang meminta isian)
@@ -399,7 +399,7 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     expect(wrapper.text()).not.toContain('Blocker Aktif:');
 
     // 3. Tombol submit tidak tersedia (action footer disembunyikan)
-    const submitBtn = wrapper.findAll('button').find(b => b.text().includes('Kirim Morning Commitment'));
+    const submitBtn = wrapper.findAll('button').find(b => b.text().includes('Kirim Komitmen Pagi'));
     expect(submitBtn).toBeUndefined();
 
     // 4. Tombol tambah slot juga disembunyikan
@@ -454,7 +454,7 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     expect(wrapper.text()).toContain('SUBMITTED (Terkunci)');
     expect(wrapper.find('[data-testid="morning-summary-panel"]').exists()).toBe(true);
     expect(wrapper.find('textarea').exists()).toBe(false);
-    expect(wrapper.findAll('button').find(b => b.text().includes('Kirim Morning Commitment'))).toBeUndefined();
+    expect(wrapper.findAll('button').find(b => b.text().includes('Kirim Komitmen Pagi'))).toBeUndefined();
 
     // Tahap 2: Simulasikan refresh halaman (komponen dimuat ulang dan fetch dipanggil kembali)
     const refreshedWrapper = mount(MorningCommitmentView, {
@@ -468,7 +468,7 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     expect(refreshedWrapper.find('.alert-banner.submitted').exists()).toBe(true);
     expect(refreshedWrapper.find('[data-testid="morning-summary-panel"]').exists()).toBe(true);
     expect(refreshedWrapper.find('textarea').exists()).toBe(false);
-    expect(refreshedWrapper.findAll('button').find(b => b.text().includes('Kirim Morning Commitment'))).toBeUndefined();
+    expect(refreshedWrapper.findAll('button').find(b => b.text().includes('Kirim Komitmen Pagi'))).toBeUndefined();
   });
 
   it('renders consistent "Laporkan Blocker" button linking to /blockers/raise on workflow bar (IMP-016)', async () => {
@@ -759,7 +759,7 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     await wrapper.find('.eu-declare-row input[type="checkbox"]').setValue(true);
 
     // Click submit
-    const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('Kirim Morning Commitment'));
+    const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('Kirim Komitmen Pagi'));
     expect(submitBtn).toBeDefined();
     await submitBtn!.trigger('click');
     await new Promise((r) => setTimeout(r, 50));
@@ -771,7 +771,7 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
     expect(errorToast.text()).not.toContain('DEC-001');
 
     // View should have automatically loaded the locked baseline
-    expect(wrapper.text()).toContain('Morning Commitment Telah Terkunci');
+    expect(wrapper.text()).toContain('Komitmen Pagi Telah Terkunci');
     expect(wrapper.text()).toContain('Submitted from Tab 1');
   });
 
@@ -1308,7 +1308,7 @@ describe('MorningCommitmentView.vue (WP-EP05-TK006 / Prototipe 02 & DEF-001 Veri
       });
       await vi.advanceTimersByTimeAsync(50);
 
-      const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('Kirim Morning Commitment'));
+      const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('Kirim Komitmen Pagi'));
       expect(submitBtn).toBeDefined();
       await submitBtn!.trigger('click');
 

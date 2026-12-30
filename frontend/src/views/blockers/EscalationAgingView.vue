@@ -211,7 +211,7 @@ onMounted(() => {
 <template>
   <div class="aging-layout">
     <!-- Topbar Navigation -->
-    <TopBar breadcrumb="Management / Penuaan & Eskalasi">
+    <TopBar breadcrumb="Manajemen / Penuaan & Eskalasi">
       <template #actions>
         <button type="button" class="btn-topbar" :disabled="loading" @click="loadAgingMetrics(true)">
           <RefreshCw :size="15" :class="{ spinning: loading }" />

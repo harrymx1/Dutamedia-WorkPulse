@@ -453,7 +453,7 @@ onMounted(() => {
 <template>
   <div class="correction-layout">
     <!-- Topbar Navigation -->
-    <TopBar breadcrumb="Workspace / Koreksi Komitmen Pagi" />
+    <TopBar breadcrumb="Ruang Kerja / Koreksi Komitmen Pagi" />
 
     <!-- Toasts -->
     <ToastPopup
@@ -493,7 +493,7 @@ onMounted(() => {
         <h2>Tidak Ada Komitmen Hari Ini</h2>
         <p>Anda belum mengisi komitmen pagi hari ini, atau komitmen belum terkunci.</p>
         <AccessLink to="/daily/morning" class="btn-primary" style="margin-top: 14px;">
-          Buka Morning Commitment
+          Buka Komitmen Pagi
         </AccessLink>
       </div>
 

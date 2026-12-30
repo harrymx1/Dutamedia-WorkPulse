@@ -490,11 +490,11 @@ function getNotificationPreview(message: string): string {
 const ACTION_BUTTON_LABELS: Record<string, string> = {
   '/admin/leaves': 'Buka Pencatatan Cuti Resmi',
   '/compliance': 'Buka Antrean Kepatuhan',
-  '/dashboard': 'Buka Pulse Dashboard',
-  '/blockers': 'Buka Antrean Eskalasi Blocker',
-  '/daily/morning': 'Buka Morning Commitment',
+  '/dashboard': 'Buka Dasbor WorkPulse',
+  '/blockers': 'Buka Antrean Blocker',
+  '/daily/morning': 'Buka Komitmen Pagi',
   '/daily/additional-work': 'Buka Pekerjaan Tambahan',
-  '/daily/eod': 'Buka Evaluasi Sore (EOD)',
+  '/daily/eod': 'Buka Evaluasi Sore',
   '/daily/history': 'Lihat Riwayat Cuti & Dispensasi',
   '/admin/policies': 'Buka Pengaturan Kebijakan',
   '/admin/ai-settings': 'Buka Pengaturan Layanan AI',
@@ -780,7 +780,7 @@ onUnmounted(() => {
 <template>
   <div class="notif-layout">
     <!-- Topbar -->
-    <TopBar breadcrumb="Workspace / Notifications" />
+    <TopBar breadcrumb="Ruang Kerja / Notifikasi" />
 
     <!-- Toasts -->
     <ToastPopup

@@ -218,9 +218,9 @@ function isItemActive(to: string): boolean {
       <nav class="nav-tree" aria-label="Menu Aplikasi" data-testid="nav-drawer">
         <div
           v-for="group in groups"
-          :key="group.title"
+          :key="group.key"
           class="nav-group"
-          :data-testid="`nav-group-${group.title.toLowerCase()}`"
+          :data-testid="`nav-group-${group.key}`"
         >
           <div class="nav-label">{{ group.title }}</div>
           <router-link

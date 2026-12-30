@@ -120,7 +120,7 @@ onMounted(() => {
 <template>
   <div class="risk-layout">
     <!-- Topbar -->
-    <TopBar breadcrumb="Management / Radar Risiko Proyek" />
+    <TopBar breadcrumb="Manajemen / Radar Risiko Proyek" />
 
     <!-- Toasts -->
     <ToastPopup

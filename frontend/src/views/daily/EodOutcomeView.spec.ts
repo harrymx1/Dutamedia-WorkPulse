@@ -71,7 +71,7 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
 
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    expect(wrapper.text()).toContain('EOD Outcome & Daily Reflection');
+    expect(wrapper.text()).toContain('Evaluasi Sore');
     expect(wrapper.text()).toContain('Konteks Waktu EOD');
     expect(wrapper.text()).toContain('Refleksi Mandiri Akhir Hari');
     expect(wrapper.text()).toContain('GREEN');
@@ -981,7 +981,7 @@ describe('EodOutcomeView.vue (WP-EP05-TK007 / Prototipe 04 & DEF-002 Verificatio
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(wrapper.find('[data-testid="eod-morning-required-alert"]').exists()).toBe(true);
-    expect(wrapper.text()).toContain('Belum Mengisi Morning Commitment');
+    expect(wrapper.text()).toContain('Belum Mengisi Komitmen Pagi');
     expect(wrapper.findAll('button').find((b) => b.text().includes('Kirim Evaluasi EOD'))).toBeUndefined();
   });
 

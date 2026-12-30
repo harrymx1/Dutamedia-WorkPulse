@@ -40,7 +40,7 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    expect(wrapper.text()).toContain('Additional Work (Pekerjaan Tambahan)');
+    expect(wrapper.text()).toContain('Pekerjaan Tambahan');
   });
 
   it('renders consistent "Laporkan Blocker" button linking to /blockers/raise on workflow bar (IMP-016)', async () => {
@@ -380,7 +380,7 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
     expect(wrapper.find('[data-testid="leave-active-banner"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="leave-notice-box"]').exists()).toBe(false);
     expect(wrapper.text()).toContain('Masa Cuti Resmi Disetujui (Cuti Sakit):');
-    expect(wrapper.text()).not.toContain('Belum Mengisi Morning Commitment');
+    expect(wrapper.text()).not.toContain('Belum Mengisi Komitmen Pagi');
     expect(wrapper.find('form').exists()).toBe(false);
   });
 
@@ -515,7 +515,7 @@ describe('AdditionalWorkView.vue (WP-EP05-TK007 / Prototipe 03 & IMP-016 Verific
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(wrapper.find('[data-testid="morning-missed-info-banner"]').exists()).toBe(true);
-    expect(wrapper.text()).not.toContain('Belum Mengisi Morning Commitment:');
+    expect(wrapper.text()).not.toContain('Belum Mengisi Komitmen Pagi:');
 
     const reasonSelect = wrapper.find('[data-testid="select-reason"]');
     expect(reasonSelect.exists()).toBe(true);

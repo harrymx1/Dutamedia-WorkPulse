@@ -54,7 +54,7 @@ describe('EnterpriseSidebar.vue (IMP-020, IMP-021)', () => {
     expect(role.text()).toBe('Staff / Employee');
   });
 
-  it('renders concise "Dutamedia" brand caption and consolidated "My Today" menu item (IMP-017)', async () => {
+  it('renders concise "Dutamedia" brand caption and consolidated "Hari Ini" menu item (IMP-017)', async () => {
     const wrapper = mount(EnterpriseSidebar, {
       global: {
         plugins: [router, pinia],
@@ -68,12 +68,12 @@ describe('EnterpriseSidebar.vue (IMP-020, IMP-021)', () => {
     expect(brandCaption.exists()).toBe(true);
     expect(brandCaption.text()).toBe('Dutamedia');
 
-    // 2. Workspace group must contain single consolidated "My Today"
+    // 2. Ruang Kerja group must contain single consolidated "Hari Ini"
     const navTextList = wrapper.findAll('.nav-text').map((n) => n.text());
-    expect(navTextList).toContain('My Today');
-    expect(navTextList).not.toContain('Morning Commitment');
-    expect(navTextList).not.toContain('Additional Work');
-    expect(navTextList).not.toContain('EOD Outcome');
+    expect(navTextList).toContain('Hari Ini');
+    expect(navTextList).not.toContain('Komitmen Pagi');
+    expect(navTextList).not.toContain('Pekerjaan Tambahan');
+    expect(navTextList).not.toContain('Evaluasi Sore');
   });
 
   it('hides Workspace group completely when logged in as SYSTEM_ADMIN (IMP-026)', async () => {
@@ -94,11 +94,11 @@ describe('EnterpriseSidebar.vue (IMP-020, IMP-021)', () => {
 
     await new Promise((resolve) => setTimeout(resolve, 30));
 
-    // 1. Group headers must NOT contain 'Workspace', but MUST contain 'Administration' and 'Management'
+    // 1. Group headers must NOT contain 'Ruang Kerja', but MUST contain 'Administrasi' and 'Manajemen'
     const sectionTitles = wrapper.findAll('.nav-label').map((s) => s.text());
-    expect(sectionTitles).not.toContain('Workspace');
-    expect(sectionTitles).toContain('Management');
-    expect(sectionTitles).toContain('Administration');
+    expect(sectionTitles).not.toContain('Ruang Kerja');
+    expect(sectionTitles).toContain('Manajemen');
+    expect(sectionTitles).toContain('Administrasi');
 
     expect(wrapper.find('[data-testid="nav-group-workspace"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="nav-group-management"]').exists()).toBe(true);
@@ -106,7 +106,7 @@ describe('EnterpriseSidebar.vue (IMP-020, IMP-021)', () => {
 
     // 2. Nav text list must NOT contain any operational workspace items
     const navTextList = wrapper.findAll('.nav-text').map((n) => n.text());
-    expect(navTextList).not.toContain('My Today');
+    expect(navTextList).not.toContain('Hari Ini');
     expect(navTextList).not.toContain('Lapor Blocker');
     expect(navTextList).not.toContain('Riwayat Saya');
     expect(navTextList).not.toContain('Cuti Saya');
@@ -138,8 +138,8 @@ describe('EnterpriseSidebar.vue (IMP-020, IMP-021)', () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
 
     const groupTitles = wrapper.findAll('.nav-label').map((l) => l.text());
-    expect(groupTitles).toContain('Workspace');
-    expect(groupTitles).not.toContain('Management');
+    expect(groupTitles).toContain('Ruang Kerja');
+    expect(groupTitles).not.toContain('Manajemen');
     expect(wrapper.find('[data-testid="nav-group-management"]').exists()).toBe(false);
   });
 

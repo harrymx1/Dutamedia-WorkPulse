@@ -492,7 +492,7 @@ onMounted(() => {
 
 <template>
   <div class="channel-page">
-    <TopBar breadcrumb="Administration / Saluran Notifikasi" />
+    <TopBar breadcrumb="Administrasi / Saluran Notifikasi" />
 
     <ToastPopup
       :toast-message="toastMessage"

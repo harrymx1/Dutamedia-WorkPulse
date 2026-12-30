@@ -986,7 +986,7 @@ onMounted(() => {
 
 <template>
   <div class="page-wrap">
-    <TopBar breadcrumb="Management / Rekap Poin Tim" class="no-print" />
+    <TopBar breadcrumb="Manajemen / Rekap Poin Tim" class="no-print" />
     <ToastPopup
       :toast-message="toastMessage"
       :error-message="errorMessage"

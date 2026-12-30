@@ -83,11 +83,11 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     const backLink = wrapper.find('[data-testid="back-nav-link"]');
     expect(backLink.exists()).toBe(true);
     expect(backLink.attributes('to') || backLink.attributes('href')).toContain('/daily/morning');
-    expect(backLink.text()).toContain('Kembali ke Ruang Kerja My Today');
+    expect(backLink.text()).toContain('Kembali ke Hari Ini');
 
     // Heading verification
     expect(wrapper.text()).toContain('Laporkan & Pantau Blocker');
-    expect(wrapper.text()).toContain('Workspace');
+    expect(wrapper.text()).toContain('Ruang Kerja');
     expect(wrapper.text()).toContain('Blocker');
 
     // IMP-041: No kicker eyebrow
@@ -1283,7 +1283,7 @@ describe('RaiseBlockerView.vue (Cycle 2 / Group 4: SOL-BLKR-FORM - IMP-041, IMP-
     await flushPromises();
 
     expect(wrapper.find('[data-testid="morning-return-banner"]').exists()).toBe(true);
-    expect(wrapper.text()).toContain('Membuat Tiket Blocker untuk Morning Commitment');
+    expect(wrapper.text()).toContain('Membuat Tiket Blocker untuk Komitmen Pagi');
 
     await wrapper.find('#blockerTitle').setValue('Server Staging Database Timeout Kritis');
     await wrapper.find('#blockerType').setValue('INFRA');
