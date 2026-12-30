@@ -405,4 +405,26 @@ Tujuan catatan ini:
 - **Verifikasi & Commit:**
   - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
   - `vitest run` (`EodOutcomeView.spec.ts`): **1/1 file uji (25/25 skenario) LULUS**.
+  - Commit `2e94596` didorong ke `origin/main` untuk pembaruan otomatis Vercel.
+
+---
+
+### T5-14 — Menghapus Garis Warna Tebal di Sisi Kiri Kartu Ringkasan EOD Terkunci (`/daily/eod`)
+
+- **Tanggal:** 30 Desember 2026
+- **Kelompok & Halaman Terdampak:**
+  - Kelompok 2 Langkah 8: `/daily/eod` (`frontend/src/views/daily/EodOutcomeView.vue`).
+- **Kenapa Diubah (Alasan):**
+  - Setelah pembatas sekeliling kartu tampil jelas pada `T5-13`, garis warna tebal `4px` di sisi kiri kartu ringkasan komitmen, pekerjaan tambahan, dan status akhir hari dinilai tidak diperlukan lagi karena status capaian sudah terlihat jelas dari lencana di kanan atas kartu.
+- **Kondisi Sebelumnya:**
+  - `.eod-summary-card` dan `.final-status-summary-card` memiliki `border-left-width: 4px` dengan warna status (`summary-card-green`, `summary-card-amber`, `summary-card-red`, `summary-card-neutral`).
+- **Apa yang Diubah (Detail File & Kode):**
+  - `frontend/src/views/daily/EodOutcomeView.vue`: menghapus `border-left-width: 4px` pada `.eod-summary-card` dan `.final-status-summary-card`, menghapus 4 kelas warna sisi kiri (`.summary-card-green/amber/red/neutral`), serta membersihkan fungsi bantu `getSummaryBorderClass` dan properti `cardClass` yang tidak dipakai lagi.
+- **Hasil Setelahnya:**
+  - Seluruh kartu ringkasan pada halaman `/daily/eod` terkunci tampil bersih dan rata dengan garis batas tipis seragam `1px solid var(--color-border-subtle)` di keempat sisi tanpa garis warna tebal di sisi kiri.
+- **Dampak ke Tahap 6 (Buku Panduan & Video Demo):**
+  - Termasuk dalam pembaruan tangkapan layar `04-my-today-eod-dan-lembur.png` pada 2 Buku Panduan PDF.
+- **Verifikasi & Commit:**
+  - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
+  - `vitest run` (`EodOutcomeView.spec.ts`): **1/1 file uji (25/25 skenario) LULUS**.
   - Didorong ke `origin/main` untuk pembaruan otomatis Vercel.

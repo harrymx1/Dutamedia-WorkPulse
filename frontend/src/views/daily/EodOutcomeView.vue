@@ -273,19 +273,6 @@ function getOutcomeBadgeClass(outcome: CommitmentOutcomeItem['outcome'] | null |
   }
 }
 
-function getSummaryBorderClass(outcome: CommitmentOutcomeItem['outcome'] | null | undefined): string {
-  switch (outcome) {
-    case 'COMPLETED':
-      return 'summary-card-green';
-    case 'PARTIALLY_COMPLETED':
-      return 'summary-card-amber';
-    case 'NOT_COMPLETED':
-      return 'summary-card-red';
-    default:
-      return 'summary-card-neutral';
-  }
-}
-
 function canContinueIntoOvertime(reason?: string | null): boolean {
   return (
     dayCategory.value === 'REGULAR_WORKDAY' &&
@@ -316,28 +303,24 @@ function getFinalStatusInfo(status: 'GREEN' | 'AMBER' | 'RED' | null | undefined
       return {
         label: 'GREEN — Target Harian Tercapai / Terkendali',
         desc: 'Mayoritas target selesai tepat waktu tanpa hambatan berarti.',
-        cardClass: 'summary-card-green',
         badgeClass: 'badge-active',
       };
     case 'AMBER':
       return {
         label: 'YELLOW — Terkendala Sebagian / Butuh Penyesuaian',
         desc: 'Ada target tertunda atau butuh waktu lanjutan.',
-        cardClass: 'summary-card-amber',
         badgeClass: 'badge-warning',
       };
     case 'RED':
       return {
         label: 'RED — Hambatan Kritis / Gagal Target',
         desc: 'Terhambat blocker serius atau butuh eskalasi segera.',
-        cardClass: 'summary-card-red',
         badgeClass: 'badge-danger',
       };
     default:
       return {
         label: 'Belum Ada Refleksi Akhir Hari',
         desc: 'Evaluasi akhir hari belum diserahkan sebelum batas waktu cut-off.',
-        cardClass: 'summary-card-neutral',
         badgeClass: 'badge-neutral',
       };
   }
@@ -1595,15 +1578,12 @@ onMounted(() => {
               v-for="c in commitments"
               :key="`summary-c-${c.id}`"
               class="eod-summary-card"
-              :class="[
-                getSummaryBorderClass(c.outcome),
-                {
-                  'recurring-carryover-card':
-                    isRecurringCarryOver(c.carryOverDaysCount) &&
-                    c.outcome !== 'COMPLETED' &&
-                    c.outcome !== 'CANCELLED',
-                },
-              ]"
+              :class="{
+                'recurring-carryover-card':
+                  isRecurringCarryOver(c.carryOverDaysCount) &&
+                  c.outcome !== 'COMPLETED' &&
+                  c.outcome !== 'CANCELLED',
+              }"
             >
               <div class="summary-card-top">
                 <div class="eval-title-group">
@@ -1931,7 +1911,6 @@ onMounted(() => {
               v-for="(w, idx) in additionalWorks"
               :key="`summary-w-${w.id}`"
               class="eod-summary-card"
-              :class="getSummaryBorderClass(w.outcome)"
             >
               <div class="summary-card-top">
                 <div class="eval-title-group">
@@ -2144,10 +2123,7 @@ onMounted(() => {
           </template>
 
           <template v-else>
-            <div
-              class="final-status-summary-card"
-              :class="getFinalStatusInfo(hasSubmittedEod ? finalDailyStatus : null).cardClass"
-            >
+            <div class="final-status-summary-card">
               <div class="final-status-summary-header">
                 <span class="final-status-summary-title">
                   {{ getFinalStatusInfo(hasSubmittedEod ? finalDailyStatus : null).label }}
@@ -2984,29 +2960,12 @@ textarea.input-control {
 
 .eod-summary-card {
   border: 1px solid var(--color-border-subtle);
-  border-left-width: 4px;
   border-radius: var(--radius-md);
   padding: 14px 16px;
   background: var(--color-canvas);
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.summary-card-green {
-  border-left-color: var(--color-status-green-fg);
-}
-
-.summary-card-amber {
-  border-left-color: var(--color-status-amber-fg);
-}
-
-.summary-card-red {
-  border-left-color: var(--color-status-red-fg);
-}
-
-.summary-card-neutral {
-  border-left-color: var(--color-border-strong, var(--color-border-subtle));
 }
 
 .summary-card-top {
@@ -3053,7 +3012,6 @@ textarea.input-control {
 
 .final-status-summary-card {
   border: 1px solid var(--color-border-subtle);
-  border-left-width: 4px;
   border-radius: var(--radius-md);
   padding: 16px;
   background: var(--color-surface-subtle);
