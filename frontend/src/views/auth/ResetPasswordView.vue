@@ -961,7 +961,7 @@ input[aria-invalid='true'] {
     height: auto;
     min-height: 100vh;
     overflow: visible;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .brand-story {
     display: none;
@@ -969,8 +969,18 @@ input[aria-invalid='true'] {
   .interactive-main {
     height: auto;
     min-height: 100vh;
+    min-width: 0;
+    max-width: 100%;
     overflow-y: visible;
     scrollbar-gutter: auto;
+  }
+  .card-wrapper {
+    min-width: 0;
+    max-width: min(440px, 100%);
+  }
+  .form-card {
+    min-width: 0;
+    max-width: 100%;
   }
   .mobile-brand-header {
     display: flex;

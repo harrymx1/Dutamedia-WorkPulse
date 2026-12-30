@@ -17,7 +17,8 @@ Tujuan catatan ini:
 | **T5-03** | Kelompok 2–6 (Seluruh Halaman Internal di HP/Tablet `≤ 992px`) | Gabungkan ikon Lonceng Notifikasi + Inisial Profil sejajar di kanan atas `WorkPulse` pada header mobile & sembunyikan baris breadcrumb `TopBar` di layar HP/tablet (`≤ 992px`) | Tampilan layar HP seluruh halaman (terutama 4 halaman *My Today*) menjadi jauh lebih lega tanpa 2 bar header bertumpuk; tampilan desktop tidak berubah | Selesai & Teruji (`8ce4415`) |
 | **T5-04** | Kelompok 2 — 4 Halaman *My Today* (`/daily/morning`, `/daily/additional-work`, `/daily/eod`, `/daily/overtime`) di layar HP (`≤ 768px`) | Ubah bar 4 tab harian di layar HP menjadi 1 baris tombol kapsul geser kiri–kanan (`~48px`), otomatis menengahkan tab aktif, & sembunyikan tombol duplikat `Laporkan Blocker` di bar tab HP | Menghemat ~87px tinggi layar HP di seluruh 4 halaman *My Today* dan menghapus garis bawah hijau yang melayang di tengah; tampilan desktop tidak berubah | Selesai & Teruji (`95ebc8b`) |
 | **T5-05** | Kelompok 1 — `/login`, `/activate`, `/reset-password` di layar HP sangat sempit (`≤ 380px`, mis. Samsung Galaxy A55 `360px`) | Rapatkan jarak tepi dalam kartu (`14px`) & sesuaikan ukuran huruf baris opsi + input pada layar `≤ 380px` agar `Ingat email di perangkat ini` + `Belum aktivasi akun?` tampil utuh 1 baris tanpa terlipat & placeholder email tidak terpotong | Menjaga kerapian layar HP `360px` sekaligus keseragaman lebar 3 halaman autentikasi; tampilan desktop & layar `≥ 381px` tidak berubah | Selesai & Teruji (`5e94581`) |
-| **T5-06** | Kelompok 2 — `/daily/morning` (Desktop & Mobile) | Ringkas label `Status Awal Hari (Initial Daily Status)` menjadi `Status Awal Hari` | Tangkapan layar `03-my-today-morning-commitment.png` di 2 Buku Panduan PDF perlu disesuaikan pada penutupan Tahap 5 / awal Tahap 6 | Selesai & Teruji |
+| **T5-06** | Kelompok 2 — `/daily/morning` (Desktop & Mobile) | Ringkas label `Status Awal Hari (Initial Daily Status)` menjadi `Status Awal Hari` | Tangkapan layar `03-my-today-morning-commitment.png` di 2 Buku Panduan PDF perlu disesuaikan pada penutupan Tahap 5 / awal Tahap 6 | Selesai & Teruji (`113d351`) |
+| **T5-07** | Kelompok 1 — `/login`, `/activate`, `/reset-password` (Layar HP `360px` & `≤ 900px`) | Perbaiki ukuran huruf langsung di `.checkbox-label` (`11.5px; font-weight: 500`) agar tidak tertimpa `label { 13px; 700 }` dan kunci lebar grid mobile dengan `minmax(0, 1fr)` + `min-width: 0` sehingga `scrollWidth === clientWidth` (`0px` meluap) di `360×800` & `393×852` | Menjamin tampilan login & aktivasi di HP `360px` tidak pernah meluap ke kanan saat sosialisasi Tahap 8 | Selesai & Teruji |
 
 ---
 
@@ -217,4 +218,32 @@ Tujuan catatan ini:
 - **Verifikasi & Commit:**
   - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
   - `vitest run` (`MorningCommitmentView.spec.ts`): **1/1 file uji (30/30 skenario) LULUS**.
-  - Didorong ke `origin/main` untuk pembaruan otomatis Vercel.
+  - Commit `113d351` didorong ke `origin/main` untuk pembaruan otomatis Vercel.
+
+---
+
+### T5-07 — Perbaikan Overflow Horizontal `7px` pada `/login` di Layar `360px` & Kunci Kolom Grid Mobile 3 Halaman Autentikasi
+
+- **Tanggal:** 30 Desember 2026
+- **Kelompok & Halaman Terdampak:**
+  - Kelompok 1 Langkah 1–3 pada layar mobile/tablet (`≤ 900px` dan `≤ 380px`):
+    - `frontend/src/views/auth/LoginView.vue`
+    - `frontend/src/views/auth/ActivateView.vue`
+    - `frontend/src/views/auth/ResetPasswordView.vue`
+- **Kenapa Diubah (Alasan):**
+  1. Pada perbaikan `T5-05` sebelumnya, aturan global `label { font-size: 13px; font-weight: 700; }` di `LoginView.vue` menimpa `.form-options-row { font-size: 11.5px; }`, sehingga `.checkbox-label` (*"Ingat email di perangkat ini"*) tetap `13px` tebal (`186,75px`). Digabung dengan `Belum aktivasi akun?` (`114,24px`) dan `gap: 8px`, lebarnya mencapai `308,99px` pada ruang `302px` (meluap `6,99px`).
+  2. Karena `.app-container` memakai `grid-template-columns: 1fr` (tanpa `minmax(0, 1fr)`), kelebihan `7px` itu memaksa kolom melar menjadi `366,59px` di layar `360px`.
+- **Kondisi Sebelumnya:**
+  - Di `LoginView.vue` (`≤ 380px`), `.checkbox-label` belum mengatur `font-size` dan `font-weight` secara langsung.
+  - Di ketiga halaman autentikasi (`≤ 900px`), `.app-container` memakai `grid-template-columns: 1fr` dan `.interactive-main` / `.card-wrapper` / `.form-card` belum dibatasi `min-width: 0; max-width: ...`.
+- **Apa yang Diubah (Detail File & Kode):**
+  - `frontend/src/views/auth/LoginView.vue`: menambahkan `font-size: 11.5px; font-weight: 500;` langsung pada `.checkbox-label` serta `gap: 6px;` pada `.form-options-row` di `@media (max-width: 380px)`.
+  - `LoginView.vue`, `ActivateView.vue`, dan `ResetPasswordView.vue`: mengubah `grid-template-columns: 1fr;` menjadi `grid-template-columns: minmax(0, 1fr);`, menambahkan `min-width: 0; max-width: 100%;` pada `.interactive-main` dan `.form-card`, serta `min-width: 0; max-width: min(440px, 100%);` pada `.card-wrapper` di `@media (max-width: 900px)` (sehingga di tablet tetap maksimal `440px` dan di HP tidak pernah melewati `100%`).
+- **Hasil Setelahnya:**
+  - Baris `[ ] Ingat email di perangkat ini` dan `Belum aktivasi akun?` tampil utuh 1 baris pada layar `360×800` dengan sisa ruang lega, dan seluruh halaman `/login`, `/activate`, `/reset-password` memiliki `scrollWidth === clientWidth` (`0px` meluap) di `360×800` maupun `393×852`.
+- **Dampak ke Tahap 6 (Buku Panduan & Video Demo):**
+  - Tidak mengubah tampilan desktop maupun tangkapan layar Buku Panduan PDF; memastikan akses HP Android `360px` saat sosialisasi Tahap 8 100% bersih tanpa geser samping.
+- **Verifikasi & Commit:**
+  - `vue-tsc --noEmit && vite build`: **LULUS (0 galat)**.
+  - `vitest run` (`LoginView.spec.ts`, `ActivateView.spec.ts`, `ResetPasswordView.spec.ts`): **3/3 file uji (23/23 skenario) LULUS**.
+  - Verifikasi langsung Chrome DevTools pada `https://dutamedia-workpulse.vercel.app` (`360×800` & `393×852`): `scrollWidth === clientWidth`, `0` elemen meluap.
