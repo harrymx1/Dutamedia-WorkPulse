@@ -16,7 +16,7 @@ import { CsrfGuard } from '../../auth/guards/csrf.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
-import { CanonicalFunction, CanonicalRole } from '@prisma/client';
+import { CanonicalRole } from '@prisma/client';
 
 @Controller('api/v1')
 @UseGuards(AuthGuard, CsrfGuard)
@@ -32,8 +32,10 @@ export class OrganizationController {
   }
 
   @Get('organization/users')
-  async listActiveUsers() {
-    return await this.orgService.listActiveUsers();
+  async listActiveUsers(@Query('includeInvited') includeInvited?: string) {
+    return await this.orgService.listActiveUsers({
+      includeInvited: includeInvited === 'true',
+    });
   }
 
   @Get('organization/project-authorities')
@@ -47,9 +49,10 @@ export class OrganizationController {
   async listAssignments(
     @Query('page') page?: string,
     @Query('limit') limit?: string,
-    @Query('function') func?: CanonicalFunction,
+    @Query('function') func?: string,
     @Query('role') role?: CanonicalRole,
     @Query('activeOnly') activeOnly?: string,
+    @Query('statusFilter') statusFilter?: 'active' | 'historical' | 'all',
   ) {
     return await this.orgService.listAssignments({
       page: page ? Number(page) : undefined,
@@ -57,6 +60,7 @@ export class OrganizationController {
       function: func,
       role,
       activeOnly: activeOnly === 'true',
+      statusFilter,
     });
   }
 

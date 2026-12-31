@@ -15,7 +15,7 @@ import {
   BLOCKER_DELETE_REASON_OPTIONS,
   BLOCKER_SEVERITY_OPTIONS,
   BLOCKER_STATUS_FILTER_OPTIONS,
-  WAITING_FOR_FUNCTION_OPTIONS,
+  getWaitingForFunctionOptions,
   buildBlockerTicketHistory,
   composeBlockerDescription,
   formatPauseDurationLabel,
@@ -2643,7 +2643,7 @@ onMounted(() => {
             <select id="queueEditWaitingForFunction" v-model="queueEditWaitingForFunction">
               <option value="" disabled>-- Pilih Divisi yang Sedang Ditunggu --</option>
               <option
-                v-for="fnOpt in WAITING_FOR_FUNCTION_OPTIONS"
+                v-for="fnOpt in getWaitingForFunctionOptions()"
                 :key="fnOpt.value"
                 :value="fnOpt.value"
               >

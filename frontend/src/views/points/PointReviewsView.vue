@@ -13,6 +13,8 @@ import {
   type WorkWeightKey,
 } from '../../utils/workWeight';
 import { apiClient } from '../../api/client';
+import { getActivePinia } from 'pinia';
+import { useDivisionsStore, getRuntimeActiveDivisions, formatDynamicDivisionLabel } from '../../stores/divisions';
 import {
   AlertTriangle,
   BookOpen,
@@ -33,6 +35,10 @@ import {
 
 type WorkWeightCode = 'LOW' | 'MEDIUM' | 'HIGH' | 'VERY_HIGH';
 type ReviewTab = 'daily' | 'alerts' | 'director' | 'disputes';
+
+const divisionsStore = getActivePinia() ? useDivisionsStore() : null;
+const defaultDivCode = () =>
+  divisionsStore?.defaultDivisionCode || getRuntimeActiveDivisions()[0]?.code || '';
 
 interface ReviewSummary {
   pendingCardsCount: number;
@@ -661,8 +667,8 @@ const postReviewAdjustModal = ref<{
   item: null,
   employeeUserId: '',
   employeeName: '',
-  employeeDivision: 'Engineering',
-  employeeDivisionLabel: 'Engineering',
+  employeeDivision: defaultDivCode(),
+  employeeDivisionLabel: formatDynamicDivisionLabel(defaultDivCode()),
   mode: 'TASK_WEIGHT_OR_CLAIM_REVISION',
   revisedWeight: 'MEDIUM',
   timeBonusDecision: 'KEEP',
@@ -752,8 +758,8 @@ function openPostReviewAdjustModal(
     item,
     employeeUserId: emp.userId,
     employeeName: emp.fullName,
-    employeeDivision: emp.division || 'Engineering',
-    employeeDivisionLabel: emp.divisionLabel || emp.division || 'Engineering',
+    employeeDivision: emp.division || defaultDivCode(),
+    employeeDivisionLabel: emp.divisionLabel || formatDynamicDivisionLabel(emp.division || defaultDivCode()),
     mode: 'TASK_WEIGHT_OR_CLAIM_REVISION',
     revisedWeight: item.currentWeight,
     timeBonusDecision: 'KEEP',
@@ -1151,8 +1157,8 @@ const reviseModal = ref<{
   open: false,
   item: null,
   employeeName: '',
-  employeeDivision: 'Engineering',
-  employeeDivisionLabel: 'Engineering',
+  employeeDivision: defaultDivCode(),
+  employeeDivisionLabel: formatDynamicDivisionLabel(defaultDivCode()),
   revisedWeight: 'MEDIUM',
   note: '',
   saveAsDivisionExample: false,
@@ -1223,8 +1229,8 @@ const divisionExamplesModal = ref<{
 }>({
   open: false,
   loading: false,
-  division: 'Engineering',
-  divisionLabel: 'Engineering',
+  division: defaultDivCode(),
+  divisionLabel: formatDynamicDivisionLabel(defaultDivCode()),
   activeTab: 'MEDIUM',
   data: null,
 });
@@ -1253,7 +1259,7 @@ async function openDivisionExamplesModal(
   divisionLabel?: string,
   initialWeight?: WorkWeightKey,
 ) {
-  const key = (division || 'Engineering').trim();
+  const key = (division || defaultDivCode()).trim();
   const cached = divisionExamplesCache.value[key] || null;
   divisionExamplesModal.value = {
     open: true,
@@ -1611,8 +1617,8 @@ function openReviseWeightModal(
     open: true,
     item,
     employeeName: employee.fullName,
-    employeeDivision: employee.division || 'Engineering',
-    employeeDivisionLabel: employee.divisionLabel || employee.division || 'Engineering',
+    employeeDivision: employee.division || defaultDivCode(),
+    employeeDivisionLabel: employee.divisionLabel || formatDynamicDivisionLabel(employee.division || defaultDivCode()),
     revisedWeight: item.approvedWeight || item.weight || 'MEDIUM',
     note: '',
     saveAsDivisionExample: false,

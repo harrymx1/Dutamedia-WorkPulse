@@ -9,7 +9,6 @@ import {
 import { AppException } from '../common/exceptions/app.exception';
 import { ErrorCode } from '../common/constants/error-codes';
 import {
-  CanonicalFunction,
   CanonicalRole,
   EmploymentStatus,
   TelegramLinkStatus,
@@ -17,6 +16,11 @@ import {
 } from '@prisma/client';
 import { toJakartaDateOnly } from '../common/time/date-only.util';
 import { resolveDefaultPointTargetTier } from '../organization/utils/point-target-tier.util';
+import { OrganizationService } from '../organization/services/organization.service';
+import {
+  formatDivisionLabel,
+  normalizeDivisionCode,
+} from '../organization/constants/division.defaults';
 import {
   CredentialDeliverySummary,
   OutboundNotificationService,
@@ -70,6 +74,8 @@ export class AdminUsersService {
     private readonly tokenService: TokenService,
     @Optional()
     private readonly outboundNotificationService?: OutboundNotificationService,
+    @Optional()
+    private readonly organizationService?: OrganizationService,
   ) {}
 
   private resolveEffectiveInvitationStatus(
@@ -89,7 +95,7 @@ export class AdminUsersService {
     search?: string;
     status?: string;
     role?: CanonicalRole;
-    function?: CanonicalFunction;
+    function?: string;
     employmentStatus?: EmploymentStatus;
   }): Promise<{
     data: UserListItem[];
@@ -331,6 +337,35 @@ export class AdminUsersService {
       }
     }
 
+    const parsedEndDate = dto.endDate ? new Date(dto.endDate) : null;
+
+    // Perbaikan Audit #2: validasi tata kelola penugasan awal memakai satu sumber aturan bersama
+    let resolvedFunction: string | null = null;
+    let validatedPositionId: string | null = null;
+    let finalRoleForAssignment: CanonicalRole | null = null;
+
+    if (dto.role && dto.function) {
+      finalRoleForAssignment =
+        targetEmploymentStatus === EmploymentStatus.INTERN ? CanonicalRole.EMPLOYEE : dto.role;
+
+      if (this.organizationService) {
+        const gov = await this.organizationService.validateAssignmentGovernance({
+          role: finalRoleForAssignment,
+          functionCode: dto.function,
+          positionId: dto.positionId,
+          employmentStatus: targetEmploymentStatus,
+          directManagerId: dto.directManagerId,
+          effectiveDate: today,
+          endDate: parsedEndDate,
+        });
+        resolvedFunction = gov.normalizedFunction;
+        validatedPositionId = gov.validatedPositionId;
+      } else {
+        resolvedFunction = normalizeDivisionCode(dto.function);
+        validatedPositionId = dto.positionId || null;
+      }
+    }
+
     const rawToken = this.tokenService.generateRandomToken(32);
     const tokenHash = this.tokenService.hashToken(rawToken);
     // Token kedaluwarsa dalam 72 jam (DEC-005)
@@ -363,29 +398,47 @@ export class AdminUsersService {
         },
       });
 
+      let subordinateReassignment = { reassignedCount: 0, skippedCount: 0 };
+
       // Jika role/function disertakan, buat penugasan organisasi awal
-      if (dto.role && dto.function) {
-        const finalJobTitle = dto.jobTitle || `${dto.function} Specialist`;
-        const finalRole =
-          targetEmploymentStatus === EmploymentStatus.INTERN ? CanonicalRole.EMPLOYEE : dto.role;
+      if (finalRoleForAssignment && resolvedFunction) {
+        const finalJobTitle =
+          dto.jobTitle?.trim() || `${formatDivisionLabel(resolvedFunction)} Specialist`;
         await tx.organizationalAssignment.create({
           data: {
             userId: newUser.id,
+            positionId: validatedPositionId,
             jobTitle: finalJobTitle,
-            role: finalRole,
-            function: dto.function,
+            role: finalRoleForAssignment,
+            function: resolvedFunction,
             employmentStatus: targetEmploymentStatus,
             pointTargetTier: resolveDefaultPointTargetTier(
-              finalRole,
+              finalRoleForAssignment,
               targetEmploymentStatus,
               finalJobTitle,
             ),
+            directManagerId: dto.directManagerId || null,
             effectiveDate: today,
-            endDate: dto.endDate ? new Date(dto.endDate) : null,
+            endDate: parsedEndDate,
             assignmentReason: 'Initial Organizational Onboarding via Invitation',
             createdByUserId: creatorUserId,
           },
         });
+
+        if (
+          dto.reassignDirectChildSubordinates &&
+          validatedPositionId &&
+          this.organizationService
+        ) {
+          subordinateReassignment =
+            await this.organizationService.reassignDirectChildSubordinatesTx(tx, {
+              positionId: validatedPositionId,
+              newManagerUserId: newUser.id,
+              newManagerRole: finalRoleForAssignment,
+              effectiveDate: today,
+              adminUserId: creatorUserId,
+            });
+        }
       }
 
       if (tx.auditLog?.create) {
@@ -398,15 +451,18 @@ export class AdminUsersService {
             valueAfter: {
               fullName: newUser.fullName,
               email: newUser.email,
-              role: dto.role || null,
-              function: dto.function || null,
+              positionId: validatedPositionId,
+              directManagerId: dto.directManagerId || null,
+              role: finalRoleForAssignment,
+              function: resolvedFunction,
               employmentStatus: targetEmploymentStatus,
+              reassignedSubordinatesCount: subordinateReassignment.reassignedCount,
             },
           },
         });
       }
 
-      return { newUser, invitation };
+      return { newUser, invitation, subordinateReassignment };
     });
 
     const activationLink = buildFrontendAbsoluteUrl(

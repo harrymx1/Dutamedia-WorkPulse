@@ -1,6 +1,5 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import {
-  CanonicalFunction,
   CanonicalRole,
   IntegrityAlertStatus,
   NotificationChannel,
@@ -74,9 +73,9 @@ function translateAiTriggerToLabel(trigger: string): string {
 export interface ReviewerScopeContext {
   actorUserId: string;
   role: CanonicalRole | null;
-  functionName: CanonicalFunction | null;
+  functionName: string | null;
   directSubordinateIds: Set<string>;
-  delegatedFunctions: Set<CanonicalFunction>;
+  delegatedFunctions: Set<string>;
   isDirector: boolean;
   isHrga: boolean;
   isSystemAdmin: boolean;
@@ -142,13 +141,13 @@ export class PointReviewsService {
     ]);
 
     const role: CanonicalRole | null = activeOrg?.role || null;
-    const functionName: CanonicalFunction | null = activeOrg?.function || null;
+    const functionName: string | null = activeOrg?.function || null;
     const directSubordinateIds = new Set<string>(
       (subordinates || [])
         .map((s: any) => s?.userId)
         .filter((id: any): id is string => Boolean(id) && id !== actorUserId),
     );
-    const delegatedFunctions = new Set<CanonicalFunction>(
+    const delegatedFunctions = new Set<string>(
       (delegations || [])
         .map((d: any) => d?.targetFunction)
         .filter(Boolean),
@@ -193,7 +192,7 @@ export class PointReviewsService {
     }
 
     const eligible = new Set<string>(ctx.directSubordinateIds);
-    const targetFunctions = new Set<CanonicalFunction>(ctx.delegatedFunctions);
+    const targetFunctions = new Set<string>(ctx.delegatedFunctions);
     if (ctx.isHead && ctx.functionName) {
       targetFunctions.add(ctx.functionName);
     }
@@ -1644,7 +1643,7 @@ export class PointReviewsService {
           });
 
     const snap = (task.dailyRecord.orgContextSnapshot as any) || {};
-    const employeeDivision = (snap.function || CanonicalFunction.Engineering) as CanonicalFunction;
+    const employeeDivision = String(snap.function || 'Engineering');
     let savedExampleId: string | null = null;
 
     // Fase 4: Rekam keputusan final bobot oleh atasan untuk statistik akurasi AI (Mode 2 & Shadow Mode)

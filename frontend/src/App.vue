@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, watch } from 'vue';
 import { RouterView, useRoute } from 'vue-router';
 import { useAuthStore } from './stores/auth';
+import { useDivisionsStore } from './stores/divisions';
 import EnterpriseSidebar from './components/EnterpriseSidebar.vue';
 import { useLayout } from './composables/useLayout';
 import { useUnreadNotifications } from './composables/useUnreadNotifications';
@@ -11,8 +12,19 @@ import { AlertTriangle, Bell, Menu } from 'lucide-vue-next';
 
 const route = useRoute();
 const auth = useAuthStore();
+const divisionsStore = useDivisionsStore();
 const { openSidebar } = useLayout();
 const { globalUnreadCount } = useUnreadNotifications();
+
+watch(
+  () => auth.isAuthenticated,
+  (loggedIn) => {
+    if (loggedIn) {
+      divisionsStore.fetchDivisions().catch(() => {});
+    }
+  },
+  { immediate: true },
+);
 
 // Tampilkan Enterprise Shell 2-kolom hanya untuk pengguna login pada halaman aplikasi non-guest & non-error
 const showAppShell = computed(() => {

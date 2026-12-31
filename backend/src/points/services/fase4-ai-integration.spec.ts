@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   AiEvaluationStatus,
-  CanonicalFunction,
   CanonicalRole,
   CommitmentOutcome,
   PointApprovalStatus,
@@ -64,7 +63,7 @@ describe('Fase 4 Siklus 4.4 — Integrasi AI pada Sistem Poin', () => {
           count: vi.fn().mockResolvedValue(0),
         },
         organizationalAssignment: {
-          findFirst: vi.fn().mockResolvedValue({ directManagerId: 'mgr-1', function: CanonicalFunction.Engineering }),
+          findFirst: vi.fn().mockResolvedValue({ directManagerId: 'mgr-1', function: 'Engineering' }),
           findMany: vi.fn().mockResolvedValue([]),
         },
         leaveRequest: { findFirst: vi.fn().mockResolvedValue(null) },
@@ -104,7 +103,7 @@ describe('Fase 4 Siklus 4.4 — Integrasi AI pada Sistem Poin', () => {
         morningTiming: TimingStatus.ON_TIME,
         eodTiming: TimingStatus.ON_TIME,
         eodSubmittedAt: fixedNow,
-        orgContextSnapshot: { function: CanonicalFunction.Engineering, jobTitle: 'Frontend Developer' },
+        orgContextSnapshot: { function: 'Engineering', jobTitle: 'Frontend Developer' },
         user: { id: 'emp-1', fullName: 'Aditya Nugroho' },
         commitments: [
           {
@@ -168,7 +167,7 @@ describe('Fase 4 Siklus 4.4 — Integrasi AI pada Sistem Poin', () => {
         morningTiming: TimingStatus.ON_TIME,
         eodTiming: TimingStatus.ON_TIME,
         eodSubmittedAt: fixedNow,
-        orgContextSnapshot: { function: CanonicalFunction.Engineering, jobTitle: 'Backend Developer' },
+        orgContextSnapshot: { function: 'Engineering', jobTitle: 'Backend Developer' },
         user: { id: 'emp-1', fullName: 'Budi' },
         commitments: [
           {
@@ -264,7 +263,7 @@ describe('Fase 4 Siklus 4.4 — Integrasi AI pada Sistem Poin', () => {
         morningTiming: TimingStatus.ON_TIME,
         eodTiming: TimingStatus.ON_TIME,
         eodSubmittedAt: fixedNow,
-        orgContextSnapshot: { function: CanonicalFunction.Engineering, jobTitle: 'Dev' },
+        orgContextSnapshot: { function: 'Engineering', jobTitle: 'Dev' },
         user: { id: 'emp-1', fullName: 'Adit' },
         commitments: [
           {
@@ -325,7 +324,7 @@ describe('Fase 4 Siklus 4.4 — Integrasi AI pada Sistem Poin', () => {
         morningTiming: TimingStatus.ON_TIME,
         eodTiming: TimingStatus.ON_TIME,
         eodSubmittedAt: fixedNow,
-        orgContextSnapshot: { function: CanonicalFunction.Engineering, jobTitle: 'Dev' },
+        orgContextSnapshot: { function: 'Engineering', jobTitle: 'Dev' },
         user: { id: 'emp-1', fullName: 'Adit' },
         commitments: [
           {
@@ -363,7 +362,7 @@ describe('Fase 4 Siklus 4.4 — Integrasi AI pada Sistem Poin', () => {
         morningTiming: TimingStatus.ON_TIME,
         eodTiming: TimingStatus.ON_TIME,
         eodSubmittedAt: fixedNow,
-        orgContextSnapshot: { function: CanonicalFunction.Engineering, jobTitle: 'Dev' },
+        orgContextSnapshot: { function: 'Engineering', jobTitle: 'Dev' },
         user: { id: 'emp-1', fullName: 'Adit' },
         commitments: [
           {
@@ -409,7 +408,7 @@ describe('Fase 4 Siklus 4.4 — Integrasi AI pada Sistem Poin', () => {
         organizationalAssignment: {
           findFirst: vi.fn().mockResolvedValue({
             role: CanonicalRole.HEAD,
-            function: CanonicalFunction.Engineering,
+            function: 'Engineering',
           }),
           findMany: vi.fn().mockResolvedValue([{ userId: 'emp-1' }]),
         },
@@ -421,7 +420,7 @@ describe('Fase 4 Siklus 4.4 — Integrasi AI pada Sistem Poin', () => {
               userId: 'emp-1',
               workDate: new Date('2026-12-28'),
               eodSubmittedAt: fixedNow,
-              orgContextSnapshot: { function: CanonicalFunction.Engineering, jobTitle: 'Dev' },
+              orgContextSnapshot: { function: 'Engineering', jobTitle: 'Dev' },
               user: { id: 'emp-1', fullName: 'Adit', email: 'adit@dutamedia.com' },
               commitments: [
                 {
@@ -482,7 +481,7 @@ describe('Fase 4 Siklus 4.4 — Integrasi AI pada Sistem Poin', () => {
         organizationalAssignment: {
           findFirst: vi.fn().mockResolvedValue({
             role: CanonicalRole.HEAD,
-            function: CanonicalFunction.Engineering,
+            function: 'Engineering',
           }),
           findMany: vi.fn().mockResolvedValue([{ userId: 'emp-1' }]),
         },
@@ -494,7 +493,7 @@ describe('Fase 4 Siklus 4.4 — Integrasi AI pada Sistem Poin', () => {
               userId: 'emp-1',
               workDate: new Date('2026-12-28'),
               eodSubmittedAt: fixedNow,
-              orgContextSnapshot: { function: CanonicalFunction.Engineering, jobTitle: 'Dev' },
+              orgContextSnapshot: { function: 'Engineering', jobTitle: 'Dev' },
               user: { id: 'emp-1', fullName: 'Adit', email: 'adit@dutamedia.com' },
               commitments: [
                 {
@@ -554,7 +553,7 @@ describe('Fase 4 Siklus 4.4 — Integrasi AI pada Sistem Poin', () => {
         organizationalAssignment: {
           findFirst: vi.fn().mockResolvedValue({
             role: CanonicalRole.HEAD,
-            function: CanonicalFunction.Engineering,
+            function: 'Engineering',
           }),
           findMany: vi.fn().mockResolvedValue([{ userId: 'emp-1' }]),
         },
@@ -566,7 +565,7 @@ describe('Fase 4 Siklus 4.4 — Integrasi AI pada Sistem Poin', () => {
               userId: 'emp-1',
               workDate: new Date('2026-12-29'),
               eodSubmittedAt: fixedNow,
-              orgContextSnapshot: { function: CanonicalFunction.Engineering, jobTitle: 'Dev' },
+              orgContextSnapshot: { function: 'Engineering', jobTitle: 'Dev' },
               user: { id: 'emp-1', fullName: 'Adit', email: 'adit@dutamedia.com' },
               commitments: [],
               additionalWorks: [],
@@ -633,10 +632,10 @@ describe('Fase 4 Siklus 4.4 — Integrasi AI pada Sistem Poin', () => {
         organizationalAssignment: {
           findFirst: vi
             .fn()
-            .mockResolvedValueOnce({ role: CanonicalRole.HEAD, function: CanonicalFunction.Engineering })
+            .mockResolvedValueOnce({ role: CanonicalRole.HEAD, function: 'Engineering' })
             .mockResolvedValueOnce({
               role: CanonicalRole.EMPLOYEE,
-              function: CanonicalFunction.Engineering,
+              function: 'Engineering',
               jobTitle: 'Frontend Developer',
               user: { id: 'emp-1', fullName: 'Adit' },
             }),

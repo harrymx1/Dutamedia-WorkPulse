@@ -21,7 +21,6 @@ import {
   BlockerSeverity,
   BlockerImpact,
   AuthorityContext,
-  CanonicalFunction,
 } from '@prisma/client';
 
 export class CommitmentOutcomeItemDto {
@@ -154,8 +153,9 @@ export class InstantBlockerDto {
   impacts?: string[];
 
   @IsOptional()
-  @IsEnum(CanonicalFunction)
-  waitingForFunction?: CanonicalFunction;
+  @IsString()
+  @MaxLength(64)
+  waitingForFunction?: string;
 
   @IsString()
   description!: string;

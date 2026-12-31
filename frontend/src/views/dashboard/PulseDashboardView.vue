@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { getActivePinia } from 'pinia';
+import { useDivisionsStore, getRuntimeActiveDivisions, formatDynamicDivisionLabel } from '../../stores/divisions';
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
 import AccessLink from '../../components/AccessLink.vue';
@@ -267,33 +269,43 @@ const selectedProject = ref('ALL');
 const selectedEmploymentStatus = ref('ALL');
 const selectedPeriod = ref('today');
 
-const divisionOptions = [
-  { value: 'ALL', label: 'Semua Divisi Perusahaan' },
-  { value: 'Engineering', label: 'Divisi Engineering' },
-  { value: 'Delivery', label: 'Divisi Delivery' },
-  { value: 'OperationsInfrastructure', label: 'Divisi Operations & Infrastructure' },
-  { value: 'Sales', label: 'Divisi Sales' },
-  { value: 'Finance', label: 'Divisi Finance' },
-  { value: 'HRGA', label: 'Divisi HR & GA' },
-  { value: 'RnD', label: 'R&D & Technical Advisory' },
-];
+const divisionsStore = getActivePinia() ? useDivisionsStore() : null;
 
-const divisionLabelMap: Record<string, string> = {
-  Engineering: 'Divisi Engineering',
-  ENGINEERING: 'Divisi Engineering',
-  Delivery: 'Divisi Delivery',
-  DELIVERY: 'Divisi Delivery',
-  OperationsInfrastructure: 'Divisi Operations & Infrastructure',
-  OPERATIONS_INFRA: 'Divisi Operations & Infrastructure',
-  RnD: 'R&D & Technical Advisory',
-  RND_ADVISORY: 'R&D & Technical Advisory',
-  Sales: 'Divisi Sales',
-  COMMERCIAL: 'Divisi Sales',
-  Finance: 'Divisi Finance',
-  FINANCE: 'Divisi Finance',
-  HRGA: 'Divisi HR & GA',
-  Management: 'Direksi & Manajemen',
-};
+const divisionOptions = computed(() => {
+  const list = divisionsStore ? divisionsStore.activeDivisions : getRuntimeActiveDivisions();
+  return [
+    { value: 'ALL', label: 'Semua Divisi Perusahaan' },
+    ...list
+      .filter((d) => d.code !== 'Management')
+      .map((d) => ({
+        value: d.code,
+        label: d.code === 'RnD' || d.name.toLowerCase().startsWith('divisi ') ? d.name : `Divisi ${d.name}`,
+      })),
+  ];
+});
+
+const divisionLabelMap = computed<Record<string, string>>(() => {
+  const map: Record<string, string> = {
+    ENGINEERING: 'Divisi Engineering',
+    DELIVERY: 'Divisi Delivery',
+    OPERATIONS_INFRA: `Divisi ${formatDynamicDivisionLabel('OperationsInfrastructure')}`,
+    RND_ADVISORY: 'R&D & Technical Advisory',
+    COMMERCIAL: 'Divisi Sales',
+    FINANCE: 'Divisi Finance',
+    Management: 'Direksi & Manajemen',
+  };
+  const list = divisionsStore ? divisionsStore.divisions : getRuntimeActiveDivisions();
+  for (const d of list) {
+    if (d.code === 'Management') {
+      map[d.code] = 'Direksi & Manajemen';
+    } else if (d.code === 'RnD' || d.name.toLowerCase().startsWith('divisi ')) {
+      map[d.code] = d.name;
+    } else {
+      map[d.code] = `Divisi ${d.name}`;
+    }
+  }
+  return map;
+});
 
 const activeDivisionSelectOptions = computed(() => {
   if (activeScope.value === 'function' && (metrics.value as any).accessibleDivisions?.length > 1) {
@@ -302,7 +314,7 @@ const activeDivisionSelectOptions = computed(() => {
       ...((metrics.value as any).accessibleDivisions || []),
     ];
   }
-  return divisionOptions;
+  return divisionOptions.value;
 });
 
 const showDivisionFilter = computed(
@@ -555,16 +567,21 @@ const scopeBadgeLabel = computed(() => {
   }
   if (activeScope.value === 'function') {
     if (selectedDivision.value !== 'ALL') {
-      return divisionLabelMap[selectedDivision.value] || `Divisi ${selectedDivision.value}`;
+      return divisionLabelMap.value[selectedDivision.value] || `Divisi ${selectedDivision.value}`;
     }
     if (((metrics.value as any).accessibleDivisions?.length || 0) > 1) {
       return ((metrics.value as any).accessibleDivisions || []).map((d: any) => d.label).join(' & ');
     }
-    const fn = metrics.value.callerFunction || auth.user?.function || 'Engineering';
-    return divisionLabelMap[fn] || `Divisi ${fn}`;
+    const fn =
+      metrics.value.callerFunction ||
+      auth.user?.function ||
+      divisionsStore?.defaultDivisionCode ||
+      getRuntimeActiveDivisions()[0]?.code ||
+      '';
+    return divisionLabelMap.value[fn] || formatDynamicDivisionLabel(fn) || `Divisi ${fn}`;
   }
   if (selectedDivision.value !== 'ALL') {
-    return divisionLabelMap[selectedDivision.value] || `Divisi ${selectedDivision.value}`;
+    return divisionLabelMap.value[selectedDivision.value] || `Divisi ${selectedDivision.value}`;
   }
   return 'CV CIPTA DUTA TEKNOLOGI';
 });

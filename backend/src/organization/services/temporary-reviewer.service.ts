@@ -1,5 +1,7 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { DivisionService } from './division.service';
+import { formatDivisionLabel, normalizeDivisionCode } from '../constants/division.defaults';
 import {
   CreateTemporaryReviewerDto,
   UpdateTemporaryReviewerDto,
@@ -8,7 +10,6 @@ import {
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 import {
-  CanonicalFunction,
   CanonicalRole,
   NotificationChannel,
   UserStatus,
@@ -17,7 +18,10 @@ import { toJakartaDateOnly } from '../../common/time/date-only.util';
 
 @Injectable()
 export class TemporaryReviewerService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly divisionService?: DivisionService,
+  ) {}
 
   /**
    * Mengirim notifikasi transparansi kepada seluruh anggota tim (bawahan) pada divisi target.
@@ -28,7 +32,7 @@ export class TemporaryReviewerService {
    * Kegagalan pengiriman tidak boleh menggagalkan proses delegasi utama.
    */
   private async notifyTeamMembers(params: {
-    targetFunction: CanonicalFunction;
+    targetFunction: string;
     excludeUserIds: Array<string | null | undefined>;
     triggerType: string;
     title: string;
@@ -80,6 +84,13 @@ export class TemporaryReviewerService {
     dto: CreateTemporaryReviewerDto,
     adminUserId: string,
   ) {
+    const validatedTargetFunction = this.divisionService
+      ? await this.divisionService.assertValidActiveDivisionCode(
+          dto.targetFunction,
+          'targetFunction',
+        )
+      : normalizeDivisionCode(dto.targetFunction);
+    dto.targetFunction = validatedTargetFunction;
     const today = toJakartaDateOnly();
     const user = await this.prisma.user.findUnique({
       where: { id: dto.delegateUserId },
@@ -673,7 +684,7 @@ export class TemporaryReviewerService {
   }
 
   async getActiveDelegationsForFunction(
-    targetFunction: CanonicalFunction,
+    targetFunction: string,
     targetDate = new Date(),
   ) {
     const dateOnly = toJakartaDateOnly(targetDate);

@@ -66,12 +66,17 @@ export function getPromptHintForFunction(func: string | undefined | null): strin
   return CANONICAL_PROMPT_HINTS[normalized] || DEFAULT_FALLBACK_PROMPT;
 }
 
+import { formatDynamicDivisionLabel } from '../stores/divisions';
+
 export function resolveUserFunction(
   user: { function?: string | null; role?: string; email?: string } | null | undefined,
 ): string {
   if (!user) return 'Engineering';
   const normalizedFn = normalizeCanonicalFunction(user.function);
   if (normalizedFn) return normalizedFn;
+  if (user.function && String(user.function).trim()) {
+    return formatDynamicDivisionLabel(user.function);
+  }
 
   switch (user.role) {
     case 'HRGA':

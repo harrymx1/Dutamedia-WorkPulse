@@ -283,29 +283,33 @@ describe('AdminUsersView & AdminUserInvitationView (Audit #25 - Kelola Pengguna 
   });
 
   it('preserves full directory summary counts from meta.summary when view is filtered', async () => {
-    fetchMock.mockImplementationOnce(() =>
-      Promise.resolve({
-        ok: true,
-        headers: new Headers({ 'content-type': 'application/json' }),
-        json: async () => ({
-          success: true,
-          data: [sampleUsers[1]],
-          meta: {
-            pagination: { page: 1, limit: 200, totalRecords: 1, totalPages: 1 },
-            summary: {
-              total: 26,
-              active: 24,
-              invited: 2,
-              invitedPending: 1,
-              invitedExpired: 1,
-              invitedRevoked: 0,
-              inactive: 0,
-              needsAttention: 1,
+    const baseImpl = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, opts?: any) => {
+      if (String(url).includes('/v1/admin/users')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: [sampleUsers[1]],
+            meta: {
+              pagination: { page: 1, limit: 200, totalRecords: 1, totalPages: 1 },
+              summary: {
+                total: 26,
+                active: 24,
+                invited: 2,
+                invitedPending: 1,
+                invitedExpired: 1,
+                invitedRevoked: 0,
+                inactive: 0,
+                needsAttention: 1,
+              },
             },
-          },
-        }),
-      }),
-    );
+          }),
+        });
+      }
+      return baseImpl(url, opts);
+    });
 
     const wrapper = mount(AdminUsersView, {
       global: {

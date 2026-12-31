@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { getActivePinia } from 'pinia';
+import { useDivisionsStore, getRuntimeActiveDivisions } from '../../stores/divisions';
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
 import { ref, computed, onMounted, onUnmounted } from 'vue';
@@ -194,7 +196,7 @@ const activeHolidayTimingSummary = computed(() => {
   const roles: string[] = Array.isArray(exp.roles) ? exp.roles : [];
   const userIds: string[] = Array.isArray(exp.userIds) ? exp.userIds : [];
   const divLabelMap = Object.fromEntries(
-    DIVISION_COMMITMENT_OPTIONS.map((d) => [d.value, d.label]),
+    DIVISION_COMMITMENT_OPTIONS.value.map((d) => [d.value, d.label]),
   );
   const roleLabelMap = Object.fromEntries(
     HOLIDAY_ROLE_OPTIONS.map((r) => [r.value, r.label]),
@@ -238,16 +240,12 @@ const holidayError = ref<string | null>(null);
 const formCarryOverAmberDays = ref(3);
 const formAllowGreenWithCarryOver = ref(true);
 
-const DIVISION_COMMITMENT_OPTIONS = [
-  { value: 'Engineering', label: 'Engineering' },
-  { value: 'OperationsInfrastructure', label: 'Operations & Infrastructure' },
-  { value: 'RnD', label: 'R&D & Technical Advisory' },
-  { value: 'Delivery', label: 'Delivery' },
-  { value: 'Sales', label: 'Sales' },
-  { value: 'Finance', label: 'Finance' },
-  { value: 'HRGA', label: 'HR & GA' },
-  { value: 'Management', label: 'Management' },
-] as const;
+const divisionsStore = getActivePinia() ? useDivisionsStore() : null;
+const DIVISION_COMMITMENT_OPTIONS = computed(() =>
+  divisionsStore
+    ? divisionsStore.divisionOptions
+    : getRuntimeActiveDivisions().map((d) => ({ value: d.code, label: d.name })),
+);
 
 type DivisionCommitmentLimitEntry = {
   minCommitmentsPerDay: number;
@@ -256,7 +254,7 @@ type DivisionCommitmentLimitEntry = {
 
 function createDefaultDivisionCommitmentLimits(): Record<string, DivisionCommitmentLimitEntry> {
   const map: Record<string, DivisionCommitmentLimitEntry> = {};
-  for (const div of DIVISION_COMMITMENT_OPTIONS) {
+  for (const div of DIVISION_COMMITMENT_OPTIONS.value) {
     map[div.value] = { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 };
   }
   return map;
@@ -270,7 +268,7 @@ const activeDivisionCommitmentLimits = computed(() => {
   const saved =
     policyMap.value.COMMITMENT_QUOTA?.configurationValues?.divisionCommitmentLimits ||
     policyMap.value.COMPLIANCE_THRESHOLD?.configurationValues?.divisionCommitmentLimits;
-  return DIVISION_COMMITMENT_OPTIONS.map((div) => {
+  return DIVISION_COMMITMENT_OPTIONS.value.map((div) => {
     const entry = saved && typeof saved === 'object' ? saved[div.value] : null;
     const min =
       entry && Number.isInteger(Number(entry.minCommitmentsPerDay))
@@ -770,7 +768,7 @@ function syncFormWithActivePolicy() {
     policyMap.value.COMPLIANCE_THRESHOLD?.configurationValues;
   const syncedLimits = createDefaultDivisionCommitmentLimits();
   if (quota?.divisionCommitmentLimits && typeof quota.divisionCommitmentLimits === 'object') {
-    for (const div of DIVISION_COMMITMENT_OPTIONS) {
+    for (const div of DIVISION_COMMITMENT_OPTIONS.value) {
       const entry = quota.divisionCommitmentLimits[div.value];
       if (entry && typeof entry === 'object') {
         const minVal = Number(entry.minCommitmentsPerDay);
@@ -966,7 +964,7 @@ async function submitNewVersion() {
     };
   } else if (formCategory.value === 'COMMITMENT_QUOTA') {
     const normalizedDivisionLimits: Record<string, DivisionCommitmentLimitEntry> = {};
-    for (const div of DIVISION_COMMITMENT_OPTIONS) {
+    for (const div of DIVISION_COMMITMENT_OPTIONS.value) {
       const entry = formDivisionCommitmentLimits.value[div.value] || {
         minCommitmentsPerDay: 1,
         maxCommitmentsPerDay: 3,
@@ -1284,7 +1282,7 @@ function formatAuditChanges(log: AuditLogItem): string {
   if (log.category === 'COMMITMENT_QUOTA') {
     if (after.divisionCommitmentLimits && typeof after.divisionCommitmentLimits === 'object') {
       const changedDivs: string[] = [];
-      for (const div of DIVISION_COMMITMENT_OPTIONS) {
+      for (const div of DIVISION_COMMITMENT_OPTIONS.value) {
         const bLim = before?.divisionCommitmentLimits?.[div.value] || {
           minCommitmentsPerDay: 1,
           maxCommitmentsPerDay: 3,
@@ -1341,7 +1339,7 @@ function formatAuditChanges(log: AuditLogItem): string {
     }
     if (after.divisionCommitmentLimits && typeof after.divisionCommitmentLimits === 'object') {
       const changedDivs: string[] = [];
-      for (const div of DIVISION_COMMITMENT_OPTIONS) {
+      for (const div of DIVISION_COMMITMENT_OPTIONS.value) {
         const bLim = before?.divisionCommitmentLimits?.[div.value] || {
           minCommitmentsPerDay: 1,
           maxCommitmentsPerDay: 3,

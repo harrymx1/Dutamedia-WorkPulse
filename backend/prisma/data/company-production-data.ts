@@ -1,5 +1,4 @@
 import {
-  CanonicalFunction,
   CanonicalRole,
   EmploymentStatus,
   PointTargetTier,
@@ -32,15 +31,25 @@ export interface CompanyProfileData {
   workingDaysNote: string;
 }
 
+export interface ProductionPositionEntry {
+  code: string;
+  title: string;
+  divisionCode: string;
+  defaultRole: CanonicalRole;
+  parentCode: string | null;
+  sortOrder: number;
+}
+
 export interface ProductionUserSeedEntry {
   no: string;
   nik: string | null;
   fullName: string;
   email: string;
   personalEmail?: string | null;
+  positionCode?: string | null;
   jobTitle: string;
   role: CanonicalRole;
-  function: CanonicalFunction;
+  function: string;
   employmentStatus: EmploymentStatus;
   pointTargetTier?: PointTargetTier;
   directManagerEmail: string | null;
@@ -53,7 +62,7 @@ export interface ProductionUserSeedEntry {
 
 export interface ProductionTempReviewerEntry {
   delegateEmail: string;
-  targetFunction: CanonicalFunction;
+  targetFunction: string;
   delegationReason: string;
   durationDays: number;
 }
@@ -69,7 +78,7 @@ export interface ProductionProjectEntry {
   projectName: string;
   projectManagerEmail: string;
   escalationReviewerEmail: string;
-  involvedFunctions: CanonicalFunction[];
+  involvedFunctions: string[];
   assignmentReason: string;
 }
 
@@ -95,6 +104,7 @@ export interface ProductionPolicyOverridesData {
 
 export interface CompanyProductionDataset {
   companyProfile: CompanyProfileData;
+  positions?: ProductionPositionEntry[];
   users: ProductionUserSeedEntry[];
   tempReviewers: ProductionTempReviewerEntry[];
   categoryOwners: ProductionCategoryOwnerEntry[];
@@ -134,7 +144,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'admin@dutamedia.com',
     jobTitle: 'Administrator Sistem WorkPulse',
     role: CanonicalRole.SYSTEM_ADMIN,
-    function: CanonicalFunction.Management,
+    function: 'Management',
     employmentStatus: EmploymentStatus.PERMANENT,
     pointTargetTier: PointTargetTier.EXEMPT,
     directManagerEmail: null,
@@ -148,7 +158,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'dhika@dutamedia.com',
     jobTitle: 'Direktur',
     role: CanonicalRole.CEO_MANAGEMENT,
-    function: CanonicalFunction.Management,
+    function: 'Management',
     employmentStatus: EmploymentStatus.PERMANENT,
     pointTargetTier: PointTargetTier.EXEMPT,
     directManagerEmail: null,
@@ -163,7 +173,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'annas@dutamedia.com',
     jobTitle: 'Research and Development',
     role: CanonicalRole.HEAD,
-    function: CanonicalFunction.RnD,
+    function: 'RnD',
     employmentStatus: EmploymentStatus.PERMANENT,
     pointTargetTier: PointTargetTier.LEAD_MANAGEMENT,
     directManagerEmail: 'dhika@dutamedia.com',
@@ -177,7 +187,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'thoriq@dutamedia.com',
     jobTitle: 'Senior Software Engineer',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.Engineering,
+    function: 'Engineering',
     employmentStatus: EmploymentStatus.PERMANENT,
     pointTargetTier: PointTargetTier.STAFF_SENIOR,
     directManagerEmail: 'adisetiawan@gmail.com',
@@ -191,7 +201,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'nasrul@dutamedia.com',
     jobTitle: 'Head of Operations & Infrastructure',
     role: CanonicalRole.HEAD,
-    function: CanonicalFunction.OperationsInfrastructure,
+    function: 'OperationsInfrastructure',
     employmentStatus: EmploymentStatus.PERMANENT,
     pointTargetTier: PointTargetTier.LEAD_MANAGEMENT,
     directManagerEmail: 'dhika@dutamedia.com',
@@ -205,7 +215,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'ikhsan@dutamedia.com',
     jobTitle: 'Presales and Marketing Support',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.Delivery,
+    function: 'Delivery',
     employmentStatus: EmploymentStatus.PERMANENT,
     pointTargetTier: PointTargetTier.STAFF_SENIOR,
     directManagerEmail: 'adisetiawan@gmail.com',
@@ -219,7 +229,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'fakhrizal.asshiddiq@dutamedia.com',
     jobTitle: 'Network and Infrastructure',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.OperationsInfrastructure,
+    function: 'OperationsInfrastructure',
     employmentStatus: EmploymentStatus.PERMANENT,
     pointTargetTier: PointTargetTier.STAFF_SENIOR,
     directManagerEmail: 'nasrul@dutamedia.com',
@@ -233,7 +243,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'achmad@dutamedia.com',
     jobTitle: 'IT Specialist',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.OperationsInfrastructure,
+    function: 'OperationsInfrastructure',
     employmentStatus: EmploymentStatus.PERMANENT,
     pointTargetTier: PointTargetTier.STAFF_SENIOR,
     directManagerEmail: 'nasrul@dutamedia.com',
@@ -247,7 +257,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'oivi@dutamedia.com',
     jobTitle: 'Finance',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.Finance,
+    function: 'Finance',
     employmentStatus: EmploymentStatus.PERMANENT,
     pointTargetTier: PointTargetTier.STAFF_SENIOR,
     directManagerEmail: 'lisa@dutamedia.com',
@@ -262,7 +272,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'rahianfatih@dutamedia.com',
     jobTitle: 'Technical Support',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.OperationsInfrastructure,
+    function: 'OperationsInfrastructure',
     employmentStatus: EmploymentStatus.PERMANENT,
     pointTargetTier: PointTargetTier.STAFF_SENIOR,
     directManagerEmail: 'nasrul@dutamedia.com',
@@ -276,7 +286,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'nickoyanutama@dutamedia.com',
     jobTitle: 'Technical Lead',
     role: CanonicalRole.SUPERVISOR,
-    function: CanonicalFunction.Engineering,
+    function: 'Engineering',
     employmentStatus: EmploymentStatus.PERMANENT,
     pointTargetTier: PointTargetTier.LEAD_MANAGEMENT,
     directManagerEmail: 'adisetiawan@gmail.com',
@@ -291,7 +301,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     personalEmail: 'gita@dutamedia.com',
     jobTitle: 'General Affairs (Security)',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.HRGA,
+    function: 'HRGA',
     employmentStatus: EmploymentStatus.PERMANENT,
     pointTargetTier: PointTargetTier.STAFF_SENIOR,
     directManagerEmail: 'gita@dutamedia.com',
@@ -306,7 +316,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'm.rifqi@dutamedia.com',
     jobTitle: 'Fullstack Developer',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.Engineering,
+    function: 'Engineering',
     employmentStatus: EmploymentStatus.PERMANENT,
     pointTargetTier: PointTargetTier.STAFF_SENIOR,
     directManagerEmail: 'adisetiawan@gmail.com',
@@ -320,7 +330,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'rohman@dutamedia.com',
     jobTitle: 'Fullstack Mobile Developer',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.Engineering,
+    function: 'Engineering',
     employmentStatus: EmploymentStatus.CONTRACT,
     pointTargetTier: PointTargetTier.STAFF_SENIOR,
     directManagerEmail: 'adisetiawan@gmail.com',
@@ -334,7 +344,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'bintang@dutamedia.com',
     jobTitle: 'IT Support',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.OperationsInfrastructure,
+    function: 'OperationsInfrastructure',
     employmentStatus: EmploymentStatus.CONTRACT,
     pointTargetTier: PointTargetTier.STAFF_SENIOR,
     directManagerEmail: 'nasrul@dutamedia.com',
@@ -348,7 +358,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'diobayu@dutamedia.com',
     jobTitle: 'Product Manager',
     role: CanonicalRole.PROJECT_MANAGER,
-    function: CanonicalFunction.Delivery,
+    function: 'Delivery',
     employmentStatus: EmploymentStatus.CONTRACT,
     pointTargetTier: PointTargetTier.LEAD_MANAGEMENT,
     directManagerEmail: 'adisetiawan@gmail.com',
@@ -362,7 +372,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'pranatadito@dutamedia.com',
     jobTitle: 'IT Support',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.OperationsInfrastructure,
+    function: 'OperationsInfrastructure',
     employmentStatus: EmploymentStatus.PERMANENT,
     pointTargetTier: PointTargetTier.STAFF_SENIOR,
     directManagerEmail: 'nasrul@dutamedia.com',
@@ -376,7 +386,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'fatchurrozi@dutamedia.com',
     jobTitle: 'Head Sales',
     role: CanonicalRole.HEAD,
-    function: CanonicalFunction.Sales,
+    function: 'Sales',
     employmentStatus: EmploymentStatus.CONTRACT,
     pointTargetTier: PointTargetTier.LEAD_MANAGEMENT,
     directManagerEmail: 'dhika@dutamedia.com',
@@ -390,7 +400,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'eerikfajar1@gmail.com',
     jobTitle: 'General Affairs (Office Boy & Messenger)',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.HRGA,
+    function: 'HRGA',
     employmentStatus: EmploymentStatus.CONTRACT,
     pointTargetTier: PointTargetTier.STAFF_SENIOR,
     directManagerEmail: 'gita@dutamedia.com',
@@ -404,7 +414,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'gita@dutamedia.com',
     jobTitle: 'HRGA and Corporate Legal',
     role: CanonicalRole.HRGA,
-    function: CanonicalFunction.HRGA,
+    function: 'HRGA',
     employmentStatus: EmploymentStatus.CONTRACT,
     pointTargetTier: PointTargetTier.LEAD_MANAGEMENT,
     directManagerEmail: 'dhika@dutamedia.com',
@@ -418,7 +428,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'adisetiawan@gmail.com',
     jobTitle: 'Head of Engineering',
     role: CanonicalRole.HEAD,
-    function: CanonicalFunction.Engineering,
+    function: 'Engineering',
     employmentStatus: EmploymentStatus.CONTRACT,
     pointTargetTier: PointTargetTier.LEAD_MANAGEMENT,
     directManagerEmail: 'dhika@dutamedia.com',
@@ -432,7 +442,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'gunawan@dutamedia.com',
     jobTitle: 'Front End Developer',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.Engineering,
+    function: 'Engineering',
     employmentStatus: EmploymentStatus.PROBATION,
     pointTargetTier: PointTargetTier.STAFF_SENIOR,
     directManagerEmail: 'adisetiawan@gmail.com',
@@ -446,7 +456,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'lisa@dutamedia.com',
     jobTitle: 'Finance',
     role: CanonicalRole.HEAD,
-    function: CanonicalFunction.Finance,
+    function: 'Finance',
     employmentStatus: EmploymentStatus.PROBATION,
     pointTargetTier: PointTargetTier.LEAD_MANAGEMENT,
     directManagerEmail: 'dhika@dutamedia.com',
@@ -460,7 +470,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'aisyaharani@dutamedia.com',
     jobTitle: 'Project Manager',
     role: CanonicalRole.PROJECT_MANAGER,
-    function: CanonicalFunction.Delivery,
+    function: 'Delivery',
     employmentStatus: EmploymentStatus.CONTRACT,
     pointTargetTier: PointTargetTier.LEAD_MANAGEMENT,
     directManagerEmail: 'adisetiawan@gmail.com',
@@ -474,7 +484,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'dila@dutamedia.com',
     jobTitle: 'IT Support',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.OperationsInfrastructure,
+    function: 'OperationsInfrastructure',
     employmentStatus: EmploymentStatus.PROBATION,
     pointTargetTier: PointTargetTier.STAFF_SENIOR,
     directManagerEmail: 'nasrul@dutamedia.com',
@@ -488,7 +498,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'hari.wibowo@dutamedia.com',
     jobTitle: 'Business Development Executive',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.Sales,
+    function: 'Sales',
     employmentStatus: EmploymentStatus.CONTRACT,
     pointTargetTier: PointTargetTier.STAFF_SENIOR,
     directManagerEmail: 'dhika@dutamedia.com',
@@ -503,7 +513,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'dindafjr.04@gmail.com',
     jobTitle: 'Intern Admin HR',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.HRGA,
+    function: 'HRGA',
     employmentStatus: EmploymentStatus.INTERN,
     pointTargetTier: PointTargetTier.JUNIOR_INTERN,
     directManagerEmail: 'gita@dutamedia.com',
@@ -518,7 +528,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'ryyphalosa@gmail.com',
     jobTitle: 'Intern Web Developer',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.Engineering,
+    function: 'Engineering',
     employmentStatus: EmploymentStatus.INTERN,
     pointTargetTier: PointTargetTier.JUNIOR_INTERN,
     directManagerEmail: 'adisetiawan@gmail.com',
@@ -533,7 +543,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'rikanwswp@gmail.com',
     jobTitle: 'Intern Employer Branding & Marketing',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.Sales,
+    function: 'Sales',
     employmentStatus: EmploymentStatus.INTERN,
     pointTargetTier: PointTargetTier.JUNIOR_INTERN,
     directManagerEmail: 'fatchurrozi@dutamedia.com',
@@ -548,7 +558,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
     email: 'adyatmaaiby2101@gmail.com',
     jobTitle: 'Intern Employer Branding & Marketing',
     role: CanonicalRole.EMPLOYEE,
-    function: CanonicalFunction.Sales,
+    function: 'Sales',
     employmentStatus: EmploymentStatus.INTERN,
     pointTargetTier: PointTargetTier.JUNIOR_INTERN,
     directManagerEmail: 'fatchurrozi@dutamedia.com',
@@ -561,7 +571,7 @@ export const PRODUCTION_USERS: ProductionUserSeedEntry[] = [
 export const PRODUCTION_TEMP_REVIEWERS: ProductionTempReviewerEntry[] = [
   {
     delegateEmail: 'adisetiawan@gmail.com',
-    targetFunction: CanonicalFunction.Delivery,
+    targetFunction: 'Delivery',
     delegationReason:
       'Penunjukan resmi Adi Setiawan sebagai Reviewer Sementara Divisi Delivery selama posisi Head of Delivery belum terisi penuh.',
     durationDays: 180,
@@ -686,8 +696,40 @@ export const PRODUCTION_POLICY_OWNERS: Array<{
   { policyCategory: PolicyCategory.POINT_SYSTEM, ownerRole: 'CEO' },
 ];
 
+export const PRODUCTION_POSITIONS: ProductionPositionEntry[] = [
+  { code: 'DIR_UTAMA', title: 'Direktur', divisionCode: 'Management', defaultRole: CanonicalRole.CEO_MANAGEMENT, parentCode: null, sortOrder: 10 },
+  { code: 'SYS_ADMIN', title: 'Administrator Sistem WorkPulse', divisionCode: 'Management', defaultRole: CanonicalRole.SYSTEM_ADMIN, parentCode: null, sortOrder: 20 },
+  { code: 'HEAD_RND', title: 'Research and Development', divisionCode: 'RnD', defaultRole: CanonicalRole.HEAD, parentCode: 'DIR_UTAMA', sortOrder: 30 },
+  { code: 'HEAD_DELIVERY', title: 'Head of Delivery', divisionCode: 'Delivery', defaultRole: CanonicalRole.HEAD, parentCode: 'DIR_UTAMA', sortOrder: 40 },
+  { code: 'PRODUCT_MGR', title: 'Product Manager', divisionCode: 'Delivery', defaultRole: CanonicalRole.PROJECT_MANAGER, parentCode: 'HEAD_DELIVERY', sortOrder: 50 },
+  { code: 'PROJECT_MGR', title: 'Project Manager', divisionCode: 'Delivery', defaultRole: CanonicalRole.PROJECT_MANAGER, parentCode: 'HEAD_DELIVERY', sortOrder: 60 },
+  { code: 'PRESALES_MKT_SUPPORT', title: 'Presales and Marketing Support', divisionCode: 'Delivery', defaultRole: CanonicalRole.EMPLOYEE, parentCode: 'HEAD_DELIVERY', sortOrder: 70 },
+  { code: 'HEAD_ENG', title: 'Head of Engineering', divisionCode: 'Engineering', defaultRole: CanonicalRole.HEAD, parentCode: 'DIR_UTAMA', sortOrder: 80 },
+  { code: 'TECH_LEAD', title: 'Technical Lead', divisionCode: 'Engineering', defaultRole: CanonicalRole.SUPERVISOR, parentCode: 'HEAD_ENG', sortOrder: 90 },
+  { code: 'SR_SWE', title: 'Senior Software Engineer', divisionCode: 'Engineering', defaultRole: CanonicalRole.EMPLOYEE, parentCode: 'HEAD_ENG', sortOrder: 100 },
+  { code: 'FULLSTACK_DEV', title: 'Fullstack Developer', divisionCode: 'Engineering', defaultRole: CanonicalRole.EMPLOYEE, parentCode: 'HEAD_ENG', sortOrder: 110 },
+  { code: 'FULLSTACK_MOBILE_DEV', title: 'Fullstack Mobile Developer', divisionCode: 'Engineering', defaultRole: CanonicalRole.EMPLOYEE, parentCode: 'HEAD_ENG', sortOrder: 120 },
+  { code: 'FRONTEND_DEV', title: 'Front End Developer', divisionCode: 'Engineering', defaultRole: CanonicalRole.EMPLOYEE, parentCode: 'HEAD_ENG', sortOrder: 130 },
+  { code: 'INTERN_WEB_DEV', title: 'Intern Web Developer', divisionCode: 'Engineering', defaultRole: CanonicalRole.EMPLOYEE, parentCode: 'HEAD_ENG', sortOrder: 140 },
+  { code: 'HEAD_OPS_INFRA', title: 'Head of Operations & Infrastructure', divisionCode: 'OperationsInfrastructure', defaultRole: CanonicalRole.HEAD, parentCode: 'DIR_UTAMA', sortOrder: 150 },
+  { code: 'NETWORK_INFRA', title: 'Network and Infrastructure', divisionCode: 'OperationsInfrastructure', defaultRole: CanonicalRole.EMPLOYEE, parentCode: 'HEAD_OPS_INFRA', sortOrder: 160 },
+  { code: 'IT_SPECIALIST', title: 'IT Specialist', divisionCode: 'OperationsInfrastructure', defaultRole: CanonicalRole.EMPLOYEE, parentCode: 'HEAD_OPS_INFRA', sortOrder: 170 },
+  { code: 'TECH_SUPPORT', title: 'Technical Support', divisionCode: 'OperationsInfrastructure', defaultRole: CanonicalRole.EMPLOYEE, parentCode: 'HEAD_OPS_INFRA', sortOrder: 180 },
+  { code: 'IT_SUPPORT', title: 'IT Support', divisionCode: 'OperationsInfrastructure', defaultRole: CanonicalRole.EMPLOYEE, parentCode: 'HEAD_OPS_INFRA', sortOrder: 190 },
+  { code: 'HEAD_SALES', title: 'Head Sales', divisionCode: 'Sales', defaultRole: CanonicalRole.HEAD, parentCode: 'DIR_UTAMA', sortOrder: 200 },
+  { code: 'BIZ_DEV_EXEC', title: 'Business Development Executive', divisionCode: 'Sales', defaultRole: CanonicalRole.EMPLOYEE, parentCode: 'DIR_UTAMA', sortOrder: 210 },
+  { code: 'INTERN_EBM', title: 'Intern Employer Branding & Marketing', divisionCode: 'Sales', defaultRole: CanonicalRole.EMPLOYEE, parentCode: 'HEAD_SALES', sortOrder: 220 },
+  { code: 'HEAD_FINANCE', title: 'Head of Finance', divisionCode: 'Finance', defaultRole: CanonicalRole.HEAD, parentCode: 'DIR_UTAMA', sortOrder: 230 },
+  { code: 'FINANCE_STAFF', title: 'Finance Staff', divisionCode: 'Finance', defaultRole: CanonicalRole.EMPLOYEE, parentCode: 'HEAD_FINANCE', sortOrder: 240 },
+  { code: 'HRGA_CORP_LEGAL', title: 'HRGA and Corporate Legal', divisionCode: 'HRGA', defaultRole: CanonicalRole.HRGA, parentCode: 'DIR_UTAMA', sortOrder: 250 },
+  { code: 'GA_SECURITY', title: 'General Affairs (Security)', divisionCode: 'HRGA', defaultRole: CanonicalRole.EMPLOYEE, parentCode: 'HRGA_CORP_LEGAL', sortOrder: 260 },
+  { code: 'GA_OB_MESSENGER', title: 'General Affairs (Office Boy & Messenger)', divisionCode: 'HRGA', defaultRole: CanonicalRole.EMPLOYEE, parentCode: 'HRGA_CORP_LEGAL', sortOrder: 270 },
+  { code: 'INTERN_ADMIN_HR', title: 'Intern Admin HR', divisionCode: 'HRGA', defaultRole: CanonicalRole.EMPLOYEE, parentCode: 'HRGA_CORP_LEGAL', sortOrder: 280 },
+];
+
 export const COMPANY_PRODUCTION_DATASET: CompanyProductionDataset = {
   companyProfile: COMPANY_PROFILE,
+  positions: PRODUCTION_POSITIONS,
   users: PRODUCTION_USERS,
   tempReviewers: PRODUCTION_TEMP_REVIEWERS,
   categoryOwners: PRODUCTION_CATEGORY_OWNERS,

@@ -11,11 +11,11 @@ Aplikasi akuntabilitas kerja harian, pengelolaan kendala (*Blocker*), sistem poi
 
 | Folder / Berkas | Fungsi |
 |---|---|
-| `backend/` | Layanan API NestJS, 39 model tabel PostgreSQL (`prisma/schema.prisma`), migrasi, penjadwal Cron (`00:15 WIB` & eskalasi 5-menitan), serta skrip *seed* produksi resmi (`prisma/seed-production-company.ts`). |
+| `backend/` | Layanan API NestJS, 41 model tabel PostgreSQL (`prisma/schema.prisma`), 28 migrasi, penjadwal Cron (`00:15 WIB` & eskalasi 5-menitan), serta skrip *seed* produksi resmi (`prisma/seed-production-company.ts`). |
 | `frontend/` | Antarmuka web Vue 3 SPA dan konfigurasi reverse proxy produksi (`frontend/nginx.conf` meneruskan `/api/` dan `/health/` ke `backend:3000`). |
 | `docker-compose.prod.yml` | Paket deploy mandiri server kantor (`postgres` + `backend` + `frontend` Nginx + volume berkas bukti `evidence_storage_prod`). |
 | `.env.production.example` | Templat lengkap variabel lingkungan produksi untuk `https://workpulse.dutamedia.com`. |
-| `Dokumen-Final-Launch-WorkPulse/` | Paket dokumentasi final siap edar: 4 Diagram Teknis (39 tabel ERD + DFD + Arsitektur), 2 Infografis (PNG/PDF), 2 Buku Panduan Manual (MD/PDF dengan 12 tangkapan layar aplikasi nyata), Panduan Simulasi 12 Skenario, dan Daftar Periksa *Cutover* & *Go-Live*. |
+| `Dokumen-Final-Launch-WorkPulse/` | Paket dokumentasi final siap edar: 4 Diagram Teknis (41 tabel ERD + DFD + Arsitektur), 2 Infografis (PNG/PDF), 2 Buku Panduan Manual (MD/PDF dengan 12 tangkapan layar aplikasi nyata), Panduan Simulasi 12 Skenario, dan Daftar Periksa *Cutover* & *Go-Live*. |
 | `Dokumen-Rencana-Final-Launch/Panduan-Operasi-Server-Produksi-dan-Backup-WorkPulse.md` | Panduan rinci pemasangan server Linux, *backup* database harian, dan pemulihan gangguan. |
 | `scripts/render-docs-pdf.mjs` | Skrip cetak ulang otomatis seluruh Diagram Teknis, Infografis, dan Buku Panduan PDF. |
 

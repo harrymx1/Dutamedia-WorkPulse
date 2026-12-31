@@ -1,4 +1,4 @@
-import { AiAdapterType, CanonicalFunction } from '@prisma/client';
+import { AiAdapterType } from '@prisma/client';
 import {
   IsBoolean,
   IsEnum,
@@ -61,6 +61,7 @@ export class UpdateAiProviderConfigDto {
 }
 
 export class TestAiAccuracyDto {
-  @IsEnum(CanonicalFunction)
-  division!: CanonicalFunction;
+  @IsString()
+  @MaxLength(64)
+  division!: string;
 }

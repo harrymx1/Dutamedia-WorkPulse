@@ -1,4 +1,4 @@
-import { CanonicalFunction, CanonicalRole } from '@prisma/client';
+import { CanonicalRole } from '@prisma/client';
 import { DYNAMIC_BLOCKER_DIVISION_ROUTING } from '../constants/blocker-taxonomy.defaults';
 
 /**
@@ -44,9 +44,9 @@ function parsePendingPicTransferTargetUserId(
 }
 
 function getProjectDivisions(mapping?: {
-  involvedFunction?: CanonicalFunction | null;
-  involvedFunctions?: CanonicalFunction[] | null;
-} | null): CanonicalFunction[] {
+  involvedFunction?: string | null;
+  involvedFunctions?: string[] | null;
+} | null): string[] {
   if (!mapping) return [];
   const list = Array.isArray(mapping.involvedFunctions)
     ? mapping.involvedFunctions.filter(Boolean)
@@ -176,7 +176,7 @@ export async function filterBlockersByVisibilityScope<
     string,
     Array<{
       role: string;
-      function: CanonicalFunction;
+      function: string;
       directManagerId: string | null;
     }>
   >();
@@ -201,17 +201,17 @@ export async function filterBlockersByVisibilityScope<
     return tickets;
   }
 
-  const tempDelegateFunctions = new Set<CanonicalFunction>(
+  const tempDelegateFunctions = new Set<string>(
     ((activeTempDelegations as any[]) || [])
       .map((d) => d.targetFunction)
       .filter(Boolean),
   );
-  const headFunctions = new Set<CanonicalFunction>(
+  const headFunctions = new Set<string>(
     viewerAssignments
       .filter((a) => a.role === CanonicalRole.HEAD)
       .map((a) => a.function),
   );
-  const crossFunctionalLeaderFunctions = new Set<CanonicalFunction>([
+  const crossFunctionalLeaderFunctions = new Set<string>([
     ...viewerAssignments
       .filter(
         (a) =>

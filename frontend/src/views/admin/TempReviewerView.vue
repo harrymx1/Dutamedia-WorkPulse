@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { getActivePinia } from 'pinia';
+import { useDivisionsStore, getRuntimeActiveDivisions } from '../../stores/divisions';
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
 import { ref, computed, onMounted, onUnmounted } from 'vue';
@@ -150,10 +152,14 @@ function formatPeriodRange(effectiveDate: string | Date, expiryDate: string | Da
   return `${formatDateWib(effectiveDate)} s/d ${formatDateWib(expiryDate)}`;
 }
 
+const divisionsStore = getActivePinia() ? useDivisionsStore() : null;
+const defaultDivCode = () =>
+  divisionsStore?.defaultDivisionCode || getRuntimeActiveDivisions()[0]?.code || '';
+
 const form = ref({
   replacedUserId: '',
   delegateUserId: '',
-  targetFunction: 'Engineering',
+  targetFunction: defaultDivCode(),
   delegationReason: '',
   effectiveDate: getTodayDateString(),
   expiryDate: addDaysIso(getTodayDateString(), 14),
@@ -379,7 +385,7 @@ function openModal() {
   const defaultManager =
     operationalUsers.value.find((u) => u.currentRole === 'HEAD') || operationalUsers.value[0];
   const managerId = defaultManager?.id || '';
-  const targetFunc = defaultManager?.currentFunction || 'Engineering';
+  const targetFunc = defaultManager?.currentFunction || defaultDivCode();
 
   form.value = {
     replacedUserId: managerId,

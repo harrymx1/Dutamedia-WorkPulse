@@ -1,7 +1,6 @@
 import {
   AiAdapterType,
   AiEvaluationStatus,
-  CanonicalFunction,
   WorkWeight,
 } from '@prisma/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -77,7 +76,7 @@ describe('AiWeightRecommendationService (Siklus 4.3)', () => {
       },
       organizationalAssignment: {
         findFirst: vi.fn().mockResolvedValue({
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           jobTitle: 'Frontend Developer',
         }),
         findMany: vi.fn().mockResolvedValue([{ userId: 'admin-1' }, { userId: 'ceo-1' }]),
@@ -143,7 +142,7 @@ describe('AiWeightRecommendationService (Siklus 4.3)', () => {
     const res = await service.evaluateTaskWeight({
       userId: 'usr-1',
       workDateStr: '2026-12-28',
-      division: CanonicalFunction.Engineering,
+      division: 'Engineering',
       jobTitle: 'Frontend Developer',
       taskText: 'Membuat validasi formulir profil karyawan',
       sourceStage: 'MORNING_DRAFT',
@@ -166,7 +165,7 @@ describe('AiWeightRecommendationService (Siklus 4.3)', () => {
     const res = await service.evaluateTaskWeight({
       userId: 'usr-1',
       workDateStr: '2026-12-28',
-      division: CanonicalFunction.Engineering,
+      division: 'Engineering',
       taskText: 'Tugas baru untuk uji kuota harian',
       sourceStage: 'MORNING_DRAFT',
       enforceUserQuota: true,
@@ -189,7 +188,7 @@ describe('AiWeightRecommendationService (Siklus 4.3)', () => {
     const fail5 = await service.evaluateTaskWeight({
       userId: 'usr-1',
       workDateStr: '2026-12-28',
-      division: CanonicalFunction.Engineering,
+      division: 'Engineering',
       taskText: 'Tugas pemicu kegagalan ke-5 beruntun',
       sourceStage: 'EOD_AUTO',
     });
@@ -207,7 +206,7 @@ describe('AiWeightRecommendationService (Siklus 4.3)', () => {
     const skipped = await service.evaluateTaskWeight({
       userId: 'usr-1',
       workDateStr: '2026-12-28',
-      division: CanonicalFunction.Engineering,
+      division: 'Engineering',
       taskText: 'Tugas saat circuit breaker sedang terbuka',
       sourceStage: 'EOD_AUTO',
     });
@@ -261,7 +260,7 @@ describe('AiWeightRecommendationService (Siklus 4.3)', () => {
     const recovered = await service.evaluateTaskWeight({
       userId: 'usr-1',
       workDateStr: '2026-12-29',
-      division: CanonicalFunction.Engineering,
+      division: 'Engineering',
       jobTitle: 'Frontend Developer',
       taskText: 'Membangun validasi tanggal pada halaman profil',
       sourceStage: 'EOD_SHADOW_EVALUATION',
@@ -284,7 +283,7 @@ describe('AiWeightRecommendationService (Siklus 4.3)', () => {
     const authErr = await service.evaluateTaskWeight({
       userId: 'usr-1',
       workDateStr: '2026-12-29',
-      division: CanonicalFunction.Engineering,
+      division: 'Engineering',
       jobTitle: 'Frontend Developer',
       taskText: 'Tugas dengan kunci API salah',
       sourceStage: 'EOD_AUTO',

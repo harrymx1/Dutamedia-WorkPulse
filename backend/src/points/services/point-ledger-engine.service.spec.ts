@@ -4,7 +4,6 @@ import {
   BlockerPauseCategory,
   BlockerSeverity,
   BlockerStatus,
-  CanonicalFunction,
   CanonicalRole,
   CommitmentOutcome,
   CommitmentRisk,
@@ -95,7 +94,7 @@ describe('PointLedgerEngineService (Fase 3.3)', () => {
       organizationalAssignment: {
         findFirst: vi.fn().mockResolvedValue({
           directManagerId: 'mgr-1',
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           role: CanonicalRole.EMPLOYEE,
           pointTargetTier: PointTargetTier.STAFF_SENIOR,
         }),
@@ -592,8 +591,8 @@ describe('PointLedgerEngineService (Fase 3.3)', () => {
 
       // Beda divisi: reporter Engineering, supporter OperationsInfrastructure
       prismaMock.organizationalAssignment.findFirst.mockImplementation(async ({ where }: any) => {
-        if (where?.userId === 'sup-1') return { function: CanonicalFunction.OperationsInfrastructure };
-        return { function: CanonicalFunction.Engineering };
+        if (where?.userId === 'sup-1') return { function: 'OperationsInfrastructure' };
+        return { function: 'Engineering' };
       });
 
       // Tahap 1: Membantu Sebagian -> +5
@@ -957,8 +956,8 @@ describe('PointLedgerEngineService (Fase 3.3)', () => {
         }),
       };
       prismaMock.organizationalAssignment.findFirst
-        .mockResolvedValueOnce({ function: CanonicalFunction.OperationsInfrastructure }) // reporter
-        .mockResolvedValueOnce({ function: CanonicalFunction.Engineering }); // supporter (beda divisi)
+        .mockResolvedValueOnce({ function: 'OperationsInfrastructure' }) // reporter
+        .mockResolvedValueOnce({ function: 'Engineering' }); // supporter (beda divisi)
       prismaMock.commitment = {
         findMany: vi.fn().mockResolvedValue([]),
       };
@@ -1336,7 +1335,7 @@ describe('PointLedgerEngineService (Fase 3.3)', () => {
 
     it('mengirim notifikasi lonceng otomatis ke Head Divisi (dan HRGA pada pola berulang), mengurutkan kronologi HIDDEN_RISK berdasarkan workDate, serta mendeteksi ABNORMAL_HEAVY_RATIO mingguan (>60%, min. 5 tugas)', async () => {
       prismaMock.organizationalAssignment.findFirst.mockResolvedValue({
-        function: CanonicalFunction.Engineering,
+        function: 'Engineering',
         role: CanonicalRole.EMPLOYEE,
         directManagerId: 'head-eng-1',
         user: { fullName: 'Budi Santoso' },

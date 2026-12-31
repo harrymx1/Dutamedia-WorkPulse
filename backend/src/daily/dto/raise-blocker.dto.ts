@@ -17,7 +17,6 @@ import { Type } from 'class-transformer';
 import {
   BlockerSeverity,
   AuthorityContext,
-  CanonicalFunction,
   SlaClockMode,
 } from '@prisma/client';
 import { AddBlockerDependencyDto } from './blocker-dependency-pause.dto';
@@ -47,8 +46,9 @@ export class RaiseBlockerDto {
   impacts?: string[];
 
   @IsOptional()
-  @IsEnum(CanonicalFunction, { message: 'Divisi yang ditunggu tidak valid' })
-  waitingForFunction?: CanonicalFunction;
+  @IsString({ message: 'Divisi yang ditunggu tidak valid' })
+  @MaxLength(64)
+  waitingForFunction?: string;
 
   @IsString({ message: 'Deskripsi kendala wajib diisi' })
   @MinLength(10, { message: 'Deskripsi kendala minimal 10 karakter' })
@@ -155,8 +155,9 @@ export class UpdateBlockerDto {
   impacts?: string[];
 
   @IsOptional()
-  @IsEnum(CanonicalFunction, { message: 'Divisi yang ditunggu tidak valid' })
-  waitingForFunction?: CanonicalFunction;
+  @IsString({ message: 'Divisi yang ditunggu tidak valid' })
+  @MaxLength(64)
+  waitingForFunction?: string;
 
   @IsString({ message: 'Deskripsi kendala wajib diisi' })
   @MinLength(10, { message: 'Deskripsi kendala minimal 10 karakter' })

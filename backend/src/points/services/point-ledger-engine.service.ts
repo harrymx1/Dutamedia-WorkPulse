@@ -5,7 +5,6 @@ import {
   BlockerPauseCategory,
   BlockerSeverity,
   BlockerStatus,
-  CanonicalFunction,
   CanonicalRole,
   CommitmentOutcome,
   CommitmentRisk,
@@ -917,7 +916,7 @@ export class PointLedgerEngineService {
   ): Promise<{ subjectName: string; recipientIds: string[] }> {
     const recipientSet = new Set<string>();
     let subjectName = 'Karyawan';
-    let subjectFn: CanonicalFunction | null = null;
+    let subjectFn: string | null = null;
     let subjectRole: CanonicalRole | null = null;
 
     try {
@@ -1178,7 +1177,7 @@ export class PointLedgerEngineService {
     const awMeta = snap.additionalWorkMeta || {};
     const commitments: any[] = record.commitments || [];
     const additionalWorks: any[] = record.additionalWorks || [];
-    const employeeDivision = (snap.function || CanonicalFunction.Engineering) as CanonicalFunction;
+    const employeeDivision = String(snap.function || 'Engineering');
     const employeeRoleTitle: string | null = snap.jobTitle || null;
     const validationMode = pointCfg.validationMode || 'MODE_1_MANUAL';
     const isMode2Ai = validationMode === 'MODE_2_AI';

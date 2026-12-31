@@ -133,7 +133,7 @@ Di halaman **`Pengaturan Layanan AI`** (`/admin/ai-settings`), Direktur atau Adm
 ## Bab 6 — Administrasi Satu Pintu HR & GA & Pengelolaan Akun
 
 ### 6.1 `Kelola Pengguna & Undangan` (`/admin/users` & `/admin/invitations`)
-1. **Menambah / mengundang akun baru:** isi nama lengkap, alamat email login (`@dutamedia.com` atau Gmail aktif bila belum memiliki email kantor), **`Email Pribadi`** *(tujuan pengiriman email undangan aktivasi 72 jam)*, jabatan, peran, divisi (dari 7 divisi resmi + `Management`), atasan langsung, serta status karyawan:
+1. **Menambah / mengundang akun baru:** isi nama lengkap, alamat email login (`@dutamedia.com` atau Gmail aktif bila belum memiliki email kantor), **`Email Pribadi`** *(tujuan pengiriman email undangan aktivasi 72 jam)*, lalu pilih **Posisi dari Struktur Organisasi** *(opsional — otomatis mengisi jabatan, divisi, peran, target poin, dan atasan langsung)* atau isi manual jabatan, peran, divisi (mengikuti daftar divisi aktif yang dikelola secara dinamis), atasan langsung, serta status karyawan:
    - **`Karyawan Tetap` (`PERMANENT`)**
    - **`Karyawan Kontrak` (`CONTRACT`)** *(tanggal selesai opsional)*
    - **`Masa Percobaan` (`PROBATION`)** *(tanggal selesai opsional; tetap boleh menjadi PIC Blocker dan atasan jika ditunjuk)*
@@ -142,8 +142,12 @@ Di halaman **`Pengaturan Layanan AI`** (`/admin/ai-settings`), Direktur atau Adm
 3. **Pendampingan Akun Tanpa HP (`Sugito` — Security):** akun login tetap memakai **`sugito@dutamedia.com`** dengan **`Email Pribadi` diisi alamat email HR & GA (`gita@dutamedia.com`)** agar undangan aktivasi 72 jam maupun tautan reset kata sandi terkirim aman tanpa gagal kirim. Tunjuk **1–2 pendamping tetap di unit HR & GA** untuk mengaktifkan dan membantu mengisi laporan harian menggunakan jendela penyamaran (*Incognito*) atau profil browser terpisah. Jika setelah **Masa Uji Coba Bulan ke-1** pola pendampingan ini dinilai kurang praktis, HR & GA dapat mengaktifkan **`Dispensasi Permanen`** di menu `Manajemen Dispensasi` sehingga akun tetap tercatat aktif tanpa kewajiban lapor harian.
 4. **Memantau status Telegram:** kolom status Telegram menunjukkan karyawan mana saja yang sudah atau belum menautkan bot Telegram kantor.
 
-### 6.2 `Struktur Organisasi`, `Reviewer Sementara`, & `16 Penanggung Jawab Kategori`
-- **`Struktur Organisasi` (`/admin/organization`):** memperbarui atasan langsung, mutasi divisi/jabatan (target poin bulanan otomatis dihitung berjenjang sesuai hari aktif sebelum & sesudah mutasi), serta menambah/menutup **`Pemetaan Proyek`**.
+### 6.2 `Struktur Organisasi` (4 Tab), `Reviewer Sementara`, & `16 Penanggung Jawab Kategori`
+- **`Struktur Organisasi` (`/admin/organization`):** dikelola melalui **4 tab terpadu** sehingga Admin, Direktur, dan HR & GA dapat menyusun struktur perusahaan lebih dulu bahkan sebelum karyawan didaftarkan:
+  1. **`Bagan & Posisi` *(tab utama)*:** menyusun pohon jabatan berjenjang lintas divisi (`+ Posisi Utama`, `+ Bawahan`, `Edit`, `Nonaktifkan`/`Hapus`). Posisi kosong menampilkan label **`Belum Terisi`** (atau penanda `Reviewer Sementara` jika sedang didelegasikan) beserta tombol **`Isi Posisi`** yang membuka dua pilihan cepat: **Undang Karyawan Baru ke Posisi Ini** (langsung mengarahkan ke formulir undangan dengan kolom jabatan, divisi, peran, dan atasan terisi otomatis) atau **Tugaskan Karyawan yang Sudah Ada**.
+  2. **`Penugasan Karyawan`:** melihat dan memperbarui penugasan aktif maupun riwayat mutasi divisi/jabatan karyawan (target poin bulanan otomatis dihitung berjenjang sesuai hari aktif sebelum & sesudah mutasi). Saat mengisi posisi atasan yang memiliki posisi bawahan di bawahnya, tersedia pilihan **`Pindahkan bawahan langsung`** agar garis pelaporan tim langsung tersambung rapi.
+  3. **`Daftar Divisi`:** menambah divisi baru (misalnya `Marketing`), mengubah nama/deskripsi/urutan divisi (langsung terbarui di seluruh dropdown & daftar contoh bobot tanpa perlu muat ulang halaman), serta menonaktifkan atau menghapus divisi dengan aturan pengaman 3 tingkat (divisi yang masih memiliki penugasan/posisi aktif tidak dapat dinonaktifkan; divisi dengan riwayat lama hanya dapat dinonaktifkan; divisi `Management` selalu dilindungi).
+  4. **`Kewenangan Proyek`:** menambah, mengubah, dan menutup pemetaan Project Manager, Pengarah Eskalasi, dan divisi yang terlibat pada setiap proyek.
 - **`Reviewer Sementara` (`/admin/temp-reviewers`):** mendelegasikan pengawasan suatu divisi kepada pejabat lain untuk periode tertentu (misalnya `Adi Setiawan` mendampingi `Delivery`).
 - **`Kategori & Dampak Blocker` (`/admin/blocker-taxonomy`):** mengelola 16 kategori, 9 dampak, serta menunjuk atau mengganti **`Penanggung Jawab Kategori`** (hanya staf non-magang).
 

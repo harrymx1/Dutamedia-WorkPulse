@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ScopeResolverService } from './scope-resolver.service';
-import { CanonicalFunction, CanonicalRole } from '@prisma/client';
+import { CanonicalRole } from '@prisma/client';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 
@@ -55,11 +55,11 @@ describe('ScopeResolverService (WP-EP03-TK006 / SAD IV.4 3-Layer Authorization)'
     mockOrgService.getUserActiveAssignment
       .mockResolvedValueOnce({
         role: CanonicalRole.HEAD,
-        function: CanonicalFunction.Engineering,
+        function: 'Engineering',
       }) // Caller (Head)
       .mockResolvedValueOnce({
         role: CanonicalRole.EMPLOYEE,
-        function: CanonicalFunction.Engineering,
+        function: 'Engineering',
       }); // Target
 
     const isAllowed = await scopeResolver.canAccessUser('usr-head', 'usr-eng-emp');
@@ -70,11 +70,11 @@ describe('ScopeResolverService (WP-EP03-TK006 / SAD IV.4 3-Layer Authorization)'
     mockOrgService.getUserActiveAssignment
       .mockResolvedValueOnce({
         role: CanonicalRole.HEAD,
-        function: CanonicalFunction.Engineering,
+        function: 'Engineering',
       }) // Caller (Head Eng)
       .mockResolvedValueOnce({
         role: CanonicalRole.EMPLOYEE,
-        function: CanonicalFunction.Finance,
+        function: 'Finance',
       }); // Target (Finance)
 
     await expect(
@@ -93,17 +93,17 @@ describe('ScopeResolverService (WP-EP03-TK006 / SAD IV.4 3-Layer Authorization)'
     mockOrgService.getUserActiveAssignment
       .mockResolvedValueOnce({
         role: CanonicalRole.EMPLOYEE,
-        function: CanonicalFunction.Engineering,
+        function: 'Engineering',
       }) // Caller (Eng employee)
       .mockResolvedValueOnce({
         role: CanonicalRole.EMPLOYEE,
-        function: CanonicalFunction.Delivery,
+        function: 'Delivery',
       }); // Target (Delivery employee)
 
     // Caller memiliki delegasi peninjau sementara untuk fungsi Delivery
     mockTempReviewerService.getActiveDelegationsForUser.mockResolvedValue([
       {
-        targetFunction: CanonicalFunction.Delivery,
+        targetFunction: 'Delivery',
         effectiveDate: new Date('2026-10-01'),
         expiryDate: new Date('2026-11-30'),
       },
@@ -126,17 +126,17 @@ describe('ScopeResolverService (WP-EP03-TK006 / SAD IV.4 3-Layer Authorization)'
     mockOrgService.getUserActiveAssignment
       .mockResolvedValueOnce({
         role: CanonicalRole.SUPERVISOR,
-        function: CanonicalFunction.Engineering,
+        function: 'Engineering',
       }) // Caller (Delegate)
       .mockResolvedValueOnce({
         role: CanonicalRole.HEAD,
-        function: CanonicalFunction.Engineering,
+        function: 'Engineering',
         user: { fullName: 'Arif Budiman' },
       }); // Target (Replaced Head)
 
     mockTempReviewerService.getActiveDelegationsForUser.mockResolvedValue([
       {
-        targetFunction: CanonicalFunction.Engineering,
+        targetFunction: 'Engineering',
         delegationReason: '[Menggantikan Arif Budiman (Head of Engineering)] Dinas luar kota',
         effectiveDate: new Date('2026-11-01'),
         expiryDate: new Date('2026-11-30'),
@@ -151,17 +151,17 @@ describe('ScopeResolverService (WP-EP03-TK006 / SAD IV.4 3-Layer Authorization)'
     mockOrgService.getUserActiveAssignment
       .mockResolvedValueOnce({
         role: CanonicalRole.HEAD,
-        function: CanonicalFunction.Sales,
+        function: 'Sales',
         directManagerId: 'usr-ceo',
       }) // Caller: Fatchur Rozi (Head Sales)
       .mockResolvedValueOnce({
         role: CanonicalRole.EMPLOYEE,
-        function: CanonicalFunction.Sales,
+        function: 'Sales',
         directManagerId: 'usr-ceo',
       }) // Target: Hari Wibowo (Sales, melapor langsung ke Direktur)
       .mockResolvedValueOnce({
         role: CanonicalRole.CEO_MANAGEMENT,
-        function: CanonicalFunction.Management,
+        function: 'Management',
       }); // Manager target adalah CEO
 
     mockTempReviewerService.getActiveDelegationsForUser.mockResolvedValue([]);

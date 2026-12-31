@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDynamicDivisionLabel } from '../../stores/divisions';
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
 import { ref, computed, onMounted } from 'vue';
@@ -109,17 +110,6 @@ const ROLE_LABELS: Record<string, string> = {
   SYSTEM_ADMIN: 'Admin Sistem',
 };
 
-const FUNCTION_LABELS: Record<string, string> = {
-  Engineering: 'Engineering',
-  OperationsInfrastructure: 'Operations & Infrastructure',
-  RnD: 'R&D & Technical Advisory',
-  Delivery: 'Delivery',
-  Sales: 'Sales',
-  Finance: 'Finance',
-  HRGA: 'HR & GA',
-  Management: 'Management',
-};
-
 function formatRoleLabel(role?: string | null): string {
   if (!role) return '';
   return ROLE_LABELS[role] || role;
@@ -127,7 +117,7 @@ function formatRoleLabel(role?: string | null): string {
 
 function formatFunctionLabel(fn?: string | null): string {
   if (!fn) return '';
-  return FUNCTION_LABELS[fn] || fn;
+  return formatDynamicDivisionLabel(fn);
 }
 
 function formatScopeLabel(scope?: string): string {

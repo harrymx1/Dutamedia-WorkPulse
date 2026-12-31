@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { CanonicalFunction, CanonicalRole, TelegramLinkStatus, UserStatus } from '@prisma/client';
+import { CanonicalRole, TelegramLinkStatus, UserStatus } from '@prisma/client';
 import { AdminUsersService } from './admin-users.service';
 
 describe('AdminUsersService Outbound Invitation, PersonalEmail, & Telegram (Fase 6 — Siklus 6.4)', () => {
@@ -65,7 +65,7 @@ describe('AdminUsersService Outbound Invitation, PersonalEmail, & Telegram (Fase
         email: 'budi@dutamedia.com',
         personalEmail: 'budi.pribadi@gmail.com',
         role: CanonicalRole.EMPLOYEE,
-        function: CanonicalFunction.Engineering,
+        function: 'Engineering',
         jobTitle: 'Backend Developer',
       },
       'admin-1',

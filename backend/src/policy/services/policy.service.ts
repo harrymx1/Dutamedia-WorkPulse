@@ -13,7 +13,6 @@ import { CreatePolicyVersionDto } from '../dto/create-policy-version.dto';
 import { AssignPolicyOwnerDto } from '../dto/assign-policy-owner.dto';
 import { UpdatePolicyOwnerDto } from '../dto/update-policy-owner.dto';
 import {
-  CANONICAL_DIVISION_KEYS,
   CANONICAL_POLICY_FALLBACKS,
   CANONICAL_ROLE_KEYS,
   HolidayWorkExpectationsConfig,
@@ -21,6 +20,12 @@ import {
   normalizeCanonicalDivisionKey,
   normalizeHolidayWorkExpectations,
 } from '../policy.constants';
+import {
+  getActiveDivisionCodes,
+  isActiveDivisionCode,
+  isKnownDivisionCode,
+  normalizeDivisionCode,
+} from '../../organization/constants/division.defaults';
 import { ensurePolicyOwnersBaselineSynced } from '../policy-owner-sync.util';
 import { assertUserIsNotIntern } from '../../organization/utils/employment-status.util';
 
@@ -238,15 +243,21 @@ export class PolicyService {
           });
         }
         const normalizedExp = normalizeHolidayWorkExpectations(cfg.holidayWorkExpectations);
+        const validActiveDivs: string[] = [];
         for (const div of normalizedExp.divisions) {
-          if (!CANONICAL_DIVISION_KEYS.includes(div as any)) {
+          const code = normalizeDivisionCode(div);
+          if (!isKnownDivisionCode(code)) {
             throw new AppException({
               code: ErrorCode.VALIDATION_FAILED,
               message: `Kode divisi "${div}" pada Kelompok Diwajarkan Masuk Tanggal Merah tidak dikenali.`,
               statusCode: HttpStatus.BAD_REQUEST,
             });
           }
+          if (isActiveDivisionCode(code) && !validActiveDivs.includes(code)) {
+            validActiveDivs.push(code);
+          }
         }
+        normalizedExp.divisions = validActiveDivs;
         for (const role of normalizedExp.roles) {
           if (!CANONICAL_ROLE_KEYS.includes(role as any)) {
             throw new AppException({
@@ -304,15 +315,21 @@ export class PolicyService {
           });
         }
         const normalizedExp = normalizeHolidayWorkExpectations(cfg.holidayWorkExpectations);
+        const validActiveDivs: string[] = [];
         for (const div of normalizedExp.divisions) {
-          if (!CANONICAL_DIVISION_KEYS.includes(div as any)) {
+          const code = normalizeDivisionCode(div);
+          if (!isKnownDivisionCode(code)) {
             throw new AppException({
               code: ErrorCode.VALIDATION_FAILED,
               message: `Kode divisi "${div}" pada Kelompok Diwajarkan Masuk Tanggal Merah tidak dikenali.`,
               statusCode: HttpStatus.BAD_REQUEST,
             });
           }
+          if (isActiveDivisionCode(code) && !validActiveDivs.includes(code)) {
+            validActiveDivs.push(code);
+          }
         }
+        normalizedExp.divisions = validActiveDivs;
         for (const role of normalizedExp.roles) {
           if (!CANONICAL_ROLE_KEYS.includes(role as any)) {
             throw new AppException({
@@ -449,21 +466,25 @@ export class PolicyService {
         > = {};
 
         for (const [divKey, rawLimit] of Object.entries(cfg.divisionCommitmentLimits)) {
-          if (!CANONICAL_DIVISION_KEYS.includes(divKey as any)) {
+          const normalizedKey = normalizeDivisionCode(divKey);
+          if (!isKnownDivisionCode(normalizedKey)) {
             throw new AppException({
               code: ErrorCode.VALIDATION_FAILED,
               message: `Kode divisi "${divKey}" tidak dikenali dalam pengaturan batas komitmen.`,
               statusCode: HttpStatus.BAD_REQUEST,
             });
           }
+          if (!isActiveDivisionCode(normalizedKey)) {
+            continue;
+          }
           if (!rawLimit || typeof rawLimit !== 'object' || Array.isArray(rawLimit)) {
             throw new AppException({
               code: ErrorCode.VALIDATION_FAILED,
-              message: `Pengaturan batas komitmen untuk divisi ${formatCanonicalDivisionLabel(divKey)} tidak valid.`,
+              message: `Pengaturan batas komitmen untuk divisi ${formatCanonicalDivisionLabel(normalizedKey)} tidak valid.`,
               statusCode: HttpStatus.BAD_REQUEST,
             });
           }
-          const divLabel = formatCanonicalDivisionLabel(divKey);
+          const divLabel = formatCanonicalDivisionLabel(normalizedKey);
           const minVal = assertIntInRange(
             (rawLimit as any).minCommitmentsPerDay,
             1,
@@ -483,7 +504,7 @@ export class PolicyService {
               statusCode: HttpStatus.BAD_REQUEST,
             });
           }
-          normalizedLimits[divKey] = {
+          normalizedLimits[normalizedKey] = {
             minCommitmentsPerDay: minVal,
             maxCommitmentsPerDay: maxVal,
           };
@@ -519,17 +540,21 @@ export class PolicyService {
       > = {};
 
       for (const [divKey, rawLimit] of Object.entries(cfg.divisionCommitmentLimits)) {
-        if (!CANONICAL_DIVISION_KEYS.includes(divKey as any)) {
+        const normalizedKey = normalizeDivisionCode(divKey);
+        if (!isKnownDivisionCode(normalizedKey)) {
           throw new AppException({
             code: ErrorCode.VALIDATION_FAILED,
             message: `Kode divisi "${divKey}" tidak dikenali dalam pengaturan batas komitmen.`,
             statusCode: HttpStatus.BAD_REQUEST,
           });
         }
+        if (!isActiveDivisionCode(normalizedKey)) {
+          continue;
+        }
         if (!rawLimit || typeof rawLimit !== 'object' || Array.isArray(rawLimit)) {
           throw new AppException({
             code: ErrorCode.VALIDATION_FAILED,
-            message: `Pengaturan batas komitmen untuk divisi ${formatCanonicalDivisionLabel(divKey)} tidak valid.`,
+            message: `Pengaturan batas komitmen untuk divisi ${formatCanonicalDivisionLabel(normalizedKey)} tidak valid.`,
             statusCode: HttpStatus.BAD_REQUEST,
           });
         }
@@ -1366,7 +1391,7 @@ export class PolicyService {
       line: string;
     }> = [];
 
-    for (const divKey of CANONICAL_DIVISION_KEYS) {
+    for (const divKey of getActiveDivisionCodes()) {
       const bLim = beforeLimits[divKey] || { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 };
       const aLim = afterLimits[divKey];
       if (!aLim) continue;
@@ -1802,7 +1827,7 @@ export class PolicyService {
       const afterLimits = after.divisionCommitmentLimits || {};
       const changedDivisionLines: string[] = [];
 
-      for (const divKey of CANONICAL_DIVISION_KEYS) {
+      for (const divKey of getActiveDivisionCodes()) {
         const bLim = beforeLimits[divKey] || { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 };
         const aLim = afterLimits[divKey];
         if (!aLim) continue;
@@ -1876,7 +1901,7 @@ export class PolicyService {
       const afterLimits = after.divisionCommitmentLimits || {};
       const changedDivisionLines: string[] = [];
 
-      for (const divKey of CANONICAL_DIVISION_KEYS) {
+      for (const divKey of getActiveDivisionCodes()) {
         const bLim = beforeLimits[divKey] || { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 };
         const aLim = afterLimits[divKey];
         if (!aLim) continue;

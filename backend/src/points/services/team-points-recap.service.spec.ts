@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
-  CanonicalFunction,
   CanonicalRole,
   EmploymentStatus,
   PointLedgerStatus,
@@ -39,7 +38,7 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
       organizationalAssignment: {
         findFirst: vi.fn().mockResolvedValue({
           role: CanonicalRole.HEAD,
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
         }),
         findMany: vi.fn().mockResolvedValue([]),
       },
@@ -114,7 +113,7 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
   it('mengurutkan rekap alfabetis Divisi -> Nama (bukan peringkat skor) dan menghitung komposisi bobot tugas serta ekspor CSV', async () => {
     prismaMock.organizationalAssignment.findFirst.mockResolvedValue({
       role: CanonicalRole.HRGA,
-      function: CanonicalFunction.HRGA,
+      function: 'HRGA',
     });
 
     // Dua karyawan: Zara (skor lebih tinggi 600) vs Adi (skor lebih rendah 400) -> Adi HARUS tetap tampil di atas Zara (alfabetis!)
@@ -146,7 +145,7 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
         {
           userId: 'emp-zara',
           jobTitle: 'Senior Developer',
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           role: CanonicalRole.EMPLOYEE,
           employmentStatus: EmploymentStatus.PERMANENT,
           pointTargetTier: PointTargetTier.STAFF_SENIOR,
@@ -157,7 +156,7 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
         {
           userId: 'emp-adi',
           jobTitle: 'Backend Developer',
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           role: CanonicalRole.EMPLOYEE,
           employmentStatus: EmploymentStatus.PERMANENT,
           pointTargetTier: PointTargetTier.STAFF_SENIOR,
@@ -190,7 +189,7 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
     // Filter kategori/pencarian yang menghasilkan 0 baris tetap mempertahankan adjustableEmployees bagi Head
     prismaMock.organizationalAssignment.findFirst.mockResolvedValueOnce({
       role: CanonicalRole.HEAD,
-      function: CanonicalFunction.Engineering,
+      function: 'Engineering',
     });
     const filteredEmpty = await service.getTeamPointsRecap('head-eng', {
       periodMonth: '2026-12',
@@ -226,11 +225,11 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
     // 2. Head melebihi batas ±30 -> 400
     prismaMock.organizationalAssignment.findFirst.mockImplementation(async ({ where }: any) => {
       if (where?.userId === 'head-eng') {
-        return { role: CanonicalRole.HEAD, function: CanonicalFunction.Engineering };
+        return { role: CanonicalRole.HEAD, function: 'Engineering' };
       }
       return {
         role: CanonicalRole.EMPLOYEE,
-        function: CanonicalFunction.Engineering,
+        function: 'Engineering',
         user: { id: 'emp-1', fullName: 'Budi Santoso' },
       };
     });
@@ -261,16 +260,16 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
     // 4. PM memberi penyesuaian kontribusi proyek ±20 -> berhasil, >20 ditolak 400
     prismaMock.organizationalAssignment.findFirst.mockImplementation(async ({ where }: any) => {
       if (where?.userId === 'pm-1') {
-        return { role: CanonicalRole.PROJECT_MANAGER, function: CanonicalFunction.Delivery };
+        return { role: CanonicalRole.PROJECT_MANAGER, function: 'Delivery' };
       }
       return {
         role: CanonicalRole.EMPLOYEE,
-        function: CanonicalFunction.Engineering,
+        function: 'Engineering',
         user: { id: 'emp-1', fullName: 'Budi Santoso' },
       };
     });
     prismaMock.projectAuthorityMapping.findMany.mockResolvedValue([
-      { projectCode: 'PRJ-01', projectName: 'Portal Klien', involvedFunctions: [CanonicalFunction.Engineering] },
+      { projectCode: 'PRJ-01', projectName: 'Portal Klien', involvedFunctions: ['Engineering'] },
     ]);
     // emp-1 memiliki tugas tercatat pada proyek PRJ-01 bulan 2026-12; emp-no-proj tidak memiliki tugas di PRJ-01
     prismaMock.dailyAccountabilityRecord.findMany.mockImplementation(async ({ where }: any) => {
@@ -327,7 +326,7 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
     // 5. HRGA ditolak memberi penyesuaian teknis (403)
     prismaMock.organizationalAssignment.findFirst.mockResolvedValueOnce({
       role: CanonicalRole.HRGA,
-      function: CanonicalFunction.HRGA,
+      function: 'HRGA',
     });
     await expect(
       service.createManualPointAdjustment('hrga-1', {
@@ -344,7 +343,7 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
   it('menolak Tutup Buku untuk bulan berjalan (400), menahan bulan lalu (409) bila masih ada item pending (K-06), dan mengunci permanen bila 0 pending setelah tanggal kunci', async () => {
     prismaMock.organizationalAssignment.findFirst.mockResolvedValue({
       role: CanonicalRole.HRGA,
-      function: CanonicalFunction.HRGA,
+      function: 'HRGA',
     });
 
     // Bulan berjalan (2026-12) belum berakhir -> ditolak 400
@@ -368,11 +367,11 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
   it('Butir 2.14: getAdjustmentContext memetakan allowedModes per peran & memuat objek nyata (tugas disetujui, blocker penghambat, catatan bisa dibatalkan)', async () => {
     prismaMock.organizationalAssignment.findFirst.mockImplementation(async ({ where }: any) => {
       if (where?.userId === 'head-eng') {
-        return { role: CanonicalRole.HEAD, function: CanonicalFunction.Engineering };
+        return { role: CanonicalRole.HEAD, function: 'Engineering' };
       }
       return {
         role: CanonicalRole.EMPLOYEE,
-        function: CanonicalFunction.Engineering,
+        function: 'Engineering',
         jobTitle: 'Backend Developer',
         user: { id: 'emp-1', fullName: 'Budi Santoso', email: 'budi@dutamedia.com' },
       };
@@ -456,11 +455,11 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
     // HRGA hanya mendapat REVERSAL_WRONG_ENTRY dan daftar reversibleEntries khusus PENALTY_NOSUB
     prismaMock.organizationalAssignment.findFirst.mockImplementation(async ({ where }: any) => {
       if (where?.userId === 'hrga-1') {
-        return { role: CanonicalRole.HRGA, function: CanonicalFunction.HRGA };
+        return { role: CanonicalRole.HRGA, function: 'HRGA' };
       }
       return {
         role: CanonicalRole.EMPLOYEE,
-        function: CanonicalFunction.Engineering,
+        function: 'Engineering',
         jobTitle: 'Backend Developer',
         user: { id: 'emp-1', fullName: 'Budi Santoso', email: 'budi@dutamedia.com' },
       };
@@ -473,14 +472,14 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
   it('Butir 2.14: menegakkan 6 mode penyesuaian (1A revisi tugas, 1B kualitas kelipatan 5, 2A/2B terkunci positif & kuota bulanan, 3 kompensasi Blocker anti-dobel, 4 pembatalan 1:1 & batasan HRGA)', async () => {
     prismaMock.organizationalAssignment.findFirst.mockImplementation(async ({ where }: any) => {
       if (where?.userId === 'head-eng') {
-        return { role: CanonicalRole.HEAD, function: CanonicalFunction.Engineering };
+        return { role: CanonicalRole.HEAD, function: 'Engineering' };
       }
       if (where?.userId === 'hrga-1') {
-        return { role: CanonicalRole.HRGA, function: CanonicalFunction.HRGA };
+        return { role: CanonicalRole.HRGA, function: 'HRGA' };
       }
       return {
         role: CanonicalRole.EMPLOYEE,
-        function: CanonicalFunction.Engineering,
+        function: 'Engineering',
         user: { id: 'emp-1', fullName: 'Budi Santoso' },
       };
     });
@@ -676,7 +675,7 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
   it('menyaring hitungan pengajuan tertunda (pendingClosingBlocker) sesuai cakupan divisi Head dan menyertakan penanda isDirector & canReviewDaily', async () => {
     prismaMock.organizationalAssignment.findFirst.mockResolvedValue({
       role: CanonicalRole.HEAD,
-      function: CanonicalFunction.Engineering,
+      function: 'Engineering',
     });
     prismaMock.organizationalAssignment.findMany.mockImplementation(async ({ where }: any) => {
       if (where?.directManagerId) return [];
@@ -684,7 +683,7 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
         {
           userId: 'head-eng',
           role: CanonicalRole.HEAD,
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           jobTitle: 'Head of Engineering',
           effectiveDate: new Date('2026-01-01'),
           endDate: null,
@@ -693,7 +692,7 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
         {
           userId: 'emp-eng-1',
           role: CanonicalRole.EMPLOYEE,
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           jobTitle: 'Frontend Developer',
           effectiveDate: new Date('2026-01-01'),
           endDate: null,
@@ -702,7 +701,7 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
         {
           userId: 'emp-sales-1',
           role: CanonicalRole.EMPLOYEE,
-          function: CanonicalFunction.Sales,
+          function: 'Sales',
           jobTitle: 'Sales Executive',
           effectiveDate: new Date('2026-01-01'),
           endDate: null,
@@ -743,27 +742,27 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
     // Bambang (PM WP-CORE & PRJ-CORE, bukan Head dan tanpa bawahan struktural)
     prismaMock.organizationalAssignment.findFirst.mockImplementation(async ({ where }: any) => {
       if (where?.userId === 'pm-bambang') {
-        return { role: CanonicalRole.SUPERVISOR, function: CanonicalFunction.Engineering };
+        return { role: CanonicalRole.SUPERVISOR, function: 'Engineering' };
       }
       if (where?.userId === 'emp-aditya') {
         return {
           role: CanonicalRole.EMPLOYEE,
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           jobTitle: 'Frontend Developer',
           user: { id: 'emp-aditya', fullName: 'Aditya Nugroho', email: 'dev.frontend@dutamedia.com' },
         };
       }
       return {
         role: CanonicalRole.EMPLOYEE,
-        function: CanonicalFunction.Engineering,
+        function: 'Engineering',
         jobTitle: 'Backend Developer',
         user: { id: 'emp-siti', fullName: 'Siti Rahma', email: 'dev.backend@dutamedia.com' },
       };
     });
 
     prismaMock.projectAuthorityMapping.findMany.mockResolvedValue([
-      { projectCode: 'WP-CORE', projectName: 'WorkPulse Core', involvedFunctions: [CanonicalFunction.Engineering] },
-      { projectCode: 'PRJ-CORE', projectName: 'Core Banking', involvedFunctions: [CanonicalFunction.Engineering] },
+      { projectCode: 'WP-CORE', projectName: 'WorkPulse Core', involvedFunctions: ['Engineering'] },
+      { projectCode: 'PRJ-CORE', projectName: 'Core Banking', involvedFunctions: ['Engineering'] },
     ]);
 
     // Hanya Aditya yang punya tugas di WP-CORE; Siti hanya mengerjakan PRJ-MOBILE (bukan proyek Bambang)
@@ -815,7 +814,7 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
         {
           userId: 'emp-aditya',
           role: CanonicalRole.EMPLOYEE,
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           jobTitle: 'Frontend Developer',
           effectiveDate: new Date('2026-01-01'),
           endDate: null,
@@ -824,7 +823,7 @@ describe('TeamPointsRecapService (Fase 3.6 — Rekap Poin Tim, Penyesuaian Manua
         {
           userId: 'emp-siti',
           role: CanonicalRole.EMPLOYEE,
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           jobTitle: 'Backend Developer',
           effectiveDate: new Date('2026-01-01'),
           endDate: null,

@@ -13,7 +13,7 @@ import {
   BLOCKER_DELETE_REASON_OPTIONS,
   BLOCKER_SEVERITY_OPTIONS,
   BLOCKER_STATUS_LABELS,
-  WAITING_FOR_FUNCTION_OPTIONS,
+  getWaitingForFunctionOptions,
   buildBlockerTicketHistory,
   composeBlockerDescription,
   getBlockerPauseCategoryLabel,
@@ -1750,7 +1750,7 @@ onBeforeUnmount(() => {
                 <select id="waitingForFunction" v-model="waitingForFunction" required>
                   <option value="" disabled>-- Pilih Divisi yang Sedang Ditunggu --</option>
                   <option
-                    v-for="fnOpt in WAITING_FOR_FUNCTION_OPTIONS"
+                    v-for="fnOpt in getWaitingForFunctionOptions()"
                     :key="fnOpt.value"
                     :value="fnOpt.value"
                   >
@@ -2923,7 +2923,7 @@ onBeforeUnmount(() => {
             <select id="editWaitingForFunction" v-model="editWaitingForFunction">
               <option value="" disabled>-- Pilih Divisi yang Sedang Ditunggu --</option>
               <option
-                v-for="fnOpt in WAITING_FOR_FUNCTION_OPTIONS"
+                v-for="fnOpt in getWaitingForFunctionOptions()"
                 :key="fnOpt.value"
                 :value="fnOpt.value"
               >

@@ -334,6 +334,11 @@ export const BLOCKER_IMPACT_OPTIONS: ReadonlyArray<BlockerImpactOption> = [
   },
 ];
 
+import {
+  formatDynamicDivisionLabel,
+  getRuntimeActiveDivisions,
+} from '../stores/divisions';
+
 export const WAITING_FOR_FUNCTION_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: 'Engineering', label: 'Divisi Engineering (Teknis & Kode Program)' },
   { value: 'Delivery', label: 'Divisi Delivery (Proyek, Produk & QA)' },
@@ -343,6 +348,21 @@ export const WAITING_FOR_FUNCTION_OPTIONS: ReadonlyArray<{ value: string; label:
   { value: 'Finance', label: 'Divisi Finance (Keuangan & Pembayaran)' },
   { value: 'HRGA', label: 'Divisi HR & GA (SDM, GA & Legal)' },
 ];
+
+export function getWaitingForFunctionOptions(): Array<{ value: string; label: string }> {
+  const active = getRuntimeActiveDivisions().filter((d) => d.code !== 'Management');
+  if (active.length === 0) return [...WAITING_FOR_FUNCTION_OPTIONS];
+  return active.map((d) => {
+    const preset = WAITING_FOR_FUNCTION_OPTIONS.find((opt) => opt.value === d.code);
+    if (preset && preset.label.includes(d.name)) {
+      return preset;
+    }
+    return {
+      value: d.code,
+      label: d.name.toLowerCase().startsWith('divisi ') ? d.name : `Divisi ${d.name}`,
+    };
+  });
+}
 
 const dynamicBlockerTypeMap: Record<string, BlockerTypeOption> = {};
 const dynamicBlockerImpactMap: Record<string, BlockerImpactOption> = {};
@@ -417,6 +437,14 @@ export function getTicketImpactsList(
 
 export function getWaitingForFunctionLabel(fn?: string | null): string | null {
   if (!fn) return null;
+  const dynamicName = formatDynamicDivisionLabel(fn);
+  if (dynamicName && dynamicName !== '-' && dynamicName !== fn) {
+    const preset = WAITING_FOR_FUNCTION_OPTIONS.find((opt) => opt.value === fn);
+    if (preset && preset.label.includes(dynamicName)) return preset.label;
+    return dynamicName.toLowerCase().startsWith('divisi ')
+      ? dynamicName
+      : `Divisi ${dynamicName}`;
+  }
   return WAITING_FOR_FUNCTION_OPTIONS.find((opt) => opt.value === fn)?.label || fn;
 }
 

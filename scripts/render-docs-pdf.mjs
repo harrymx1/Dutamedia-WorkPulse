@@ -172,7 +172,7 @@ function diagramShell({ title, subtitle, tag, bodyHtml, extraCss = '' }) {
     ${bodyHtml}
     <div class="ftr">
       <span>WorkPulse — CV CIPTA DUTA TEKNOLOGI (DUTAMEDIA)</span>
-      <span>Dokumentasi Teknis Aktual Pasca-Fase 6 (39 Tabel Database)</span>
+      <span>Dokumentasi Teknis Aktual (41 Tabel Database · 28 Migrasi)</span>
     </div>
   </div>
   </body></html>`;
@@ -418,7 +418,7 @@ function generateTechnicalDiagrams() {
       </div>
 
       <div class="stores">
-        <div class="store"><strong>D1 · Master Akun &amp; Struktur</strong>users, user_invitations, sessions, password_reset_tokens, organizational_assignments, project_authority_mappings, temporary_reviewer_assignments, policies, policy_owner_assignments, company_holidays</div>
+        <div class="store"><strong>D1 · Master Akun &amp; Struktur</strong>users, user_invitations, sessions, password_reset_tokens, organization_divisions, organization_positions, organizational_assignments, project_authority_mappings, temporary_reviewer_assignments, policies, policy_owner_assignments, company_holidays</div>
         <div class="store"><strong>D2 · Laporan Harian &amp; Bukti</strong>daily_accountability_records, commitments, additional_work, overtime_reports, work_evidences (+ Supabase/S3 Object Storage), correction_requests</div>
         <div class="store"><strong>D3 · Kendala (Blocker)</strong>blocker_categories, blocker_impacts, blocker_category_owners, blocker_tickets, blocker_dependencies, blocker_pause_logs, support_contributions</div>
         <div class="store"><strong>D4–D7 · Poin, AI, Notif &amp; Audit</strong>work_weight_examples, point_ledger_entries, point_disputes, point_integrity_alerts, monthly_point_closings, ai_provider_configs, ai_weight_evaluations, notifications, notification_channel_configs, telegram_link_tokens, leave_requests, bounded_exemptions, compliance_events, manager_notes, audit_logs, system_job_locks</div>
@@ -515,7 +515,7 @@ function generateTechnicalDiagrams() {
             <div class="box blue">
               <h3>4A. PostgreSQL (Supabase / Server DB)</h3>
               <ul>
-                <li><strong>39 Tabel Relasional</strong> (26 transaksi, 8 master, 5 konfigurasi)</li>
+                <li><strong>41 Tabel Relasional</strong> (26 transaksi, 10 master, 5 konfigurasi)</li>
                 <li>6 Trigger <code>trg_no_backdating</code></li>
                 <li>Ledger poin <em>append-only</em> + <code>idempotency_key</code></li>
                 <li><em>Backup</em> harian terenkripsi &amp; uji pulih berkala</li>
@@ -599,43 +599,45 @@ function generateTechnicalDiagrams() {
     .legend { margin-top: 14px; background: #ECFDF5; border: 1px solid #A7F3D0; border-radius: 10px; padding: 10px 14px; font-size: 11.5px; color: #064E3B; }
   `;
 
-  // ERD Domain 1 (13 Tabel)
+  // ERD Domain 1 (15 Tabel)
   const erd1Html = diagramShell({
-    title: 'ERD Domain 1 — Pengguna, Struktur Organisasi, Kebijakan, & Audit (13 Tabel)',
-    subtitle: 'Skema aktual Prisma PostgreSQL — fondasi identitas 30 akun, 8 divisi resmi, delegasi Reviewer Sementara, cuti/dispensasi, & audit',
-    tag: 'DIAGRAM 3A · ERD DOMAIN 1 (13/39)',
+    title: 'ERD Domain 1 — Pengguna, Struktur Organisasi, Kebijakan, & Audit (15 Tabel)',
+    subtitle: 'Skema aktual Prisma PostgreSQL — fondasi identitas akun, divisi dinamis, struktur posisi berjenjang, delegasi Reviewer Sementara, cuti/dispensasi, & audit',
+    tag: 'DIAGRAM 3A · ERD DOMAIN 1 (15/41)',
     extraCss: erdCss,
     bodyHtml: `
       <div class="erd-grid">
-        ${erdTable('User', 'users', 'id (UUID)', 'full_name, email (UQ), personal_email, telegram_chat_id (UQ), telegram_status, password_hash, status (INVITED/ACTIVE/INACTIVE), must_reset_password', 'Induk utama seluruh 38 tabel lain')}
+        ${erdTable('User', 'users', 'id (UUID)', 'full_name, email (UQ), personal_email, telegram_chat_id (UQ), telegram_status, password_hash, status (INVITED/ACTIVE/INACTIVE), must_reset_password', 'Induk utama seluruh 40 tabel lain')}
         ${erdTable('UserInvitation', 'user_invitations', 'id (UUID)', 'user_id (FK), token_hash (UQ), status, expires_at (72j), used_at, revoked_at, created_by_user_id', 'N:1 → User (target & pembuat)')}
         ${erdTable('PasswordResetToken', 'password_reset_tokens', 'id (UUID)', 'user_id (FK), token_hash (UQ), status, expires_at (72j), used_at, revoked_at, created_by_user_id', 'N:1 → User (target & pembuat)')}
         ${erdTable('Session', 'sessions', 'id (UUID)', 'user_id (FK), session_token_hash (UQ), issued_at, expires_at, revoked_at, ip_address, user_agent', 'N:1 → User (Cascade)')}
 
-        ${erdTable('OrganizationalAssignment', 'organizational_assignments', 'id (UUID)', 'user_id (FK), job_title, role (7 peran), function (8 divisi), employment_status (PERMANENT/CONTRACT/PROBATION/INTERN), point_target_tier, direct_manager_id, effective_date, end_date', 'N:1 → User & directManager · Trigger trg_no_backdating')}
-        ${erdTable('ProjectAuthorityMapping', 'project_authority_mappings', 'id (UUID)', 'project_code, project_name, project_manager_id (FK), escalation_reviewer_id (FK), involved_function, involved_functions[], effective_date, end_date', 'N:1 → User (PM & Pengarah) · Trigger trg_no_backdating')}
-        ${erdTable('TemporaryReviewerAssignment', 'temporary_reviewer_assignments', 'id (UUID)', 'delegate_user_id (FK), target_function (8 divisi), delegation_reason, effective_date, expiry_date, created_by_user_id', 'N:1 → User (delegasi Adi → Delivery) · Trigger trg_no_backdating')}
-        ${erdTable('Policy', 'policies', 'id (UUID)', 'category (8 PolicyCategory), configuration_values (JSONB), is_illustrative, effective_date, end_date, created_by_user_id (Restrict)', 'N:1 → User · Trigger trg_no_backdating')}
+        ${erdTable('OrganizationDivision', 'organization_divisions', 'id (UUID)', 'code (UQ VarChar 64), name, short_code, description, sort_order, is_active, is_system_protected, created_by_user_id, updated_by_user_id', 'Master divisi dinamis (bawaan 8 divisi resmi; Management dilindungi)')}
+        ${erdTable('OrganizationPosition', 'organization_positions', 'id (UUID)', 'code (UQ VarChar 64), title, division_code (VarChar 64), default_role (7 peran), parent_position_id (FK?), description, sort_order, is_active', 'Relasi kode → OrganizationDivision · Self-relation pohon atasan-bawahan (Restrict)')}
+        ${erdTable('OrganizationalAssignment', 'organizational_assignments', 'id (UUID)', 'user_id (FK), position_id (FK?), job_title, role (7 peran), function (VarChar 64), employment_status (4 nilai), point_target_tier, direct_manager_id, effective_date, end_date', 'N:1 → User, OrganizationPosition? & directManager · Trigger trg_no_backdating')}
+        ${erdTable('ProjectAuthorityMapping', 'project_authority_mappings', 'id (UUID)', 'project_code, project_name, project_manager_id (FK), escalation_reviewer_id (FK), involved_function (VarChar 64), involved_functions[], effective_date, end_date', 'N:1 → User (PM & Pengarah) · Trigger trg_no_backdating')}
 
+        ${erdTable('TemporaryReviewerAssignment', 'temporary_reviewer_assignments', 'id (UUID)', 'delegate_user_id (FK), target_function (VarChar 64), delegation_reason, effective_date, expiry_date, created_by_user_id', 'N:1 → User (delegasi divisi) · Trigger trg_no_backdating')}
+        ${erdTable('Policy', 'policies', 'id (UUID)', 'category (8 PolicyCategory), configuration_values (JSONB), is_illustrative, effective_date, end_date, created_by_user_id (Restrict)', 'N:1 → User · Trigger trg_no_backdating')}
         ${erdTable('PolicyOwnerAssignment', 'policy_owner_assignments', 'id (UUID)', 'user_id (FK), policy_category, effective_date, end_date, created_by_user_id', 'N:1 → User · Trigger trg_no_backdating')}
         ${erdTable('CompanyHoliday', 'company_holidays', 'id (UUID)', 'holiday_date (UQ), holiday_name, expected_work_override (JSONB), created_by_user_id', 'N:1 → User · Referensi Cron & target bulanan')}
+
         ${erdTable('LeaveRequest', 'leave_requests', 'id (UUID)', 'user_id (FK), start_date, end_date, leave_type, reason, status, reviewed_by_user_id, review_note', 'N:1 → User (dicatat satu pintu HRGA)')}
         ${erdTable('BoundedExemption', 'bounded_exemptions', 'id (UUID)', 'user_id (FK), start_date, end_date, exemption_category (incl. Libur Pengganti Jadwal Shift), official_reference_number, reason', 'N:1 → User (hapus otomatis Tidak Lapor)')}
-
         ${erdTable('AuditLog', 'audit_logs', 'id (UUID)', 'actor_user_id (FK?), action_code, related_entity_type, related_entity_id, value_before (JSONB), value_after (JSONB), ip_address, timestamp', 'N:1 → User (jejak audit permanen lintas modul)')}
       </div>
       <div class="legend">
-        <strong>Catatan Lintas Domain:</strong> Tabel <code>users</code> menjadi referensi kunci asing bagi seluruh tabel pada Domain 2 (Laporan Harian &amp; Blocker) dan Domain 3 (Sistem Poin, AI, &amp; Notifikasi). Enum <code>canonical_function_enum</code> berisi tepat 8 nilai resmi (<code>Engineering</code>, <code>Operations &amp; Infrastructure</code>, <code>R&amp;D</code>, <code>Delivery</code>, <code>Sales</code>, <code>Finance</code>, <code>HRGA</code>, <code>Management</code>) dan <code>employment_status_enum</code> berisi 4 nilai (<code>PERMANENT</code>, <code>CONTRACT</code>, <code>PROBATION</code>, <code>INTERN</code>).
+        <strong>Catatan Lintas Domain:</strong> Tabel <code>users</code> menjadi referensi kunci asing bagi tabel operasional Domain 2 &amp; Domain 3. Daftar divisi kini bersifat <strong>dinamis</strong> di <code>organization_divisions</code> (bawaan 8 divisi: <code>Engineering</code>, <code>OperationsInfrastructure</code>, <code>RnD</code>, <code>Delivery</code>, <code>Sales</code>, <code>Finance</code>, <code>HRGA</code>, <code>Management</code>), dilengkapi struktur posisi berjenjang pada <code>organization_positions</code> sebelum maupun sesudah pendaftaran karyawan.
       </div>
     `,
   });
-  renderHtmlToPng(erd1Html, path.join(DIAGRAM_IMG_DIR, 'ERD-Domain-1-Organisasi-dan-Kebijakan.png'), 1440, 960);
+  renderHtmlToPng(erd1Html, path.join(DIAGRAM_IMG_DIR, 'ERD-Domain-1-Organisasi-dan-Kebijakan.png'), 1440, 1080);
 
   // ERD Domain 2 (15 Tabel)
   const erd2Html = diagramShell({
     title: 'ERD Domain 2 — Laporan Harian 4 Tab, Bukti Kerja, Kepatuhan, & Blocker (15 Tabel)',
     subtitle: 'Skema aktual operasional harian, penyimpanan Object Storage privat, koreksi, pembinaan, serta 16 kategori & 9 dampak Blocker',
-    tag: 'DIAGRAM 3B · ERD DOMAIN 2 (15/39)',
+    tag: 'DIAGRAM 3B · ERD DOMAIN 2 (15/41)',
     extraCss: erdCss,
     bodyHtml: `
       <div class="erd-grid">
@@ -669,7 +671,7 @@ function generateTechnicalDiagrams() {
   const erd3Html = diagramShell({
     title: 'ERD Domain 3 — Sistem Poin, Modul AI, Saluran Notifikasi, & Penjadwal (11 Tabel)',
     subtitle: 'Skema aktual buku besar poin append-only, klarifikasi, peringatan integritas, tutup buku, AI 3 mode, Email/Telegram, & pengunci Cron',
-    tag: 'DIAGRAM 3C · ERD DOMAIN 3 (11/39)',
+    tag: 'DIAGRAM 3C · ERD DOMAIN 3 (11/41)',
     extraCss: erdCss,
     bodyHtml: `
       <div class="erd-grid">
@@ -688,7 +690,7 @@ function generateTechnicalDiagrams() {
         ${erdTable('SystemJobLock', 'system_job_locks', 'job_name (PK)', 'locked_by, locked_until, last_success_run_date, last_success_at, last_run_summary (JSONB)', 'Pengunci atomik penjadwal Cron 24 jam & catch-up otomatis (Fase 5)')}
       </div>
       <div class="legend">
-        <strong>Ringkasan Total Skema:</strong> Domain 1 (<strong>13 tabel</strong>) + Domain 2 (<strong>15 tabel</strong>) + Domain 3 (<strong>11 tabel</strong>) = <strong>39 Model Tabel Aktif</strong> (terdiri atas 26 tabel transaksi/operasional yang dibersihkan saat reset uji, 8 tabel master perusahaan, dan 5 tabel konfigurasi sistem yang dipertahankan saat <em>Go-Live</em>).
+        <strong>Ringkasan Total Skema:</strong> Domain 1 (<strong>15 tabel</strong>) + Domain 2 (<strong>15 tabel</strong>) + Domain 3 (<strong>11 tabel</strong>) = <strong>41 Model Tabel Aktif</strong> (terdiri atas 26 tabel transaksi/operasional yang dibersihkan saat reset uji, 10 tabel master perusahaan, dan 5 tabel konfigurasi sistem yang dipertahankan saat <em>Go-Live</em>).
       </div>
     `,
   });
@@ -1572,7 +1574,7 @@ function renderDiagramDocumentPdf() {
   renderMarkdownDocToPdf(mdPath, pdfPath, {
     docCode: 'WP-DOC-TECH-2026',
     title: 'Dokumen Diagram Teknis Sistem WorkPulse',
-    subtitle: 'DFD Level 0 & Level 1 · Arsitektur Produksi 24 Jam · ERD 39 Tabel (3 Domain) · Alur Persetujuan Poin 3 Mode',
+    subtitle: 'DFD Level 0 & Level 1 · Arsitektur Produksi 24 Jam · ERD 41 Tabel (3 Domain) · Alur Persetujuan Poin 3 Mode',
     dateLabel: 'Desember 2026 (Pasca-Fase 6)',
   });
 }

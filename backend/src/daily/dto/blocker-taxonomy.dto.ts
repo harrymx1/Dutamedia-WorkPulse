@@ -3,7 +3,6 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
-  IsEnum,
   IsInt,
   IsOptional,
   IsString,
@@ -15,7 +14,6 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
-import { CanonicalFunction } from '@prisma/client';
 
 export class CreateBlockerCategoryDto {
   @IsOptional()
@@ -46,8 +44,9 @@ export class CreateBlockerCategoryDto {
   examples!: string;
 
   @IsOptional()
-  @IsEnum(CanonicalFunction, { message: 'Divisi rekomendasi tidak valid' })
-  defaultDivision?: CanonicalFunction | null;
+  @IsString({ message: 'Divisi rekomendasi tidak valid' })
+  @MaxLength(64)
+  defaultDivision?: string | null;
 
   @IsOptional()
   @IsString()
@@ -86,8 +85,9 @@ export class UpdateBlockerCategoryDto {
   examples?: string;
 
   @IsOptional()
-  @IsEnum(CanonicalFunction, { message: 'Divisi rekomendasi tidak valid' })
-  defaultDivision?: CanonicalFunction | null;
+  @IsString({ message: 'Divisi rekomendasi tidak valid' })
+  @MaxLength(64)
+  defaultDivision?: string | null;
 
   @IsOptional()
   @IsString()

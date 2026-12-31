@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { CanonicalFunction } from '@prisma/client';
 import {
   BlockerTaxonomyService,
   normalizeTaxonomyCode,
@@ -75,7 +74,7 @@ describe('BlockerTaxonomyService (Gelombang 2B — Master Kategori & Dampak Dina
       groupName: '2. Kantor & Perangkat',
       name: 'Logistik & Pengiriman',
       examples: 'Kurir telat, paket perangkat proyek tertahan di ekspedisi',
-      defaultDivision: CanonicalFunction.HRGA,
+      defaultDivision: 'HRGA',
       defaultDivisionLabel: 'HRGA & Legal',
       sortOrder: 75,
       isActive: true,
@@ -86,7 +85,7 @@ describe('BlockerTaxonomyService (Gelombang 2B — Master Kategori & Dampak Dina
       groupName: '2. Kantor & Perangkat',
       name: 'Logistik & Pengiriman',
       examples: 'Kurir telat, paket perangkat proyek tertahan di ekspedisi',
-      defaultDivision: CanonicalFunction.HRGA,
+      defaultDivision: 'HRGA',
       sortOrder: 75,
     });
 

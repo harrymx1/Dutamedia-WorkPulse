@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { OrganizationService } from './organization.service';
-import { CanonicalFunction, CanonicalRole, EmploymentStatus, PointTargetTier } from '@prisma/client';
+import { CanonicalRole, EmploymentStatus, PointTargetTier } from '@prisma/client';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 
@@ -39,7 +39,7 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
             userId: 'usr-self',
             jobTitle: 'Lead',
             role: CanonicalRole.HEAD,
-            function: CanonicalFunction.Engineering,
+            function: 'Engineering',
             directManagerId: 'usr-self',
             effectiveDate: '2026-11-01',
             assignmentReason: 'Self reporting test',
@@ -73,7 +73,7 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
           userId: 'usr-emp',
           jobTitle: 'Senior Engineer',
           role: CanonicalRole.EMPLOYEE,
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           directManagerId: 'usr-mgr',
           effectiveDate: '2026-11-01',
           assignmentReason: 'Promotion',
@@ -129,7 +129,7 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
             userId: 'usr-a',
             jobTitle: 'Tech Lead',
             role: CanonicalRole.SUPERVISOR,
-            function: CanonicalFunction.Engineering,
+            function: 'Engineering',
             directManagerId: 'usr-b',
             effectiveDate: '2026-11-01',
             assignmentReason: 'Circular assignment',
@@ -144,7 +144,7 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
             userId: 'usr-a',
             jobTitle: 'Tech Lead',
             role: CanonicalRole.SUPERVISOR,
-            function: CanonicalFunction.Engineering,
+            function: 'Engineering',
             directManagerId: 'usr-b',
             effectiveDate: '2026-11-01',
             assignmentReason: 'Circular assignment',
@@ -170,14 +170,14 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
             return { userId: 'usr-ceo', role: CanonicalRole.CEO_MANAGEMENT, directManagerId: null };
           }
           if (
-            args.where?.function === CanonicalFunction.Engineering &&
+            args.where?.function === 'Engineering' &&
             args.where?.role === CanonicalRole.HEAD
           ) {
             return {
               id: 'asg-head-eng',
               userId: 'usr-arif',
               role: CanonicalRole.HEAD,
-              function: CanonicalFunction.Engineering,
+              function: 'Engineering',
               user: { id: 'usr-arif', fullName: 'Arif Budiman' },
             };
           }
@@ -191,7 +191,7 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
             userId: 'usr-bambang',
             jobTitle: 'Co-Head of Engineering',
             role: CanonicalRole.HEAD,
-            function: CanonicalFunction.Engineering,
+            function: 'Engineering',
             directManagerId: 'usr-ceo',
             effectiveDate: '2026-11-29',
             assignmentReason: 'Tes duplikat HEAD divisi',
@@ -230,7 +230,7 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
           userId: 'usr-arif',
           jobTitle: 'VP / Head of Engineering',
           role: CanonicalRole.HEAD,
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           directManagerId: 'usr-ceo',
           effectiveDate: '2026-11-29',
           assignmentReason: 'Pembaruan penugasan HEAD yang sama',
@@ -261,7 +261,7 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
             userId: 'usr-head',
             jobTitle: 'Head of Engineering',
             role: CanonicalRole.HEAD,
-            function: CanonicalFunction.Engineering,
+            function: 'Engineering',
             directManagerId: 'usr-staff',
             effectiveDate: '2026-11-29',
             assignmentReason: 'Tes atasan pangkat lebih rendah untuk HEAD',
@@ -283,7 +283,7 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
             userId: 'usr-pm',
             jobTitle: 'Project Manager 1',
             role: CanonicalRole.PROJECT_MANAGER,
-            function: CanonicalFunction.Delivery,
+            function: 'Delivery',
             directManagerId: 'usr-staff',
             effectiveDate: '2026-11-29',
             assignmentReason: 'Tes atasan pangkat lebih rendah untuk PM',
@@ -319,7 +319,7 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
           userId: 'usr-fin-staff',
           jobTitle: 'Staff Finance',
           role: CanonicalRole.EMPLOYEE,
-          function: CanonicalFunction.Finance,
+          function: 'Finance',
           directManagerId: 'usr-fin-lead',
           effectiveDate: '2026-11-29',
           assignmentReason: 'Pelaporan sejajar tim Finance',
@@ -346,7 +346,7 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
           userId: 'usr-head',
           jobTitle: 'Head of Engineering',
           role: CanonicalRole.HEAD,
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           directManagerId: 'usr-ceo',
           effectiveDate: '2026-11-29',
           assignmentReason: 'Pelaporan ke CEO',
@@ -370,7 +370,7 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
           userId: 'usr-jr',
           jobTitle: 'Junior Developer',
           role: CanonicalRole.EMPLOYEE,
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           effectiveDate: '2026-12-16',
           assignmentReason: 'Penetapan staf level Junior',
         },
@@ -396,7 +396,7 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
           userId: 'usr-intern',
           jobTitle: 'Frontend Developer',
           role: CanonicalRole.EMPLOYEE,
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           employmentStatus: EmploymentStatus.INTERN,
           effectiveDate: '2026-12-16',
           endDate: '2027-03-16',
@@ -424,7 +424,7 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
           userId: 'usr-head',
           jobTitle: 'Head of Engineering',
           role: CanonicalRole.HEAD,
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           effectiveDate: '2026-12-16',
           assignmentReason: 'Pengangkatan Kepala Divisi',
         },
@@ -450,7 +450,7 @@ describe('OrganizationService (WP-EP03-TK002 & TK003)', () => {
           userId: 'usr-ceo',
           jobTitle: 'Chief Executive Officer',
           role: CanonicalRole.CEO_MANAGEMENT,
-          function: CanonicalFunction.Management,
+          function: 'Management',
           effectiveDate: '2026-12-16',
           assignmentReason: 'Penetapan pucuk pimpinan',
         },

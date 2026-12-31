@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDynamicDivisionLabel } from '../../stores/divisions';
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
 import { ref, computed, onMounted } from 'vue';
@@ -397,18 +398,8 @@ function showToast(msg: string, isError = false) {
 }
 
 function formatDepartmentLabel(fn?: string | null): string {
-  switch (fn) {
-    case 'OperationsInfrastructure':
-      return 'Operations & Infrastructure';
-    case 'RnD':
-      return 'R&D & Technical Advisory';
-    case 'Sales':
-      return 'Sales';
-    case 'HRGA':
-      return 'HR & GA';
-    default:
-      return fn || '-';
-  }
+  if (!fn) return '-';
+  return formatDynamicDivisionLabel(fn);
 }
 
 const currentMeta = computed(() => {

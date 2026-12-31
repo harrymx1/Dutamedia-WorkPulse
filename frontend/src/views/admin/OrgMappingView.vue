@@ -1,8 +1,17 @@
 <script setup lang="ts">
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import PositionStructureTab from '../../components/organization/PositionStructureTab.vue';
+import DivisionManagementTab from '../../components/organization/DivisionManagementTab.vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../../stores/auth';
+import { useDivisionsStore, formatDynamicDivisionLabel } from '../../stores/divisions';
+import {
+  usePositionsStore,
+  type OrganizationPositionItem,
+  type PositionAssignmentDefaults,
+} from '../../stores/positions';
 import { apiClient } from '../../api/client';
 import { formatDateWib, getTodayIsoWib } from '../../utils/dateTime';
 import {
@@ -13,16 +22,20 @@ import {
 import {
   Building2,
   FolderGit2,
+  GitBranch,
   Plus,
   AlertCircle,
   Search,
   X,
   Layers,
+  Info,
 } from 'lucide-vue-next';
 
 interface OrgAssignmentRow {
   id: string;
   userId: string;
+  positionId?: string | null;
+  position?: { id: string; code: string; title: string } | null;
   jobTitle: string;
   role: string;
   function: string;
@@ -31,7 +44,7 @@ interface OrgAssignmentRow {
   effectiveDate: string;
   endDate: string | null;
   assignmentReason: string;
-  user: { id: string; fullName: string; email: string };
+  user: { id: string; fullName: string; email: string; status?: string };
   directManager?: { id: string; fullName: string; email: string } | null;
 }
 
@@ -50,35 +63,25 @@ interface ProjectAuthorityRow {
   escalationReviewer: { id: string; fullName: string; email: string };
 }
 
-const PROJECT_DIVISION_OPTIONS = [
-  { value: 'Engineering', label: 'Engineering' },
-  { value: 'OperationsInfrastructure', label: 'Operations & Infrastructure' },
-  { value: 'RnD', label: 'R&D & Technical Advisory' },
-  { value: 'Delivery', label: 'Delivery' },
-  { value: 'Sales', label: 'Sales' },
-  { value: 'Finance', label: 'Finance' },
-  { value: 'HRGA', label: 'HR & GA' },
-  { value: 'Management', label: 'Management' },
-] as const;
+const divisionsStore = useDivisionsStore();
+const positionsStore = usePositionsStore();
+
+const divisionOptions = computed(() => divisionsStore.divisionOptions);
 
 function normalizeDivisionCode(fn?: string | null): string {
   const raw = String(fn || '').trim();
   if (!raw) return '';
   const lower = raw.toLowerCase();
-  const matched = PROJECT_DIVISION_OPTIONS.find(
-    (opt) => opt.value.toLowerCase() === lower || opt.label.toLowerCase() === lower,
+  const matched = divisionsStore.divisions.find(
+    (opt) => opt.code.toLowerCase() === lower || opt.name.toLowerCase() === lower,
   );
-  return matched ? matched.value : raw;
+  return matched ? matched.code : raw;
 }
 
 function formatDivisionLabel(fn?: string | null): string {
   const raw = String(fn || '').trim();
   if (!raw) return '-';
-  const lower = raw.toLowerCase();
-  const matched = PROJECT_DIVISION_OPTIONS.find(
-    (opt) => opt.value.toLowerCase() === lower || opt.label.toLowerCase() === lower,
-  );
-  return matched ? matched.label : raw;
+  return divisionsStore.formatLabel(raw) || formatDynamicDivisionLabel(raw);
 }
 
 function formatApiError(err: any, fallback: string): string {
@@ -107,32 +110,69 @@ interface SimpleUser {
   id: string;
   fullName: string;
   email: string;
+  status?: 'ACTIVE' | 'INVITED' | 'INACTIVE';
   employmentStatus?: EmploymentStatusCode;
 }
 
 const authStore = useAuthStore();
+let route: ReturnType<typeof useRoute> | null = null;
+let router: ReturnType<typeof useRouter> | null = null;
+try {
+  route = useRoute();
+  router = useRouter();
+} catch {
+  // Aman untuk pengujian unit terisolasi tanpa plugin router
+}
 
-// Tab state: 'org' | 'project'
-const currentTab = ref<'org' | 'project'>('org');
+type OrgTabKey = 'positions' | 'assignments' | 'divisions' | 'projects';
+
+function resolveInitialTab(): OrgTabKey {
+  const raw = String(route?.query?.tab || '').toLowerCase();
+  if (raw === 'assignments' || raw === 'org') return 'assignments';
+  if (raw === 'divisions') return 'divisions';
+  if (raw === 'projects' || raw === 'project') return 'projects';
+  return 'positions';
+}
+
+// Urutan 4 tab final: Bagan & Posisi (bawaan) -> Penugasan Karyawan -> Daftar Divisi -> Kewenangan Proyek
+const currentTab = ref<OrgTabKey>(resolveInitialTab());
+const showGuideBanner = ref(true);
+const positionTabRef = ref<{ reload: () => Promise<void> } | null>(null);
+
+function switchTab(tab: OrgTabKey) {
+  currentTab.value = tab;
+  if (router && route) {
+    router.replace({ query: { ...route.query, tab } }).catch(() => {});
+  }
+}
 
 // Data Lists
 const orgAssignments = ref<OrgAssignmentRow[]>([]);
+const orgPage = ref(1);
+const orgTotalPages = ref(1);
+const orgTotalRecords = ref(0);
 const projectAuthorities = ref<ProjectAuthorityRow[]>([]);
 const availableUsers = ref<SimpleUser[]>([]);
 
-// Karyawan Non-Intern yang memenuhi syarat untuk memegang peran wewenang (Atasan Langsung, PM, Reviewer)
+// Karyawan Non-Intern & Non-Nonaktif yang memenuhi syarat sebagai Atasan Langsung, PM, Reviewer
 const eligibleAuthorityUsers = computed(() =>
-  availableUsers.value.filter((u) => !isInternStatus(u.employmentStatus)),
+  availableUsers.value.filter(
+    (u) => u.status !== 'INACTIVE' && !isInternStatus(u.employmentStatus),
+  ),
+);
+
+const selectableAssigneeUsers = computed(() =>
+  availableUsers.value.filter((u) => u.status !== 'INACTIVE'),
 );
 
 const isLoading = ref(false);
 const toastMessage = ref<string | null>(null);
 const errorMessage = ref<string | null>(null);
 
-// Search & Filters
+// Search & Filters (Perbaikan Audit #8: bawaan status filter = ACTIVE)
 const orgSearchQuery = ref('');
 const orgFunctionFilter = ref('ALL');
-const orgStatusFilter = ref<'ALL' | 'ACTIVE' | 'HISTORY'>('ALL');
+const orgStatusFilter = ref<'ALL' | 'ACTIVE' | 'HISTORY'>('ACTIVE');
 const paSearchQuery = ref('');
 
 function isDateActiveWib(endDate: string | null | undefined): boolean {
@@ -234,17 +274,57 @@ const endPaError = ref<string | null>(null);
 const isOrgModalOpen = ref(false);
 const isOrgSubmitting = ref(false);
 const orgModalError = ref<string | null>(null);
+const orgPositionDefaults = ref<PositionAssignmentDefaults | null>(null);
+const loadingPositionDefaults = ref(false);
 const orgForm = ref({
   userId: '',
+  positionId: '',
   jobTitle: '',
   role: 'EMPLOYEE',
-  function: 'Engineering',
+  function: '',
   employmentStatus: 'PERMANENT' as EmploymentStatusCode,
   directManagerId: '',
   effectiveDate: getTodayIsoWib(),
   endDate: '',
   assignmentReason: '',
+  reassignDirectChildSubordinates: false,
 });
+
+const prioritizedManagerOptions = computed(() => {
+  const candidates = new Set(orgPositionDefaults.value?.candidateManagerIds || []);
+  const filtered = eligibleAuthorityUsers.value.filter((x) => x.id !== orgForm.value.userId);
+  return [...filtered].sort((a, b) => {
+    const aCand = candidates.has(a.id) ? 0 : 1;
+    const bCand = candidates.has(b.id) ? 0 : 1;
+    if (aCand !== bCand) return aCand - bCand;
+    return a.fullName.localeCompare(b.fullName, 'id');
+  });
+});
+
+async function handleOrgPositionSelect() {
+  const posId = orgForm.value.positionId;
+  if (!posId) {
+    orgPositionDefaults.value = null;
+    orgForm.value.reassignDirectChildSubordinates = false;
+    return;
+  }
+  loadingPositionDefaults.value = true;
+  try {
+    const defaults = await positionsStore.fetchAssignmentDefaults(posId);
+    orgPositionDefaults.value = defaults;
+    orgForm.value.function = defaults.divisionCode;
+    orgForm.value.jobTitle = defaults.jobTitle;
+    if (orgForm.value.employmentStatus !== 'INTERN') {
+      orgForm.value.role = defaults.defaultRole;
+    }
+    orgForm.value.directManagerId = defaults.suggestedDirectManagerId || '';
+    orgForm.value.reassignDirectChildSubordinates = false;
+  } catch {
+    orgPositionDefaults.value = null;
+  } finally {
+    loadingPositionDefaults.value = false;
+  }
+}
 
 function handleOrgEmploymentStatusChange() {
   if (orgForm.value.employmentStatus === 'INTERN') {
@@ -264,7 +344,7 @@ const paForm = ref({
   projectName: '',
   projectManagerId: '',
   escalationReviewerId: '',
-  involvedFunctions: ['Engineering'] as string[],
+  involvedFunctions: [] as string[],
   effectiveDate: getTodayIsoWib(),
   assignmentReason: '',
 });
@@ -311,25 +391,60 @@ function handleProjectCodeInput() {
   isCodeManuallyEdited.value = trimmed.length > 0;
 }
 
+async function loadAssignmentsPage(page = 1) {
+  const statusParam =
+    orgStatusFilter.value === 'ACTIVE'
+      ? 'active'
+      : orgStatusFilter.value === 'HISTORY'
+        ? 'historical'
+        : 'all';
+  const qs = new URLSearchParams({
+    page: String(page),
+    limit: '50',
+    statusFilter: statusParam,
+  });
+  if (orgFunctionFilter.value !== 'ALL') {
+    qs.set('function', orgFunctionFilter.value);
+  }
+  const orgRes = await apiClient<any>(`/v1/admin/organization/assignments?${qs.toString()}`);
+  orgAssignments.value = orgRes.data.data || (Array.isArray(orgRes.data) ? orgRes.data : []);
+  if (orgRes.data?.pagination) {
+    orgPage.value = orgRes.data.pagination.page || page;
+    orgTotalPages.value = orgRes.data.pagination.totalPages || 1;
+    orgTotalRecords.value = orgRes.data.pagination.totalRecords || orgAssignments.value.length;
+  } else {
+    orgPage.value = 1;
+    orgTotalPages.value = 1;
+    orgTotalRecords.value = orgAssignments.value.length;
+  }
+}
+
 async function loadData() {
   isLoading.value = true;
   errorMessage.value = null;
   try {
-    const [orgRes, paRes, usersRes] = await Promise.all([
-      apiClient<{ data: OrgAssignmentRow[] }>('/v1/admin/organization/assignments?limit=100'),
+    await divisionsStore.fetchDivisions();
+    const [, paRes, usersRes] = await Promise.all([
+      loadAssignmentsPage(orgPage.value),
       apiClient<{ data: ProjectAuthorityRow[] }>('/v1/admin/project-authorities?limit=100'),
-      apiClient<{ data: SimpleUser[] }>('/v1/admin/users?limit=100'),
+      apiClient<{ data: SimpleUser[] }>('/v1/organization/users?includeInvited=true'),
+      positionsStore.fetchPositions({ admin: true }).catch(() => []),
     ]);
 
-    orgAssignments.value = orgRes.data.data || (orgRes.data as any) || [];
     projectAuthorities.value = paRes.data.data || (paRes.data as any) || [];
-    availableUsers.value = usersRes.data.data || (usersRes.data as any) || [];
+    const rawUsers = (usersRes.data as any)?.data || usersRes.data || [];
+    availableUsers.value = Array.isArray(rawUsers) ? rawUsers : [];
   } catch (err: any) {
     showToast(err.message || 'Gagal memuat data struktur organisasi.', true);
   } finally {
     isLoading.value = false;
   }
 }
+
+watch([orgStatusFilter, orgFunctionFilter], () => {
+  orgPage.value = 1;
+  loadAssignmentsPage(1).catch(() => {});
+});
 
 onMounted(async () => {
   if (!authStore.user) {
@@ -352,20 +467,34 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
-function openOrgModal() {
+async function openOrgModal(prefillPosition?: OrganizationPositionItem | null) {
   orgModalError.value = null;
+  orgPositionDefaults.value = null;
+  const defaultDiv =
+    prefillPosition?.divisionCode || divisionsStore.defaultDivisionCode || '';
   orgForm.value = {
-    userId: availableUsers.value[0]?.id || '',
-    jobTitle: '',
-    role: 'EMPLOYEE',
-    function: 'Engineering',
+    userId: selectableAssigneeUsers.value[0]?.id || '',
+    positionId: prefillPosition?.id || '',
+    jobTitle: prefillPosition?.title || '',
+    role: prefillPosition?.defaultRole || 'EMPLOYEE',
+    function: defaultDiv,
     employmentStatus: 'PERMANENT',
     directManagerId: '',
     effectiveDate: getTodayIsoWib(),
     endDate: '',
-    assignmentReason: '',
+    assignmentReason: prefillPosition ? `Penempatan ke posisi ${prefillPosition.title}` : '',
+    reassignDirectChildSubordinates: false,
   };
   isOrgModalOpen.value = true;
+  if (prefillPosition?.id) {
+    await handleOrgPositionSelect();
+  }
+}
+
+function handleInviteForPosition(pos: OrganizationPositionItem) {
+  if (router) {
+    router.push({ path: '/admin/users', query: { invitePositionId: pos.id } }).catch(() => {});
+  }
 }
 
 function openPaModal() {
@@ -373,13 +502,14 @@ function openPaModal() {
   editingPaId.value = null;
   isCodeManuallyEdited.value = false;
   paModalError.value = null;
+  const firstDiv = divisionsStore.defaultDivisionCode;
   paForm.value = {
     projectCode: '',
     projectName: '',
     projectManagerId: eligibleAuthorityUsers.value[0]?.id || '',
     escalationReviewerId:
       eligibleAuthorityUsers.value[1]?.id || eligibleAuthorityUsers.value[0]?.id || '',
-    involvedFunctions: ['Engineering'],
+    involvedFunctions: firstDiv ? [firstDiv] : [],
     effectiveDate: getTodayIsoWib(),
     assignmentReason: '',
   };
@@ -392,12 +522,13 @@ function openEditPaModal(pa: ProjectAuthorityRow) {
   isCodeManuallyEdited.value = true;
   paModalError.value = null;
   const divisions = getPaDivisions(pa);
+  const firstDiv = divisionsStore.defaultDivisionCode;
   paForm.value = {
     projectCode: pa.projectCode,
     projectName: pa.projectName,
     projectManagerId: pa.projectManagerId,
     escalationReviewerId: pa.escalationReviewerId,
-    involvedFunctions: divisions.length > 0 ? [...divisions] : ['Engineering'],
+    involvedFunctions: divisions.length > 0 ? [...divisions] : firstDiv ? [firstDiv] : [],
     effectiveDate: getTodayIsoWib(),
     assignmentReason: '',
   };
@@ -421,18 +552,26 @@ async function handleCreateOrgAssignment() {
 
   isOrgSubmitting.value = true;
   try {
-    await apiClient('/v1/admin/organization/assignments', {
+    const res = await apiClient<any>('/v1/admin/organization/assignments', {
       method: 'POST',
       body: JSON.stringify({
         ...orgForm.value,
+        positionId: orgForm.value.positionId || null,
         role: orgForm.value.employmentStatus === 'INTERN' ? 'EMPLOYEE' : orgForm.value.role,
         directManagerId: orgForm.value.directManagerId || null,
         endDate: orgForm.value.endDate || undefined,
+        reassignDirectChildSubordinates: Boolean(orgForm.value.reassignDirectChildSubordinates),
       }),
     });
     isOrgModalOpen.value = false;
-    showToast('Penugasan organisasi baru berhasil disimpan dan masa berlaku lama telah ditutup!');
+    const reassigned = Number(res.data?.reassignedSubordinatesCount || 0);
+    showToast(
+      reassigned > 0
+        ? `Penugasan organisasi berhasil disimpan dan ${reassigned} karyawan di posisi bawahan ikut diarahkan ke atasan baru.`
+        : 'Penugasan organisasi baru berhasil disimpan dan masa berlaku lama telah ditutup!',
+    );
     await loadData();
+    await positionTabRef.value?.reload?.();
   } catch (err: any) {
     orgModalError.value = formatApiError(err, 'Gagal menyimpan penugasan organisasi.');
   } finally {
@@ -557,41 +696,99 @@ function showToast(msg: string, isError = false) {
         <div>
           <h2>Struktur Organisasi &amp; Kewenangan Proyek</h2>
           <p class="subtitle">
-            Kelola susunan atasan langsung, penugasan divisi, serta penunjukan pemimpin dan peninjau proyek perusahaan.
+            Susun daftar divisi, bagan posisi dan jabatan, penugasan karyawan, serta penanggung jawab proyek perusahaan.
           </p>
         </div>
         <div class="header-actions">
-          <button v-if="currentTab === 'org'" class="btn btn-primary" @click="openOrgModal">
+          <button
+            v-if="currentTab === 'assignments'"
+            class="btn btn-primary"
+            data-testid="btn-open-org-modal"
+            @click="openOrgModal(null)"
+          >
             <Plus :size="18" />
             <span>Atur Penugasan Baru</span>
           </button>
-          <button v-else class="btn btn-primary" @click="openPaModal">
+          <button
+            v-else-if="currentTab === 'projects'"
+            class="btn btn-primary"
+            data-testid="btn-open-pa-modal"
+            @click="openPaModal"
+          >
             <Plus :size="18" />
             <span>Tetapkan Wewenang Proyek</span>
           </button>
         </div>
       </div>
 
-      <!-- Tab Navigation -->
-      <div class="tab-bar">
+      <!-- Panduan Ringkas Alur 3 Lapis (Dapat Ditutup) -->
+      <div v-if="showGuideBanner" class="org-guide-banner" data-testid="org-guide-banner">
+        <Info :size="16" class="guide-icon" />
+        <p>
+          <strong>Panduan singkat:</strong> pastikan unit perusahaan sudah sesuai di
+          <strong>Daftar Divisi</strong>, susun susunan jabatan di <strong>Bagan &amp; Posisi</strong>
+          (bisa dilakukan meski karyawan belum ada), lalu tempatkan orangnya di
+          <strong>Penugasan Karyawan</strong>.
+        </p>
         <button
-          :class="['tab-bar-btn', { active: currentTab === 'org' }]"
-          @click="currentTab = 'org'"
+          type="button"
+          class="guide-dismiss"
+          aria-label="Tutup panduan singkat"
+          @click="showGuideBanner = false"
         >
-          <Building2 :size="16" />
-          <span>Struktur & Penugasan Karyawan</span>
-        </button>
-        <button
-          :class="['tab-bar-btn', { active: currentTab === 'project' }]"
-          @click="currentTab = 'project'"
-        >
-          <FolderGit2 :size="16" />
-          <span>Kewenangan Proyek (Project Authority)</span>
+          ×
         </button>
       </div>
 
-      <!-- Tab Content 1: Organizational Assignments -->
-      <div v-if="currentTab === 'org'" class="table-card">
+      <!-- Tab Navigation (Urutan Final: Bagan & Posisi -> Penugasan Karyawan -> Daftar Divisi -> Kewenangan Proyek) -->
+      <div class="tab-bar" role="tablist">
+        <button
+          :class="['tab-bar-btn', { active: currentTab === 'positions' }]"
+          data-testid="tab-positions"
+          @click="switchTab('positions')"
+        >
+          <GitBranch :size="16" />
+          <span>Bagan &amp; Posisi</span>
+        </button>
+        <button
+          :class="['tab-bar-btn', { active: currentTab === 'assignments' }]"
+          data-testid="tab-assignments"
+          @click="switchTab('assignments')"
+        >
+          <Building2 :size="16" />
+          <span>Penugasan Karyawan</span>
+        </button>
+        <button
+          :class="['tab-bar-btn', { active: currentTab === 'divisions' }]"
+          data-testid="tab-divisions"
+          @click="switchTab('divisions')"
+        >
+          <Layers :size="16" />
+          <span>Daftar Divisi</span>
+        </button>
+        <button
+          :class="['tab-bar-btn', { active: currentTab === 'projects' }]"
+          data-testid="tab-projects"
+          @click="switchTab('projects')"
+        >
+          <FolderGit2 :size="16" />
+          <span>Kewenangan Proyek</span>
+        </button>
+      </div>
+
+      <!-- Tab 1 (Bawaan): Bagan & Posisi -->
+      <PositionStructureTab
+        v-if="currentTab === 'positions'"
+        ref="positionTabRef"
+        @notify="showToast"
+        @open-divisions-tab="switchTab('divisions')"
+        @assign-position="openOrgModal($event)"
+        @invite-position="handleInviteForPosition($event)"
+        @changed="loadData"
+      />
+
+      <!-- Tab 2: Penugasan Karyawan -->
+      <div v-else-if="currentTab === 'assignments'" class="table-card" data-testid="assignments-tab-content">
         <div v-if="orgAssignments.length > 0" class="table-toolbar">
           <div class="toolbar-search">
             <Search :size="15" class="search-icon" />
@@ -649,7 +846,7 @@ function showToast(msg: string, isError = false) {
               <tr>
                 <th>KARYAWAN</th>
                 <th>JABATAN &amp; PERAN</th>
-                <th>FUNGSI / DIVISI</th>
+                <th>DIVISI</th>
                 <th>ATASAN LANGSUNG</th>
                 <th>MASA BERLAKU</th>
                 <th>STATUS</th>
@@ -699,10 +896,42 @@ function showToast(msg: string, isError = false) {
             </tbody>
           </table>
         </div>
+
+        <!-- Pagination Penugasan Karyawan (Perbaikan Audit #8) -->
+        <div v-if="orgTotalPages > 1" class="pagination-bar" data-testid="assignments-pagination">
+          <span class="pagination-info">
+            Halaman {{ orgPage }} dari {{ orgTotalPages }} ({{ orgTotalRecords }} data)
+          </span>
+          <div class="pagination-actions">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              :disabled="orgPage <= 1"
+              @click="loadAssignmentsPage(orgPage - 1)"
+            >
+              Sebelumnya
+            </button>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              :disabled="orgPage >= orgTotalPages"
+              @click="loadAssignmentsPage(orgPage + 1)"
+            >
+              Berikutnya
+            </button>
+          </div>
+        </div>
       </div>
 
-      <!-- Tab Content 2: Project Authority Mappings -->
-      <div v-else class="table-card">
+      <!-- Tab 3: Daftar Divisi -->
+      <DivisionManagementTab
+        v-else-if="currentTab === 'divisions'"
+        @notify="showToast"
+        @changed="loadData"
+      />
+
+      <!-- Tab 4: Kewenangan Proyek -->
+      <div v-else class="table-card" data-testid="projects-tab-content">
         <div v-if="projectAuthorities.length > 0" class="table-toolbar">
           <div class="toolbar-search">
             <Search :size="15" class="search-icon" />
@@ -820,16 +1049,42 @@ function showToast(msg: string, isError = false) {
           </div>
 
           <div class="form-group">
+            <label for="asg-position">Pilih dari Struktur Posisi (Opsional)</label>
+            <select
+              id="asg-position"
+              v-model="orgForm.positionId"
+              data-testid="select-asg-position"
+              @change="handleOrgPositionSelect"
+            >
+              <option value="">-- Ketik Manual / Tanpa Tautan Posisi --</option>
+              <option
+                v-for="pos in positionsStore.activePositions"
+                :key="pos.id"
+                :value="pos.id"
+              >
+                {{ pos.title }} — {{ pos.divisionName }} ({{ pos.holderCount === 0 ? 'Belum Terisi' : `Terisi ${pos.holderCount}` }})
+              </option>
+            </select>
+            <span v-if="loadingPositionDefaults" class="field-hint">
+              Mengambil data posisi dan saran atasan langsung...
+            </span>
+            <span v-else-if="orgPositionDefaults" class="field-hint info-hint" data-testid="asg-position-notice">
+              Divisi, Nama Jabatan, Peran, dan saran Atasan Langsung telah diisi otomatis dari posisi terpilih. Anda tetap dapat menyesuaikannya bila perlu.
+              <strong>{{ orgPositionDefaults.resolutionNotice }}</strong>
+            </span>
+          </div>
+
+          <div class="form-group">
             <label for="asg-user">Karyawan</label>
             <select id="asg-user" v-model="orgForm.userId" required>
-              <option v-for="u in availableUsers" :key="u.id" :value="u.id">
-                {{ u.fullName }} ({{ u.email }})
+              <option v-for="u in selectableAssigneeUsers" :key="u.id" :value="u.id">
+                {{ u.fullName }}{{ u.status === 'INVITED' ? ' (Belum Aktivasi)' : '' }} ({{ u.email }})
               </option>
             </select>
           </div>
 
           <div class="form-group">
-            <label for="asg-title">Nama Jabatan (Job Title)</label>
+            <label for="asg-title">Nama Jabatan</label>
             <input id="asg-title" v-model="orgForm.jobTitle" type="text" placeholder="Contoh: Senior Fullstack Engineer" required />
           </div>
 
@@ -863,33 +1118,44 @@ function showToast(msg: string, isError = false) {
                 <option value="CEO_MANAGEMENT">Direktur / CEO</option>
               </select>
               <span v-if="orgForm.employmentStatus === 'INTERN'" class="field-hint">
-                Karyawan Intern otomatis menggunakan peran EMPLOYEE.
+                Karyawan Intern otomatis menggunakan peran Karyawan.
               </span>
             </div>
           </div>
 
           <div class="form-group">
-            <label for="asg-func">Fungsi / Divisi</label>
+            <label for="asg-func">Divisi</label>
             <select id="asg-func" v-model="orgForm.function" required>
-              <option v-for="div in PROJECT_DIVISION_OPTIONS" :key="div.value" :value="div.value">
+              <option v-for="div in divisionOptions" :key="div.value" :value="div.value">
                 {{ div.label }}
               </option>
             </select>
           </div>
 
           <div class="form-group">
-            <label for="asg-mgr">Atasan Langsung (Direct Manager)</label>
+            <label for="asg-mgr">Atasan Langsung</label>
             <select id="asg-mgr" v-model="orgForm.directManagerId">
               <option value="">-- Tanpa Atasan (Pucuk Pimpinan) --</option>
               <option
-                v-for="u in eligibleAuthorityUsers.filter(x => x.id !== orgForm.userId)"
+                v-for="u in prioritizedManagerOptions"
                 :key="u.id"
                 :value="u.id"
               >
-                {{ u.fullName }} ({{ u.email }})
+                {{ u.fullName }}{{ orgPositionDefaults?.candidateManagerIds?.includes(u.id) ? ' — Pemegang posisi induk' : '' }}{{ u.status === 'INVITED' ? ' (Belum Aktivasi)' : '' }} ({{ u.email }})
               </option>
             </select>
           </div>
+
+          <label
+            v-if="orgPositionDefaults && orgPositionDefaults.reassignableSubordinatesCount > 0"
+            class="reassign-subordinates-box"
+            data-testid="checkbox-reassign-subordinates"
+          >
+            <input v-model="orgForm.reassignDirectChildSubordinates" type="checkbox" />
+            <span>
+              Ada <strong>{{ orgPositionDefaults.reassignableSubordinatesCount }} karyawan aktif</strong> pada posisi bawahan langsung yang saat ini melapor ke atasan lain. Sekalian arahkan atasan langsung mereka ke karyawan ini?
+            </span>
+          </label>
 
           <div class="form-row">
             <div class="form-group">
@@ -915,7 +1181,7 @@ function showToast(msg: string, isError = false) {
           </div>
 
           <div class="form-group">
-            <label for="asg-reason">Alasan Penugasan (Audit Log)</label>
+            <label for="asg-reason">Alasan Penugasan</label>
             <textarea id="asg-reason" v-model="orgForm.assignmentReason" rows="2" placeholder="Jelaskan alasan penugasan atau perubahan hierarki..." required></textarea>
           </div>
 
@@ -1004,7 +1270,7 @@ function showToast(msg: string, isError = false) {
             </label>
             <div class="divisions-checkbox-grid" data-testid="pa-divisions-picker">
               <label
-                v-for="div in PROJECT_DIVISION_OPTIONS"
+                v-for="div in divisionOptions"
                 :key="div.value"
                 class="division-check-item"
                 :class="{ checked: paForm.involvedFunctions.includes(div.value) }"
@@ -1851,5 +2117,77 @@ input, select, textarea {
     right: 12px;
     top: 64px;
   }
+}
+
+.org-guide-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: #F0FDF4;
+  border: 1px solid #BBF7D0;
+  color: #166534;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.org-guide-banner p {
+  margin: 0;
+  flex: 1;
+}
+.guide-icon {
+  flex-shrink: 0;
+  color: #00674D;
+}
+.guide-dismiss {
+  border: none;
+  background: transparent;
+  font-size: 18px;
+  line-height: 1;
+  color: #166534;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+.pagination-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--color-border-subtle, #DCE7E2);
+  flex-wrap: wrap;
+}
+.pagination-info {
+  font-size: 12.5px;
+  color: var(--color-text-secondary, #5C6E68);
+}
+.pagination-actions {
+  display: flex;
+  gap: 8px;
+}
+.info-hint {
+  display: block;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #F0FDF4;
+  border: 1px solid #BBF7D0;
+  color: #166534 !important;
+  line-height: 1.45;
+}
+.reassign-subordinates-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  border-radius: 8px;
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  color: #065F46;
+  font-size: 12.5px;
+  line-height: 1.45;
+  cursor: pointer;
 }
 </style>

@@ -23,6 +23,7 @@ import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 import { assertUserIsNotIntern } from '../../organization/utils/employment-status.util';
 import { toJakartaDateOnly } from '../../common/time/date-only.util';
+import { getDefaultFallbackDivisionCode } from '../../organization/constants/division.defaults';
 import {
   canViewerAccessBlocker,
   filterBlockersByVisibilityScope,
@@ -30,7 +31,6 @@ import {
 import {
   AdditionalWorkReason,
   BlockerSeverity,
-  CanonicalFunction,
   CanonicalRole,
   CommitmentOutcome,
   CommitmentRisk,
@@ -106,7 +106,7 @@ export class DailyService {
 
   private async resolveDivisionExamplesForForm(divisionKey?: string | null) {
     const normalized = normalizeCanonicalDivisionKey(divisionKey);
-    const targetFn = (normalized || CanonicalFunction.Engineering) as CanonicalFunction;
+    const targetFn = normalized || getDefaultFallbackDivisionCode();
     const grouped: Record<WorkWeight, any[]> = {
       LOW: [],
       MEDIUM: [],

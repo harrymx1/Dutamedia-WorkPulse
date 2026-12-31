@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { CanonicalFunction, CanonicalRole, PolicyCategory, WorkWeight } from '@prisma/client';
+import { CanonicalRole, PolicyCategory, WorkWeight } from '@prisma/client';
 import { WorkWeightExamplesService } from './work-weight-examples.service';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
@@ -49,12 +49,12 @@ describe('WorkWeightExamplesService (Fase 3.1)', () => {
   it('returns active division examples from DB for daily form users', async () => {
     mockPrisma.organizationalAssignment.findFirst.mockResolvedValue({
       role: CanonicalRole.EMPLOYEE,
-      function: CanonicalFunction.Engineering,
+      function: 'Engineering',
     });
     mockPrisma.workWeightExample.findMany.mockResolvedValue([
       {
         id: 'ex-1',
-        function: CanonicalFunction.Engineering,
+        function: 'Engineering',
         weight: WorkWeight.LOW,
         exampleText: 'Perbaiki teks tombol',
         hintNote: 'Screenshot before-after',
@@ -63,7 +63,7 @@ describe('WorkWeightExamplesService (Fase 3.1)', () => {
       },
       {
         id: 'ex-2',
-        function: CanonicalFunction.Engineering,
+        function: 'Engineering',
         weight: WorkWeight.HIGH,
         exampleText: 'Integrasi layanan notifikasi',
         hintNote: 'Lolos uji alur',
@@ -74,7 +74,7 @@ describe('WorkWeightExamplesService (Fase 3.1)', () => {
 
     const res = await service.getDivisionExamplesForDailyForm('usr-dev');
 
-    expect(res.function).toBe(CanonicalFunction.Engineering);
+    expect(res.function).toBe('Engineering');
     expect(res.divisionLabel).toBe('Engineering');
     expect(res.totalCount).toBe(2);
     expect(res.grouped.LOW).toHaveLength(1);
@@ -85,7 +85,7 @@ describe('WorkWeightExamplesService (Fase 3.1)', () => {
   it('rejects non-HEAD / non-ADMIN roles on manage endpoint and restricts HEAD to own division only', async () => {
     mockPrisma.organizationalAssignment.findFirst.mockResolvedValue({
       role: CanonicalRole.EMPLOYEE,
-      function: CanonicalFunction.Engineering,
+      function: 'Engineering',
     });
 
     await expect(service.getManageExamples('usr-emp')).rejects.toMatchObject({
@@ -94,11 +94,11 @@ describe('WorkWeightExamplesService (Fase 3.1)', () => {
 
     mockPrisma.organizationalAssignment.findFirst.mockResolvedValue({
       role: CanonicalRole.HEAD,
-      function: CanonicalFunction.Engineering,
+      function: 'Engineering',
     });
 
     await expect(
-      service.getManageExamples('usr-head-eng', CanonicalFunction.Finance),
+      service.getManageExamples('usr-head-eng', 'Finance'),
     ).rejects.toMatchObject({
       code: ErrorCode.AUTH_FORBIDDEN_SCOPE,
     });
@@ -107,27 +107,27 @@ describe('WorkWeightExamplesService (Fase 3.1)', () => {
   it('allows HEAD to view & create examples only in own division and logs audit entry', async () => {
     mockPrisma.organizationalAssignment.findFirst.mockResolvedValue({
       role: CanonicalRole.HEAD,
-      function: CanonicalFunction.Delivery,
+      function: 'Delivery',
     });
     mockPrisma.workWeightExample.findMany.mockResolvedValue([
-      { id: 'ex-d1', function: CanonicalFunction.Delivery, weight: WorkWeight.MEDIUM, isActive: true },
+      { id: 'ex-d1', function: 'Delivery', weight: WorkWeight.MEDIUM, isActive: true },
     ]);
 
     const managed = await service.getManageExamples('usr-head-del');
     expect(managed.canManageAllDivisions).toBe(false);
-    expect(managed.selectedDivision).toBe(CanonicalFunction.Delivery);
+    expect(managed.selectedDivision).toBe('Delivery');
     expect(managed.availableDivisions).toEqual([{ value: 'Delivery', label: 'Delivery' }]);
 
     mockPrisma.workWeightExample.create.mockResolvedValue({
       id: 'ex-new',
-      function: CanonicalFunction.Delivery,
+      function: 'Delivery',
       weight: WorkWeight.HIGH,
       roleTitleScope: 'Project Manager',
       exampleText: 'Susun jadwal rilis multi-divisi penuh',
     });
 
     const created = await service.createExample('usr-head-del', {
-      function: CanonicalFunction.Delivery,
+      function: 'Delivery',
       weight: WorkWeight.HIGH,
       roleTitleScope: 'Project Manager',
       exampleText: 'Susun jadwal rilis multi-divisi penuh',
@@ -147,28 +147,28 @@ describe('WorkWeightExamplesService (Fase 3.1)', () => {
   it('allows HRGA to seed starter examples for an empty division and rejects duplicate seed with 409', async () => {
     mockPrisma.organizationalAssignment.findFirst.mockResolvedValue({
       role: CanonicalRole.HRGA,
-      function: CanonicalFunction.HRGA,
+      function: 'HRGA',
     });
     mockPrisma.workWeightExample.count.mockResolvedValueOnce(0);
 
     const seeded = await service.seedDivisionStarterExamples(
       'usr-hrga',
-      CanonicalFunction.Finance,
+      'Finance',
     );
-    expect(seeded.function).toBe(CanonicalFunction.Finance);
+    expect(seeded.function).toBe('Finance');
     expect(seeded.insertedCount).toBeGreaterThan(5);
     expect(mockPrisma.workWeightExample.createMany).toHaveBeenCalledTimes(1);
 
     mockPrisma.workWeightExample.count.mockResolvedValueOnce(11);
     await expect(
-      service.seedDivisionStarterExamples('usr-hrga', CanonicalFunction.Finance),
+      service.seedDivisionStarterExamples('usr-hrga', 'Finance'),
     ).rejects.toThrowError(AppException);
   });
 
   it('updates and deletes an example while enforcing division ownership', async () => {
     mockPrisma.workWeightExample.findUnique.mockResolvedValue({
       id: 'ex-fin-1',
-      function: CanonicalFunction.Finance,
+      function: 'Finance',
       weight: WorkWeight.LOW,
       roleTitleScope: null,
       exampleText: 'Cek 1 bukti kwitansi',
@@ -176,7 +176,7 @@ describe('WorkWeightExamplesService (Fase 3.1)', () => {
     });
     mockPrisma.organizationalAssignment.findFirst.mockResolvedValue({
       role: CanonicalRole.HEAD,
-      function: CanonicalFunction.Engineering,
+      function: 'Engineering',
     });
 
     await expect(
@@ -187,11 +187,11 @@ describe('WorkWeightExamplesService (Fase 3.1)', () => {
 
     mockPrisma.organizationalAssignment.findFirst.mockResolvedValue({
       role: CanonicalRole.HRGA,
-      function: CanonicalFunction.HRGA,
+      function: 'HRGA',
     });
     mockPrisma.workWeightExample.update.mockResolvedValue({
       id: 'ex-fin-1',
-      function: CanonicalFunction.Finance,
+      function: 'Finance',
       weight: WorkWeight.MEDIUM,
       roleTitleScope: null,
       exampleText: 'Rekap tagihan mingguan klien',
@@ -218,18 +218,18 @@ describe('WorkWeightExamplesService (Fase 3.1)', () => {
   it('HEAD dengan TemporaryReviewerAssignment aktif untuk Delivery boleh mengelola Delivery tetapi tetap ditolak untuk Finance', async () => {
     mockPrisma.organizationalAssignment.findFirst.mockResolvedValue({
       role: CanonicalRole.HEAD,
-      function: CanonicalFunction.Engineering,
+      function: 'Engineering',
     });
     (mockPrisma as any).temporaryReviewerAssignment = {
-      findMany: vi.fn().mockResolvedValue([{ targetFunction: CanonicalFunction.Delivery }]),
+      findMany: vi.fn().mockResolvedValue([{ targetFunction: 'Delivery' }]),
     };
     mockPrisma.workWeightExample.findMany.mockResolvedValue([]);
 
     const manageDelivery = await service.getManageExamples('usr-head-adi', 'Delivery');
-    expect(manageDelivery.selectedDivision).toBe(CanonicalFunction.Delivery);
+    expect(manageDelivery.selectedDivision).toBe('Delivery');
     expect(manageDelivery.availableDivisions.map((d: any) => d.value)).toEqual([
-      CanonicalFunction.Engineering,
-      CanonicalFunction.Delivery,
+      'Engineering',
+      'Delivery',
     ]);
 
     await expect(service.getManageExamples('usr-head-adi', 'Finance')).rejects.toThrow(

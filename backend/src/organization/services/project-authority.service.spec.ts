@@ -2,7 +2,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ProjectAuthorityService } from './project-authority.service';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
-import { CanonicalFunction } from '@prisma/client';
 
 describe('ProjectAuthorityService (Prototipe 15 - Project Authority & Fase 1.6)', () => {
   let service: ProjectAuthorityService;
@@ -41,7 +40,7 @@ describe('ProjectAuthorityService (Prototipe 15 - Project Authority & Fase 1.6)'
           projectName: 'Proyek Uji',
           projectManagerId: 'usr-same',
           escalationReviewerId: 'usr-same',
-          involvedFunctions: [CanonicalFunction.Engineering],
+          involvedFunctions: ['Engineering'],
           effectiveDate: '2026-12-15',
         },
         'admin-1',
@@ -58,7 +57,7 @@ describe('ProjectAuthorityService (Prototipe 15 - Project Authority & Fase 1.6)'
           projectName: 'Proyek Uji',
           projectManagerId: 'usr-same',
           escalationReviewerId: 'usr-same',
-          involvedFunctions: [CanonicalFunction.Engineering],
+          involvedFunctions: ['Engineering'],
           effectiveDate: '2026-12-15',
         },
         'admin-1',
@@ -80,8 +79,8 @@ describe('ProjectAuthorityService (Prototipe 15 - Project Authority & Fase 1.6)'
       projectName: 'WorkPulse Dutamedia',
       projectManagerId: 'u-pm',
       escalationReviewerId: 'u-rev',
-      involvedFunction: CanonicalFunction.Engineering,
-      involvedFunctions: [CanonicalFunction.Engineering, CanonicalFunction.Delivery],
+      involvedFunction: 'Engineering',
+      involvedFunctions: ['Engineering', 'Delivery'],
       effectiveDate: new Date('2026-12-15T00:00:00.000Z'),
       endDate: null,
       assignmentReason: 'Penambahan proyek baru',
@@ -93,7 +92,7 @@ describe('ProjectAuthorityService (Prototipe 15 - Project Authority & Fase 1.6)'
         projectName: 'WorkPulse Dutamedia',
         projectManagerId: 'u-pm',
         escalationReviewerId: 'u-rev',
-        involvedFunctions: [CanonicalFunction.Engineering, CanonicalFunction.Delivery],
+        involvedFunctions: ['Engineering', 'Delivery'],
         effectiveDate: '2026-12-15',
       },
       'admin-1',
@@ -103,8 +102,8 @@ describe('ProjectAuthorityService (Prototipe 15 - Project Authority & Fase 1.6)'
       expect.objectContaining({
         data: expect.objectContaining({
           projectCode: 'WP-DUTA',
-          involvedFunction: CanonicalFunction.Engineering,
-          involvedFunctions: [CanonicalFunction.Engineering, CanonicalFunction.Delivery],
+          involvedFunction: 'Engineering',
+          involvedFunctions: ['Engineering', 'Delivery'],
           assignmentReason: 'Penambahan proyek baru',
         }),
       }),
@@ -118,8 +117,8 @@ describe('ProjectAuthorityService (Prototipe 15 - Project Authority & Fase 1.6)'
       }),
     );
     expect(result.involvedFunctions).toEqual([
-      CanonicalFunction.Engineering,
-      CanonicalFunction.Delivery,
+      'Engineering',
+      'Delivery',
     ]);
   });
 
@@ -140,7 +139,7 @@ describe('ProjectAuthorityService (Prototipe 15 - Project Authority & Fase 1.6)'
           projectName: 'Proyek Bentrok',
           projectManagerId: 'u-pm',
           escalationReviewerId: 'u-rev',
-          involvedFunctions: [CanonicalFunction.Delivery],
+          involvedFunctions: ['Delivery'],
           effectiveDate: '2026-12-15',
         },
         'admin-1',
@@ -159,8 +158,8 @@ describe('ProjectAuthorityService (Prototipe 15 - Project Authority & Fase 1.6)'
       projectName: 'Portal Lama',
       projectManagerId: 'u-pm',
       escalationReviewerId: 'u-rev',
-      involvedFunction: CanonicalFunction.Delivery,
-      involvedFunctions: [CanonicalFunction.Delivery],
+      involvedFunction: 'Delivery',
+      involvedFunctions: ['Delivery'],
       effectiveDate: new Date('2026-11-27T00:00:00.000Z'),
       endDate: null,
       assignmentReason: 'Penambahan proyek baru',
@@ -174,8 +173,8 @@ describe('ProjectAuthorityService (Prototipe 15 - Project Authority & Fase 1.6)'
       projectName: 'Portal Baru',
       projectManagerId: 'u-pm',
       escalationReviewerId: 'u-rev',
-      involvedFunction: CanonicalFunction.Delivery,
-      involvedFunctions: [CanonicalFunction.Delivery, CanonicalFunction.Engineering],
+      involvedFunction: 'Delivery',
+      involvedFunctions: ['Delivery', 'Engineering'],
       effectiveDate: new Date('2026-11-27T00:00:00.000Z'),
       endDate: null,
       assignmentReason: 'Perubahan proyek: Nama Proyek, Divisi Terlibat',
@@ -185,7 +184,7 @@ describe('ProjectAuthorityService (Prototipe 15 - Project Authority & Fase 1.6)'
       'pa-1',
       {
         projectName: 'Portal Baru',
-        involvedFunctions: [CanonicalFunction.Delivery, CanonicalFunction.Engineering],
+        involvedFunctions: ['Delivery', 'Engineering'],
       },
       'admin-1',
     );
@@ -195,7 +194,7 @@ describe('ProjectAuthorityService (Prototipe 15 - Project Authority & Fase 1.6)'
         where: { id: 'pa-1' },
         data: expect.objectContaining({
           projectName: 'Portal Baru',
-          involvedFunctions: [CanonicalFunction.Delivery, CanonicalFunction.Engineering],
+          involvedFunctions: ['Delivery', 'Engineering'],
           assignmentReason: 'Perubahan proyek: Nama Proyek, Divisi Terlibat',
         }),
       }),

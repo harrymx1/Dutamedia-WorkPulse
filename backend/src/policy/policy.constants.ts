@@ -1,4 +1,9 @@
-import { CanonicalFunction, CanonicalRole, PolicyCategory } from '@prisma/client';
+import { CanonicalRole, PolicyCategory } from '@prisma/client';
+import {
+  formatDivisionLabel,
+  getActiveDivisionCodes,
+  normalizeDivisionCode,
+} from '../organization/constants/division.defaults';
 
 export type CalendarDayCategory =
   | 'REGULAR_WORKDAY'
@@ -172,64 +177,29 @@ export const DEFAULT_DIVISION_COMMITMENT_LIMIT: DivisionCommitmentLimit = {
   maxCommitmentsPerDay: 3,
 };
 
-export const CANONICAL_DIVISION_KEYS: CanonicalFunction[] = [
-  CanonicalFunction.Engineering,
-  CanonicalFunction.OperationsInfrastructure,
-  CanonicalFunction.RnD,
-  CanonicalFunction.Delivery,
-  CanonicalFunction.Sales,
-  CanonicalFunction.Finance,
-  CanonicalFunction.HRGA,
-  CanonicalFunction.Management,
-];
-
 export function normalizeCanonicalDivisionKey(fn?: string | null): string {
   const raw = typeof fn === 'string' ? fn.trim() : '';
   if (!raw) return '';
   const lower = raw.toLowerCase();
-  if (lower === 'operationsinfrastructure' || lower === 'operations & infrastructure') {
-    return CanonicalFunction.OperationsInfrastructure;
-  }
-  if (lower === 'rnd' || lower === 'r&d' || lower === 'r&d & technical advisory') {
-    return CanonicalFunction.RnD;
-  }
   if (
-    lower === 'sales' ||
     lower === 'businessdevelopment' ||
     lower === 'business development' ||
     lower === 'salesenablementpresales' ||
     lower === 'sales enablement & presales'
   ) {
-    return CanonicalFunction.Sales;
+    return 'Sales';
   }
-  if (lower === 'hr & ga' || lower === 'hrga') {
-    return CanonicalFunction.HRGA;
-  }
-  const exact = CANONICAL_DIVISION_KEYS.find((k) => k.toLowerCase() === lower);
-  return exact || raw;
+  return normalizeDivisionCode(raw);
 }
 
 export function formatCanonicalDivisionLabel(fn?: string | null): string {
   if (!fn) return 'Umum';
-  switch (fn) {
-    case CanonicalFunction.OperationsInfrastructure:
-    case 'Operations & Infrastructure':
-      return 'Operations & Infrastructure';
-    case CanonicalFunction.RnD:
-    case 'R&D':
-      return 'R&D & Technical Advisory';
-    case CanonicalFunction.Sales:
-      return 'Sales';
-    case CanonicalFunction.HRGA:
-      return 'HR & GA';
-    default:
-      return fn;
-  }
+  return formatDivisionLabel(fn);
 }
 
 export function buildDefaultDivisionCommitmentLimits(): Record<string, DivisionCommitmentLimit> {
   const result: Record<string, DivisionCommitmentLimit> = {};
-  for (const key of CANONICAL_DIVISION_KEYS) {
+  for (const key of getActiveDivisionCodes()) {
     result[key] = { ...DEFAULT_DIVISION_COMMITMENT_LIMIT };
   }
   return result;

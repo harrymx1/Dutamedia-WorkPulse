@@ -1,6 +1,5 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import {
-  CanonicalFunction,
   CanonicalRole,
   CommitmentOutcome,
   NotificationChannel,
@@ -17,10 +16,12 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { ClockService } from '../../common/time/clock.service';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
+import { formatCanonicalDivisionLabel } from '../../policy/policy.constants';
 import {
-  CANONICAL_DIVISION_KEYS,
-  formatCanonicalDivisionLabel,
-} from '../../policy/policy.constants';
+  getActiveDivisionCodes,
+  getDefaultFallbackDivisionCode,
+  isKnownDivisionCode,
+} from '../../organization/constants/division.defaults';
 import { PointTargetCalculatorService } from './point-target-calculator.service';
 import { PointLedgerEngineService } from './point-ledger-engine.service';
 import { PointDailySchedulerService } from './point-daily-scheduler.service';
@@ -87,7 +88,7 @@ interface UserProjectContributionSummary {
 export interface TeamRecapActorScope {
   actorUserId: string;
   role: CanonicalRole | null;
-  functionName: CanonicalFunction | null;
+  functionName: string | null;
   isDirector: boolean;
   isHrga: boolean;
   isSystemAdmin: boolean;
@@ -100,11 +101,11 @@ export interface TeamRecapActorScope {
   maxProjectLimit: number;
   canHrgaReversal: boolean;
   canClosePeriod: boolean;
-  delegatedFunctions: Set<CanonicalFunction>;
+  delegatedFunctions: Set<string>;
   ledProjects: Array<{
     projectCode: string;
     projectName: string;
-    involvedFunctions: CanonicalFunction[];
+    involvedFunctions: string[];
   }>;
   directSubordinateIds: Set<string>;
 }
@@ -198,7 +199,7 @@ export class TeamPointsRecapService {
     ]);
 
     const role: CanonicalRole | null = activeOrg?.role || null;
-    const functionName: CanonicalFunction | null = activeOrg?.function || null;
+    const functionName: string | null = activeOrg?.function || null;
     const isDirector = role === CanonicalRole.CEO_MANAGEMENT;
     const isHrga = role === CanonicalRole.HRGA;
     const isSystemAdmin = role === CanonicalRole.SYSTEM_ADMIN;
@@ -210,7 +211,7 @@ export class TeamPointsRecapService {
         .map((s: any) => s?.userId)
         .filter((id: any): id is string => Boolean(id) && id !== actorUserId),
     );
-    const delegatedFunctions = new Set<CanonicalFunction>(
+    const delegatedFunctions = new Set<string>(
       (tempDelegations || [])
         .map((d: any) => d?.targetFunction)
         .filter(Boolean),
@@ -226,7 +227,7 @@ export class TeamPointsRecapService {
       return {
         projectCode: p.projectCode,
         projectName: p.projectName,
-        involvedFunctions: fns as CanonicalFunction[],
+        involvedFunctions: fns as string[],
       };
     });
 
@@ -329,7 +330,7 @@ export class TeamPointsRecapService {
       user: { status: UserStatus.ACTIVE },
     };
 
-    const allowedFunctions = new Set<CanonicalFunction>();
+    const allowedFunctions = new Set<string>();
     if (!scope.canViewAllDivisions) {
       if (scope.isHead && scope.functionName) {
         allowedFunctions.add(scope.functionName);
@@ -357,10 +358,10 @@ export class TeamPointsRecapService {
 
     const divFilter = (params?.division || '').trim();
     if (divFilter && divFilter !== 'ALL') {
-      if (scope.canViewAllDivisions || allowedFunctions.has(divFilter as CanonicalFunction)) {
-        orgWhere.function = divFilter as CanonicalFunction;
+      if (scope.canViewAllDivisions || allowedFunctions.has(divFilter)) {
+        orgWhere.function = divFilter;
       } else if (projectContributorUserIds.length > 0) {
-        orgWhere.function = divFilter as CanonicalFunction;
+        orgWhere.function = divFilter;
       }
     }
 
@@ -623,18 +624,18 @@ export class TeamPointsRecapService {
       isProjectScopedOnly: boolean;
       eligibleProjectCodes: string[];
     }> = [];
-    const visibleDivisionsSet = new Set<CanonicalFunction>(allowedFunctions);
+    const visibleDivisionsSet = new Set<string>(allowedFunctions);
 
     for (const uid of userIds) {
       const org = userOrgMap.get(uid);
       const fullName = org?.user?.fullName || 'Karyawan';
       const jobTitle = org?.jobTitle || 'Karyawan';
-      const division = org?.function || 'Engineering';
+      const division = org?.function || getDefaultFallbackDivisionCode();
       const divisionLabel = formatCanonicalDivisionLabel(division);
 
       const isStructuralMember =
         scope.canViewAllDivisions ||
-        this.isTargetInManagerScope(scope, uid, division as CanonicalFunction);
+        this.isTargetInManagerScope(scope, uid, division);
       const isProjectScopedOnly = !isStructuralMember;
       const userProjContrib = projectContribMap.get(uid) || null;
       const eligibleProjectCodes = userProjContrib
@@ -646,8 +647,8 @@ export class TeamPointsRecapService {
         continue;
       }
 
-      if (division && CANONICAL_DIVISION_KEYS.includes(division as CanonicalFunction)) {
-        visibleDivisionsSet.add(division as CanonicalFunction);
+      if (division && isKnownDivisionCode(division)) {
+        visibleDivisionsSet.add(division);
       }
 
       const canAdjustThisUser =
@@ -658,7 +659,7 @@ export class TeamPointsRecapService {
               (scope.isDirector ||
                 (scope.isHead && scope.functionName === division) ||
                 scope.directSubordinateIds.has(uid) ||
-                scope.delegatedFunctions.has(division as CanonicalFunction))) ||
+                scope.delegatedFunctions.has(division))) ||
             (scope.canProjectAdjust && (scope.isDirector || eligibleProjectCodes.length > 0)) ||
             scope.canHrgaReversal);
 
@@ -865,15 +866,13 @@ export class TeamPointsRecapService {
       totalWeightDistribution.VERY_HIGH += Number(r.weightDistribution?.VERY_HIGH || 0);
     }
 
-    const allDivisionOptions = CANONICAL_DIVISION_KEYS.map((fn) => ({
+    const allDivisionOptions = getActiveDivisionCodes().map((fn) => ({
       value: fn,
       label: formatCanonicalDivisionLabel(fn),
     }));
     const availableDivisions = scope.canViewAllDivisions
       ? allDivisionOptions
-      : allDivisionOptions.filter((opt) =>
-          visibleDivisionsSet.has(opt.value as CanonicalFunction),
-        );
+      : allDivisionOptions.filter((opt) => visibleDivisionsSet.has(opt.value));
 
     const currentMonth = todayStr.slice(0, 7);
     const { autoClosingDate } = await this.resolveAutoClosingSchedule(periodMonth, pointCfg);
@@ -1093,7 +1092,7 @@ export class TeamPointsRecapService {
   private isTargetInManagerScope(
     scope: TeamRecapActorScope,
     targetUserId: string,
-    targetFunction?: CanonicalFunction | null,
+    targetFunction?: string | null,
   ): boolean {
     if (scope.isDirector) return true;
     if (scope.isHead && targetFunction && scope.functionName === targetFunction) return true;
@@ -1105,7 +1104,7 @@ export class TeamPointsRecapService {
   private resolveAllowedAdjustmentModes(
     scope: TeamRecapActorScope,
     targetUserId: string,
-    targetFunction?: CanonicalFunction | null,
+    targetFunction?: string | null,
     hasEligibleLedProject = true,
   ): PointAdjustmentMode[] {
     if (targetUserId === scope.actorUserId) return [];
@@ -1840,7 +1839,7 @@ export class TeamPointsRecapService {
           if (!existingEx) {
             const createdEx = await (this.prisma as any).workWeightExample.create({
               data: {
-                function: (targetOrg.function || CanonicalFunction.Engineering) as CanonicalFunction,
+                function: targetOrg.function || getDefaultFallbackDivisionCode(),
                 roleTitleScope: targetOrg.jobTitle || null,
                 weight: dto.revisedWeight,
                 exampleText: String(taskObj.title || '').trim().slice(0, 500),

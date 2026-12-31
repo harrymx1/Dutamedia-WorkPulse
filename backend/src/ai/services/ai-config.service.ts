@@ -2,7 +2,6 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   AiAdapterType,
   AiEvaluationStatus,
-  CanonicalFunction,
   PolicyCategory,
   WorkWeight,
 } from '@prisma/client';
@@ -12,10 +11,10 @@ import { PolicyService } from '../../policy/services/policy.service';
 import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 import {
-  CANONICAL_DIVISION_KEYS,
   CANONICAL_POLICY_FALLBACKS,
   formatCanonicalDivisionLabel,
 } from '../../policy/policy.constants';
+import { getActiveDivisionCodes } from '../../organization/constants/division.defaults';
 import { AI_PROVIDER_PRESETS } from '../constants/ai-provider.presets';
 import {
   computeEncryptionKeyFingerprint,
@@ -475,7 +474,7 @@ export class AiConfigService {
    * Mengambil maks. 2 contoh per bobot (total maks. 8 contoh divisi) + 2 kalimat kabur.
    * Setiap contoh yang sedang diuji WAJIB dikeluarkan dari daftar contoh acuan agar AI tidak menyontek.
    */
-  async testDivisionAccuracy(division: CanonicalFunction) {
+  async testDivisionAccuracy(division: string) {
     const { cfg, normalizedUrl, apiKey } = await this.loadVerifiedRuntimeConfig();
     const allExamples = await this.prisma.workWeightExample.findMany({
       where: { function: division, isActive: true },
@@ -707,8 +706,19 @@ export class AiConfigService {
       }),
     ]);
 
-    // 1. Kesiapan Contoh per Divisi (dinamis sesuai daftar divisi resmi aktif)
-    const divisionReadiness = CANONICAL_DIVISION_KEYS.map((fnKey) => {
+    // 1. Kesiapan Contoh per Divisi (dinamis sesuai daftar divisi resmi aktif di database)
+    if ((this.prisma as any).organizationDivision?.findMany) {
+      const dbDivs = await (this.prisma as any).organizationDivision.findMany({
+        orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      });
+      if (Array.isArray(dbDivs) && dbDivs.length > 0) {
+        const { syncDynamicDivisionRegistry } = await import(
+          '../../organization/constants/division.defaults'
+        );
+        syncDynamicDivisionRegistry(dbDivs);
+      }
+    }
+    const divisionReadiness = getActiveDivisionCodes().map((fnKey) => {
       const rows = examples.filter((e) => e.function === fnKey);
       const counts = {
         LOW: rows.filter((r) => r.weight === WorkWeight.LOW).length,

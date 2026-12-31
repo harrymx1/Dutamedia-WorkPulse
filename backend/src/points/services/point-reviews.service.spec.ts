@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
-  CanonicalFunction,
   CanonicalRole,
   CommitmentOutcome,
   IntegrityAlertStatus,
@@ -34,7 +33,7 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
       organizationalAssignment: {
         findFirst: vi.fn().mockResolvedValue({
           role: CanonicalRole.HEAD,
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
         }),
         findMany: vi.fn().mockResolvedValue([{ userId: 'emp-1' }]),
       },
@@ -120,7 +119,7 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
         eodSubmittedAt: new Date('2026-12-17T10:30:00.000Z'),
         orgContextSnapshot: {
           jobTitle: 'Backend Developer',
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           commitmentMeta: {
             1: { resolvingBlockerId: 'blk-1' },
           },
@@ -187,7 +186,7 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
         eodSubmittedAt: new Date('2026-12-17T10:30:00.000Z'),
         orgContextSnapshot: {
           jobTitle: 'Backend Developer',
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           commitmentMeta: {
             1: { linkedBlockerId: 'blk-1', resolvingBlockerId: null },
           },
@@ -228,7 +227,7 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
       dailyRecord: {
         id: 'rec-self',
         userId: 'head-eng',
-        orgContextSnapshot: { function: CanonicalFunction.Engineering },
+        orgContextSnapshot: { function: 'Engineering' },
       },
     });
 
@@ -253,7 +252,7 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
         workDate: new Date('2026-12-17'),
         orgContextSnapshot: {
           jobTitle: 'Backend Developer',
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
         },
         user: { id: 'emp-1', fullName: 'Budi Santoso' },
       },
@@ -327,7 +326,7 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
       subjectUser: {
         id: 'emp-1',
         fullName: 'Budi Santoso',
-        orgAssignments: [{ function: CanonicalFunction.Engineering }],
+        orgAssignments: [{ function: 'Engineering' }],
       },
     });
 
@@ -364,7 +363,7 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
     // 3. Direktur menyetujui final -50
     prismaMock.organizationalAssignment.findFirst.mockResolvedValue({
       role: CanonicalRole.CEO_MANAGEMENT,
-      function: CanonicalFunction.Management,
+      function: 'Management',
     });
     prismaMock.pointIntegrityAlert.findUnique.mockResolvedValue({
       id: 'al-1',
@@ -434,7 +433,7 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
         userId: 'emp-1',
         workDate: new Date('2026-12-22'),
         orgContextSnapshot: {
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           additionalWorkMeta: {
             'aw-q3': { exceededSelfHighQuota: true, highPriorityReason: 'Butuh cepat' },
           },
@@ -467,7 +466,7 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
         workDate: new Date('2026-12-22'),
         eodSubmittedAt: new Date('2026-12-22T10:30:00.000Z'),
         orgContextSnapshot: {
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           jobTitle: 'Backend Developer',
           additionalWorkMeta: {
             'aw-over': {
@@ -560,7 +559,7 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
         workDate: new Date('2026-12-23'),
         eodSubmittedAt: new Date('2026-12-23T10:30:00Z'),
         orgContextSnapshot: {
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           jobTitle: 'Backend Developer',
           commitmentMeta: {
             '1': { resolvingBlockerId: 'blk123456' },
@@ -604,7 +603,7 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
         userId: 'emp-1',
         workDate: new Date('2026-12-17'),
         orgContextSnapshot: {
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           jobTitle: 'Backend Developer',
           commitmentMeta: {},
           additionalWorkMeta: {},
@@ -653,7 +652,7 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
         finalDailyStatus: 'AMBER',
         overrideReason: 'Sebagian komitmen terhambat gangguan jaringan ruang kerja',
         orgContextSnapshot: {
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           jobTitle: 'Frontend Developer',
           commitmentMeta: {
             1: { eodHindranceUpdated: true, eodHinderedByBlockerId: 'blk-wifi-99' },
@@ -814,7 +813,7 @@ describe('PointReviewsService (Fase 3.4 — Pemeriksaan Poin Tim)', () => {
           id: 'emp-1',
           fullName: 'Bagas Saputra',
           email: 'product@dutamedia.com',
-          orgAssignments: [{ jobTitle: 'Product Manager', function: CanonicalFunction.Delivery }],
+          orgAssignments: [{ jobTitle: 'Product Manager', function: 'Delivery' }],
         },
       },
     ]);

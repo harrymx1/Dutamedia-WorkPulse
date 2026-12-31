@@ -11,6 +11,41 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/v1/organization/divisions') || url.includes('/v1/admin/organization/divisions')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: {
+              data: [
+                { id: 'd1', code: 'Delivery', name: 'Delivery', shortCode: 'DLV', sortOrder: 10, isActive: true, isSystemProtected: false },
+                { id: 'd2', code: 'Engineering', name: 'Engineering', shortCode: 'ENG', sortOrder: 20, isActive: true, isSystemProtected: false },
+                { id: 'd3', code: 'OperationsInfrastructure', name: 'Operations & Infrastructure', shortCode: 'OPS', sortOrder: 30, isActive: true, isSystemProtected: false },
+                { id: 'd4', code: 'RnD', name: 'R&D & Technical Advisory', shortCode: 'R&D', sortOrder: 40, isActive: true, isSystemProtected: false },
+                { id: 'd5', code: 'Sales', name: 'Sales', shortCode: 'SLS', sortOrder: 50, isActive: true, isSystemProtected: false },
+                { id: 'd6', code: 'Finance', name: 'Finance', shortCode: 'FIN', sortOrder: 60, isActive: true, isSystemProtected: false },
+                { id: 'd7', code: 'HRGA', name: 'HR & GA', shortCode: 'HRGA', sortOrder: 70, isActive: true, isSystemProtected: false },
+                { id: 'd8', code: 'Management', name: 'Management', shortCode: 'MGT', sortOrder: 80, isActive: true, isSystemProtected: true },
+              ],
+            },
+          }),
+        });
+      }
+      if (url.includes('/v1/admin/organization/positions') || url.includes('/v1/organization/positions')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: {
+              data: [],
+              tree: [],
+              summary: { totalPositions: 0, filledPositions: 0, vacantPositions: 0 },
+            },
+          }),
+        });
+      }
       if (url.includes('/v1/admin/organization/assignments')) {
         return Promise.resolve({
           ok: true,
@@ -107,7 +142,7 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
     });
   });
 
-  it('renders page header without technical path, requests limit=100, and formats Indonesian role labels', async () => {
+  it('renders 4-tab layout with Bagan & Posisi default, switches to Penugasan Karyawan, and formats Indonesian role labels', async () => {
     const wrapper = mount(OrgMappingView, {
       global: {
         plugins: [router],
@@ -118,14 +153,24 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
 
     expect(wrapper.text()).toContain('Struktur Organisasi & Kewenangan Proyek');
     expect(wrapper.text()).not.toContain('(/admin/organization)');
-    expect(wrapper.text()).toContain('Struktur & Penugasan Karyawan');
-    expect(wrapper.text()).toContain('Kewenangan Proyek (Project Authority)');
+    expect(wrapper.find('[data-testid="tab-positions"]').classes()).toContain('active');
+    expect(wrapper.find('[data-testid="position-structure-tab"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('Bagan & Posisi');
+    expect(wrapper.text()).toContain('Penugasan Karyawan');
+    expect(wrapper.text()).toContain('Daftar Divisi');
+    expect(wrapper.text()).toContain('Kewenangan Proyek');
+
+    await wrapper.find('[data-testid="tab-assignments"]').trigger('click');
+    await flushPromises();
+    await wrapper.find('#orgStatusFilter').setValue('ALL');
+    await flushPromises();
+
     expect(wrapper.text()).toContain('Kepala Divisi');
     expect(wrapper.text()).toContain('Karyawan');
     expect(wrapper.find('.role-badge').text()).toBe('Kepala Divisi');
 
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining('/v1/admin/organization/assignments?limit=100'),
+      expect.stringContaining('/v1/admin/organization/assignments?'),
       expect.anything(),
     );
     expect(fetchMock).toHaveBeenCalledWith(
@@ -142,20 +187,23 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
     });
 
     await flushPromises();
-    expect(wrapper.findAll('tbody tr')).toHaveLength(2);
+    await wrapper.find('[data-testid="tab-assignments"]').trigger('click');
+    await flushPromises();
 
-    await wrapper.find('#orgStatusFilter').setValue('ACTIVE');
+    // Default status filter adalah ACTIVE -> 1 baris aktif
     expect(wrapper.findAll('tbody tr')).toHaveLength(1);
     expect(wrapper.text()).toContain('Arif Budiman');
 
     await wrapper.find('#orgStatusFilter').setValue('ALL');
+    await flushPromises();
+    expect(wrapper.findAll('tbody tr')).toHaveLength(2);
+
     await wrapper.find('#orgSearchInput').setValue('tidak-ada');
     expect(wrapper.text()).toContain('Tidak Ada Penugasan yang Cocok');
     await wrapper.find('.btn-reset-filter').trigger('click');
     expect(wrapper.findAll('tbody tr')).toHaveLength(2);
 
-    const tabButtons = wrapper.findAll('.tab-bar-btn');
-    await tabButtons[1].trigger('click');
+    await wrapper.find('[data-testid="tab-projects"]').trigger('click');
     expect(wrapper.text()).toContain('Tetapkan Wewenang Proyek');
 
     await wrapper.find('.btn-end-pa').trigger('click');
@@ -173,7 +221,7 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
 
     await flushPromises();
 
-    await wrapper.findAll('.tab-bar-btn')[1].trigger('click');
+    await wrapper.find('[data-testid="tab-projects"]').trigger('click');
     await wrapper.find('.header-actions .btn-primary').trigger('click');
 
     // Alasan penunjukan tidak tampil di mode tambah proyek baru
@@ -201,7 +249,7 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
 
     await flushPromises();
 
-    await wrapper.findAll('.tab-bar-btn')[1].trigger('click');
+    await wrapper.find('[data-testid="tab-projects"]').trigger('click');
     expect(wrapper.text()).toContain('PENGARAH PROYEK');
     expect(wrapper.text()).toContain('DIVISI TERLIBAT');
 
@@ -269,7 +317,7 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
     });
 
     await flushPromises();
-    await wrapper.findAll('.tab-bar-btn')[1].trigger('click');
+    await wrapper.find('[data-testid="tab-projects"]').trigger('click');
 
     expect(wrapper.find('[data-testid="pa-closed-badge"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="pa-closed-badge"]').text()).toBe('Ditutup');
@@ -278,13 +326,13 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('sends valid Prisma CanonicalFunction enum keys (OperationsInfrastructure, RnD) and displays readable division labels', async () => {
+  it('sends valid division codes (OperationsInfrastructure, RnD) and displays readable division labels', async () => {
     const wrapper = mount(OrgMappingView, {
       global: { plugins: [router] },
     });
 
     await flushPromises();
-    await wrapper.findAll('.tab-bar-btn')[1].trigger('click');
+    await wrapper.find('[data-testid="tab-projects"]').trigger('click');
     await wrapper.find('.header-actions .btn-primary').trigger('click');
 
     await wrapper.find('#pa-name').setValue('WorkPulse Dutamedia');
@@ -307,7 +355,7 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
     expect(postCall).toBeDefined();
     const body = JSON.parse(String(postCall?.[1]?.body));
     expect(body.involvedFunctions).toEqual(
-      expect.arrayContaining(['Engineering', 'OperationsInfrastructure', 'RnD']),
+      expect.arrayContaining(['Delivery', 'OperationsInfrastructure', 'RnD']),
     );
     expect(body.involvedFunctions).not.toContain('Operations & Infrastructure');
     expect(body.involvedFunctions).not.toContain('R&D');
@@ -319,6 +367,9 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
     });
 
     await flushPromises();
+    await wrapper.find('[data-testid="tab-assignments"]').trigger('click');
+    await flushPromises();
+
     expect(wrapper.text()).not.toContain('350 poin');
     expect(wrapper.text()).not.toContain('500 poin');
     expect(wrapper.text()).not.toContain('Dikecualikan Target Poin');
@@ -344,6 +395,41 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
   it('places Intern/Kontrak badges below email in column 1, omits Karyawan Tetap label, and keeps column 2 free of employment status text', async () => {
     const baseImpl = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation((url: string, opts?: any) => {
+      if (url.includes('/v1/organization/divisions') || url.includes('/v1/admin/organization/divisions')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: {
+              data: [
+                { id: 'd1', code: 'Delivery', name: 'Delivery', shortCode: 'DLV', sortOrder: 10, isActive: true, isSystemProtected: false },
+                { id: 'd2', code: 'Engineering', name: 'Engineering', shortCode: 'ENG', sortOrder: 20, isActive: true, isSystemProtected: false },
+                { id: 'd3', code: 'OperationsInfrastructure', name: 'Operations & Infrastructure', shortCode: 'OPS', sortOrder: 30, isActive: true, isSystemProtected: false },
+                { id: 'd4', code: 'RnD', name: 'R&D & Technical Advisory', shortCode: 'R&D', sortOrder: 40, isActive: true, isSystemProtected: false },
+                { id: 'd5', code: 'Sales', name: 'Sales', shortCode: 'SLS', sortOrder: 50, isActive: true, isSystemProtected: false },
+                { id: 'd6', code: 'Finance', name: 'Finance', shortCode: 'FIN', sortOrder: 60, isActive: true, isSystemProtected: false },
+                { id: 'd7', code: 'HRGA', name: 'HR & GA', shortCode: 'HRGA', sortOrder: 70, isActive: true, isSystemProtected: false },
+                { id: 'd8', code: 'Management', name: 'Management', shortCode: 'MGT', sortOrder: 80, isActive: true, isSystemProtected: true },
+              ],
+            },
+          }),
+        });
+      }
+      if (url.includes('/v1/admin/organization/positions') || url.includes('/v1/organization/positions')) {
+        return Promise.resolve({
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            success: true,
+            data: {
+              data: [],
+              tree: [],
+              summary: { totalPositions: 0, filledPositions: 0, vacantPositions: 0 },
+            },
+          }),
+        });
+      }
       if (url.includes('/v1/admin/organization/assignments')) {
         return Promise.resolve({
           ok: true,
@@ -405,6 +491,8 @@ describe('OrgMappingView.vue (WP-EP03-TK007 / Prototipe 15)', () => {
     const wrapper = mount(OrgMappingView, {
       global: { plugins: [router] },
     });
+    await flushPromises();
+    await wrapper.find('[data-testid="tab-assignments"]').trigger('click');
     await flushPromises();
 
     const rows = wrapper.findAll('tbody tr');

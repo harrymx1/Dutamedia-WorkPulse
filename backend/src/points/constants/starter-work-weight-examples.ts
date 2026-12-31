@@ -1,7 +1,7 @@
-import { CanonicalFunction, WorkWeight } from '@prisma/client';
+import { WorkWeight } from '@prisma/client';
 
 export interface StarterWorkWeightExampleSeed {
-  function: CanonicalFunction;
+  function: string;
   weight: WorkWeight;
   roleTitleScope?: string | null;
   exampleText: string;
@@ -10,7 +10,7 @@ export interface StarterWorkWeightExampleSeed {
 }
 
 const RAW_STARTER_EXAMPLES: Array<{
-  function: CanonicalFunction;
+  function: string;
   weight: WorkWeight;
   roleTitleScope?: string;
   items: Array<[string, string?]>;
@@ -19,7 +19,7 @@ const RAW_STARTER_EXAMPLES: Array<{
   // 1. ENGINEERING
   // =========================================================================
   {
-    function: CanonicalFunction.Engineering,
+    function: 'Engineering',
     weight: WorkWeight.LOW,
     items: [
       ['Memperbaiki teks label tombol, pesan error, atau penamaan menu pada 1 halaman', 'Perubahan tampilan ringan tanpa mengubah alur data'],
@@ -30,7 +30,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.Engineering,
+    function: 'Engineering',
     weight: WorkWeight.MEDIUM,
     items: [
       ['Membangun 1 halaman formulir baru lengkap dengan validasi dan penyimpanan data', 'Ada tampilan layar, simpan data berhasil, dan lolos uji dasar'],
@@ -41,7 +41,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.Engineering,
+    function: 'Engineering',
     weight: WorkWeight.HIGH,
     items: [
       ['Membangun modul fitur baru yang menyambungkan perubahan skema database, backend, dan layar penuh', 'Lengkap dengan aturan hak akses dan unit test penuh'],
@@ -52,7 +52,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.Engineering,
+    function: 'Engineering',
     weight: WorkWeight.VERY_HIGH,
     items: [
       ['Merancang dan membangun arsitektur modul inti baru perusahaan dari nol hingga siap produksi', 'Menyentuh banyak modul dan memerlukan uji menyeluruh'],
@@ -66,7 +66,7 @@ const RAW_STARTER_EXAMPLES: Array<{
   // 2. OPERATIONS & INFRASTRUCTURE
   // =========================================================================
   {
-    function: CanonicalFunction.OperationsInfrastructure,
+    function: 'OperationsInfrastructure',
     weight: WorkWeight.LOW,
     items: [
       ['Membuat, mengaktifkan, atau mengatur ulang akses akun kerja standar 1 karyawan baru/lama', 'Bukti akun aktif dan hak akses sesuai permintaan'],
@@ -76,7 +76,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.OperationsInfrastructure,
+    function: 'OperationsInfrastructure',
     weight: WorkWeight.MEDIUM,
     items: [
       ['Menyiapkan laptop kerja baru dari instalasi dasar hingga seluruh aplikasi kerja siap dipakai', 'Daftar periksa instalasi lengkap dan diserahkan ke karyawan'],
@@ -86,7 +86,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.OperationsInfrastructure,
+    function: 'OperationsInfrastructure',
     weight: WorkWeight.HIGH,
     items: [
       ['Menangani gangguan jaringan internet utama kantor atau server yang menghambat banyak divisi', 'Ada langkah pemulihan cepat dan catatan penyebab'],
@@ -96,7 +96,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.OperationsInfrastructure,
+    function: 'OperationsInfrastructure',
     weight: WorkWeight.VERY_HIGH,
     items: [
       ['Memulihkan server produksi atau layanan utama klien yang mati total hingga beroperasi normal kembali', 'Koordinasi cepat dan penanganan tuntas berisiko tinggi'],
@@ -109,7 +109,7 @@ const RAW_STARTER_EXAMPLES: Array<{
   // 4. R&D
   // =========================================================================
   {
-    function: CanonicalFunction.RnD,
+    function: 'RnD',
     weight: WorkWeight.LOW,
     items: [
       ['Mencari referensi ringkas 1 pustaka atau pendekatan teknis kecil untuk membantu tim', 'Ringkasan kelebihan dan kekurangan singkat'],
@@ -118,7 +118,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.RnD,
+    function: 'RnD',
     weight: WorkWeight.MEDIUM,
     items: [
       ['Membuat prototipe cepat (bukti konsep) 1 ide fitur atau integrasi teknologi baru skala kecil', 'Bisa dijalankan dan didemokan hasilnya'],
@@ -127,7 +127,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.RnD,
+    function: 'RnD',
     weight: WorkWeight.HIGH,
     items: [
       ['Menyusun rancangan teknis lengkap beserta aturan alur data untuk modul sistem baru berisiko tinggi', 'Siap langsung dipakai tim pengembang tanpa ambigu'],
@@ -136,7 +136,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.RnD,
+    function: 'RnD',
     weight: WorkWeight.VERY_HIGH,
     items: [
       ['Merancang peta arsitektur teknologi utama produk strategis perusahaan untuk kebutuhan jangka panjang', 'Disetujui manajemen dan menjadi standar tim'],
@@ -149,7 +149,7 @@ const RAW_STARTER_EXAMPLES: Array<{
   // 5. DELIVERY
   // =========================================================================
   {
-    function: CanonicalFunction.Delivery,
+    function: 'Delivery',
     weight: WorkWeight.LOW,
     items: [
       ['Menjadwalkan rapat rutin harian/mingguan atau mengirim notulen singkat rapat proyek', 'Notulen dan daftar tindak lanjut terbagikan'],
@@ -158,7 +158,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.Delivery,
+    function: 'Delivery',
     weight: WorkWeight.MEDIUM,
     items: [
       ['Memimpin rapat pemetaan kebutuhan fitur (sprint/kick-off internal) dan memecah target menjadi daftar kerja jelas', 'Semua pihak memahami pembagian dan tenggatnya'],
@@ -167,7 +167,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.Delivery,
+    function: 'Delivery',
     weight: WorkWeight.HIGH,
     items: [
       ['Menyusun perencanaan jadwal lengkap proyek multi-divisi baru dari awal hingga serah terima beserta jalur risikonya', 'Disetujui pimpinan dan seluruh divisi terlibat'],
@@ -176,7 +176,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.Delivery,
+    function: 'Delivery',
     weight: WorkWeight.VERY_HIGH,
     items: [
       ['Menyelamatkan proyek kritis berisiko tinggi yang mengalami keterlambatan berat lintas divisi sampai kembali aman', 'Ada rencana pemulihan nyata dan target tercapai'],
@@ -189,7 +189,7 @@ const RAW_STARTER_EXAMPLES: Array<{
   // 5. SALES (Menggabungkan Business Development & Sales Enablement/Presales)
   // =========================================================================
   {
-    function: CanonicalFunction.Sales,
+    function: 'Sales',
     weight: WorkWeight.LOW,
     items: [
       ['Mengirim pesan tindak lanjut rutin atau menyapa ulang calon mitra/klien yang sudah dihubungi sebelumnya', 'Bukti tangkapan layar komunikasi atau catatan hasil'],
@@ -199,7 +199,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.Sales,
+    function: 'Sales',
     weight: WorkWeight.MEDIUM,
     items: [
       ['Melaksanakan pertemuan perkenalan atau penjajakan awal dengan 1 calon mitra/klien potensial', 'Notulen kebutuhan klien dan jadwal tindak lanjut'],
@@ -209,7 +209,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.Sales,
+    function: 'Sales',
     weight: WorkWeight.HIGH,
     items: [
       ['Menyusun dokumen proposal kerja sama/tender lengkap (arsitektur solusi, jadwal, dan skema harga) lintas tim', 'Siap dipresentasikan ke direksi calon klien'],
@@ -219,7 +219,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.Sales,
+    function: 'Sales',
     weight: WorkWeight.VERY_HIGH,
     items: [
       ['Menutup kesepakatan kontrak kerja sama strategis bernilai besar hingga penandatanganan resmi selesai', 'Kontrak sah ditandatangani dan serah terima ke tim Delivery'],
@@ -232,7 +232,7 @@ const RAW_STARTER_EXAMPLES: Array<{
   // 8. FINANCE
   // =========================================================================
   {
-    function: CanonicalFunction.Finance,
+    function: 'Finance',
     weight: WorkWeight.LOW,
     items: [
       ['Mengecek dan mencocokkan 1–3 bukti transaksi harian sederhana atau kwitansi operasional', 'Bukti lengkap dan nominal cocok'],
@@ -241,7 +241,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.Finance,
+    function: 'Finance',
     weight: WorkWeight.MEDIUM,
     items: [
       ['Menerbitkan faktur tagihan (invoice) klien lengkap dengan faktur pajak standar dan pengecekan kontrak', 'Nominal, pajak, dan tanggal jatuh tempo akurat'],
@@ -250,7 +250,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.Finance,
+    function: 'Finance',
     weight: WorkWeight.HIGH,
     items: [
       ['Menyelesaikan tutup buku keuangan bulanan dan rekonsiliasi menyeluruh seluruh pos anggaran divisi', 'Laporan laba rugi & arus kas bulanan tuntas tanpa selisih'],
@@ -259,7 +259,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.Finance,
+    function: 'Finance',
     weight: WorkWeight.VERY_HIGH,
     items: [
       ['Menyelesaikan penyusunan laporan keuangan tahunan dan mendampingi penuh proses audit eksternal/pajak', 'Seluruh temuan auditor terjawab lengkap dengan bukti'],
@@ -272,7 +272,7 @@ const RAW_STARTER_EXAMPLES: Array<{
   // 9. HRGA
   // =========================================================================
   {
-    function: CanonicalFunction.HRGA,
+    function: 'HRGA',
     weight: WorkWeight.LOW,
     items: [
       ['Mencatat data cuti resmi, izin, atau dispensasi kerja karyawan ke sistem serta memeriksa suratnya', 'Data tanggal dan status surat tervalidasi'],
@@ -281,7 +281,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.HRGA,
+    function: 'HRGA',
     weight: WorkWeight.MEDIUM,
     items: [
       ['Menyeleksi berkas lamaran, menjadwalkan, dan mendampingi sesi wawancara kandidat karyawan baru', 'Laporan penilaian hasil wawancara terdokumentasi'],
@@ -290,7 +290,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.HRGA,
+    function: 'HRGA',
     weight: WorkWeight.HIGH,
     items: [
       ['Menyusun dan meninjau draf perjanjian kontrak klien/vendor atau NDA lintas hukum perusahaan', 'Seluruh klausul hak, kewajiban, & risiko aman'],
@@ -299,7 +299,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.HRGA,
+    function: 'HRGA',
     weight: WorkWeight.VERY_HIGH,
     items: [
       ['Menyelesaikan penyusunan peraturan perusahaan resmi atau penanganan sengketa ketenagakerjaan/kontrak besar', 'Memenuhi regulasi hukum dan disetujui Direksi'],
@@ -312,7 +312,7 @@ const RAW_STARTER_EXAMPLES: Array<{
   // 8. MANAGEMENT
   // =========================================================================
   {
-    function: CanonicalFunction.Management,
+    function: 'Management',
     weight: WorkWeight.LOW,
     items: [
       ['Meninjau laporan progres harian tim serta menyetujui pengajuan rutin berisiko rendah', 'Respon tepat waktu dalam hari kerja'],
@@ -321,7 +321,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.Management,
+    function: 'Management',
     weight: WorkWeight.MEDIUM,
     items: [
       ['Melakukan sesi pembinaan 1-on-1 mendalam bersama anggota tim yang mengalami penurunan ritme kerja', 'Ada catatan Coaching dan rencana perbaikan konkret'],
@@ -330,7 +330,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.Management,
+    function: 'Management',
     weight: WorkWeight.HIGH,
     items: [
       ['Menyelesaikan masalah hambatan lintas divisi yang sudah tertahan dan menyepakati aturan main bersama', 'Kendala terbuka dan proyek bergerak kembali'],
@@ -339,7 +339,7 @@ const RAW_STARTER_EXAMPLES: Array<{
     ],
   },
   {
-    function: CanonicalFunction.Management,
+    function: 'Management',
     weight: WorkWeight.VERY_HIGH,
     items: [
       ['Menetapkan kebijakan operasional strategis perusahaan atau menyelamatkan hubungan dengan mitra/klien utama', 'Dampak langsung pada kelangsungan bisnis perusahaan'],

@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from 'vitest';
 import * as os from 'os';
 import * as path from 'path';
 import {
-  CanonicalFunction,
   CanonicalRole,
   EmploymentStatus,
   EvidenceStorageProvider,
@@ -41,7 +40,7 @@ describe('seed-production-company.ts — Pre-Flight Validator, Pengiriman Undang
     const direktur = report.normalizedDataset.users.find((u) => u.email === 'dhika@dutamedia.com');
     expect(direktur?.role).toBe(CanonicalRole.CEO_MANAGEMENT);
     const ikhsan = report.normalizedDataset.users.find((u) => u.email === 'ikhsan@dutamedia.com');
-    expect(ikhsan?.function).toBe(CanonicalFunction.Delivery);
+    expect(ikhsan?.function).toBe('Delivery');
     expect(ikhsan?.directManagerEmail).toBe('adisetiawan@gmail.com');
     const sugito = report.normalizedDataset.users.find((u) => u.email === 'sugito@dutamedia.com');
     expect(sugito?.personalEmail).toBe('gita@dutamedia.com');
@@ -88,7 +87,7 @@ describe('seed-production-company.ts — Pre-Flight Validator, Pengiriman Undang
     });
     broken.tempReviewers.push({
       delegateEmail: intern.email,
-      targetFunction: CanonicalFunction.Sales,
+      targetFunction: 'Sales',
       delegationReason: 'Tidak sah',
       durationDays: 30,
     });

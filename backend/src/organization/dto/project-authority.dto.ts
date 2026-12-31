@@ -2,13 +2,12 @@ import {
   ArrayMinSize,
   IsArray,
   IsDateString,
-  IsEnum,
   IsNotEmpty,
   IsOptional,
+  IsString,
   IsUUID,
   MaxLength,
 } from 'class-validator';
-import { CanonicalFunction } from '@prisma/client';
 
 export class CreateProjectAuthorityDto {
   @IsOptional()
@@ -30,12 +29,13 @@ export class CreateProjectAuthorityDto {
   @IsOptional()
   @IsArray({ message: 'Divisi terlibat harus berupa daftar' })
   @ArrayMinSize(1, { message: 'Minimal 1 divisi terlibat wajib dipilih' })
-  @IsEnum(CanonicalFunction, { each: true, message: 'Divisi terlibat tidak valid' })
-  involvedFunctions?: CanonicalFunction[];
+  @IsString({ each: true, message: 'Divisi terlibat tidak valid' })
+  involvedFunctions?: string[];
 
   @IsOptional()
-  @IsEnum(CanonicalFunction, { message: 'Divisi terlibat tidak valid' })
-  involvedFunction?: CanonicalFunction;
+  @IsString({ message: 'Divisi terlibat tidak valid' })
+  @MaxLength(64, { message: 'Kode divisi maksimal 64 karakter' })
+  involvedFunction?: string;
 
   @IsDateString({}, { message: 'Format tanggal efektif harus YYYY-MM-DD' })
   @IsNotEmpty({ message: 'Tanggal efektif penugasan wajib diisi' })
@@ -63,12 +63,13 @@ export class UpdateProjectAuthorityDto {
   @IsOptional()
   @IsArray({ message: 'Divisi terlibat harus berupa daftar' })
   @ArrayMinSize(1, { message: 'Minimal 1 divisi terlibat wajib dipilih' })
-  @IsEnum(CanonicalFunction, { each: true, message: 'Divisi terlibat tidak valid' })
-  involvedFunctions?: CanonicalFunction[];
+  @IsString({ each: true, message: 'Divisi terlibat tidak valid' })
+  involvedFunctions?: string[];
 
   @IsOptional()
-  @IsEnum(CanonicalFunction, { message: 'Divisi terlibat tidak valid' })
-  involvedFunction?: CanonicalFunction;
+  @IsString({ message: 'Divisi terlibat tidak valid' })
+  @MaxLength(64, { message: 'Kode divisi maksimal 64 karakter' })
+  involvedFunction?: string;
 
   @IsOptional()
   @IsDateString({}, { message: 'Format tanggal efektif harus YYYY-MM-DD' })

@@ -1,12 +1,10 @@
-import { CanonicalFunction } from '@prisma/client';
-
 export interface DefaultBlockerCategorySeed {
   code: string;
   groupName: string;
   groupOrder: number;
   name: string;
   examples: string;
-  defaultDivision: CanonicalFunction | null;
+  defaultDivision: string | null;
   defaultDivisionLabel: string | null;
   sortOrder: number;
   isSystemDefault: boolean;
@@ -39,7 +37,7 @@ export const DEFAULT_BLOCKER_CATEGORIES: readonly DefaultBlockerCategorySeed[] =
     groupOrder: 10,
     name: 'Server & Rilis Sistem',
     examples: 'Server (kantor/cloud) bermasalah, server staging mati, proses rilis/deploy gagal',
-    defaultDivision: CanonicalFunction.OperationsInfrastructure,
+    defaultDivision: 'OperationsInfrastructure',
     defaultDivisionLabel: 'Operations & Infrastructure',
     sortOrder: 20,
     isSystemDefault: true,
@@ -50,7 +48,7 @@ export const DEFAULT_BLOCKER_CATEGORIES: readonly DefaultBlockerCategorySeed[] =
     groupOrder: 10,
     name: 'Hosting, Cloud & Domain',
     examples: 'Layanan hosting/cloud gangguan, domain mati, sertifikat SSL habis',
-    defaultDivision: CanonicalFunction.OperationsInfrastructure,
+    defaultDivision: 'OperationsInfrastructure',
     defaultDivisionLabel: 'Operations & Infrastructure',
     sortOrder: 30,
     isSystemDefault: true,
@@ -61,7 +59,7 @@ export const DEFAULT_BLOCKER_CATEGORIES: readonly DefaultBlockerCategorySeed[] =
     groupOrder: 10,
     name: 'Akses & Keamanan Digital',
     examples: 'Tidak bisa login akun kerja, belum punya hak akses folder/aplikasi, email mencurigakan/diretas',
-    defaultDivision: CanonicalFunction.OperationsInfrastructure,
+    defaultDivision: 'OperationsInfrastructure',
     defaultDivisionLabel: 'Operations & Infrastructure',
     sortOrder: 40,
     isSystemDefault: true,
@@ -72,7 +70,7 @@ export const DEFAULT_BLOCKER_CATEGORIES: readonly DefaultBlockerCategorySeed[] =
     groupOrder: 20,
     name: 'Jaringan & Koneksi',
     examples: 'Internet kantor mati, gangguan provider internet, WiFi lemah, VPN gagal konek',
-    defaultDivision: CanonicalFunction.OperationsInfrastructure,
+    defaultDivision: 'OperationsInfrastructure',
     defaultDivisionLabel: 'Operations & Infrastructure',
     sortOrder: 10,
     isSystemDefault: true,
@@ -83,7 +81,7 @@ export const DEFAULT_BLOCKER_CATEGORIES: readonly DefaultBlockerCategorySeed[] =
     groupOrder: 20,
     name: 'Perangkat Kerja',
     examples: 'Laptop/komputer error, HP operasional rusak, printer macet, butuh mouse/kabel/alat kerja',
-    defaultDivision: CanonicalFunction.OperationsInfrastructure,
+    defaultDivision: 'OperationsInfrastructure',
     defaultDivisionLabel: 'Operations & Infrastructure',
     sortOrder: 20,
     isSystemDefault: true,
@@ -94,7 +92,7 @@ export const DEFAULT_BLOCKER_CATEGORIES: readonly DefaultBlockerCategorySeed[] =
     groupOrder: 20,
     name: 'Fasilitas & Sarana Kantor',
     examples: 'Listrik mati, AC rusak, ruang rapat penuh, ATK habis, kendaraan kantor mogok, urusan gedung',
-    defaultDivision: CanonicalFunction.HRGA,
+    defaultDivision: 'HRGA',
     defaultDivisionLabel: 'HRGA & General Affairs',
     sortOrder: 30,
     isSystemDefault: true,
@@ -149,7 +147,7 @@ export const DEFAULT_BLOCKER_CATEGORIES: readonly DefaultBlockerCategorySeed[] =
     groupOrder: 40,
     name: 'Klien & Calon Klien',
     examples: 'Klien lambat kirim data/umpan balik, jadwal demo/UAT diundur klien, calon klien belum balas penawaran',
-    defaultDivision: CanonicalFunction.Sales,
+    defaultDivision: 'Sales',
     defaultDivisionLabel: 'Sales',
     sortOrder: 10,
     isSystemDefault: true,
@@ -171,7 +169,7 @@ export const DEFAULT_BLOCKER_CATEGORIES: readonly DefaultBlockerCategorySeed[] =
     groupOrder: 40,
     name: 'Keuangan & Pembayaran',
     examples: 'Pencairan dana operasional tertahan, tagihan vendor/server belum dibayar, kendala pajak/invoicing klien',
-    defaultDivision: CanonicalFunction.Finance,
+    defaultDivision: 'Finance',
     defaultDivisionLabel: 'Finance',
     sortOrder: 30,
     isSystemDefault: true,
@@ -182,7 +180,7 @@ export const DEFAULT_BLOCKER_CATEGORIES: readonly DefaultBlockerCategorySeed[] =
     groupOrder: 40,
     name: 'Hukum, Kontrak & Perizinan',
     examples: 'Menunggu surat perjanjian (kontrak/MoU), surat kerahasiaan data, atau izin resmi selesai diurus',
-    defaultDivision: CanonicalFunction.HRGA,
+    defaultDivision: 'HRGA',
     defaultDivisionLabel: 'HRGA & Legal',
     sortOrder: 40,
     isSystemDefault: true,
@@ -296,7 +294,7 @@ export const DYNAMIC_BLOCKER_IMPACT_LABELS: Record<string, string> = Object.from
 
 export const DYNAMIC_BLOCKER_DIVISION_ROUTING: Record<
   string,
-  { function: CanonicalFunction; label: string }
+  { function: string; label: string }
 > = Object.fromEntries(
   DEFAULT_BLOCKER_CATEGORIES.filter((c) => c.defaultDivision).map((c) => [
     c.code,
@@ -310,7 +308,7 @@ export const DYNAMIC_BLOCKER_DIVISION_ROUTING: Record<
 export function syncDynamicBlockerTaxonomyRegistry(payload: {
   typeLabels?: Record<string, string>;
   impactLabels?: Record<string, string>;
-  divisionRouting?: Record<string, { function: CanonicalFunction; label: string }>;
+  divisionRouting?: Record<string, { function: string; label: string }>;
 }): void {
   if (payload.typeLabels) {
     Object.assign(DYNAMIC_BLOCKER_TYPE_LABELS, payload.typeLabels);

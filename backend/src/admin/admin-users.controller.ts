@@ -22,7 +22,7 @@ import { CsrfGuard } from '../auth/guards/csrf.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { CanonicalFunction, CanonicalRole, EmploymentStatus } from '@prisma/client';
+import { CanonicalRole, EmploymentStatus } from '@prisma/client';
 
 @Controller('api/v1/admin/users')
 @UseGuards(AuthGuard, CsrfGuard, RolesGuard)
@@ -37,7 +37,7 @@ export class AdminUsersController {
     @Query('search') search?: string,
     @Query('status') status?: string,
     @Query('role') role?: CanonicalRole,
-    @Query('function') fn?: CanonicalFunction,
+    @Query('function') fn?: string,
     @Query('employmentStatus') employmentStatus?: EmploymentStatus,
   ) {
     return await this.adminUsersService.listUsers({

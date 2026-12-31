@@ -3,7 +3,6 @@ import * as crypto from 'crypto';
 import {
   AiAdapterType,
   AiEvaluationStatus,
-  CanonicalFunction,
   CanonicalRole,
   NotificationChannel,
   NotificationStatus,
@@ -11,6 +10,7 @@ import {
   UserStatus,
   WorkWeight,
 } from '@prisma/client';
+import { getDefaultFallbackDivisionCode } from '../../organization/constants/division.defaults';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClockService } from '../../common/time/clock.service';
 import { PolicyService } from '../../policy/services/policy.service';
@@ -65,7 +65,7 @@ async function pauseTransientRetry(ms: number): Promise<void> {
 export interface EvaluateTaskWeightParams {
   userId: string;
   workDateStr: string;
-  division: CanonicalFunction;
+  division: string;
   jobTitle?: string | null;
   taskText: string;
   projectCode?: string | null;
@@ -223,7 +223,7 @@ export class AiWeightRecommendationService {
     const evalResult = await this.evaluateTaskWeight({
       userId,
       workDateStr: todayStr,
-      division: (activeOrg?.function as CanonicalFunction) || CanonicalFunction.Engineering,
+      division: activeOrg?.function || getDefaultFallbackDivisionCode(),
       jobTitle: activeOrg?.jobTitle || 'Staf',
       taskText: dto.taskText,
       projectCode: dto.projectCode || null,

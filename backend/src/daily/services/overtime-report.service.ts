@@ -1,7 +1,6 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import {
   BlockerStatus,
-  CanonicalFunction,
   ContinuationStatus,
   EvidenceStage,
   LeaveStatus,
@@ -248,7 +247,7 @@ export class OvertimeReportService {
   private async resolveReviewerRecipients(params: {
     actorUserId: string;
     directManagerId?: string | null;
-    functionName?: CanonicalFunction | string | null;
+    functionName?: string | null;
     workDate: Date;
   }): Promise<string[]> {
     const recipientIds = new Set<string>();
@@ -1526,7 +1525,7 @@ export class OvertimeReportService {
         .evaluateTaskWeight({
           userId,
           workDateStr,
-          division: (activeOrg?.function as CanonicalFunction) || CanonicalFunction.Engineering,
+          division: activeOrg?.function || 'Engineering',
           jobTitle: (record.orgContextSnapshot as any)?.jobTitle || 'Staf',
           taskText,
           projectCode: projectCode || null,
@@ -2033,7 +2032,7 @@ export class OvertimeReportService {
         .evaluateTaskWeight({
           userId,
           workDateStr,
-          division: ((snap.function as CanonicalFunction) || CanonicalFunction.Engineering),
+          division: (snap.function as string) || 'Engineering',
           jobTitle: snap.jobTitle || 'Staf',
           taskText: updated.taskText,
           projectCode: updated.projectCode || null,

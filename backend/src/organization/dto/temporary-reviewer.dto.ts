@@ -1,11 +1,11 @@
 import {
   IsDateString,
-  IsEnum,
   IsNotEmpty,
   IsOptional,
+  IsString,
   IsUUID,
+  MaxLength,
 } from 'class-validator';
-import { CanonicalFunction } from '@prisma/client';
 
 export class CreateTemporaryReviewerDto {
   @IsUUID('4', { message: 'ID pengguna penerima delegasi harus berupa format UUID yang valid' })
@@ -16,9 +16,10 @@ export class CreateTemporaryReviewerDto {
   @IsOptional()
   replacedUserId?: string;
 
-  @IsEnum(CanonicalFunction, { message: 'Fungsi target delegasi tidak valid' })
-  @IsNotEmpty({ message: 'Fungsi target delegasi wajib dipilih' })
-  targetFunction!: CanonicalFunction;
+  @IsString({ message: 'Divisi target delegasi tidak valid' })
+  @IsNotEmpty({ message: 'Divisi target delegasi wajib dipilih' })
+  @MaxLength(64, { message: 'Kode divisi target maksimal 64 karakter' })
+  targetFunction!: string;
 
   @IsNotEmpty({ message: 'Alasan delegasi peninjau sementara wajib diisi' })
   delegationReason!: string;

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { getActivePinia } from 'pinia';
+import { useDivisionsStore, getRuntimeActiveDivisions, formatDynamicDivisionLabel } from '../../stores/divisions';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import TopBar from '../../components/TopBar.vue';
 import ToastPopup from '../../components/ToastPopup.vue';
@@ -76,9 +78,13 @@ const loading = ref(false);
 const saving = ref(false);
 const seeding = ref(false);
 
+const divisionsStore = getActivePinia() ? useDivisionsStore() : null;
+const defaultDivCode = () =>
+  divisionsStore?.defaultDivisionCode || getRuntimeActiveDivisions()[0]?.code || '';
+
 const canManageAllDivisions = ref(false);
-const selectedDivision = ref('Engineering');
-const selectedDivisionLabel = ref('Engineering');
+const selectedDivision = ref(defaultDivCode());
+const selectedDivisionLabel = ref(formatDynamicDivisionLabel(selectedDivision.value));
 const availableDivisions = ref<DivisionOption[]>([]);
 const basePoints = ref<Record<WorkWeightCode, number>>({
   LOW: 5,
@@ -107,7 +113,7 @@ const isFormModalOpen = ref(false);
 const editingItem = ref<WorkWeightExampleItem | null>(null);
 const modalError = ref<string | null>(null);
 const form = ref({
-  function: 'Engineering',
+  function: defaultDivCode(),
   weight: 'MEDIUM' as WorkWeightCode,
   roleTitleScope: '',
   exampleText: '',
@@ -133,7 +139,7 @@ async function loadData(divisionCode?: string) {
     const res = await apiClient<any>(`/points/examples/manage${query}`);
     const payload = res.data || {};
     canManageAllDivisions.value = Boolean(payload.canManageAllDivisions);
-    selectedDivision.value = payload.selectedDivision || divisionCode || 'Engineering';
+    selectedDivision.value = payload.selectedDivision || divisionCode || defaultDivCode();
     selectedDivisionLabel.value = payload.selectedDivisionLabel || selectedDivision.value;
     availableDivisions.value = Array.isArray(payload.availableDivisions)
       ? payload.availableDivisions

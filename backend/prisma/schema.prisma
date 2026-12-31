@@ -44,19 +44,6 @@ enum EmploymentStatus {
   @@map("employment_status_enum")
 }
 
-enum CanonicalFunction {
-  Engineering
-  OperationsInfrastructure @map("Operations & Infrastructure")
-  RnD                      @map("R&D")
-  Delivery
-  Sales
-  Finance
-  HRGA
-  Management
-
-  @@map("canonical_function_enum")
-}
-
 enum PolicyCategory {
   CHECKIN_TIMING
   HOLIDAY_WORK_POLICY
@@ -352,27 +339,72 @@ model Session {
   @@map("sessions")
 }
 
-model OrganizationalAssignment {
-  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId           String            @map("user_id") @db.Uuid
-  jobTitle         String            @map("job_title") @db.VarChar(150)
-  role             CanonicalRole
-  function         CanonicalFunction
-  employmentStatus EmploymentStatus  @default(PERMANENT) @map("employment_status")
-  pointTargetTier  PointTargetTier   @default(STAFF_SENIOR) @map("point_target_tier")
-  directManagerId  String?           @map("direct_manager_id") @db.Uuid
-  effectiveDate    DateTime          @map("effective_date") @db.Date
-  endDate          DateTime?         @map("end_date") @db.Date
-  assignmentReason String            @map("assignment_reason") @db.Text
-  createdByUserId  String            @map("created_by_user_id") @db.Uuid
-  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz()
-  updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+model OrganizationDivision {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code              String    @unique @db.VarChar(64)
+  name              String    @db.VarChar(120)
+  shortCode         String?   @map("short_code") @db.VarChar(20)
+  description       String?   @db.Text
+  sortOrder         Int       @default(100) @map("sort_order")
+  isActive          Boolean   @default(true) @map("is_active")
+  isSystemProtected Boolean   @default(false) @map("is_system_protected")
+  createdByUserId   String?   @map("created_by_user_id") @db.Uuid
+  updatedByUserId   String?   @map("updated_by_user_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
-  user          User  @relation("UserOrgAssignments", fields: [userId], references: [id], onDelete: Restrict)
-  directManager User? @relation("ManagerOrgAssignments", fields: [directManagerId], references: [id], onDelete: Restrict)
-  createdBy     User  @relation("CreatedOrgAssignments", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  @@index([isActive, sortOrder], map: "idx_org_divisions_active_sort")
+  @@map("organization_divisions")
+}
+
+model OrganizationPosition {
+  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code             String        @unique @db.VarChar(64)
+  title            String        @db.VarChar(150)
+  divisionCode     String        @map("division_code") @db.VarChar(64)
+  defaultRole      CanonicalRole @default(EMPLOYEE) @map("default_role")
+  parentPositionId String?       @map("parent_position_id") @db.Uuid
+  description      String?       @db.Text
+  sortOrder        Int           @default(100) @map("sort_order")
+  isActive         Boolean       @default(true) @map("is_active")
+  createdByUserId  String?       @map("created_by_user_id") @db.Uuid
+  updatedByUserId  String?       @map("updated_by_user_id") @db.Uuid
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt        DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  parentPosition OrganizationPosition?      @relation("PositionHierarchy", fields: [parentPositionId], references: [id], onDelete: Restrict)
+  childPositions OrganizationPosition[]     @relation("PositionHierarchy")
+  assignments    OrganizationalAssignment[] @relation("PositionAssignments")
+
+  @@index([divisionCode, isActive, sortOrder], map: "idx_org_positions_div_active_sort")
+  @@index([parentPositionId], map: "idx_org_positions_parent")
+  @@map("organization_positions")
+}
+
+model OrganizationalAssignment {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String           @map("user_id") @db.Uuid
+  positionId       String?          @map("position_id") @db.Uuid
+  jobTitle         String           @map("job_title") @db.VarChar(150)
+  role             CanonicalRole
+  function         String           @db.VarChar(64)
+  employmentStatus EmploymentStatus @default(PERMANENT) @map("employment_status")
+  pointTargetTier  PointTargetTier  @default(STAFF_SENIOR) @map("point_target_tier")
+  directManagerId  String?          @map("direct_manager_id") @db.Uuid
+  effectiveDate    DateTime         @map("effective_date") @db.Date
+  endDate          DateTime?        @map("end_date") @db.Date
+  assignmentReason String           @map("assignment_reason") @db.Text
+  createdByUserId  String           @map("created_by_user_id") @db.Uuid
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt        DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  user          User                  @relation("UserOrgAssignments", fields: [userId], references: [id], onDelete: Restrict)
+  position      OrganizationPosition? @relation("PositionAssignments", fields: [positionId], references: [id], onDelete: SetNull)
+  directManager User?                 @relation("ManagerOrgAssignments", fields: [directManagerId], references: [id], onDelete: Restrict)
+  createdBy     User                  @relation("CreatedOrgAssignments", fields: [createdByUserId], references: [id], onDelete: Restrict)
 
   @@index([userId, effectiveDate, endDate], map: "idx_org_active_lookup")
+  @@index([positionId], map: "idx_org_asg_position_id")
   @@map("organizational_assignments")
 }
 
@@ -382,8 +414,8 @@ model ProjectAuthorityMapping {
   projectName          String            @map("project_name") @db.VarChar(150)
   projectManagerId     String            @map("project_manager_id") @db.Uuid
   escalationReviewerId String            @map("escalation_reviewer_id") @db.Uuid
-  involvedFunction     CanonicalFunction   @map("involved_function")
-  involvedFunctions    CanonicalFunction[] @default([]) @map("involved_functions")
+  involvedFunction     String    @map("involved_function") @db.VarChar(64)
+  involvedFunctions    String[]  @default([]) @map("involved_functions") @db.VarChar(64)
   effectiveDate        DateTime          @map("effective_date") @db.Date
   endDate              DateTime?         @map("end_date") @db.Date
   assignmentReason     String            @map("assignment_reason") @db.Text
@@ -406,7 +438,7 @@ model BlockerCategory {
   groupOrder           Int                @default(100) @map("group_order")
   name                 String             @db.VarChar(150)
   examples             String             @db.Text
-  defaultDivision      CanonicalFunction? @map("default_division")
+  defaultDivision      String?  @map("default_division") @db.VarChar(64)
   defaultDivisionLabel String?            @map("default_division_label") @db.VarChar(120)
   sortOrder            Int                @default(100) @map("sort_order")
   isActive             Boolean            @default(true) @map("is_active")
@@ -461,7 +493,7 @@ model BlockerCategoryOwner {
 model TemporaryReviewerAssignment {
   id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   delegateUserId   String            @map("delegate_user_id") @db.Uuid
-  targetFunction   CanonicalFunction @map("target_function")
+  targetFunction   String    @map("target_function") @db.VarChar(64)
   delegationReason String            @map("delegation_reason") @db.Text
   effectiveDate    DateTime          @map("effective_date") @db.Date
   expiryDate       DateTime          @map("expiry_date") @db.Date
@@ -990,7 +1022,7 @@ model BlockerTicket {
   severity                      BlockerSeverity
   impact                        String             @db.VarChar(64)
   impacts                       String[]           @default([]) @db.VarChar(64)
-  waitingForFunction            CanonicalFunction? @map("waiting_for_function")
+  waitingForFunction            String?            @map("waiting_for_function") @db.VarChar(64)
   description                   String           @db.Text
   ownerNeededType               AuthorityContext @map("owner_needed_type")
   assignedOwnerId               String           @map("assigned_owner_id") @db.Uuid
@@ -1261,7 +1293,7 @@ model BoundedExemption {
 
 model WorkWeightExample {
   id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  function        CanonicalFunction
+  function        String     @db.VarChar(64)
   roleTitleScope  String?           @map("role_title_scope") @db.VarChar(120)
   weight          WorkWeight
   exampleText     String            @map("example_text") @db.Text
@@ -1463,7 +1495,7 @@ model AiWeightEvaluation {
   inputHash              String             @map("input_hash") @db.VarChar(64)
   userId                 String             @map("user_id") @db.Uuid
   workDate               DateTime           @map("work_date") @db.Date
-  division               CanonicalFunction
+  division               String             @db.VarChar(64)
   jobTitle               String?            @map("job_title") @db.VarChar(120)
   sourceStage            String             @map("source_stage") @db.VarChar(30)
   providerPreset         String             @map("provider_preset") @db.VarChar(40)

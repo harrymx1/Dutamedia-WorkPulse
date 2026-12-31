@@ -10,7 +10,6 @@ import {
   BlockerImpact,
   BlockerStatus,
   BlockerType,
-  CanonicalFunction,
   CanonicalRole,
   NotificationChannel,
   PolicyCategory,
@@ -1219,7 +1218,7 @@ export class BlockerService {
   }
 
   private async findActiveTemporaryDelegate(
-    targetFunction: CanonicalFunction,
+    targetFunction: string,
     excludeUserIds: string[],
     today: Date,
   ): Promise<string | null> {
@@ -1267,9 +1266,9 @@ export class BlockerService {
   }
 
   private getProjectDivisions(mapping: {
-    involvedFunctions?: CanonicalFunction[] | null;
-    involvedFunction?: CanonicalFunction | null;
-  }): CanonicalFunction[] {
+    involvedFunctions?: string[] | null;
+    involvedFunction?: string | null;
+  }): string[] {
     if (Array.isArray(mapping?.involvedFunctions) && mapping.involvedFunctions.length > 0) {
       return mapping.involvedFunctions;
     }
@@ -1279,11 +1278,11 @@ export class BlockerService {
   private async resolveProjectFallbackFunction(
     mapping: {
       projectManagerId?: string | null;
-      involvedFunction?: CanonicalFunction | null;
-      involvedFunctions?: CanonicalFunction[] | null;
+      involvedFunction?: string | null;
+      involvedFunctions?: string[] | null;
     },
     today: Date,
-  ): Promise<CanonicalFunction | null> {
+  ): Promise<string | null> {
     if (mapping?.projectManagerId && this.prisma.organizationalAssignment?.findFirst) {
       try {
         const pmAssign = await this.prisma.organizationalAssignment.findFirst({
@@ -1397,7 +1396,7 @@ export class BlockerService {
   private async resolveAvailableManagerChain(
     initialManagerId: string | null | undefined,
     reporterUserId: string,
-    reporterFunction?: CanonicalFunction | null,
+    reporterFunction?: string | null,
     options?: {
       reporterRole?: CanonicalRole | string | null;
       skipTempDelegation?: boolean;
@@ -1511,7 +1510,7 @@ export class BlockerService {
   }
 
   private async resolveDivisionOwnerCandidate(
-    targetFunction: CanonicalFunction,
+    targetFunction: string,
     divisionLabel: string,
     reporterUserId: string,
     today: Date,
@@ -1626,7 +1625,7 @@ export class BlockerService {
       type?: string;
       ownerNeededType?: AuthorityContext;
       projectCode?: string | null;
-      waitingForFunction?: CanonicalFunction | string | null;
+      waitingForFunction?: string | null;
     },
   ): Promise<{
     owner: { id: string; fullName: string; jobTitle: string | null } | null;
@@ -1716,7 +1715,7 @@ export class BlockerService {
     if (input.ownerNeededType !== AuthorityContext.PROJECT_AUTHORITY) {
       // 1. Kategori Menunggu Tim / Rekan Lain (CROSS_TEAM): ke Head divisi yang ditunggu
       if (input.type === 'CROSS_TEAM' && input.waitingForFunction) {
-        const targetFunc = input.waitingForFunction as CanonicalFunction;
+        const targetFunc = String(input.waitingForFunction);
         const divLabel = CANONICAL_FUNCTION_LABELS[String(targetFunc)] || String(targetFunc);
         const crossTeamOwner = await this.resolveDivisionOwnerCandidate(
           targetFunc,
@@ -3243,7 +3242,7 @@ export class BlockerService {
 
     const byUser = new Map<
       string,
-      Array<{ role: string; function: CanonicalFunction; directManagerId: string | null }>
+      Array<{ role: string; function: string; directManagerId: string | null }>
     >();
     for (const a of activeAssignments as any[]) {
       const list = byUser.get(a.userId) || [];
@@ -3253,10 +3252,10 @@ export class BlockerService {
 
     const viewerAssigns = byUser.get(viewerUserId) || [];
     const isDirector = viewerAssigns.some((a) => a.role === CanonicalRole.CEO_MANAGEMENT);
-    const headFunctions = new Set<CanonicalFunction>(
+    const headFunctions = new Set<string>(
       viewerAssigns.filter((a) => a.role === CanonicalRole.HEAD).map((a) => a.function),
     );
-    const delegateFunctions = new Set<CanonicalFunction>(
+    const delegateFunctions = new Set<string>(
       (activeTempDelegations as any[]).map((d) => d.targetFunction).filter(Boolean),
     );
 
@@ -3369,7 +3368,7 @@ export class BlockerService {
     });
     const byUser = new Map<
       string,
-      Array<{ role: string; function: CanonicalFunction; directManagerId: string | null }>
+      Array<{ role: string; function: string; directManagerId: string | null }>
     >();
     for (const a of allActive as any[]) {
       const list = byUser.get(a.userId) || [];
@@ -3397,7 +3396,7 @@ export class BlockerService {
     }
 
     // 2. Cek HEAD divisi yang sama terhadap anggota non-HEAD / non-CEO
-    const actorHeadFuncs = new Set<CanonicalFunction>(
+    const actorHeadFuncs = new Set<string>(
       actorAssigns.filter((a) => a.role === CanonicalRole.HEAD).map((a) => a.function),
     );
     if (actorHeadFuncs.size > 0) {

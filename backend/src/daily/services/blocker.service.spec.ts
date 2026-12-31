@@ -6,7 +6,6 @@ import {
   BlockerSeverity,
   BlockerStatus,
   BlockerType,
-  CanonicalFunction,
   CanonicalRole,
   SlaClockMode,
 } from '@prisma/client';
@@ -1864,7 +1863,7 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
       const suggestion = await service.resolveSuggestedOwner('emp-adit', {
         type: BlockerType.CROSS_TEAM,
         ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY,
-        waitingForFunction: CanonicalFunction.Delivery,
+        waitingForFunction: 'Delivery',
       });
       expect(suggestion.owner?.id).toBe('head-dharma');
       expect(suggestion.reason).toBe('DIVISION_HEAD');
@@ -1907,7 +1906,7 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
           projectCode: 'PRJ-PORTAL',
           projectManagerId: 'pm-dimas',
           escalationReviewerId: 'head-dharma',
-          involvedFunction: CanonicalFunction.Delivery,
+          involvedFunction: 'Delivery',
         }),
       };
       mockPrisma.temporaryReviewerAssignment = { findMany: vi.fn().mockResolvedValue([]) };
@@ -1916,14 +1915,14 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
         findFirst: vi.fn().mockResolvedValue({
           userId: 'emp-adit',
           role: 'EMPLOYEE',
-          function: CanonicalFunction.Engineering,
+          function: 'Engineering',
           directManagerId: 'head-arif',
         }),
         findMany: vi.fn().mockImplementation(async ({ where }: any) => {
-          if (where?.function === CanonicalFunction.HRGA) {
+          if (where?.function === 'HRGA') {
             return [{ userId: 'head-dewi', role: 'HRGA', directManagerId: 'ceo-hendra' }];
           }
-          if (where?.function === CanonicalFunction.Delivery) {
+          if (where?.function === 'Delivery') {
             return [{ userId: 'head-dharma', role: 'HEAD', directManagerId: 'ceo-hendra' }];
           }
           return [];
@@ -1940,7 +1939,7 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
         type: BlockerType;
         ownerNeededType: AuthorityContext;
         projectCode?: string;
-        waitingForFunction?: CanonicalFunction;
+        waitingForFunction?: string;
         expectedOwnerId: string;
       }> = [
         { type: BlockerType.TECHNICAL, ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY, expectedOwnerId: 'lead-bambang' },
@@ -1952,7 +1951,7 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
         { type: BlockerType.OFFICE_FACILITY, ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY, expectedOwnerId: 'staff-eko' },
         { type: BlockerType.REQUIREMENT, ownerNeededType: AuthorityContext.PROJECT_AUTHORITY, projectCode: 'PRJ-PORTAL', expectedOwnerId: 'pm-dimas' },
         { type: BlockerType.APPROVAL, ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY, expectedOwnerId: 'head-arif' },
-        { type: BlockerType.CROSS_TEAM, ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY, waitingForFunction: CanonicalFunction.Delivery, expectedOwnerId: 'head-dharma' },
+        { type: BlockerType.CROSS_TEAM, ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY, waitingForFunction: 'Delivery', expectedOwnerId: 'head-dharma' },
         { type: BlockerType.RESOURCE, ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY, expectedOwnerId: 'head-arif' },
         { type: BlockerType.CLIENT, ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY, expectedOwnerId: 'staff-bayu' },
         { type: BlockerType.VENDOR, ownerNeededType: AuthorityContext.ORGANIZATIONAL_AUTHORITY, expectedOwnerId: 'head-arif' },
@@ -1987,7 +1986,7 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
             return {
               userId: 'staff-reza',
               role: 'EMPLOYEE',
-              function: CanonicalFunction.OperationsInfrastructure,
+              function: 'OperationsInfrastructure',
               directManagerId: 'head-gunawan',
             };
           }
@@ -1995,7 +1994,7 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
             return {
               userId: 'head-gunawan',
               role: 'HEAD',
-              function: CanonicalFunction.OperationsInfrastructure,
+              function: 'OperationsInfrastructure',
               directManagerId: 'ceo-hendra',
             };
           }
@@ -2058,7 +2057,7 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
         findFirst: vi.fn().mockResolvedValue({
           userId: 'staff-reza',
           role: 'EMPLOYEE',
-          function: CanonicalFunction.OperationsInfrastructure,
+          function: 'OperationsInfrastructure',
           directManagerId: 'head-gunawan',
         }),
         findMany: vi.fn().mockResolvedValue([{ userId: 'head-gunawan' }]),
@@ -2627,10 +2626,10 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
 
       mockPrisma.blockerTicket.findUnique.mockResolvedValue(baseTicket);
       mockPrisma.organizationalAssignment.findMany.mockResolvedValue([
-        { userId: 'emp-rep', role: CanonicalRole.EMPLOYEE, function: CanonicalFunction.Engineering, directManagerId: 'head-eng' },
-        { userId: 'lead-pic', role: CanonicalRole.SUPERVISOR, function: CanonicalFunction.Engineering, directManagerId: 'head-eng' },
-        { userId: 'emp-helper-1', role: CanonicalRole.EMPLOYEE, function: CanonicalFunction.Engineering, directManagerId: 'head-eng' },
-        { userId: 'emp-helper-2', role: CanonicalRole.EMPLOYEE, function: CanonicalFunction.Engineering, directManagerId: 'head-eng' },
+        { userId: 'emp-rep', role: CanonicalRole.EMPLOYEE, function: 'Engineering', directManagerId: 'head-eng' },
+        { userId: 'lead-pic', role: CanonicalRole.SUPERVISOR, function: 'Engineering', directManagerId: 'head-eng' },
+        { userId: 'emp-helper-1', role: CanonicalRole.EMPLOYEE, function: 'Engineering', directManagerId: 'head-eng' },
+        { userId: 'emp-helper-2', role: CanonicalRole.EMPLOYEE, function: 'Engineering', directManagerId: 'head-eng' },
       ]);
       mockPrisma.user.findMany.mockResolvedValue([
         { id: 'emp-helper-1', fullName: 'Siti Rahma', orgAssignments: [{ role: CanonicalRole.EMPLOYEE }] },
@@ -2786,7 +2785,7 @@ describe('BlockerService (WP-EP05 / Blocker Lifecycle & Auto-Escalation SLA)', (
         },
       ]);
       mockPrisma.organizationalAssignment.findMany.mockResolvedValue([
-        { userId: 'emp-helper', role: CanonicalRole.EMPLOYEE, function: CanonicalFunction.Engineering, directManagerId: 'head-eng' },
+        { userId: 'emp-helper', role: CanonicalRole.EMPLOYEE, function: 'Engineering', directManagerId: 'head-eng' },
       ]);
       const queueAsNewPic = await service.getBlockerQueue({}, 'emp-helper');
       expect(queueAsNewPic[0].isViewerInvitedHelper).toBe(false);

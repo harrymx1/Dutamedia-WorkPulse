@@ -1,5 +1,11 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
-import { CanonicalFunction, EmploymentStatus, UserStatus } from '@prisma/client';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
+import { EmploymentStatus, UserStatus } from '@prisma/client';
+import { DivisionService } from '../../organization/services/division.service';
+import {
+  formatDivisionLabel,
+  getActiveDivisionCodes,
+  normalizeDivisionCode,
+} from '../../organization/constants/division.defaults';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ClockService } from '../../common/time/clock.service';
 import { AppException } from '../../common/exceptions/app.exception';
@@ -59,6 +65,7 @@ export class BlockerTaxonomyService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly clockService: ClockService,
+    @Optional() private readonly divisionService?: DivisionService,
   ) {}
 
   private async loadRawCategories(): Promise<any[]> {
@@ -166,14 +173,15 @@ export class BlockerTaxonomyService {
   private syncRuntimeRegistry(categories: any[], impacts: any[]): void {
     const typeLabels: Record<string, string> = {};
     const impactLabels: Record<string, string> = {};
-    const divisionRouting: Record<string, { function: CanonicalFunction; label: string }> = {};
+    const divisionRouting: Record<string, { function: string; label: string }> = {};
 
     for (const c of categories) {
       typeLabels[c.code] = c.name;
       if (c.defaultDivision) {
         divisionRouting[c.code] = {
-          function: c.defaultDivision as CanonicalFunction,
+          function: String(c.defaultDivision),
           label:
+            formatDivisionLabel(c.defaultDivision) ||
             c.defaultDivisionLabel ||
             CANONICAL_FUNCTION_LABELS[c.defaultDivision] ||
             String(c.defaultDivision),
@@ -381,9 +389,12 @@ export class BlockerTaxonomyService {
       name: c.name,
       examples: c.examples,
       defaultDivision: c.defaultDivision || null,
-      defaultDivisionLabel:
-        c.defaultDivisionLabel ||
-        (c.defaultDivision ? CANONICAL_FUNCTION_LABELS[c.defaultDivision] || c.defaultDivision : null),
+      defaultDivisionLabel: c.defaultDivision
+        ? formatDivisionLabel(c.defaultDivision) ||
+          c.defaultDivisionLabel ||
+          CANONICAL_FUNCTION_LABELS[c.defaultDivision] ||
+          c.defaultDivision
+        : null,
       sortOrder: c.sortOrder,
       isActive: c.isActive !== false,
       isSystemDefault: Boolean(c.isSystemDefault),
@@ -429,9 +440,12 @@ export class BlockerTaxonomyService {
       (a, b) => a.groupOrder - b.groupOrder || a.groupName.localeCompare(b.groupName),
     );
     const existingGroups = groupsMeta.map((g) => g.groupName);
-    const divisionOptions = Object.entries(CANONICAL_FUNCTION_LABELS).map(([value, label]) => ({
+    if (this.divisionService) {
+      await this.divisionService.refreshRegistryFromDb();
+    }
+    const divisionOptions = getActiveDivisionCodes().map((value) => ({
       value,
-      label,
+      label: formatDivisionLabel(value),
     }));
 
     const eligibleOwners = (eligibleUsers || [])
@@ -498,9 +512,17 @@ export class BlockerTaxonomyService {
     const resolvedSortOrder =
       dto.sortOrder ?? this.computeNextSortOrderInGroup(trimmedGroupName, allCategories);
 
-    const defaultDivision = dto.defaultDivision || null;
+    const defaultDivision = dto.defaultDivision
+      ? this.divisionService
+        ? await this.divisionService.assertValidActiveDivisionCode(
+            dto.defaultDivision,
+            'defaultDivision',
+          )
+        : normalizeDivisionCode(dto.defaultDivision)
+      : null;
     const defaultDivisionLabel = defaultDivision
-      ? dto.defaultDivisionLabel?.trim() ||
+      ? formatDivisionLabel(defaultDivision) ||
+        dto.defaultDivisionLabel?.trim() ||
         CANONICAL_FUNCTION_LABELS[defaultDivision] ||
         String(defaultDivision)
       : null;
@@ -588,11 +610,14 @@ export class BlockerTaxonomyService {
     const nextDivision =
       dto.defaultDivision !== undefined ? dto.defaultDivision : existing.defaultDivision;
     const nextDivisionLabel = nextDivision
-      ? dto.defaultDivisionLabel !== undefined
-        ? dto.defaultDivisionLabel?.trim() ||
-          CANONICAL_FUNCTION_LABELS[nextDivision] ||
-          String(nextDivision)
-        : CANONICAL_FUNCTION_LABELS[nextDivision] || existing.defaultDivisionLabel || String(nextDivision)
+      ? formatDivisionLabel(nextDivision) ||
+        (dto.defaultDivisionLabel !== undefined
+          ? dto.defaultDivisionLabel?.trim() ||
+            CANONICAL_FUNCTION_LABELS[nextDivision] ||
+            String(nextDivision)
+          : CANONICAL_FUNCTION_LABELS[nextDivision] ||
+            existing.defaultDivisionLabel ||
+            String(nextDivision))
       : null;
 
     const updated = await (this.prisma as any).blockerCategory.update({
@@ -973,15 +998,16 @@ export class BlockerTaxonomyService {
 
   async resolveDivisionRouting(
     categoryCode?: string | null,
-  ): Promise<{ function: CanonicalFunction; label: string } | null> {
+  ): Promise<{ function: string; label: string } | null> {
     const code = String(categoryCode || '').trim().toUpperCase();
     if (!code) return null;
     const allCategories = await this.loadRawCategories();
     const matched = allCategories.find((c) => c.code === code);
     if (!matched?.defaultDivision) return null;
     return {
-      function: matched.defaultDivision as CanonicalFunction,
+      function: String(matched.defaultDivision),
       label:
+        formatDivisionLabel(matched.defaultDivision) ||
         matched.defaultDivisionLabel ||
         CANONICAL_FUNCTION_LABELS[matched.defaultDivision] ||
         String(matched.defaultDivision),

@@ -1,6 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
-  CanonicalFunction,
   CanonicalRole,
   PolicyCategory,
   WorkWeight,
@@ -12,11 +11,15 @@ import { AppException } from '../../common/exceptions/app.exception';
 import { ErrorCode } from '../../common/constants/error-codes';
 import { toJakartaDateOnly } from '../../common/time/date-only.util';
 import {
-  CANONICAL_DIVISION_KEYS,
   CANONICAL_POLICY_FALLBACKS,
   formatCanonicalDivisionLabel,
   normalizeCanonicalDivisionKey,
 } from '../../policy/policy.constants';
+import {
+  getActiveDivisionCodes,
+  getDefaultFallbackDivisionCode,
+  isKnownDivisionCode,
+} from '../../organization/constants/division.defaults';
 import {
   CreateWorkWeightExampleDto,
   UpdateWorkWeightExampleDto,
@@ -64,8 +67,8 @@ export class WorkWeightExamplesService {
 
   private async getActorOrgContext(actorUserId: string): Promise<{
     role: string;
-    function: CanonicalFunction | null;
-    managedFunctions: CanonicalFunction[];
+    function: string | null;
+    managedFunctions: string[];
     isAdminLevel: boolean;
   }> {
     const today = toJakartaDateOnly(this.clockService.now());
@@ -95,13 +98,13 @@ export class WorkWeightExamplesService {
     ]);
 
     const role = assignment?.role || CanonicalRole.EMPLOYEE;
-    const managedSet = new Set<CanonicalFunction>();
+    const managedSet = new Set<string>();
     if (assignment?.function) {
       managedSet.add(assignment.function);
     }
     for (const tr of tempReviews || []) {
       if (tr?.targetFunction) {
-        managedSet.add(tr.targetFunction as CanonicalFunction);
+        managedSet.add(tr.targetFunction);
       }
     }
 
@@ -113,27 +116,27 @@ export class WorkWeightExamplesService {
     };
   }
 
-  private parseCanonicalDivisionOrThrow(rawFn?: string | null): CanonicalFunction {
+  private parseCanonicalDivisionOrThrow(rawFn?: string | null): string {
     const normalized = normalizeCanonicalDivisionKey(rawFn);
-    if (!normalized || !CANONICAL_DIVISION_KEYS.includes(normalized as CanonicalFunction)) {
+    if (!normalized || !isKnownDivisionCode(normalized)) {
       throw new AppException({
         code: ErrorCode.VALIDATION_FAILED,
         message: 'Divisi yang dipilih tidak dikenali di sistem.',
         statusCode: HttpStatus.BAD_REQUEST,
       });
     }
-    return normalized as CanonicalFunction;
+    return normalized;
   }
 
   private assertCanManageDivision(
     actorCtx: {
       role: string;
-      function: CanonicalFunction | null;
-      managedFunctions: CanonicalFunction[];
+      function: string | null;
+      managedFunctions: string[];
       isAdminLevel: boolean;
     },
-    targetFunction?: CanonicalFunction | null,
-  ): CanonicalFunction {
+    targetFunction?: string | null,
+  ): string {
     if (!actorCtx.isAdminLevel && actorCtx.role !== CanonicalRole.HEAD) {
       throw new AppException({
         code: ErrorCode.AUTH_FORBIDDEN_ROLE,
@@ -144,7 +147,7 @@ export class WorkWeightExamplesService {
     }
 
     if (actorCtx.isAdminLevel) {
-      return targetFunction || actorCtx.function || CanonicalFunction.Engineering;
+      return targetFunction || actorCtx.function || getDefaultFallbackDivisionCode();
     }
 
     if (actorCtx.managedFunctions.length === 0) {
@@ -194,7 +197,7 @@ export class WorkWeightExamplesService {
     const actorCtx = await this.getActorOrgContext(actorUserId);
     const targetFn = requestedFunction
       ? this.parseCanonicalDivisionOrThrow(requestedFunction)
-      : actorCtx.function || CanonicalFunction.Engineering;
+      : actorCtx.function || getDefaultFallbackDivisionCode();
 
     const [items, pointCfg] = await Promise.all([
       this.prisma.workWeightExample.findMany({
@@ -237,7 +240,7 @@ export class WorkWeightExamplesService {
     const selectedDivision = this.assertCanManageDivision(actorCtx, parsedTargetFn);
 
     const accessibleDivisions = actorCtx.isAdminLevel
-      ? CANONICAL_DIVISION_KEYS
+      ? getActiveDivisionCodes()
       : actorCtx.managedFunctions;
 
     const [items, allActiveRows, pointCfg] = await Promise.all([
@@ -492,7 +495,7 @@ export class WorkWeightExamplesService {
 
   async seedDivisionStarterExamples(
     actorUserId: string,
-    targetDivision: CanonicalFunction,
+    targetDivision: string,
     meta?: { ipAddress?: string; userAgent?: string },
   ) {
     const actorCtx = await this.getActorOrgContext(actorUserId);

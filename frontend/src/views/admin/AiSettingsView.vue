@@ -3,6 +3,8 @@ import { ref, computed, onMounted, nextTick, watch } from 'vue';
 import TopBar from '../../components/TopBar.vue';
 import ToastPopup from '../../components/ToastPopup.vue';
 import { apiClient } from '../../api/client';
+import { getActivePinia } from 'pinia';
+import { useDivisionsStore, getRuntimeActiveDivisions } from '../../stores/divisions';
 import { formatDateTimeWib, getTodayIsoWib } from '../../utils/dateTime';
 import {
   Sparkles,
@@ -179,19 +181,14 @@ const connectionTestResult = ref<{
   message: string;
 } | null>(null);
 
-const selectedAccuracyDivision = ref('Engineering');
+const divisionsStore = getActivePinia() ? useDivisionsStore() : null;
+const DIVISION_OPTIONS = computed(() =>
+  divisionsStore
+    ? divisionsStore.divisionOptions
+    : getRuntimeActiveDivisions().map((d) => ({ value: d.code, label: d.name })),
+);
+const selectedAccuracyDivision = ref(DIVISION_OPTIONS.value[0]?.value || '');
 const accuracyResult = ref<AccuracyResult | null>(null);
-
-const DIVISION_OPTIONS = [
-  { value: 'Engineering', label: 'Engineering' },
-  { value: 'OperationsInfrastructure', label: 'Operations & Infrastructure' },
-  { value: 'RnD', label: 'R&D & Technical Advisory' },
-  { value: 'Delivery', label: 'Delivery' },
-  { value: 'Sales', label: 'Sales' },
-  { value: 'Finance', label: 'Finance' },
-  { value: 'HRGA', label: 'HR & GA' },
-  { value: 'Management', label: 'Management' },
-];
 
 const presets = computed(() => configData.value?.presets || []);
 

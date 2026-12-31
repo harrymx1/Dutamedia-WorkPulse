@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatDynamicDivisionLabel } from '../../stores/divisions';
 import TopBar from '../../components/TopBar.vue';
 import { ref, onMounted, onUnmounted, computed, nextTick, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -317,22 +318,18 @@ const formattedJobTitle = computed(() => {
 const formattedFunction = computed(() => {
   const fn = authStore.user?.function;
   if (fn) {
-    if (fn === 'OperationsInfrastructure') return 'Operations & Infrastructure';
-    if (fn === 'RnD') return 'R&D & Technical Advisory';
-    if (fn === 'Sales') return 'Sales';
-    if (fn === 'HRGA') return 'HR & GA';
-    return fn;
+    return formatDynamicDivisionLabel(fn);
   }
 
   const r = authStore.user?.role;
   switch (r) {
     case 'HRGA':
-      return 'HRGA';
+      return formatDynamicDivisionLabel('HRGA');
     case 'CEO_MANAGEMENT':
     case 'CEO':
-      return 'Management';
+      return formatDynamicDivisionLabel('Management');
     case 'SYSTEM_ADMIN':
-      return 'Operations & Infrastructure';
+      return formatDynamicDivisionLabel('OperationsInfrastructure');
     default:
       return '-';
   }

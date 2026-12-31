@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { AdminUsersService } from './admin-users.service';
-import { CanonicalFunction, CanonicalRole, EmploymentStatus, UserStatus } from '@prisma/client';
+import { CanonicalRole, EmploymentStatus, UserStatus } from '@prisma/client';
 
 describe('AdminUsersService (WP-EP02-TK004 / DEC-005)', () => {
   let service: AdminUsersService;
@@ -62,7 +62,7 @@ describe('AdminUsersService (WP-EP02-TK004 / DEC-005)', () => {
         orgAssignments: [
           {
             role: CanonicalRole.HEAD,
-            function: CanonicalFunction.OperationsInfrastructure,
+            function: 'OperationsInfrastructure',
             jobTitle: 'Head of Ops',
             employmentStatus: EmploymentStatus.PERMANENT,
             effectiveDate: new Date('2026-01-01'),
@@ -81,7 +81,7 @@ describe('AdminUsersService (WP-EP02-TK004 / DEC-005)', () => {
         orgAssignments: [
           {
             role: CanonicalRole.EMPLOYEE,
-            function: CanonicalFunction.Engineering,
+            function: 'Engineering',
             jobTitle: 'Backend Engineer',
             employmentStatus: EmploymentStatus.INTERN,
             effectiveDate: new Date('2026-11-22'),
@@ -100,7 +100,7 @@ describe('AdminUsersService (WP-EP02-TK004 / DEC-005)', () => {
         orgAssignments: [
           {
             role: CanonicalRole.EMPLOYEE,
-            function: CanonicalFunction.RnD,
+            function: 'RnD',
             jobTitle: 'R&D Engineer',
             employmentStatus: EmploymentStatus.CONTRACT,
             effectiveDate: new Date('2026-11-01'),
@@ -119,7 +119,7 @@ describe('AdminUsersService (WP-EP02-TK004 / DEC-005)', () => {
         orgAssignments: [
           {
             role: CanonicalRole.SUPERVISOR,
-            function: CanonicalFunction.Finance,
+            function: 'Finance',
             jobTitle: 'Finance Lead',
             employmentStatus: EmploymentStatus.PERMANENT,
             effectiveDate: new Date('2026-09-01'),
@@ -161,7 +161,7 @@ describe('AdminUsersService (WP-EP02-TK004 / DEC-005)', () => {
 
       const roleFuncRes = await service.listUsers({
         role: CanonicalRole.HEAD,
-        function: CanonicalFunction.OperationsInfrastructure,
+        function: 'OperationsInfrastructure',
       });
       expect(roleFuncRes.data.map((u) => u.id)).toEqual(['u-1']);
 
@@ -182,7 +182,7 @@ describe('AdminUsersService (WP-EP02-TK004 / DEC-005)', () => {
           orgAssignments: [
             {
               role: CanonicalRole.EMPLOYEE,
-              function: CanonicalFunction.Engineering,
+              function: 'Engineering',
               jobTitle: 'Staff Engineer',
               employmentStatus: EmploymentStatus.PERMANENT,
               effectiveDate: new Date('2026-12-01'),

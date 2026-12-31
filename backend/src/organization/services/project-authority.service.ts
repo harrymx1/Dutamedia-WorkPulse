@@ -1,6 +1,7 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
-import { CanonicalFunction } from '@prisma/client';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { DivisionService } from './division.service';
+import { normalizeDivisionCode } from '../constants/division.defaults';
 import {
   CreateProjectAuthorityDto,
   UpdateProjectAuthorityDto,
@@ -12,12 +13,15 @@ import { assertUserIsNotIntern } from '../utils/employment-status.util';
 
 @Injectable()
 export class ProjectAuthorityService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly divisionService?: DivisionService,
+  ) {}
 
-  private resolveInvolvedFunctions(dto: {
-    involvedFunctions?: CanonicalFunction[];
-    involvedFunction?: CanonicalFunction;
-  }): CanonicalFunction[] {
+  private async resolveInvolvedFunctions(dto: {
+    involvedFunctions?: string[];
+    involvedFunction?: string;
+  }): Promise<string[]> {
     const rawList =
       Array.isArray(dto.involvedFunctions) && dto.involvedFunctions.length > 0
         ? dto.involvedFunctions
@@ -25,23 +29,33 @@ export class ProjectAuthorityService {
           ? [dto.involvedFunction]
           : [];
 
-    const deduped = Array.from(new Set(rawList.filter(Boolean)));
-    if (deduped.length === 0) {
+    const dedupedRaw = Array.from(new Set(rawList.filter(Boolean)));
+    if (dedupedRaw.length === 0) {
       throw new AppException({
         code: ErrorCode.VALIDATION_FAILED,
         message: 'Minimal 1 divisi terlibat wajib dipilih.',
         statusCode: HttpStatus.BAD_REQUEST,
       });
     }
-    return deduped;
+
+    const validated: string[] = [];
+    for (const rawDiv of dedupedRaw) {
+      const code = this.divisionService
+        ? await this.divisionService.assertValidActiveDivisionCode(rawDiv, 'involvedFunctions')
+        : normalizeDivisionCode(rawDiv);
+      if (code && !validated.includes(code)) {
+        validated.push(code);
+      }
+    }
+    return validated;
   }
 
   private normalizeRow<
     T extends {
-      involvedFunction?: CanonicalFunction | null;
-      involvedFunctions?: CanonicalFunction[] | null;
+      involvedFunction?: string | null;
+      involvedFunctions?: string[] | null;
     },
-  >(row: T): T & { involvedFunctions: CanonicalFunction[] } {
+  >(row: T): T & { involvedFunctions: string[] } {
     const divisions =
       Array.isArray(row?.involvedFunctions) && row.involvedFunctions.length > 0
         ? row.involvedFunctions
@@ -116,7 +130,7 @@ export class ProjectAuthorityService {
       });
     }
 
-    const involvedFunctions = this.resolveInvolvedFunctions(dto);
+    const involvedFunctions = await this.resolveInvolvedFunctions(dto);
 
     const [pm, reviewer] = await Promise.all([
       this.prisma.user.findUnique({ where: { id: dto.projectManagerId } }),
@@ -262,7 +276,7 @@ export class ProjectAuthorityService {
     const prevDivisions =
       Array.isArray((existing as any).involvedFunctions) &&
       (existing as any).involvedFunctions.length > 0
-        ? ((existing as any).involvedFunctions as CanonicalFunction[])
+        ? ((existing as any).involvedFunctions as string[])
         : [existing.involvedFunction];
 
     const nextName =
@@ -288,7 +302,7 @@ export class ProjectAuthorityService {
 
     const nextDivisions =
       dto.involvedFunctions !== undefined || dto.involvedFunction !== undefined
-        ? this.resolveInvolvedFunctions(dto)
+        ? await this.resolveInvolvedFunctions(dto)
         : prevDivisions;
 
     const [pm, reviewer] = await Promise.all([

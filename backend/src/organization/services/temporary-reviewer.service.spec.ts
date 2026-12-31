@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { TemporaryReviewerService } from './temporary-reviewer.service';
-import { CanonicalFunction, UserStatus } from '@prisma/client';
+import { UserStatus } from '@prisma/client';
 import { toJakartaDateOnly } from '../../common/time/date-only.util';
 
 function isoOffsetFromTodayWib(days: number): string {
@@ -53,7 +53,7 @@ describe('TemporaryReviewerService (Prototipe 17 - Pendelegasian Reviewer Sement
         {
           delegateUserId: 'usr-admin',
           replacedUserId: 'usr-head',
-          targetFunction: CanonicalFunction.Engineering,
+          targetFunction: 'Engineering',
           delegationReason: 'Menguji larangan System Admin menjadi reviewer',
           effectiveDate: isoOffsetFromTodayWib(0),
           expiryDate: isoOffsetFromTodayWib(3),
@@ -74,7 +74,7 @@ describe('TemporaryReviewerService (Prototipe 17 - Pendelegasian Reviewer Sement
         {
           delegateUserId: 'usr-intern',
           replacedUserId: 'usr-head',
-          targetFunction: CanonicalFunction.Engineering,
+          targetFunction: 'Engineering',
           delegationReason: 'Menguji larangan Intern menjadi reviewer sementara',
           effectiveDate: isoOffsetFromTodayWib(0),
           expiryDate: isoOffsetFromTodayWib(3),
@@ -95,7 +95,7 @@ describe('TemporaryReviewerService (Prototipe 17 - Pendelegasian Reviewer Sement
         {
           delegateUserId: 'usr-head',
           replacedUserId: 'usr-head',
-          targetFunction: CanonicalFunction.Engineering,
+          targetFunction: 'Engineering',
           delegationReason: 'Mencoba menunjuk diri sendiri sebagai reviewer',
           effectiveDate: isoOffsetFromTodayWib(0),
           expiryDate: isoOffsetFromTodayWib(3),
@@ -121,7 +121,7 @@ describe('TemporaryReviewerService (Prototipe 17 - Pendelegasian Reviewer Sement
         {
           delegateUserId: 'usr-lead',
           replacedUserId: 'usr-head',
-          targetFunction: CanonicalFunction.OperationsInfrastructure,
+          targetFunction: 'OperationsInfrastructure',
           delegationReason: 'Alasan cukup panjang untuk tanggal terbalik',
           effectiveDate: isoOffsetFromTodayWib(4),
           expiryDate: isoOffsetFromTodayWib(1),
@@ -135,7 +135,7 @@ describe('TemporaryReviewerService (Prototipe 17 - Pendelegasian Reviewer Sement
         {
           delegateUserId: 'usr-lead',
           replacedUserId: 'usr-head',
-          targetFunction: CanonicalFunction.OperationsInfrastructure,
+          targetFunction: 'OperationsInfrastructure',
           delegationReason: 'Alasan cukup panjang untuk tanggal mundur',
           effectiveDate: isoOffsetFromTodayWib(-2),
           expiryDate: isoOffsetFromTodayWib(3),
@@ -149,7 +149,7 @@ describe('TemporaryReviewerService (Prototipe 17 - Pendelegasian Reviewer Sement
         {
           delegateUserId: 'usr-lead',
           replacedUserId: 'usr-head',
-          targetFunction: CanonicalFunction.OperationsInfrastructure,
+          targetFunction: 'OperationsInfrastructure',
           delegationReason: '[Menggantikan Gunawan Setiawan (Head)] Cuti',
           effectiveDate: isoOffsetFromTodayWib(0),
           expiryDate: isoOffsetFromTodayWib(3),
@@ -161,7 +161,7 @@ describe('TemporaryReviewerService (Prototipe 17 - Pendelegasian Reviewer Sement
     mockPrisma.temporaryReviewerAssignment.findUnique.mockResolvedValue({
       id: 'del-1',
       delegateUserId: 'usr-lead',
-      targetFunction: CanonicalFunction.OperationsInfrastructure,
+      targetFunction: 'OperationsInfrastructure',
       delegationReason: '[Menggantikan Gunawan Setiawan] Cuti tahunan',
       effectiveDate: new Date(`${isoOffsetFromTodayWib(-1)}T00:00:00.000Z`),
       expiryDate: new Date(`${isoOffsetFromTodayWib(3)}T00:00:00.000Z`),
@@ -201,7 +201,7 @@ describe('TemporaryReviewerService (Prototipe 17 - Pendelegasian Reviewer Sement
         {
           delegateUserId: 'usr-lead',
           replacedUserId: 'usr-head',
-          targetFunction: CanonicalFunction.OperationsInfrastructure,
+          targetFunction: 'OperationsInfrastructure',
           delegationReason: 'Menggantikan Head Ops selama cuti luar kota',
           effectiveDate: isoOffsetFromTodayWib(0),
           expiryDate: isoOffsetFromTodayWib(5),
@@ -214,7 +214,7 @@ describe('TemporaryReviewerService (Prototipe 17 - Pendelegasian Reviewer Sement
     mockPrisma.temporaryReviewerAssignment.create.mockResolvedValueOnce({
       id: 'del-new',
       delegateUserId: 'usr-lead',
-      targetFunction: CanonicalFunction.OperationsInfrastructure,
+      targetFunction: 'OperationsInfrastructure',
       delegationReason: '[Menggantikan Gunawan Setiawan (Head)] Cuti tahunan selama 5 hari kerja',
       effectiveDate: new Date(`${isoOffsetFromTodayWib(0)}T00:00:00.000Z`),
       expiryDate: new Date(`${isoOffsetFromTodayWib(5)}T00:00:00.000Z`),
@@ -225,7 +225,7 @@ describe('TemporaryReviewerService (Prototipe 17 - Pendelegasian Reviewer Sement
       {
         delegateUserId: 'usr-lead',
         replacedUserId: 'usr-head',
-        targetFunction: CanonicalFunction.OperationsInfrastructure,
+        targetFunction: 'OperationsInfrastructure',
         delegationReason: '[Menggantikan Gunawan Setiawan (Head)] Cuti tahunan selama 5 hari kerja',
         effectiveDate: isoOffsetFromTodayWib(0),
         expiryDate: isoOffsetFromTodayWib(5),

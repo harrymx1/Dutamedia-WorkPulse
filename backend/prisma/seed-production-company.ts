@@ -4,7 +4,6 @@ if (!process.env.DATABASE_URL) {
   dotenv.config({ path: require('path').resolve(__dirname, '..', '..', '.env.production') });
 }
 import {
-  CanonicalFunction,
   CanonicalRole,
   EmailTransportType,
   EmploymentStatus,
@@ -24,13 +23,17 @@ import * as path from 'path';
 import {
   COMPANY_PRODUCTION_DATASET,
   CompanyProductionDataset,
+  PRODUCTION_POSITIONS,
   ProductionUserSeedEntry,
 } from './data/company-production-data';
 import {
-  CANONICAL_DIVISION_KEYS,
   CANONICAL_POLICY_FALLBACKS,
   formatCanonicalDivisionLabel,
 } from '../src/policy/policy.constants';
+import {
+  DEFAULT_ORGANIZATION_DIVISIONS,
+  getActiveDivisionCodes,
+} from '../src/organization/constants/division.defaults';
 import { STARTER_WORK_WEIGHT_EXAMPLES } from '../src/points/constants/starter-work-weight-examples';
 import { StorageService } from '../src/common/storage/storage.service';
 import { decryptNotificationSecret } from '../src/notification/utils/notification-secret-crypto.util';
@@ -119,7 +122,7 @@ function buildStandaloneEmailAdapterFromConfig(cfg: any): {
 const PLACEHOLDER_REGEX = /\[(MENUNGGU|DIISI|TODO|TBD)[^\]]*\]/i;
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
-const ALLOWED_FUNCTIONS = new Set<string>(CANONICAL_DIVISION_KEYS);
+const ALLOWED_FUNCTIONS = new Set<string>(getActiveDivisionCodes());
 
 export const KNOWN_DUMMY_EMAIL_SET = new Set<string>([
   'admin@dutamedia.com',
@@ -312,7 +315,7 @@ export function validateProductionDataset(
     seenEmails.add(user.email);
     userByEmail.set(user.email, user);
 
-    // Aturan 7: Divisi wajib termasuk dalam 8 nilai CanonicalFunction resmi
+    // Aturan 7: Divisi wajib termasuk dalam daftar divisi resmi aktif
     if (!ALLOWED_FUNCTIONS.has(user.function)) {
       errors.push({
         severity: 'ERROR',
@@ -628,7 +631,7 @@ async function syncProductionPoliciesAndDivisions(
 ): Promise<void> {
   const divisionLimits: Record<string, { minCommitmentsPerDay: number; maxCommitmentsPerDay: number }> =
     {};
-  for (const div of CANONICAL_DIVISION_KEYS) {
+  for (const div of getActiveDivisionCodes()) {
     divisionLimits[div] = { minCommitmentsPerDay: 1, maxCommitmentsPerDay: 3 };
   }
 
@@ -1069,9 +1072,96 @@ export async function executeProductionSeed(
     }
   }
 
+  // Pengaman Audit Independen #1: Lepas self-FK parent_position_id terlebih dahulu sebelum deleteMany
+  if (prisma.organizationPosition?.updateMany && prisma.organizationPosition?.deleteMany) {
+    await prisma.organizationPosition.updateMany({
+      data: { parentPositionId: null },
+    });
+    await prisma.organizationPosition.deleteMany({});
+  }
+
   await prisma.user.deleteMany({
     where: { id: { not: adminUser.id } },
   });
+
+  // Sinkronkan 8 Divisi bawaan secara idempoten ke organization_divisions
+  if (prisma.organizationDivision?.upsert) {
+    for (const div of DEFAULT_ORGANIZATION_DIVISIONS) {
+      await prisma.organizationDivision.upsert({
+        where: { code: div.code },
+        update: {
+          name: div.name,
+          shortCode: div.shortCode,
+          description: div.description,
+          sortOrder: div.sortOrder,
+          isActive: true,
+          isSystemProtected: div.isSystemProtected,
+          updatedByUserId: adminUser.id,
+        },
+        create: {
+          code: div.code,
+          name: div.name,
+          shortCode: div.shortCode,
+          description: div.description,
+          sortOrder: div.sortOrder,
+          isActive: true,
+          isSystemProtected: div.isSystemProtected,
+          createdByUserId: adminUser.id,
+          updatedByUserId: adminUser.id,
+        },
+      });
+    }
+  }
+
+  // Isi 28 Posisi Resmi Perusahaan dalam 2 fase (buat posisi lalu tautkan parentPositionId)
+  const positionIdByCode = new Map<string, string>();
+  const positionsList = dataset.positions || PRODUCTION_POSITIONS;
+  if (prisma.organizationPosition?.create && prisma.organizationPosition?.update) {
+    for (const pos of positionsList) {
+      const createdPos = await prisma.organizationPosition.create({
+        data: {
+          code: pos.code,
+          title: pos.title,
+          divisionCode: pos.divisionCode,
+          defaultRole: pos.defaultRole,
+          parentPositionId: null,
+          sortOrder: pos.sortOrder,
+          isActive: true,
+          createdByUserId: adminUser.id,
+          updatedByUserId: adminUser.id,
+        },
+      });
+      positionIdByCode.set(pos.code, createdPos.id);
+    }
+    for (const pos of positionsList) {
+      if (!pos.parentCode) continue;
+      const posId = positionIdByCode.get(pos.code);
+      const parentId = positionIdByCode.get(pos.parentCode);
+      if (posId && parentId) {
+        await prisma.organizationPosition.update({
+          where: { id: posId },
+          data: { parentPositionId: parentId },
+        });
+      }
+    }
+  }
+
+  const resolveUserPositionId = (entry: ProductionUserSeedEntry): string | null => {
+    if (entry.positionCode && positionIdByCode.has(entry.positionCode)) {
+      return positionIdByCode.get(entry.positionCode)!;
+    }
+    // Penanganan khusus Finance (Head vs Staff yang sama-sama bertitel "Finance")
+    if (entry.function === 'Finance') {
+      const code = entry.role === CanonicalRole.HEAD ? 'HEAD_FINANCE' : 'FINANCE_STAFF';
+      return positionIdByCode.get(code) || null;
+    }
+    const exactMatch = positionsList.find(
+      (p) =>
+        p.divisionCode === entry.function &&
+        p.title.trim().toLowerCase() === entry.jobTitle.trim().toLowerCase(),
+    );
+    return exactMatch ? positionIdByCode.get(exactMatch.code) || null : null;
+  };
 
   // Langkah 3: Masukkan 29 personel asli + seluruh struktur & master produksi
   const userIdByEmail = new Map<string, string>([['admin@dutamedia.com', adminUser.id]]);
@@ -1116,9 +1206,11 @@ export async function executeProductionSeed(
       ? userIdByEmail.get(entry.directManagerEmail) || null
       : null;
 
+    const resolvedPosId = resolveUserPositionId(entry);
     await prisma.organizationalAssignment.create({
       data: {
         userId,
+        ...(resolvedPosId ? { positionId: resolvedPosId } : {}),
         jobTitle: entry.jobTitle,
         role: entry.role,
         function: entry.function,

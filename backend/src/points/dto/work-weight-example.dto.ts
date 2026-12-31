@@ -1,4 +1,4 @@
-import { CanonicalFunction, WorkWeight } from '@prisma/client';
+import { WorkWeight } from '@prisma/client';
 import {
   IsBoolean,
   IsEnum,
@@ -13,9 +13,10 @@ import {
 } from 'class-validator';
 
 export class CreateWorkWeightExampleDto {
-  @IsEnum(CanonicalFunction, { message: 'Divisi contoh pekerjaan tidak valid.' })
+  @IsString({ message: 'Divisi contoh pekerjaan tidak valid.' })
   @IsNotEmpty({ message: 'Divisi wajib dipilih.' })
-  function!: CanonicalFunction;
+  @MaxLength(64)
+  function!: string;
 
   @IsEnum(WorkWeight, { message: 'Ukuran bobot hanya boleh LOW, MEDIUM, HIGH, atau VERY_HIGH.' })
   @IsNotEmpty({ message: 'Ukuran bobot pekerjaan wajib dipilih.' })
@@ -45,8 +46,9 @@ export class CreateWorkWeightExampleDto {
 
 export class UpdateWorkWeightExampleDto {
   @IsOptional()
-  @IsEnum(CanonicalFunction, { message: 'Divisi contoh pekerjaan tidak valid.' })
-  function?: CanonicalFunction;
+  @IsString({ message: 'Divisi contoh pekerjaan tidak valid.' })
+  @MaxLength(64)
+  function?: string;
 
   @IsOptional()
   @IsEnum(WorkWeight, { message: 'Ukuran bobot hanya boleh LOW, MEDIUM, HIGH, atau VERY_HIGH.' })
@@ -80,7 +82,8 @@ export class UpdateWorkWeightExampleDto {
 }
 
 export class SeedDivisionExamplesDto {
-  @IsEnum(CanonicalFunction, { message: 'Divisi tujuan tidak valid.' })
+  @IsString({ message: 'Divisi tujuan tidak valid.' })
   @IsNotEmpty({ message: 'Divisi tujuan wajib dipilih.' })
-  function!: CanonicalFunction;
+  @MaxLength(64)
+  function!: string;
 }

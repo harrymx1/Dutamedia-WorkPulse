@@ -1,14 +1,17 @@
 import {
+  IsBoolean,
   IsDateString,
   IsEmail,
   IsEnum,
   IsNotEmpty,
   IsOptional,
+  IsString,
+  IsUUID,
   Matches,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
-import { CanonicalFunction, CanonicalRole, EmploymentStatus } from '@prisma/client';
+import { CanonicalRole, EmploymentStatus } from '@prisma/client';
 
 export class CreateUserDto {
   @IsNotEmpty({ message: 'Nama lengkap pengguna wajib diisi' })
@@ -33,12 +36,21 @@ export class CreateUserDto {
   telegramChatId?: string;
 
   @IsOptional()
+  @IsUUID('4', { message: 'ID posisi harus berupa format UUID yang valid' })
+  positionId?: string | null;
+
+  @IsOptional()
   @IsEnum(CanonicalRole, { message: 'Peran kanonikal tidak valid' })
   role?: CanonicalRole;
 
   @IsOptional()
-  @IsEnum(CanonicalFunction, { message: 'Fungsi kanonikal tidak valid' })
-  function?: CanonicalFunction;
+  @IsString({ message: 'Divisi harus berupa kode divisi yang valid' })
+  @MaxLength(64, { message: 'Kode divisi maksimal 64 karakter' })
+  function?: string;
+
+  @IsOptional()
+  @IsUUID('4', { message: 'ID atasan langsung harus berupa format UUID yang valid' })
+  directManagerId?: string | null;
 
   @IsOptional()
   @IsEnum(EmploymentStatus, { message: 'Status karyawan tidak valid (PERMANENT, CONTRACT, PROBATION, INTERN)' })
@@ -50,5 +62,9 @@ export class CreateUserDto {
 
   @IsOptional()
   jobTitle?: string;
+
+  @IsOptional()
+  @IsBoolean({ message: 'Opsi pengalihan atasan bawahan harus bernilai benar atau salah' })
+  reassignDirectChildSubordinates?: boolean;
 }
 

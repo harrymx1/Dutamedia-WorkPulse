@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   BlockerSeverity,
   BlockerStatus,
-  CanonicalFunction,
   CanonicalRole,
   CommitmentOutcome,
   EmploymentStatus,
@@ -231,7 +230,7 @@ describe('PointDailySchedulerService (Fase 3.3 — Penjadwal 00:15 WIB)', () => 
     ]);
 
     prismaMock.organizationalAssignment.findFirst.mockResolvedValue({
-      function: CanonicalFunction.Engineering,
+      function: 'Engineering',
     });
     prismaMock.organizationalAssignment.findMany.mockImplementation(async ({ where }: any) => {
       if (where?.role === CanonicalRole.HRGA) return [{ userId: 'hrga-1' }];

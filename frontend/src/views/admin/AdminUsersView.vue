@@ -2,10 +2,14 @@
 import ToastPopup from '../../components/ToastPopup.vue';
 import TopBar from '../../components/TopBar.vue';
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import { RouterLink } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../../stores/auth';
+import { useDivisionsStore, formatDynamicDivisionLabel } from '../../stores/divisions';
+import {
+  usePositionsStore,
+  type PositionAssignmentDefaults,
+} from '../../stores/positions';
 import { apiClient } from '../../api/client';
-import { normalizeCanonicalFunction } from '../../config/prompts';
 import { getUserInitials } from '../../utils/initials';
 import { formatDateTimeWib, formatDateWib, getTodayIsoWib } from '../../utils/dateTime';
 import {
@@ -106,16 +110,18 @@ const CREATE_ROLE_OPTIONS = CANONICAL_ROLE_OPTIONS.filter(
   (r) => r.value !== 'SYSTEM_ADMIN',
 );
 
-const CANONICAL_FUNCTION_OPTIONS = [
-  { value: 'Engineering', label: 'Engineering' },
-  { value: 'OperationsInfrastructure', label: 'Operations & Infrastructure' },
-  { value: 'RnD', label: 'R&D & Technical Advisory' },
-  { value: 'Delivery', label: 'Delivery' },
-  { value: 'Sales', label: 'Sales' },
-  { value: 'Finance', label: 'Finance' },
-  { value: 'HRGA', label: 'HR & GA' },
-  { value: 'Management', label: 'Management' },
-] as const;
+const divisionsStore = useDivisionsStore();
+const positionsStore = usePositionsStore();
+let route: ReturnType<typeof useRoute> | null = null;
+let router: ReturnType<typeof useRouter> | null = null;
+try {
+  route = useRoute();
+  router = useRouter();
+} catch {
+  // Aman untuk pengujian unit terisolasi tanpa plugin router
+}
+
+const CANONICAL_FUNCTION_OPTIONS = computed(() => divisionsStore.divisionOptions);
 
 const ROLE_LABELS: Record<string, string> = {
   EMPLOYEE: 'Karyawan',
@@ -205,17 +211,81 @@ const createdDirectLink = computed(() => {
   return `${origin}${targetPath}?token=${encodeURIComponent(createdToken.value)}`;
 });
 
+const inviteEligibleManagers = ref<Array<{
+  id: string;
+  fullName: string;
+  email: string;
+  status?: string;
+  employmentStatus?: string;
+}>>([]);
+const invitePositionDefaults = ref<PositionAssignmentDefaults | null>(null);
+const loadingInvitePositionDefaults = ref(false);
+
+const prioritizedInviteManagers = computed(() => {
+  const candidates = new Set(invitePositionDefaults.value?.candidateManagerIds || []);
+  const eligible = inviteEligibleManagers.value.filter(
+    (u) => u.status !== 'INACTIVE' && !isInternStatus(u.employmentStatus as any),
+  );
+  return [...eligible].sort((a, b) => {
+    const aCand = candidates.has(a.id) ? 0 : 1;
+    const bCand = candidates.has(b.id) ? 0 : 1;
+    if (aCand !== bCand) return aCand - bCand;
+    return a.fullName.localeCompare(b.fullName, 'id');
+  });
+});
+
 const form = ref({
   fullName: '',
   email: '',
   personalEmail: '',
   telegramChatId: '',
+  positionId: '',
+  directManagerId: '',
   role: 'EMPLOYEE',
-  function: 'Engineering',
+  function: '',
   jobTitle: '',
   employmentStatus: 'PERMANENT' as EmploymentStatusCode,
   endDate: '',
+  reassignDirectChildSubordinates: false,
 });
+
+async function handleInvitePositionSelect() {
+  const posId = form.value.positionId;
+  if (!posId) {
+    invitePositionDefaults.value = null;
+    form.value.reassignDirectChildSubordinates = false;
+    return;
+  }
+  loadingInvitePositionDefaults.value = true;
+  try {
+    const defaults = await positionsStore.fetchAssignmentDefaults(posId);
+    invitePositionDefaults.value = defaults;
+    form.value.function = defaults.divisionCode;
+    form.value.jobTitle = defaults.jobTitle;
+    if (form.value.employmentStatus !== 'INTERN') {
+      form.value.role = defaults.defaultRole === 'SYSTEM_ADMIN' ? 'EMPLOYEE' : defaults.defaultRole;
+    }
+    form.value.directManagerId = defaults.suggestedDirectManagerId || '';
+    form.value.reassignDirectChildSubordinates = false;
+  } catch {
+    invitePositionDefaults.value = null;
+  } finally {
+    loadingInvitePositionDefaults.value = false;
+  }
+}
+
+async function loadInviteReferenceData() {
+  await Promise.all([
+    divisionsStore.fetchDivisions(),
+    positionsStore.fetchPositions({ admin: true }).catch(() => []),
+    apiClient<any>('/v1/organization/users?includeInvited=true')
+      .then((res) => {
+        const list = res.data?.data || res.data || [];
+        inviteEligibleManagers.value = Array.isArray(list) ? list : [];
+      })
+      .catch(() => {}),
+  ]);
+}
 
 // Modal 2: Konfirmasi Tindakan Siklus Akun & Undangan
 const confirmModal = ref<{
@@ -264,7 +334,7 @@ function formatRoleLabel(role?: string | null): string {
 
 function formatFunctionLabel(fn?: string | null): string {
   if (!fn) return 'Belum Dipetakan';
-  return normalizeCanonicalFunction(fn) || fn;
+  return divisionsStore.formatLabel(fn) || formatDynamicDivisionLabel(fn) || fn;
 }
 
 function formatAccountStatusLabel(status: string): string {
@@ -540,7 +610,16 @@ onMounted(async () => {
     await authStore.fetchMe();
   }
   window.addEventListener('keydown', handleKeydown);
-  await loadUsers();
+  await Promise.all([divisionsStore.fetchDivisions(), loadUsers()]);
+  const invitePosId = String(route?.query?.invitePositionId || '').trim();
+  if (invitePosId) {
+    await openModal(invitePosId);
+    if (router && route) {
+      const nextQuery = { ...route.query };
+      delete nextQuery.invitePositionId;
+      router.replace({ query: nextQuery }).catch(() => {});
+    }
+  }
 });
 
 onUnmounted(() => {
@@ -560,7 +639,8 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
-function openModal() {
+async function openModal(prefillPositionId?: string | Event) {
+  const posId = typeof prefillPositionId === 'string' ? prefillPositionId : '';
   modalError.value = null;
   createdToken.value = null;
   createdTargetName.value = '';
@@ -572,18 +652,29 @@ function openModal() {
   hasCopiedResetLink.value = false;
   autoCopySucceeded.value = false;
   showUnCopiedCloseWarning.value = false;
+  invitePositionDefaults.value = null;
   form.value = {
     fullName: '',
     email: '',
     personalEmail: '',
     telegramChatId: '',
+    positionId: posId,
+    directManagerId: '',
     role: 'EMPLOYEE',
-    function: 'Engineering',
+    function: divisionsStore.defaultDivisionCode || '',
     jobTitle: '',
     employmentStatus: 'PERMANENT',
     endDate: '',
+    reassignDirectChildSubordinates: false,
   };
   isModalOpen.value = true;
+  await Promise.all([
+    loadInviteReferenceData(),
+    posId ? handleInvitePositionSelect() : Promise.resolve(),
+  ]);
+  if (!form.value.function && divisionsStore.defaultDivisionCode) {
+    form.value.function = divisionsStore.defaultDivisionCode;
+  }
 }
 
 function forceCloseModal() {
@@ -641,6 +732,15 @@ async function handleCreateUser() {
       employmentStatus: form.value.employmentStatus,
       endDate: form.value.endDate || undefined,
     };
+    if (form.value.positionId) {
+      payload.positionId = form.value.positionId;
+    }
+    if (form.value.directManagerId) {
+      payload.directManagerId = form.value.directManagerId;
+    }
+    if (form.value.reassignDirectChildSubordinates && form.value.positionId) {
+      payload.reassignDirectChildSubordinates = true;
+    }
     if (form.value.personalEmail.trim()) {
       payload.personalEmail = form.value.personalEmail.trim();
     }
@@ -1625,6 +1725,32 @@ async function copyToClipboard(text: string, successText?: string) {
             </small>
           </div>
 
+          <div class="form-group">
+            <label for="new-position">Pilih dari Struktur Posisi (Opsional)</label>
+            <select
+              id="new-position"
+              v-model="form.positionId"
+              data-testid="select-invite-position"
+              @change="handleInvitePositionSelect"
+            >
+              <option value="">-- Ketik Manual / Tanpa Tautan Posisi --</option>
+              <option
+                v-for="pos in positionsStore.activePositions"
+                :key="pos.id"
+                :value="pos.id"
+              >
+                {{ pos.title }} — {{ pos.divisionName }} ({{ pos.holderCount === 0 ? 'Belum Terisi' : `Terisi ${pos.holderCount}` }})
+              </option>
+            </select>
+            <small v-if="loadingInvitePositionDefaults" class="field-helper">
+              Mengambil data posisi dan saran atasan langsung...
+            </small>
+            <small v-else-if="invitePositionDefaults" class="field-helper" data-testid="invite-position-notice">
+              Divisi, Nama Jabatan, Peran, dan saran Atasan Langsung telah diisi otomatis dari posisi terpilih. Anda tetap dapat menyesuaikannya bila perlu.
+              <strong>{{ invitePositionDefaults.resolutionNotice }}</strong>
+            </small>
+          </div>
+
           <div class="form-row">
             <div class="form-group">
               <label for="new-emp-status">Status Karyawan</label>
@@ -1681,6 +1807,36 @@ async function copyToClipboard(text: string, successText?: string) {
               />
             </div>
           </div>
+
+          <div class="form-group">
+            <label for="new-direct-manager">Atasan Langsung (Opsional)</label>
+            <select
+              id="new-direct-manager"
+              v-model="form.directManagerId"
+              data-testid="select-invite-direct-manager"
+            >
+              <option value="">-- Tanpa Atasan / Diatur Belakangan --</option>
+              <option
+                v-for="m in prioritizedInviteManagers"
+                :key="m.id"
+                :value="m.id"
+              >
+                {{ m.fullName }}{{ invitePositionDefaults?.candidateManagerIds?.includes(m.id) ? ' — Pemegang posisi induk' : '' }}{{ m.status === 'INVITED' ? ' (Belum Aktivasi)' : '' }} ({{ m.email }})
+              </option>
+            </select>
+          </div>
+
+          <label
+            v-if="invitePositionDefaults && invitePositionDefaults.reassignableSubordinatesCount > 0"
+            class="field-helper"
+            style="display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 8px; background: #ECFDF5; border: 1px solid #A7F3D0; color: #065F46; margin-bottom: 12px; cursor: pointer;"
+            data-testid="checkbox-invite-reassign-subordinates"
+          >
+            <input v-model="form.reassignDirectChildSubordinates" type="checkbox" />
+            <span>
+              Ada <strong>{{ invitePositionDefaults.reassignableSubordinatesCount }} karyawan aktif</strong> di posisi bawahan langsung yang saat ini melapor ke atasan lain. Sekalian arahkan atasan langsung mereka ke karyawan baru ini?
+            </span>
+          </label>
 
           <div v-if="form.employmentStatus === 'INTERN' || form.employmentStatus === 'CONTRACT' || form.employmentStatus === 'PROBATION'" class="form-group">
             <label for="new-end-date">

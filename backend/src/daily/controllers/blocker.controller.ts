@@ -37,7 +37,7 @@ import { AuthGuard } from '../../auth/guards/auth.guard';
 import { CsrfGuard } from '../../auth/guards/csrf.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
-import { AuthorityContext, BlockerStatus, CanonicalFunction, CanonicalRole } from '@prisma/client';
+import { AuthorityContext, BlockerStatus, CanonicalRole } from '@prisma/client';
 
 @Controller(['blockers', 'api/blockers'])
 @UseGuards(AuthGuard, CsrfGuard)
@@ -126,7 +126,7 @@ export class BlockerController {
     @Query('type') type?: string,
     @Query('ownerNeededType') ownerNeededType?: AuthorityContext,
     @Query('projectCode') projectCode?: string,
-    @Query('waitingForFunction') waitingForFunction?: CanonicalFunction,
+    @Query('waitingForFunction') waitingForFunction?: string,
   ) {
     const [slaMinutes, suggestion] = await Promise.all([
       this.blockerService.getSlaMinutesMap(),

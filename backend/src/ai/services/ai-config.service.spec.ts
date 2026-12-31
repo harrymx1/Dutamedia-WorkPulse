@@ -1,4 +1,4 @@
-import { AiAdapterType, CanonicalFunction, WorkWeight } from '@prisma/client';
+import { AiAdapterType, WorkWeight } from '@prisma/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiConfigService } from './ai-config.service';
 import { encryptAiApiKey } from '../utils/ai-secret-crypto.util';
@@ -193,7 +193,7 @@ describe('AiConfigService (Siklus 4.3)', () => {
       return { ok: true, latencyMs: 100, data: { analysis: 'kabur', closestExample: '-', recommendedWeight: WorkWeight.LOW, confidence: 45, reason: 'Kalimat terlalu umum dan belum jelas hasil kerjanya.' } };
     });
 
-    const report = await service.testDivisionAccuracy(CanonicalFunction.Engineering);
+    const report = await service.testDivisionAccuracy('Engineering');
     expect(report.accuracyPercent).toBe(100);
     expect(report.ambiguousHandledCount).toBe(2);
     expect(report.connectionErrorCount).toBe(0);
@@ -267,7 +267,7 @@ describe('AiConfigService (Siklus 4.3)', () => {
       return { ok: true, latencyMs: 100, data: { analysis: 'kabur', closestExample: '-', recommendedWeight: WorkWeight.LOW, confidence: 40, reason: 'Kabur' } };
     });
 
-    const report = await service.testDivisionAccuracy(CanonicalFunction.Engineering);
+    const report = await service.testDivisionAccuracy('Engineering');
 
     // Sampel 1 dicoba ulang 1x lalu lulus; sampel 2 dicoba 1 awal + 2 retry = 3x lalu gagal sambungan
     expect(sample1Attempts).toBe(2);
